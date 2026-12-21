@@ -1,0 +1,69 @@
+"""CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--kb DIR]"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.application.gateway import record_row  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Register a source in the KB.")
+    parser.add_argument("name", help="Source identifier")
+    parser.add_argument("location", help="Path (relative to kb dir or absolute) or URL")
+    parser.add_argument("--kind", required=True, help="Evidence kind allowed by the pack")
+    parser.add_argument("--branch", default=None, help="Main branch name for git sources")
+    parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
+    parser.add_argument("--kb", default="kb", help="KB directory")
+    args = parser.parse_args(argv)
+
+    try:
+        ctx = load_kb_context(args.kb)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL add_source {exc}", file=sys.stderr)
+        return 1
+
+    if args.kind not in ctx.pack.evidence_kinds:
+        print(
+            f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}",
+            file=sys.stderr,
+        )
+        return 1
+
+    if not args.location.startswith(("http://", "https://")):
+        resolved = Path(ctx.fs.resolve_path(str(ctx.kb_dir), args.location))
+        if not resolved.exists():
+            print(f"FAIL add_source location missing: {args.location}", file=sys.stderr)
+            return 1
+
+    try:
+        settings_obj = json.loads(args.settings)
+    except ValueError as exc:
+        print(f"FAIL add_source invalid --settings JSON: {exc}", file=sys.stderr)
+        return 2
+
+    row = {
+        "name": args.name,
+        "kind": args.kind,
+        "location": args.location.replace("\\", "/"),
+        "main_branch": args.branch,
+        "settings_json": json.dumps(settings_obj, ensure_ascii=False, sort_keys=True),
+    }
+    res = record_row(ctx.codec, ctx.store, str(ctx.dump_dir), ctx.pack, "source", row)
+    if not res.ok:
+        print(f"FAIL add_source {res.error}", file=sys.stderr)
+        return 1
+    print(f"ok add_source {args.name} kind={args.kind} location={row['location']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

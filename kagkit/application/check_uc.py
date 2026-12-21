@@ -1,0 +1,352 @@
+"""Verification checks C1-C13. Every check fails on empty input."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+import json
+from typing import Any
+
+from kagkit.application.migrate_uc import check_migrations
+from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.layer_rules import check_all_layers
+from kagkit.domain.model import (
+    REVIEWABLE_TABLES,
+    Anchor,
+    DriftStatus,
+    Locator,
+    Rows,
+    Source,
+)
+from kagkit.domain.pack_schema import Pack, lint_pack
+from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
+from kagkit.domain.validator import check_referential_integrity, validate_rows
+from kagkit.ports.protocols import (
+    DumpCodec,
+    EvidenceAdapter,
+    KnowledgeStore,
+    Projection,
+    WorkspaceFS,
+)
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    ok: bool
+    detail: str
+
+    def format(self) -> str:
+        status = "ok" if self.ok else "FAIL"
+        return f"{status} {self.name} {self.detail}"
+
+
+def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
+    graph: dict[str, list[str]] = defaultdict(list)
+    nodes: set[str] = set()
+    for r in concept_rels:
+        if r["rel"] == "isA":
+            graph[r["src"]].append(r["dst"])
+            nodes.add(r["src"])
+            nodes.add(r["dst"])
+
+    state: dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
+
+    def dfs(u: str, path: list[str]) -> str | None:
+        state[u] = 1
+        for v in graph.get(u, []):
+            st = state.get(v, 0)
+            if st == 1:
+                return " -> ".join(path + [v])
+            if st == 0:
+                found = dfs(v, path + [v])
+                if found:
+                    return found
+        state[u] = 2
+        return None
+
+    for n in sorted(nodes):
+        if state.get(n, 0) == 0:
+            cyc = dfs(n, [n])
+            if cyc:
+                return cyc
+    return None
+
+
+def _evidence_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ev in rows.table("evidence"):
+        grouped[ev["row_key"]].append(ev)
+    return grouped
+
+
+def _reviews_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rv in rows.table("review"):
+        grouped[rv["row_key"]].append(rv)
+    return grouped
+
+
+def _source_obj(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
+    loc = raw["location"]
+    resolved = fs.resolve_path(kb_dir, loc)
+    return Source(
+        name=raw["name"],
+        kind=raw["kind"],
+        location=resolved,
+        main_branch=raw["main_branch"],
+        settings_json=raw["settings_json"],
+    )
+
+
+def run_checks(
+    *,
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    store: KnowledgeStore | None,
+    pack: Pack | None,
+    kb_dir: str,
+    dump_dir: str,
+    evidence_adapters: dict[str, EvidenceAdapter] | None = None,
+    projections: list[Projection] | None = None,
+    enable_evidence_checks: bool = False,
+    enable_review_checks: bool = False,
+    enable_projection_check: bool = False,
+) -> list[CheckResult]:
+    results: list[CheckResult] = []
+
+    # C1: Pack valid
+    if pack is None:
+        results.append(CheckResult("C1_pack_valid", False, "empty input"))
+        return results
+    pack_errs = lint_pack(pack)
+    if pack_errs:
+        results.append(CheckResult("C1_pack_valid", False, "; ".join(pack_errs)))
+    else:
+        results.append(CheckResult("C1_pack_valid", True, f"{len(pack.node_types)}"))
+
+    rows = codec.read(dump_dir)
+
+    # C2: Migrations
+    mig_errs = check_migrations(rows, pack)
+    if mig_errs:
+        results.append(CheckResult("C2_migrations", False, "; ".join(mig_errs)))
+    else:
+        results.append(CheckResult("C2_migrations", True, f"{len(pack.migrations)}"))
+
+    # C3: Inputs present
+    n_sources = len(rows.table("source"))
+    n_nodes = len(rows.table("node"))
+    n_chunks = len(rows.table("chunk"))
+    n_ev = len(rows.table("evidence"))
+    term_rules = store.term_rules() if store is not None else []
+    n_tr = len(term_rules)
+    missing_inputs: list[str] = []
+    if n_sources == 0:
+        missing_inputs.append("sources=0")
+    if n_nodes == 0:
+        missing_inputs.append("nodes=0")
+    if n_chunks == 0:
+        missing_inputs.append("chunks=0")
+    if n_ev == 0:
+        missing_inputs.append("evidence=0")
+    if n_tr == 0:
+        missing_inputs.append("term_rules=0")
+    if missing_inputs:
+        results.append(
+            CheckResult("C3_inputs_present", False, f"empty input ({', '.join(missing_inputs)})")
+        )
+    else:
+        results.append(
+            CheckResult("C3_inputs_present", True, f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_tr}")
+        )
+
+    # C4: Store fresh
+    expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
+    actual_fp = store.fingerprint() if store is not None else None
+    if actual_fp is None:
+        results.append(CheckResult("C4_store_fresh", False, "empty input (store missing)"))
+    elif actual_fp != expected_fp:
+        results.append(
+            CheckResult(
+                "C4_store_fresh",
+                False,
+                f"stale store (got {actual_fp[:12]}, expected {expected_fp[:12]})",
+            )
+        )
+    else:
+        results.append(CheckResult("C4_store_fresh", True, actual_fp[:12]))
+
+    # C5: Rows match pack
+    if n_nodes == 0 and n_sources == 0:
+        results.append(CheckResult("C5_rows_match_pack", False, "empty input"))
+    else:
+        row_errs = validate_rows(rows, pack)
+        if row_errs:
+            results.append(CheckResult("C5_rows_match_pack", False, "; ".join(row_errs[:5])))
+        else:
+            total = sum(rows.counts().values())
+            results.append(CheckResult("C5_rows_match_pack", True, str(total)))
+
+    # C6: Referential integrity
+    if n_nodes == 0 and n_sources == 0:
+        results.append(CheckResult("C6_referential_integrity", False, "empty input"))
+    else:
+        fk_errs = check_referential_integrity(rows)
+        if store is not None and actual_fp is not None:
+            fk_errs.extend(store.integrity_check())
+        if fk_errs:
+            results.append(
+                CheckResult("C6_referential_integrity", False, "; ".join(fk_errs[:5]))
+            )
+        else:
+            results.append(CheckResult("C6_referential_integrity", True, str(n_ev)))
+
+    # C7 & C8: Evidence current & servable (enabled from Step 3)
+    if enable_evidence_checks:
+        ev_rows = rows.table("evidence")
+        if not ev_rows:
+            results.append(CheckResult("C7_evidence_current", False, "empty input"))
+            results.append(CheckResult("C8_evidence_servable", False, "empty input"))
+        else:
+            adapters = evidence_adapters or {}
+            src_map = {
+                s["name"]: _source_obj(s, kb_dir, fs) for s in rows.table("source")
+            }
+            c7_fails: list[str] = []
+            c7_warns: int = 0
+            c8_fails: list[str] = []
+
+            for ev in ev_rows:
+                kind_spec = pack.evidence_kinds.get(ev["kind"])
+                adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
+                adapter = adapters.get(adapter_name)
+                src = src_map.get(ev["source"])
+                if adapter is None:
+                    c7_fails.append(f"missing adapter {adapter_name!r}")
+                    c8_fails.append(f"missing adapter {adapter_name!r}")
+                    continue
+                if src is None:
+                    c7_fails.append(f"missing source {ev['source']!r}")
+                    c8_fails.append(f"missing source {ev['source']!r}")
+                    continue
+                loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
+                anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
+                # Look up target row confidence.
+                conf = "heuristic"
+                try:
+                    tname, pk_parts = parse_row_key(ev["row_key"])
+                    trow = rows.get(tname, pk_parts)
+                    if trow is not None:
+                        conf = trow.get("confidence", "heuristic")
+                except ValueError:
+                    pass
+                drift = adapter.is_current(src, loc, anc)
+                if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE):
+                    if conf == "confirmed":
+                        c7_fails.append(
+                            f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})"
+                        )
+                    else:
+                        c7_warns += 1
+                if not adapter.is_servable(src, anc, as_of=None):
+                    c8_fails.append(f"{ev['row_key']}#{ev['seq']}: not servable")
+
+            if c7_fails:
+                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5])))
+            else:
+                detail = str(len(ev_rows))
+                if c7_warns:
+                    detail += f" (warnings={c7_warns})"
+                results.append(CheckResult("C7_evidence_current", True, detail))
+
+            if c8_fails:
+                results.append(CheckResult("C8_evidence_servable", False, "; ".join(c8_fails[:5])))
+            else:
+                results.append(CheckResult("C8_evidence_servable", True, str(len(ev_rows))))
+
+    # C9 & C10: Confirmed reviewed & no isA cycles (enabled from Step 6)
+    if enable_review_checks:
+        ev_map = _evidence_by_key(rows)
+        rv_map = _reviews_by_key(rows)
+        confirmed_items: list[tuple[str, dict[str, Any]]] = []
+        for table in REVIEWABLE_TABLES:
+            for r in rows.table(table):
+                if r.get("confidence") == "confirmed":
+                    confirmed_items.append((table, r))
+        if not confirmed_items:
+            results.append(CheckResult("C9_confirmed_reviewed", False, "empty input"))
+        else:
+            c9_fails: list[str] = []
+            for table, r in confirmed_items:
+                rk = row_key_for_row(table, r)
+                revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
+                if not revs:
+                    c9_fails.append(f"{rk}: missing review")
+                    continue
+                latest = revs[-1]
+                if latest["verdict"] != "pass":
+                    c9_fails.append(f"{rk}: latest verdict is {latest['verdict']!r}")
+                    continue
+                cur_sha = compute_row_sha256(table, r, ev_map.get(rk, []))
+                if latest["row_sha256"] != cur_sha:
+                    c9_fails.append(f"{rk}: row_sha256 mismatch")
+            if c9_fails:
+                results.append(CheckResult("C9_confirmed_reviewed", False, "; ".join(c9_fails[:5])))
+            else:
+                results.append(CheckResult("C9_confirmed_reviewed", True, str(len(confirmed_items))))
+
+        isa_rels = [r for r in rows.table("concept_rel") if r["rel"] == "isA"]
+        if not isa_rels:
+            results.append(CheckResult("C10_no_isa_cycles", False, "empty input"))
+        else:
+            cyc = _has_isa_cycle(isa_rels)
+            if cyc:
+                results.append(CheckResult("C10_no_isa_cycles", False, f"cycle: {cyc}"))
+            else:
+                results.append(CheckResult("C10_no_isa_cycles", True, str(len(isa_rels))))
+
+    # C11: Projection current (enabled from Step 9)
+    if enable_projection_check:
+        agent_src = fs.load_agent_src()
+        if not agent_src or not projections:
+            results.append(CheckResult("C11_projection_current", False, "empty input"))
+        else:
+            rendered_all: dict[str, str] = {}
+            for proj in projections:
+                rendered_all.update(proj.render(agent_src))
+            existing = fs.read_projected_files(sorted(rendered_all.keys()))
+            diffs: list[str] = []
+            for proj in projections:
+                rendered = proj.render(agent_src)
+                proj_existing = {k: existing[k] for k in rendered if k in existing}
+                diffs.extend(proj.diff(rendered, proj_existing))
+            if diffs:
+                results.append(CheckResult("C11_projection_current", False, "; ".join(diffs[:5])))
+            else:
+                results.append(CheckResult("C11_projection_current", True, str(len(rendered_all))))
+
+    # C12: Dump format
+    fmt_errs = codec.check_format(dump_dir)
+    if fmt_errs:
+        results.append(CheckResult("C12_dump_format", False, "; ".join(fmt_errs[:5])))
+    else:
+        total_rows = sum(rows.counts().values())
+        results.append(CheckResult("C12_dump_format", True, str(total_rows)))
+
+    # C13: Layers
+    layer_sources = fs.load_layer_sources()
+    layer_violations = check_all_layers(layer_sources)
+    if layer_violations:
+        results.append(
+            CheckResult(
+                "C13_layers",
+                False,
+                "; ".join(v.format() for v in layer_violations[:5]),
+            )
+        )
+    else:
+        mod_count = sum(len(v) for v in layer_sources.values())
+        results.append(CheckResult("C13_layers", True, str(mod_count)))
+
+    return results

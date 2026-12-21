@@ -1,0 +1,95 @@
+"""Composition root wiring adapters from `kb.toml`."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.domain.model import KBConfig
+from kagkit.domain.pack_schema import Pack
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass
+class KBContext:
+    kb_dir: Path
+    dump_dir: Path
+    cfg: KBConfig
+    pack_path: Path
+    pack: Pack
+    fs: LocalFS
+    clock: SystemClock
+    codec: Any
+    store: Any
+
+
+def make_codec(name: str) -> Any:
+    if name == "sqldump":
+        return SqlDumpCodec()
+    if name == "jsonl":
+        from kagkit.adapters.codec.jsonl_codec import JsonlCodec
+
+        return JsonlCodec()
+    raise ValueError(f"unknown codec adapter: {name!r}")
+
+
+def make_store(name: str, kb_dir: Path) -> Any:
+    if name == "sqlite":
+        return SqliteStore(str(kb_dir / "kb.db"))
+    if name == "jsonfile":
+        from kagkit.adapters.store.jsonfile_store import JsonFileStore
+
+        return JsonFileStore(str(kb_dir / ".state" / "jsonstore.json"))
+    raise ValueError(f"unknown store adapter: {name!r}")
+
+
+def make_cache(name: str) -> Any:
+    if name == "null":
+        from kagkit.adapters.cache.null_cache import NullCache
+
+        return NullCache()
+    if name == "sqlite-cache":
+        from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
+
+        return SqliteSourceCache()
+    raise ValueError(f"unknown cache adapter: {name!r}")
+
+
+def resolve_pack_path(pack_ref: str) -> Path:
+    p = Path(pack_ref)
+    if p.is_absolute():
+        return p.resolve()
+    cand = (REPO_ROOT / p).resolve()
+    if cand.exists():
+        return cand
+    return p.resolve()
+
+
+def load_kb_context(kb_arg: str) -> KBContext:
+    kb_dir = Path(kb_arg).resolve()
+    fs = LocalFS(REPO_ROOT)
+    clock = SystemClock()
+    loader = TomlPackLoader()
+    cfg = fs.read_kb_config(str(kb_dir))
+    pack_path = resolve_pack_path(cfg.pack)
+    pack = loader.load(str(pack_path))
+    codec = make_codec(cfg.codec)
+    store = make_store(cfg.store, kb_dir)
+    return KBContext(
+        kb_dir=kb_dir,
+        dump_dir=kb_dir / "dumps",
+        cfg=cfg,
+        pack_path=pack_path,
+        pack=pack,
+        fs=fs,
+        clock=clock,
+        codec=codec,
+        store=store,
+    )

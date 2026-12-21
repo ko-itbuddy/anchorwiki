@@ -1,0 +1,198 @@
+"""Pure helpers for derived index tables (term_rule, chunk_node_rule, tokenization)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Any
+
+from kagkit.domain.model import Rows
+from kagkit.domain.pack_schema import Pack
+
+_WORD_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
+_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def split_identifier(name: str) -> list[str]:
+    """Split camelCase / snake_case / dotted / hyphenated identifier into lowercase tokens."""
+    pieces: list[str] = []
+    for chunk in re.split(r"[_\-./:\s]+", name):
+        if not chunk:
+            continue
+        sub = _CAMEL_RE.sub(" ", chunk).split()
+        for s in sub:
+            low = s.lower()
+            if len(low) >= 2:
+                pieces.append(low)
+    return pieces
+
+
+def tokenize_text(text: str) -> list[str]:
+    """Tokenize free text into lowercase unicode words (preserving Korean syllables)."""
+    tokens: list[str] = []
+    for m in _WORD_RE.finditer(text):
+        word = m.group(0)
+        low = word.lower()
+        tokens.append(low)
+        if "_" in word or _CAMEL_RE.search(word):
+            for piece in split_identifier(word):
+                if piece != low:
+                    tokens.append(piece)
+    return tokens
+
+
+def node_id_tokens(node_id: str) -> str:
+    return " ".join(split_identifier(node_id))
+
+
+def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
+    """Derive non-committed `term_rule` rows from pack `terms.toml` rules."""
+    out: dict[tuple[str, str, str], dict[str, str]] = {}
+    for rule in pack.term_rules:
+        allowed_types = set(rule.node_types)
+        for node in rows.table("node"):
+            if allowed_types and "*" not in allowed_types and node["type"] not in allowed_types:
+                continue
+            terms: list[str] = []
+            if rule.kind == "identifier_split":
+                terms.extend(split_identifier(node["label"]))
+                terms.extend(split_identifier(node["id"]))
+            elif rule.kind == "title_words":
+                for tok in tokenize_text(node["label"]):
+                    if len(tok) >= 2:
+                        terms.append(tok)
+            elif rule.kind == "field_value" and rule.field_name:
+                try:
+                    attrs = json.loads(node["attrs_json"] or "{}")
+                except ValueError:
+                    attrs = {}
+                val = attrs.get(rule.field_name)
+                if isinstance(val, str) and val.strip():
+                    terms.append(val.strip().lower())
+                    terms.extend(split_identifier(val))
+            for t in terms:
+                key = (t, node["id"], rule.kind)
+                out[key] = {"term": t, "node_id": node["id"], "rule_kind": rule.kind}
+    return [out[k] for k in sorted(out)]
+
+
+def derive_chunk_node_rules(rows: Rows) -> list[dict[str, str]]:
+    """Derive literal-mention links between chunks and nodes."""
+    candidates: list[tuple[str, str]] = []
+    for node in rows.table("node"):
+        label = node["label"].strip()
+        if len(label) >= 3:
+            candidates.append((label, node["id"]))
+        try:
+            attrs = json.loads(node["attrs_json"] or "{}")
+        except ValueError:
+            attrs = {}
+        symbol = attrs.get("symbol")
+        if isinstance(symbol, str) and len(symbol.strip()) >= 3 and symbol.strip() != label:
+            candidates.append((symbol.strip(), node["id"]))
+
+    seen: dict[tuple[str, str], dict[str, str]] = {}
+    for chunk in rows.table("chunk"):
+        text = chunk["text"]
+        text_low = text.lower()
+        cid = chunk["chunk_id"]
+        for literal, nid in candidates:
+            if literal.lower() in text_low:
+                key = (cid, nid)
+                if key not in seen:
+                    seen[key] = {
+                        "chunk_id": cid,
+                        "node_id": nid,
+                        "matched_literal": literal,
+                    }
+    return [seen[k] for k in sorted(seen)]
+
+
+def compute_fingerprint(pack_fingerprint: str, dump_fingerprint: str) -> str:
+    h = hashlib.sha256()
+    h.update(b"pack:")
+    h.update(pack_fingerprint.encode("utf-8"))
+    h.update(b"\ndump:")
+    h.update(dump_fingerprint.encode("utf-8"))
+    h.update(b"\n")
+    return h.hexdigest()
+
+
+def build_fts_match_expr(query_terms: list[str]) -> str:
+    """Build safe FTS5 MATCH expression with prefix matching (`word*`)."""
+    clean: list[str] = []
+    seen: set[str] = set()
+    for raw in query_terms:
+        for tok in re.findall(r"[A-Za-z0-9가-힣_]+", raw.lower()):
+            if not tok or tok in seen:
+                continue
+            seen.add(tok)
+            escaped = tok.replace('"', "")
+            clean.append(f'"{escaped}"*')
+    return " OR ".join(clean)
+
+
+def bm25_rank(
+    query_terms: list[str],
+    docs: list[tuple[str, list[str]]],
+    k1: float = 1.2,
+    b: float = 0.75,
+) -> list[tuple[str, float]]:
+    """Pure-Python Okapi BM25 ranking over tokenized `(doc_id, tokens)` pairs.
+
+    Supports prefix matching (`word*`) to mirror SQLite FTS5 prefix queries.
+    """
+    import math
+    from collections import Counter
+
+    if not query_terms or not docs:
+        return []
+    q_unique: list[str] = []
+    seen_q: set[str] = set()
+    for t in query_terms:
+        low = t.lower().strip()
+        if low and low not in seen_q:
+            seen_q.add(low)
+            q_unique.append(low)
+    if not q_unique:
+        return []
+
+    doc_counters: list[tuple[str, Counter[str], int]] = []
+    total_len = 0
+    for doc_id, tokens in docs:
+        c = Counter(tok.lower() for tok in tokens)
+        dlen = sum(c.values())
+        doc_counters.append((doc_id, c, dlen))
+        total_len += dlen
+    n_docs = len(docs)
+    avgdl = (total_len / n_docs) if n_docs > 0 else 1.0
+
+    # Document frequency per query prefix.
+    df: dict[str, int] = {}
+    match_counts: dict[tuple[str, str], int] = {}
+    for q in q_unique:
+        count_df = 0
+        for doc_id, c, _ in doc_counters:
+            tf = sum(v for tok, v in c.items() if tok == q or tok.startswith(q))
+            if tf > 0:
+                count_df += 1
+                match_counts[(doc_id, q)] = tf
+        df[q] = count_df
+
+    scores: list[tuple[str, float]] = []
+    for doc_id, _, dlen in doc_counters:
+        score = 0.0
+        for q in q_unique:
+            tf = match_counts.get((doc_id, q), 0)
+            if tf == 0:
+                continue
+            nq = df[q]
+            idf = math.log((n_docs - nq + 0.5) / (nq + 0.5) + 1.0)
+            denom = tf + k1 * (1.0 - b + b * (dlen / max(avgdl, 1e-9)))
+            score += idf * ((tf * (k1 + 1.0)) / max(denom, 1e-9))
+        if score > 0.0:
+            scores.append((doc_id, score))
+
+    scores.sort(key=lambda pair: (-pair[1], pair[0]))
+    return scores

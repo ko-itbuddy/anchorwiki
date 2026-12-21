@@ -1,0 +1,43 @@
+"""CLI: uv run scripts/build.py [--kb DIR]"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.application.build_uc import build_kb  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Rebuild derived KB query store from dumps.")
+    parser.add_argument("--kb", default="kb", help="KB directory")
+    args = parser.parse_args(argv)
+
+    try:
+        ctx = load_kb_context(args.kb)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL build {exc}", file=sys.stderr)
+        return 1
+
+    res = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    if not res.ok:
+        for err in res.errors or []:
+            print(f"FAIL build {err}", file=sys.stderr)
+        return 1
+    counts = res.counts or {}
+    print(
+        f"ok build store={ctx.cfg.store} fp={res.fingerprint[:12]} "
+        f"nodes={counts.get('node', 0)} chunks={counts.get('chunk', 0)} "
+        f"evidence={counts.get('evidence', 0)}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
