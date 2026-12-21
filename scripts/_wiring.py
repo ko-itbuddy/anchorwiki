@@ -54,15 +54,18 @@ def make_store(name: str, kb_dir: Path) -> Any:
     raise ValueError(f"unknown store adapter: {name!r}")
 
 
-def make_cache(name: str) -> Any:
+def make_cache(name: str, cap_bytes: int | None = None) -> Any:
     if name == "null":
         from kagkit.adapters.cache.null_cache import NullCache
 
         return NullCache()
     if name == "sqlite-cache":
         from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
+        from kagkit.domain.cache_policy import DEFAULT_CACHE_CAP_BYTES
 
-        return SqliteSourceCache()
+        return SqliteSourceCache(
+            cap_bytes=cap_bytes if cap_bytes is not None else DEFAULT_CACHE_CAP_BYTES
+        )
     raise ValueError(f"unknown cache adapter: {name!r}")
 
 

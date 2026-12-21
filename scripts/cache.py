@@ -1,0 +1,62 @@
+"""CLI: uv run scripts/cache.py stats|prune|purge [--kb DIR] [--cap BYTES]"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
+from scripts._wiring import load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Inspect, prune, or purge the local source cache.")
+    parser.add_argument("action", choices=["stats", "prune", "purge"])
+    parser.add_argument("--kb", default="kb", help="KB directory (used for prune and cache choice)")
+    parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")
+    args = parser.parse_args(argv)
+
+    cache_name = "sqlite-cache"
+    ctx = None
+    kb_toml = Path(args.kb) / "kb.toml"
+    if kb_toml.is_file():
+        ctx = load_kb_context(args.kb)
+        cache_name = ctx.cfg.cache
+
+    cache = make_cache(cache_name, cap_bytes=args.cap)
+
+    if args.action == "stats":
+        print(json.dumps(cache_stats(cache), ensure_ascii=False, sort_keys=True))
+        return 0
+
+    if args.action == "purge":
+        removed = purge_cache(cache)
+        print(f"ok cache purge removed={removed}")
+        return 0
+
+    if args.action == "prune":
+        if ctx is None:
+            print(f"FAIL cache prune kb.toml not found at {kb_toml}", file=sys.stderr)
+            return 1
+        pruned = prune_cache_for_kb(
+            cache,
+            ctx.fs,
+            ctx.codec,
+            make_evidence_adapters(ctx.kb_dir),
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+        )
+        print(f"ok cache prune removed={pruned}")
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

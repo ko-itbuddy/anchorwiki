@@ -412,13 +412,14 @@ def execute_query(
                                     cache.put(
                                         cache_key,
                                         loc_path,
-                                        full_text,
+                                        cite_text,
                                         {
                                             "source": src.name,
                                             "kind": ad_name,
                                             "anchor_json": anc.to_json(),
                                             "locator_path": loc_path,
                                         },
+                                        full_text=full_text,
                                     )
                             except Exception as exc:  # noqa: BLE001
                                 cite_text = f"<read error: {exc}>"

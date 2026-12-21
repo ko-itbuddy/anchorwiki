@@ -71,7 +71,10 @@ def _ext(path: str) -> str:
 
 def is_denied_cache_path(path: str) -> str | None:
     """Filter 2: deny by filename/path regardless of extension allowlist."""
-    norm = path.replace("\\", "/").lstrip("./")
+    norm = path.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm = norm.lstrip("/")
     base = _basename(norm)
     parts = [p.lower() for p in norm.split("/")]
     for pat in _DENY_BASENAME_PATTERNS:

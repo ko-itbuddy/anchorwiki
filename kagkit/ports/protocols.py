@@ -93,7 +93,13 @@ class SourceCache(Protocol):
 
     def get(self, key: str, locator_path: str) -> str | None: ...
     def put(
-        self, key: str, locator_path: str, text: str, meta: dict[str, Any]
+        self,
+        key: str,
+        locator_path: str,
+        text: str,
+        meta: dict[str, Any],
+        *,
+        full_text: str | None = None,
     ) -> tuple[bool, str]: ...
     def prune(self, is_servable_fn: Any) -> int: ...
     def purge(self) -> int: ...
