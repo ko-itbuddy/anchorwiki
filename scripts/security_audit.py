@@ -21,6 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 _FORBIDDEN_FILE_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:^|/)\.env(?!\.example$)", re.IGNORECASE),
     re.compile(r"\.(?:pem|key|p12|jks|keystore)$", re.IGNORECASE),

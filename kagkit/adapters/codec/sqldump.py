@@ -227,6 +227,6 @@ class SqlDumpCodec:
             h.update(table.encode("utf-8"))
             h.update(b"\0")
             if p.is_file():
-                h.update(p.read_bytes())
+                h.update(p.read_bytes().replace(b"\r\n", b"\n"))
             h.update(b"\0")
         return h.hexdigest()

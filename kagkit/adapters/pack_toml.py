@@ -41,7 +41,11 @@ def _compute_pack_fingerprint(pack_dir: Path) -> str:
             continue
         h.update(rel.encode("utf-8"))
         h.update(b"\0")
-        h.update(p.read_bytes())
+        try:
+            data = p.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+        except UnicodeDecodeError:
+            data = p.read_bytes()
+        h.update(data)
         h.update(b"\0")
     return h.hexdigest()
 
@@ -150,14 +154,14 @@ class TomlPackLoader:
         migrations: list[MigrationSpec] = []
         if migrations_dir.is_dir():
             for mf in sorted(migrations_dir.glob("*.toml")):
-                raw_bytes = mf.read_bytes()
-                sha = _sha256_bytes(raw_bytes)
+                norm_text = mf.read_text(encoding="utf-8").replace("\r\n", "\n")
+                sha = _sha256_bytes(norm_text.encode("utf-8"))
                 m = MIGRATION_NAME_RE.match(mf.stem)
                 if m:
                     ver, slug = m.group(1), m.group(2)
                 else:
                     ver, slug = mf.stem, mf.stem
-                mdata = tomllib.loads(raw_bytes.decode("utf-8"))
+                mdata = tomllib.loads(norm_text)
                 steps = tuple(
                     MigrationStep(
                         op=str(s.get("op", "")),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from kagkit.domain.model import Anchor, Source  # noqa: E402
 
 
 class TestSourceCache(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX 0700/0600 mode bits are not reported by Windows stat")
     def test_permissions_0700_and_0600(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cdir = Path(tmp) / "cache_sub"

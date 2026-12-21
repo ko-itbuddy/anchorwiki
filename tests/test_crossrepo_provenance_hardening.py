@@ -237,34 +237,39 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
         self.assertFalse(bad_ok)
         self.assertTrue(any("not present in AnswerPacket" in e for e in bad_errs))
 
-        # 4) Town-library live AnswerPacket detects superseded old regulation version
-        lib_kb = ROOT / "examples" / "town-library" / "kb"
-        fs = LocalFS(ROOT)
-        codec = SqlDumpCodec()
-        store = SqliteStore(str(lib_kb / "kb.db"))
-        pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
-        ans = produce_answer(
-            fs=fs,
-            codec=codec,
-            store=store,
-            clock=FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)),
-            pack=pack,
-            vcs_by_kind=make_vcs_by_kind(),
-            evidence_adapters=make_evidence_adapters(lib_kb),
-            kb_label="examples/town-library/kb",
-            kb_dir=str(lib_kb),
-            dump_dir=str(lib_kb / "dumps"),
-            question="대출 기간",
-            sync_mode="manual",
-        )
-        self.assertTrue(ans.ok and ans.packet is not None, ans.errors)
-        all_pins = [ev for f in ans.packet.facts for ev in f.evidence]
-        # Verify superseded pin or warning exists whenever both old & new regulations are retrieved
-        if any("2020-01-01" in ev.version for ev in all_pins):
-            self.assertTrue(
-                any(ev.drift_status == "superseded" for ev in all_pins)
-                or any("대체" in w for w in ans.packet.warnings)
+        # 4) Town-library self-contained fresh-clone AnswerPacket detects superseded old regulation version
+        import shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lib_copy = Path(tmp) / "town-library"
+            shutil.copytree(ROOT / "examples" / "town-library", lib_copy)
+            lib_kb = lib_copy / "kb"
+            fs = LocalFS(ROOT)
+            codec = SqlDumpCodec()
+            store = SqliteStore(str(lib_kb / "kb.db"))
+            pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
+            ans = produce_answer(
+                fs=fs,
+                codec=codec,
+                store=store,
+                clock=FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)),
+                pack=pack,
+                vcs_by_kind=make_vcs_by_kind(),
+                evidence_adapters=make_evidence_adapters(lib_kb),
+                kb_label="examples/town-library/kb",
+                kb_dir=str(lib_kb),
+                dump_dir=str(lib_kb / "dumps"),
+                question="대출 기간",
+                sync_mode="auto_before_io",
             )
+            self.assertTrue(ans.ok and ans.packet is not None, ans.errors)
+            all_pins = [ev for f in ans.packet.facts for ev in f.evidence]
+            # Verify superseded pin or warning exists whenever both old & new regulations are retrieved
+            if any("2020-01-01" in ev.version for ev in all_pins):
+                self.assertTrue(
+                    any(ev.drift_status == "superseded" for ev in all_pins)
+                    or any("대체" in w for w in ans.packet.warnings)
+                )
 
     def test_exact_origin_identity_canvas_reject_and_http_guards(self) -> None:
         # Jira PROJ-1 must reject /browse/PROJ-10
