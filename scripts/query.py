@@ -12,11 +12,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.query_uc import execute_query  # noqa: E402
+from kagkit.application.sync_uc import sync_kb  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_cache,
     make_evidence_adapters,
+    make_vcs_by_kind,
 )
 
 
@@ -26,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", default=None, help="Path to logical-form JSON plan")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
+    parser.add_argument("--sync", default="manual", choices=["manual", "auto", "always"], help="Run static sync before querying")
     args = parser.parse_args(argv)
 
     if not args.question and not args.plan:
@@ -53,13 +56,32 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:  # noqa: BLE001
         cache = None
 
+    adapters = make_evidence_adapters(ctx.kb_dir)
+    if args.sync != "manual":
+        sres = sync_kb(
+            ctx.fs,
+            ctx.codec,
+            ctx.store,
+            ctx.clock,
+            ctx.pack,
+            make_vcs_by_kind(),
+            adapters,
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            mode="auto_before_io" if args.sync == "auto" else "always",
+        )
+        if not sres.ok:
+            for err in sres.errors:
+                print(f"FAIL query sync {err}", file=sys.stderr)
+            return sres.exit_code
+
     res = execute_query(
         fs=ctx.fs,
         codec=ctx.codec,
         store=ctx.store,
         clock=ctx.clock,
         pack=ctx.pack,
-        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+        evidence_adapters=adapters,
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         question=args.question,

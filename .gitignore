@@ -1,6 +1,8 @@
-kb.db*
+kb.db
+kb.db-*
 .state/
-__pycache__/
-*.py[cod]
 .venv/
+__pycache__/
+*.pyc
 .DS_Store
+.archify/

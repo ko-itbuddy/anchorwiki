@@ -1,0 +1,63 @@
+# KAG Wiki Harness 통합 설정 (모든 값에 기본값이 있으며 자유롭게 수정 가능)
+# 선택적으로 `<kb_dir>/kag.yaml`을 두면 해당 KB에만 부분 덮어쓰기(deep merge)됩니다.
+
+project:
+  name: "kag-wiki-harness"
+  cross_git_repo: true
+  default_kb: "kb"
+
+# 읽기/쓰기 전 정적 도구(AI 호출 0회) 동기화 옵션
+sync:
+  mode: "auto_before_io"          # auto_before_io | always | ttl | periodic | manual
+  ttl_seconds: 1800               # ttl/auto_before_io 기준 초 (기본 30분)
+  periodic_interval_seconds: 300  # scripts/sync.py watch 기본 주기(초)
+  auto_refresh_on_drift: true     # 이동된 라인·리비전 자동 갱신, 변경된 근거는 heuristic 강등
+  rebuild_on_drift: true          # 덤프 지문이 바뀌면 SQLite 인덱스 자동 재구축
+
+# 파이썬 표준 응답(AnswerPacket) 규격
+answer:
+  default_format: "markdown"      # markdown | json
+  require_commit_or_version: true # 모든 근거에 Git 커밋 해시 또는 문서/이미지 버전 필수
+  require_locator: true           # 파일:라인 / 조항 / Figma node-id / Confluence page_id 필수
+  unverified_badge: "미확인"
+
+# 에이전트·로컬 읽기 모델 기본값
+models:
+  reader_backend: "haiku"         # haiku | ollama | codex | agy | gemini | rule
+  ollama_host: "http://127.0.0.1:11434"
+  ollama_model: "qwen2.5:3b"
+  claude_reader: "haiku"
+  claude_default: "sonnet"
+  codex_reader: "gpt-5.1-codex-mini"
+  codex_default: "gpt-5.4"
+  agy_reader: "flash_lite"
+  agy_default: "flash"
+  gemini_reader: "gemini-2.5-flash-lite"
+  gemini_default: "gemini-2.5-pro"
+
+# 작성·제작 규격 (Figma 그룹 단위 / Confluence 양식)
+conventions:
+  figma:
+    allowed_group_units: [SECTION, FRAME, COMPONENT, COMPONENT_SET]
+    forbid_full_canvas: true
+    max_dimension_px: 4096
+    max_bytes: 10485760
+    naming_regex: "^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$"
+    required_sections: ["요약", "구성 및 문구", "상태 및 동작"]
+  confluence:
+    template_sections: ["개요", "결정 및 규칙", "연관 코드·화면"]
+    require_labels: true
+    revision_check_first: true
+    max_image_px: 4096
+
+# 멀티 스페이스 오케스트레이터 협업
+collab:
+  preferred_runtime: "auto"       # auto | herdr-core | herdr-cli | orca
+  runtimes: [herdr-core, herdr-cli, orca]
+  focus_new_space: false
+
+# 초기 컨텍스트 예산 & 동반 MCP
+context:
+  skill_profile: "all"            # minimal | core | connectors | all
+  max_always_bytes: 3200
+  companion_mcp: "context-mode"
