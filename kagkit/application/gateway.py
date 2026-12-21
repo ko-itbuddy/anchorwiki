@@ -145,22 +145,28 @@ def record_row(
     allow_confirmed: bool = False,
 ) -> ApplyResult:
     rows = codec.read(dump_dir)
-    changes: list[Change] = [Change(op="upsert", table=table, row=dict(row_data))]
+    norm_row = normalize_row(table, row_data)
+    if table == "term":
+        norm_row["term"] = norm_row["term"].lower()
+    changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
     if evidence_list:
-        rk = row_key_for_row(table, normalize_row(table, row_data))
+        rk = row_key_for_row(table, norm_row)
         existing_seqs = [
             int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk
         ]
         next_seq = (max(existing_seqs) + 1) if existing_seqs else 1
         for ev in evidence_list:
-            ev_row = {
-                "row_key": rk,
-                "seq": int(ev.get("seq", next_seq)),
-                "kind": ev["kind"],
-                "source": ev["source"],
-                "locator_json": ev["locator_json"],
-                "anchor_json": ev["anchor_json"],
-            }
+            ev_row = normalize_row(
+                "evidence",
+                {
+                    "row_key": rk,
+                    "seq": int(ev.get("seq", next_seq)),
+                    "kind": ev["kind"],
+                    "source": ev["source"],
+                    "locator_json": ev["locator_json"],
+                    "anchor_json": ev["anchor_json"],
+                },
+            )
             next_seq = max(next_seq + 1, ev_row["seq"] + 1)
             changes.append(Change(op="upsert", table="evidence", row=ev_row))
 

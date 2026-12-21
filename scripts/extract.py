@@ -1,0 +1,53 @@
+"""CLI: uv run scripts/extract.py [--source NAME] [--kb DIR]"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.application.extract_uc import extract_sources  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    load_kb_context,
+    make_evidence_adapters,
+    make_vcs_by_kind,
+)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
+    parser.add_argument("--source", default=None, help="Limit extraction to one source name")
+    parser.add_argument("--kb", default="kb", help="KB directory")
+    args = parser.parse_args(argv)
+
+    try:
+        ctx = load_kb_context(args.kb)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL extract {exc}", file=sys.stderr)
+        return 1
+
+    res = extract_sources(
+        ctx.fs,
+        ctx.codec,
+        ctx.clock,
+        ctx.pack,
+        make_vcs_by_kind(),
+        make_evidence_adapters(ctx.kb_dir),
+        kb_dir=str(ctx.kb_dir),
+        dump_dir=str(ctx.dump_dir),
+        source_filter=args.source,
+    )
+    if not res.ok:
+        for err in res.errors:
+            print(f"FAIL extract {err}", file=sys.stderr)
+        return res.exit_code
+    print(f"ok extract nodes={res.nodes_written} edges={res.edges_written}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

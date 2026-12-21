@@ -83,7 +83,9 @@ def _validate_pk_chars(table: str, row: dict[str, Any]) -> list[str]:
     _, pk_cols = TABLE_SPECS[table]
     for col in pk_cols:
         val = str(row[col])
-        if KEY_SEP in val or "\n" in val or "\r" in val:
+        if "\n" in val or "\r" in val:
+            errors.append(f"{table}.{col} cannot contain newline: {val!r}")
+        elif col != "row_key" and KEY_SEP in val:
             errors.append(f"{table}.{col} cannot contain '|' or newline: {val!r}")
     return errors
 

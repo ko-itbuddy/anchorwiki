@@ -1,0 +1,61 @@
+"""Plain-folder VersionControl adapter using content SHA-256 as version."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from kagkit.domain.model import Source
+
+
+class NoneVersionControl:
+    name = "none"
+
+    def _base(self, src: Source) -> Path:
+        return Path(src.location).resolve()
+
+    def fetch(self, src: Source) -> tuple[bool, str]:
+        base = self._base(src)
+        if not base.exists():
+            return False, f"source path missing: {base}"
+        return True, self.head(src)
+
+    def head(self, src: Source, branch: str | None = None) -> str:
+        base = self._base(src)
+        h = hashlib.sha256()
+        if base.is_file():
+            h.update(base.name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(base.read_bytes())
+        else:
+            for p in sorted(base.rglob("*")):
+                if p.is_file() and "__pycache__" not in p.parts:
+                    h.update(p.relative_to(base).as_posix().encode("utf-8"))
+                    h.update(b"\0")
+                    h.update(p.read_bytes())
+                    h.update(b"\0")
+        return h.hexdigest()[:16]
+
+    def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
+        return self._base(src).exists()
+
+    def show(self, src: Source, sha: str, rel_path: str) -> str:
+        base = self._base(src)
+        target = base if base.is_file() else (base / rel_path)
+        return target.read_text(encoding="utf-8")
+
+    def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
+        text = self.show(src, sha, rel_path)
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def list_files(self, src: Source, sha: str | None = None) -> list[str]:
+        base = self._base(src)
+        if base.is_file():
+            return [base.name]
+        if not base.is_dir():
+            return []
+        return sorted(
+            p.relative_to(base).as_posix()
+            for p in base.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        )

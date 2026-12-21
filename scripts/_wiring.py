@@ -8,9 +8,13 @@ from typing import Any
 
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.domain.model import KBConfig
 from kagkit.domain.pack_schema import Pack
 
@@ -60,6 +64,47 @@ def make_cache(name: str) -> Any:
 
         return SqliteSourceCache()
     raise ValueError(f"unknown cache adapter: {name!r}")
+
+
+def make_vcs_by_kind() -> dict[str, Any]:
+    git_vcs = GitVersionControl()
+    none_vcs = NoneVersionControl()
+    return {
+        "code": git_vcs,
+        "doc": none_vcs,
+        "law": none_vcs,
+        "paper": none_vcs,
+        "web": none_vcs,
+        "none": none_vcs,
+    }
+
+
+def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
+    git_vcs = GitVersionControl()
+    adapters: dict[str, Any] = {
+        "code": CodeEvidenceAdapter(git_vcs),
+        "doc": DocEvidenceAdapter(),
+    }
+    try:
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+
+        adapters["law"] = LawEvidenceAdapter()
+    except ImportError:
+        pass
+    try:
+        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+
+        adapters["paper"] = PaperEvidenceAdapter()
+    except ImportError:
+        pass
+    try:
+        from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+
+        snap_dir = str(kb_dir / "snapshots") if kb_dir else None
+        adapters["web"] = WebEvidenceAdapter(snap_dir)
+    except ImportError:
+        pass
+    return adapters
 
 
 def resolve_pack_path(pack_ref: str) -> Path:

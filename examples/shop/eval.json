@@ -1,0 +1,42 @@
+[
+  {
+    "question": "환불 가능 기간은 어디서 검사해?",
+    "expected_citations": ["refunds.py"]
+  },
+  {
+    "question": "환불 요청을 처리하는 흐름은?",
+    "expected_citations": ["refunds.py", "payments.py"]
+  },
+  {
+    "question": "쿠폰 사용 주문은 어떻게 부분 환불해?",
+    "expected_citations": ["coupons.py", "refunds.py"]
+  },
+  {
+    "question": "쿠폰 할인 금액은 어디서 가져와?",
+    "expected_citations": ["coupons.py"]
+  },
+  {
+    "question": "결제 금액을 청구하는 함수는?",
+    "expected_citations": ["payments.py"]
+  },
+  {
+    "question": "결제 환불을 실제로 실행하는 곳은?",
+    "expected_citations": ["payments.py"]
+  },
+  {
+    "question": "주문을 새로 만드는 함수는?",
+    "expected_citations": ["orders.py"]
+  },
+  {
+    "question": "출고 전 주문 취소는 어디서 해?",
+    "expected_citations": ["orders.py"]
+  },
+  {
+    "question": "배송비 무료 기준은 얼마야?",
+    "expected_citations": ["shipping.md"]
+  },
+  {
+    "question": "환불은 결제 후 며칠 이내야?",
+    "expected_citations": ["refund-policy.md"]
+  }
+]
