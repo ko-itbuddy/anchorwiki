@@ -58,12 +58,16 @@ def parse_plan(data: dict[str, Any], *, max_steps: int = 12) -> QueryPlan:
             raise ValueError(f"step {idx}: args must be an object")
         out = str(raw.get("out", f"s{idx}"))
 
-        # Validate variable references.
-        for ref_key in ("var", "a", "b"):
-            if ref_key in args:
-                vname = str(args[ref_key])
-                if vname not in defined_vars:
-                    raise ValueError(f"step {idx} ({op}): unknown variable {vname!r}")
+        # Validate variable references (`var` and `Output.vars` must be defined vars;
+        # `Path` endpoints `a`/`b` may be either a defined var or a literal node ID).
+        if "var" in args:
+            vname = str(args["var"])
+            if vname not in defined_vars:
+                raise ValueError(f"step {idx} ({op}): unknown variable {vname!r}")
+        if op == "Path":
+            for ref_key in ("a", "b"):
+                if ref_key not in args or not str(args[ref_key]).strip():
+                    raise ValueError(f"step {idx} (Path): missing endpoint {ref_key!r}")
         if op == "Output" and "vars" in args:
             if not isinstance(args["vars"], list):
                 raise ValueError(f"step {idx} (Output): vars must be a list")

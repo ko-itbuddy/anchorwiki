@@ -119,6 +119,69 @@ class TestQueryAlignment(unittest.TestCase):
         self.assertFalse(stale_res.ok)
         self.assertEqual(stale_res.exit_code, 4)
 
+    def test_path_accepts_literal_node_ids_and_default_source_includes_confirmed(self) -> None:
+        kb_dir = ROOT / "examples" / "shop" / "kb"
+        fs = LocalFS(ROOT)
+        codec = SqlDumpCodec()
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        store = SqliteStore(str(kb_dir / "kb.db"))
+        adapters = {"code": CodeEvidenceAdapter(), "doc": DocEvidenceAdapter()}
+        if store.fingerprint() is None:
+            self.skipTest("examples/shop/kb/kb.db not built")
+
+        # Literal node IDs directly in Path (no intermediate Seed needed for endpoints).
+        path_plan = parse_plan(
+            {
+                "question": "refund path",
+                "steps": [
+                    {
+                        "op": "Path",
+                        "args": {
+                            "a": "fn.refunds.check_refund_window",
+                            "b": "rule.refund_window",
+                            "max": 4,
+                        },
+                        "out": "p",
+                    },
+                    {"op": "Output", "args": {"vars": ["p"]}, "out": "out"},
+                ],
+            }
+        )
+        pres = execute_query(
+            fs=fs,
+            codec=codec,
+            store=store,
+            clock=FixedClock(datetime.now(timezone.utc)),
+            pack=pack,
+            evidence_adapters=adapters,
+            kb_dir=str(kb_dir),
+            dump_dir=str(kb_dir / "dumps"),
+            plan=path_plan,
+        )
+        self.assertTrue(pres.ok, pres.errors)
+        edges = pres.bundle["p"]["items"]
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0]["rel"], "implements")
+
+        # Default plan surfaces confirmed fn.refunds.check_refund_window inside top-5 Source excerpts.
+        dres = execute_query(
+            fs=fs,
+            codec=codec,
+            store=store,
+            clock=FixedClock(datetime.now(timezone.utc)),
+            pack=pack,
+            evidence_adapters=adapters,
+            kb_dir=str(kb_dir),
+            dump_dir=str(kb_dir / "dumps"),
+            question="환불 가능 기간은 어디서 검사해?",
+        )
+        self.assertTrue(dres.ok, dres.errors)
+        src_items = dres.bundle["s4"]["items"]
+        self.assertTrue(
+            any(s["id"] == "fn.refunds.check_refund_window" for s in src_items),
+            src_items,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

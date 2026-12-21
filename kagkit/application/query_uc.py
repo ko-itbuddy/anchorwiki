@@ -288,8 +288,9 @@ def execute_query(
                 item[1]
                 for item in sorted(scored.values(), key=lambda pair: (-pair[0], pair[1]["id"]))
             ][:limit]
-            # Demote superseded historical rows behind in-force rows.
-            in_force: list[dict[str, Any]] = []
+            # Order matched seeds: in-force confirmed -> in-force heuristic -> superseded.
+            in_force_confirmed: list[dict[str, Any]] = []
+            in_force_heuristic: list[dict[str, Any]] = []
             superseded_rows: list[dict[str, Any]] = []
             for n in ranked:
                 rk = format_row_key("node", (n["id"],))
@@ -307,9 +308,11 @@ def execute_query(
                             break
                 if is_sup:
                     superseded_rows.append(n)
+                elif n.get("confidence") == "confirmed":
+                    in_force_confirmed.append(n)
                 else:
-                    in_force.append(n)
-            ranked = in_force + superseded_rows
+                    in_force_heuristic.append(n)
+            ranked = in_force_confirmed + in_force_heuristic + superseded_rows
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":
@@ -326,11 +329,17 @@ def execute_query(
             }
 
         elif op == "Path":
-            a_items = env[str(args["a"])].get("items", [])
-            b_items = env[str(args["b"])].get("items", [])
+            a_ref = str(args["a"])
+            b_ref = str(args["b"])
+            if a_ref in env:
+                a_ids = [r["id"] for r in env[a_ref].get("items", []) if "id" in r]
+            else:
+                a_ids = [a_ref] if a_ref in node_by_id else []
+            if b_ref in env:
+                b_ids = {r["id"] for r in env[b_ref].get("items", []) if "id" in r}
+            else:
+                b_ids = {b_ref} if b_ref in node_by_id else set()
             max_hops = min(int(args.get("max", 4)), 4)
-            a_ids = [r["id"] for r in a_items if "id" in r]
-            b_ids = {r["id"] for r in b_items if "id" in r}
             path_edges = _shortest_path(rows.table("edge"), a_ids, b_ids, max_hops)
             env[step.out] = {"kind": "edges", "items": path_edges[:row_budget]}
 
