@@ -10,4 +10,5 @@ INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES 
 INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.b2590d59e6be4377', 'rule.cancel_before_ship', 'owner', 'heuristic');
 INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.c07e3660e215421f', 'fn.orders.cancel_order', 'extract', 'heuristic');
 INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.ca500de82c519248', 'rule.partial_refund', 'owner', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.da4200939ba23801', 'rule.free_shipping', 'owner', 'heuristic');
 INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.de74c26719fca482', 'fn.orders.create_order', 'extract', 'heuristic');

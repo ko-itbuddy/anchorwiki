@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         evidence_adapters=make_evidence_adapters(ctx.kb_dir),
         projections=[],
         enable_evidence_checks=True,
-        enable_review_checks=False,
+        enable_review_checks=True,
         enable_projection_check=False,
     )
     ok = True

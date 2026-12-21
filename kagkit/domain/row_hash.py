@@ -10,6 +10,8 @@ from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, canonical_json, row_p
 
 KEY_SEP = "|"
 OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
+_VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha"})
+_VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph"})
 
 
 def format_row_key(table: str, pk: tuple[Any, ...]) -> str:
@@ -63,14 +65,20 @@ def compute_row_sha256(
     sorted_ev = sorted(evidence_rows, key=lambda r: int(r["seq"]))
     normalized_ev: list[dict[str, Any]] = []
     for ev in sorted_ev:
+        loc_obj = json.loads(canonical_json(ev["locator_json"]))
+        anc_obj = json.loads(canonical_json(ev["anchor_json"]))
+        if isinstance(anc_obj, dict) and anc_obj.get("sha256"):
+            anc_obj = {k: v for k, v in anc_obj.items() if k not in _VOLATILE_ANCHOR_KEYS}
+            if isinstance(loc_obj, dict):
+                loc_obj = {k: v for k, v in loc_obj.items() if k not in _VOLATILE_LOCATOR_KEYS}
         normalized_ev.append(
             {
                 "row_key": ev["row_key"],
                 "seq": int(ev["seq"]),
                 "kind": ev["kind"],
                 "source": ev["source"],
-                "locator_json": json.loads(canonical_json(ev["locator_json"])),
-                "anchor_json": json.loads(canonical_json(ev["anchor_json"])),
+                "locator_json": loc_obj,
+                "anchor_json": anc_obj,
             }
         )
 

@@ -1,0 +1,169 @@
+"""Review and promotion use cases (independent adversarial review, max 3 rounds)."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.application.gateway import record_row
+from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
+from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
+
+
+@dataclass(frozen=True)
+class ReviewItem:
+    row_key: str
+    table: str
+    row: dict[str, Any]
+    evidence: list[dict[str, Any]]
+    row_sha256: str
+    next_round: int
+
+
+def _ev_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ev in rows.table("evidence"):
+        grouped[ev["row_key"]].append(ev)
+    return grouped
+
+
+def _rv_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rv in rows.table("review"):
+        grouped[rv["row_key"]].append(rv)
+    return grouped
+
+
+def next_review_item(rows: Rows) -> ReviewItem | None:
+    """Return the next heuristic row (< 3 rounds) needing review, with NO writer notes."""
+    ev_map = _ev_by_key(rows)
+    rv_map = _rv_by_key(rows)
+    for table in sorted(REVIEWABLE_TABLES):
+        for r in rows.table(table):
+            if r.get("confidence") != "heuristic":
+                continue
+            rk = row_key_for_row(table, r)
+            evs = ev_map.get(rk, [])
+            cur_sha = compute_row_sha256(table, r, evs)
+            revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
+            if len(revs) >= 3:
+                continue
+            if revs and revs[-1]["verdict"] == "pass" and revs[-1]["row_sha256"] == cur_sha:
+                continue
+            return ReviewItem(
+                row_key=rk,
+                table=table,
+                row=dict(r),
+                evidence=list(evs),
+                row_sha256=cur_sha,
+                next_round=len(revs) + 1,
+            )
+    return None
+
+
+def add_review_verdict(
+    codec: DumpCodec,
+    store: KnowledgeStore | None,
+    clock: Clock,
+    dump_dir: str,
+    pack: Pack,
+    *,
+    row_key: str,
+    verdict: str,
+    reason: str,
+    expected_sha256: str | None = None,
+) -> ApplyResult:
+    if verdict not in VERDICT_VALUES:
+        return ApplyResult(ok=False, error=f"invalid verdict {verdict!r}; must be one of {VERDICT_VALUES}")
+    try:
+        table, pk_parts = parse_row_key(row_key)
+    except ValueError as exc:
+        return ApplyResult(ok=False, error=str(exc))
+    if table not in REVIEWABLE_TABLES:
+        return ApplyResult(ok=False, error=f"table {table!r} is not reviewable")
+
+    rows = codec.read(dump_dir)
+    target = rows.get(table, pk_parts)
+    if target is None:
+        return ApplyResult(ok=False, error=f"row not found: {row_key}")
+
+    evs = [e for e in rows.table("evidence") if e["row_key"] == row_key]
+    cur_sha = compute_row_sha256(table, target, evs)
+    if expected_sha256 and expected_sha256 != cur_sha:
+        return ApplyResult(
+            ok=False,
+            error=f"row_sha256 mismatch (given {expected_sha256[:12]}, current {cur_sha[:12]})",
+        )
+
+    existing_revs = sorted(
+        [rv for rv in rows.table("review") if rv["row_key"] == row_key],
+        key=lambda x: int(x["round"]),
+    )
+    next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
+    if next_round > 3:
+        return ApplyResult(ok=False, error=f"max review rounds (3) reached for {row_key}")
+
+    rev_row = {
+        "row_key": row_key,
+        "round": next_round,
+        "verdict": verdict,
+        "row_sha256": cur_sha,
+        "reason": reason,
+        "reviewer_checklist_version": pack.checklist_version,
+        "reviewed_at": clock.now().isoformat(),
+    }
+    return record_row(codec, store, dump_dir, pack, "review", rev_row)
+
+
+def promote_row(
+    codec: DumpCodec,
+    store: KnowledgeStore | None,
+    dump_dir: str,
+    pack: Pack,
+    row_key: str,
+) -> ApplyResult:
+    try:
+        table, pk_parts = parse_row_key(row_key)
+    except ValueError as exc:
+        return ApplyResult(ok=False, error=str(exc))
+    if table not in REVIEWABLE_TABLES:
+        return ApplyResult(ok=False, error=f"table {table!r} is not reviewable")
+
+    rows = codec.read(dump_dir)
+    target = rows.get(table, pk_parts)
+    if target is None:
+        return ApplyResult(ok=False, error=f"row not found: {row_key}")
+
+    evs = [e for e in rows.table("evidence") if e["row_key"] == row_key]
+    revs = sorted(
+        [rv for rv in rows.table("review") if rv["row_key"] == row_key],
+        key=lambda x: int(x["round"]),
+    )
+    if not revs:
+        return ApplyResult(ok=False, error=f"{row_key}: no review verdict found")
+    latest = revs[-1]
+    if latest["verdict"] != "pass":
+        return ApplyResult(
+            ok=False,
+            error=f"{row_key}: latest review round {latest['round']} verdict is {latest['verdict']!r}, not 'pass'",
+        )
+    cur_sha = compute_row_sha256(table, target, evs)
+    if latest["row_sha256"] != cur_sha:
+        return ApplyResult(
+            ok=False,
+            error=f"{row_key}: row_sha256 mismatch (reviewed {latest['row_sha256'][:12]}, current {cur_sha[:12]})",
+        )
+
+    promoted = dict(target, confidence="confirmed")
+    return record_row(
+        codec,
+        store,
+        dump_dir,
+        pack,
+        table,
+        promoted,
+        allow_confirmed=True,
+    )
