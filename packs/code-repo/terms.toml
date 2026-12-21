@@ -1,0 +1,20 @@
+[[rules]]
+kind = "identifier_split"
+node_types = ["function", "class", "module"]
+
+[[rules]]
+kind = "title_words"
+node_types = ["policy_rule"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["function", "class"]
+field_name = "symbol"
+
+[seed]
+"환불" = { concept = "refund", phrase = "refund" }
+"결제" = { concept = "payment", phrase = "payment" }
+"주문" = { concept = "order", phrase = "order" }
+"쿠폰" = { concept = "coupon", phrase = "coupon" }
+"배송" = { concept = "shipping", phrase = "shipping" }
+"부분환불" = { concept = "partial_refund", phrase = "partial refund" }

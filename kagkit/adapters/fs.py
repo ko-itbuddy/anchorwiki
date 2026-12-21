@@ -1,0 +1,123 @@
+"""Filesystem adapter implementing WorkspaceFS."""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from kagkit.domain.layer_rules import REQUIRED_LAYERS
+from kagkit.domain.model import KBConfig
+
+
+class LocalFS:
+    def __init__(self, repo_root: Path | None = None) -> None:
+        self.repo_root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+
+    def read_text(self, path: str) -> str:
+        return Path(path).read_text(encoding="utf-8")
+
+    def write_text(self, path: str, text: str) -> None:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        normalized = text.replace("\r\n", "\n")
+        target.write_text(normalized, encoding="utf-8", newline="\n")
+
+    def exists(self, path: str) -> bool:
+        return Path(path).exists()
+
+    def is_dir(self, path: str) -> bool:
+        return Path(path).is_dir()
+
+    def mkdir(self, path: str) -> None:
+        Path(path).mkdir(parents=True, exist_ok=True)
+
+    def list_files(self, root: str, pattern: str = "*") -> list[str]:
+        base = Path(root)
+        if not base.exists():
+            return []
+        if base.is_file():
+            return [str(base)]
+        return sorted(
+            str(p)
+            for p in base.rglob(pattern)
+            if p.is_file() and "__pycache__" not in p.parts
+        )
+
+    def read_kb_config(self, kb_dir: str) -> KBConfig:
+        cfg_path = Path(kb_dir) / "kb.toml"
+        data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+        return KBConfig(
+            pack=str(data["pack"]),
+            store=str(data.get("store", "sqlite")),
+            codec=str(data.get("codec", "sqldump")),
+            cache=str(data.get("cache", "sqlite-cache")),
+        )
+
+    def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:
+        content = (
+            f'pack = "{cfg.pack}"\n'
+            f'store = "{cfg.store}"\n'
+            f'codec = "{cfg.codec}"\n'
+            f'cache = "{cfg.cache}"\n'
+        )
+        self.write_text(str(Path(kb_dir) / "kb.toml"), content)
+
+    def read_json(self, path: str) -> Any:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+
+    def write_json(self, path: str, data: Any) -> None:
+        text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        self.write_text(path, text)
+
+    def resolve_path(self, base: str, rel: str) -> str:
+        p = Path(rel)
+        if p.is_absolute():
+            return str(p.resolve())
+        return str((Path(base) / p).resolve())
+
+    def join_path(self, *parts: str) -> str:
+        return str(Path(*parts))
+
+    def load_layer_sources(self) -> dict[str, dict[str, str]]:
+        layer_dirs = {
+            "domain": self.repo_root / "kagkit" / "domain",
+            "ports": self.repo_root / "kagkit" / "ports",
+            "application": self.repo_root / "kagkit" / "application",
+            "adapters": self.repo_root / "kagkit" / "adapters",
+            "scripts": self.repo_root / "scripts",
+        }
+        result: dict[str, dict[str, str]] = {}
+        for layer in REQUIRED_LAYERS:
+            folder = layer_dirs[layer]
+            modules: dict[str, str] = {}
+            if folder.is_dir():
+                for py_file in sorted(folder.rglob("*.py")):
+                    if "__pycache__" in py_file.parts:
+                        continue
+                    if py_file.name == "__init__.py":
+                        continue
+                    rel = py_file.relative_to(folder).as_posix()
+                    modules[rel] = py_file.read_text(encoding="utf-8")
+            result[layer] = modules
+        return result
+
+    def load_agent_src(self) -> dict[str, str]:
+        root = self.repo_root / "agent-src"
+        out: dict[str, str] = {}
+        if not root.is_dir():
+            return out
+        for f in sorted(root.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts:
+                rel = f.relative_to(root).as_posix()
+                out[rel] = f.read_text(encoding="utf-8")
+        return out
+
+    def read_projected_files(self, paths: list[str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for rel in paths:
+            p = self.repo_root / rel
+            if p.is_file():
+                out[rel] = p.read_text(encoding="utf-8")
+        return out

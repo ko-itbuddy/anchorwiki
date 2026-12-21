@@ -1,0 +1,488 @@
+kag-harness-universal design (handoff)
+
+# kag-harness-universal — design
+
+A starter repository that turns any set of sources (code repositories, document folders, regulations, papers, web pages) into a small KAG-style knowledge base (KB). The user's own AI coding agent operates it. There is no API key, no embedding model, no server and no Docker. The tools are Python run through `uv`, a swappable store (SQLite by default) and git.
+
+- **Universal (agents):** one source folder of skills, sub-agent roles and hooks, projected into the formats of Claude Code, OpenAI Codex CLI and Google Antigravity (`agy`).
+- **Universal (domains):** the core knows nothing about code. Types, fields, evidence kinds, term seeds and reviewer checklists come from a **domain pack**, so a person in another field can adapt it without touching the core.
+- **Audience:** individuals, including non-developers. Every user-facing text is in plain Korean. Agent-facing texts may be English or Korean, but all three projections say the same thing.
+
+## 0. Ground rules
+
+1. **No API key anywhere.** The thinking is done by the agent the user already runs. Scripts are deterministic: they parse, store, search, check and read. They never call a model.
+2. **No vectors.** Retrieval is full-text search (BM25), graph traversal, then reading the real cited thing through its evidence adapter.
+3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
+4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
+5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
+6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
+7. **Nothing hardcoded that a pack can declare.** Types, relations, fields and evidence kinds are data in the pack; the core and the checks read them.
+8. **Self-contained.** A fresh clone plus `git`, `uv` and one supported agent is enough. Only the per-machine cache lives outside the repo (§8).
+
+## 1. KAG in one page — what is kept, what is dropped
+
+KAG (Knowledge Augmented Generation, Liang et al., arXiv 2409.13731) combines a knowledge graph with text chunks.
+
+| KAG idea | Here | Dropped |
+|---|---|---|
+| Three layers: schema-checked knowledge, extracted knowledge, raw chunks | `confirmed` rows (independently reviewed), `heuristic` rows (extracted or proposed), and chunks (doc blocks, source lines, articles, paragraphs) reached through evidence | — |
+| Mutual index between graph and chunks | `chunk_node` links (chunk ↔ node) and node evidence (node → locator) | Vector store |
+| Knowledge alignment (synonyms, isA) | `term`, `concept`, `concept_rel`, exact-match query expansion | Vector similarity for terms |
+| Logical-form solver | A JSON plan of operators run by a deterministic executor (§6) | Fine-tuned plan-writing model |
+| Reflection | The agent may re-plan at most 3 rounds | — |
+| Personalized PageRank | — | Dropped; BFS depth ≤ 2 suffices at personal scale |
+
+The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§12) so each user can measure alignment on their own data.
+
+## 2. Architecture — hexagonal (ports and adapters)
+
+```
+            ┌──────────────── cli (scripts/*.py: argument parsing, exit codes) ────────────────┐
+            │                                                                                  │
+            │   application (use cases: ingest, extract, build, check, query, review, project) │
+            │        │ calls                                                                   │
+            │   domain (pure: model, pack schema, logical form, alignment, checks, row hash)   │
+            │        ▲ implements                                                              │
+            │   ports (Protocols)  ◄── adapters (sqlite, jsonfile, git, fs, http-snapshot, …)  │
+            └──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Layers and allowed imports** (package `kagkit/`):
+
+| Layer | May import | Must not import |
+|---|---|---|
+| `domain/` | stdlib pure modules (`dataclasses`, `json`, `re`, `hashlib`, `typing`, `enum`, `datetime`) | `os`, `pathlib` I/O, `subprocess`, `sqlite3`, `socket`, `urllib`, `http`, `shutil`, `tempfile`, any other layer |
+| `ports/` | `domain`, `typing` | adapters, application, I/O modules |
+| `application/` | `domain`, `ports` | adapters, `sqlite3`, `subprocess`, network modules |
+| `adapters/` | anything | `application`, `cli` |
+| `cli/` (`scripts/`) | everything; it is the composition root that picks adapters from `kb.toml` | — |
+
+`tests/test_layers.py` parses every module with `ast` and **fails on a forbidden import**. It also fails if a layer folder is empty (empty input).
+
+**Ports** (`kagkit/ports/`, each a `typing.Protocol`):
+
+| Port | Methods (sketch) | Default adapter | Second adapter (proves the swap) |
+|---|---|---|---|
+| `KnowledgeStore` — graph, chunks, terms, reviews | `load_all() -> Rows`, `apply(changes) -> Result`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
+| `DumpCodec` — canonical files | `read(dir) -> Rows`, `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
+| `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code` | `doc`, `law`, `paper`, `web` |
+| `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess) | `none` (plain folders, content hash as version) |
+| `SourceCache` | `get(key)`, `put(key, text, meta)`, `prune(is_servable)`, `stats()` | `sqlite-cache` | `null` (no caching) |
+| `Projection` — agent layer | `render(agent_src) -> files`, `diff(tree)` | `claude`, `codex`, `agy` | — |
+| `Clock` | `now()` | system | fixed (tests) |
+| `PackLoader` | `load(path) -> Pack` | `toml` files | — |
+
+The application layer never names an adapter. `kb.toml` chooses them:
+
+```toml
+pack = "packs/code-repo"
+store = "sqlite"        # or "jsonfile"
+codec = "sqldump"       # or "jsonl"
+cache = "sqlite-cache"  # or "null"
+```
+
+**Swap proof.** `tests/test_store_contract.py` runs one contract suite (load, apply, refuse a bad row, search, neighbours, fingerprint, empty input fails) against **every** registered store adapter, and `test_e2e` runs the shop example once with `sqlite` and once with `jsonfile`; both must print the same evidence lines.
+
+**Where the rules live when the store is not SQLite.** The DDL is generated from the pack (§3), and the domain also holds a pure validator generated from the same pack. SQLite enforces through DDL; `jsonfile` calls the validator inside `apply`. Both read the one pack, so there is no second rule list.
+
+**Folder layout.**
+
+```
+kag-harness-universal/
+  README.md                      # Korean, for non-developers (§13)
+  pyproject.toml  .python-version  # requires-python >=3.11, stdlib only; tree-sitter is an optional extra
+  kagkit/
+    domain/       # model, pack schema, validator, logical form, alignment, checks, row hash — no I/O
+    ports/        # Protocols listed above
+    application/  # use cases
+    adapters/     # store/{sqlite,jsonfile}, codec/{sqldump,jsonl}, evidence/{code,doc,law,paper,web},
+                  # vcs/{git,none}, cache/{sqlite_cache,null}, projection/{claude,codex,agy}, clock, pack_toml
+  scripts/        # thin CLIs = composition root (§5)
+  agent-src/      # the ONE editable copy of the agent layer (§10)
+    skills/<name>/SKILL.md  agents/<role>.md  hooks/guard.py  instructions.md
+  packs/
+    code-repo/  policy-docs/     # §3.2, §12
+  kb/                            # the user's KB (any number of KBs; --kb selects)
+    kb.toml                      # pack + adapter choice
+    dumps/*.sql | dumps/*.jsonl  # canonical rows, committed
+    snapshots/                   # committed text snapshots for web sources
+    kb.db                        # derived store, gitignored
+    .state/                      # fetch stamp, gitignored
+  examples/
+    shop/          { docs/ code/ kb/ eval.json }
+    town-library/  { regulations/ kb/ eval.json }
+  tests/
+  # generated by project.py and committed (§10.4):
+  CLAUDE.md  AGENTS.md  .claude/  .codex/  .agents/
+```
+
+`.gitignore`: `kb.db*`, `.state/`, `__pycache__/`, `.venv/`. The cache lives outside the repo (§8).
+
+## 3. Changeable schema — domain packs as data
+
+### 3.1 Core tables (fixed, domain-neutral)
+
+The core owns only the shapes every domain needs. Every type name, relation name, field and evidence kind is a vocabulary row filled from the pack.
+
+```sql
+-- vocabularies (rows come from the pack at build time)
+vocab_node_type(key, label_ko, fields_json)      -- fields_json: declared extra fields and their types
+vocab_rel(key, label_ko, src_types_json, dst_types_json)
+vocab_concept_rel(key)                           -- synonym isA partOf causes (core default, pack may add)
+vocab_evidence_kind(key, adapter, locator_schema_json)
+vocab_confidence(key)                            -- heuristic confirmed (fixed)
+vocab_origin(key)                                -- extract agent owner (fixed)
+vocab_verdict(key)                               -- pass refuted unresolved (fixed)
+
+source(name PK, kind → vocab_evidence_kind.adapter, location, main_branch NULL, settings_json)
+node(id PK, type → vocab_node_type, label, summary, attrs_json, origin, confidence)
+edge(src → node, rel → vocab_rel, dst → node, origin, confidence, PK(src, rel, dst), CHECK src<>dst)
+evidence(row_key, seq, kind → vocab_evidence_kind, source → source, locator_json, anchor_json, PK(row_key, seq))
+chunk(chunk_id PK, source → source, locator_json, anchor_json, parent_id NULL, text)   -- doc block, article clause, paper paragraph, web section, code symbol
+chunk_node(chunk_id → chunk, node_id → node, origin, confidence, PK(chunk_id, node_id))
+concept(key PK, phrase, confidence)
+concept_rel(src → concept, rel → vocab_concept_rel, dst → concept, evidence, confidence, PK(src, rel, dst))
+term(term PK1 lowercased, concept PK2 → concept, origin, evidence, confidence)
+node_concept(node_id → node, concept → concept, evidence, confidence, PK)
+review(row_key, round 1..3, verdict, row_sha256, reason, reviewer_checklist_version, reviewed_at, PK(row_key, round))  -- append-only (triggers)
+schema_migration(version PK, pack, applied_at, sha256)
+build_info(key PK, value)
+```
+
+All SQLite tables are `STRICT`, keyed tables `WITHOUT ROWID`. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger (SQLite) or the validator (`jsonfile`).
+
+Derived at build only: `node_fts` (node id pieces, label, summary) and a **separate** `chunk_fts` (chunk text), so long prose does not drown short names; `term_rule` (identifier pieces from the pack's term rules); `chunk_node_rule` (pack-declared literal mentions).
+
+**Row hash for review.** `row_sha256` = SHA-256 of the row (plus its evidence rows) as compact JSON with sorted keys, leaving out `confidence` and `origin`, followed by one newline. Because raising a row to `confirmed` touches only `confidence`, the hash a reviewer signed stays valid after the raise.
+
+### 3.2 Pack layout
+
+```
+packs/<name>/
+  pack.toml          # name, version, description_ko, evidence kinds used, default operators budget
+  types.toml         # node types, their fields (name, type, required), relations with allowed endpoint types
+  evidence.toml      # which evidence adapters, and per-adapter settings (e.g. code extension allowlist)
+  extract.toml       # deterministic extraction rules: file globs → chunker, regex for symbols/articles/headings
+  terms.toml         # term seeds (term → concept) and term-rule kinds (identifier split, article titles, …)
+  reviewer.md        # the reviewer checklist for this domain (what "refuted" means here)
+  migrations/0001_init.toml, 0002_*.toml ...
+  examples/          # small invented data + eval.json
+```
+
+`types.toml` example (policy pack):
+
+```toml
+[types.regulation]
+label_ko = "규정"
+fields = { effective_from = "date", owner_team = "text?" }   # "?" = optional
+
+[types.article]
+label_ko = "조항"
+fields = { number = "text" }
+
+[types.obligation]
+label_ko = "의무"
+fields = {}
+
+[rels.contains]
+src = ["regulation"]
+dst = ["article"]
+
+[rels.requires]
+src = ["article"]
+dst = ["obligation"]
+
+[rels.amends]
+src = ["regulation"]
+dst = ["regulation"]
+```
+
+### 3.3 Versioned migrations
+
+- A pack carries `migrations/NNNN_<slug>.toml`. Each holds declarative steps: `add_type`, `add_field` (with default), `rename_field`, `rename_type`, `add_rel`, `retire_type` (rows must be zero or re-typed in the same migration), `map_values`.
+- `build` applies migrations in order to the **dumps** through the gateway (the dumps are the truth), records each in `schema_migration` with the file's sha256, then rebuilds the store.
+- A migration already recorded with a different sha256 → FAIL (history was edited). A gap in numbering → FAIL.
+- `check` validates every row against the **current** pack: unknown type, unknown field, missing required field, wrong field type, relation endpoint not allowed → FAIL. The core has no type list of its own.
+
+## 4. Pluggable evidence — the `EvidenceAdapter` port
+
+Today's default is `path:line@commit`. The port generalises it into a **locator** (where) and an **anchor** (which version), and every freshness and drift check goes through the same port.
+
+```python
+class EvidenceAdapter(Protocol):
+    kind: str
+    def parse(self, text: str) -> Locator               # "refunds.py:42@<sha>" → structured locator
+    def format(self, loc: Locator, anc: Anchor) -> str  # the citation printed in answers
+    def read(self, src: Source, loc: Locator, anc: Anchor) -> Text   # the cited thing at the anchored version
+    def anchor(self, src: Source, loc: Locator) -> Anchor            # pin the current version
+    def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift  # same | moved(new_loc) | superseded(new_anc) | changed | gone
+    def is_servable(self, src: Source, anc: Anchor, as_of: date | None = None) -> bool  # may this version still be shown?
+    def cache_policy(self, src: Source, loc: Locator) -> CachePolicy # allowed? key? (§8)
+```
+
+| Adapter | Locator | Anchor | How change is detected (`is_current`) | Servable |
+|---|---|---|---|---|
+| `code` (default) | `path`, `line`, `line_end`, optional `symbol` | commit sha (+ blob sha, sha256 of the cited lines) | Lines at the main-branch tip hash the same → `same`; same text found at other lines in the file → `moved`; file exists, text differs → `changed`; file gone → `gone` | Commit is an ancestor of the registered main branch |
+| `doc` | `doc_id`, `section` heading path, `paragraph` index | content sha256 of the block, or a git revision when the folder is a repo | Block hash present in the current doc → `same`/`moved`; heading present but text differs → `changed` | Revision reachable, or hash still present |
+| `law` | `act`, `article`, `clause`, `item` | `effective_from` date + version label (+ text sha256) | The anchored version's text still hashes the same in the supplied source → `same`; a newer version of the same article exists → `superseded(new anchor)`; the anchored version's text differs → `changed`; article gone from every version → `gone` | The anchored version exists in the supplied source. `as_of` does not make an old version unservable; it only decides which version `Filter`/`Drift` call in force on that date |
+| `paper` | `doi` (or arXiv id), `page`, `paragraph` / `figure` | version (`v3`), file sha256 of the stored PDF/text | A newer version exists → `superseded`; file hash differs → `changed` | Always, but the version is printed |
+| `web` | `url`, CSS-free text fragment (first 80 chars of the cited paragraph) | `retrieved_at` + sha256 of the stored snapshot text | Re-fetch only when the user runs `refresh`; fragment absent → `changed`; 404 → `gone` | Snapshot exists in the KB's snapshot folder |
+
+Rules:
+- Every `evidence` row names its `kind`; the pack decides which kinds are legal for which node types (`evidence.toml`).
+- `check` C5/C6 call `is_current` / `is_servable` per evidence row through the port. The `moved` result is fixed mechanically by `refresh` (re-anchor, same text); `changed` and `gone` turn the row back to `heuristic` and list it for review.
+- `superseded` is **not** a failure. A citation to a past version that still exists is legitimate history (an old rule, an earlier paper version). `query` prints it with the newer anchor next to it, and `Drift` reports it, so the agent can say "this was the rule until 2025-03-01".
+- The web adapter never fetches during `query`. Snapshots are taken by `add_source`/`refresh` into `kb/snapshots/` (committed text, so the KB stays reproducible offline). `law` and `paper` sources are local files the user supplied; the harness does not scrape.
+
+## 5. Scripts
+
+All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad usage, 4 stale fetch.
+
+| Script | Does | Refuses / fails |
+|---|---|---|
+| `init.py --pack packs/<name>` | Creates `kb/` with `kb.toml` and empty dumps | Unknown pack |
+| `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing |
+| `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
+| `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
+| `extract.py` | Pack symbol rules (code pack: regex per language for functions/classes/imports/calls, optional tree-sitter if installed) → `heuristic` nodes and edges with evidence | Stale fetch → 4; zero matches → 1 |
+| `record.py <table> --json '{...}'` | The gateway for agent-written rows. Runs the pack validator and the store's `apply`; the store rejects bad rows | Any violation → 1 with the reason |
+| `review.py next` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; appends a verdict | — |
+| `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1 |
+| `migrate.py` | Applies pending pack migrations to the dumps | Edited or missing migration → 1 |
+| `build.py` | Store rebuild from dumps + derived tables; stores the fingerprint | Missing pack or dumps → 1 |
+| `check.py` | §11 | Any FAIL → 1 |
+| `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
+| `cache.py stats\|prune\|purge` | §8 | — |
+| `eval.py` | Pack `eval.json` with and without term expansion; prints hit rate | Empty eval → 1 |
+| `project.py [--check]` | Generates agent projections (§10) | Drift → 1 |
+| `pack.py new NAME` / `pack.py lint PATH` | Scaffolds a pack; validates one (types, rels, evidence kinds, migrations, reviewer checklist, example present) | Lint error → 1 |
+
+## 6. Logical-form operators
+
+Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"}, ...]}`. The executor rejects unknown operators or variables, runs in order, stops at the pack budget (default 12 steps, 200 rows), and prints every row with its formatted evidence.
+
+| Operator | Args | Returns |
+|---|---|---|
+| `Seed` | `text`, `types?`, `limit` | Nodes from node search after term expansion (§7), plus nodes linked from the top chunk hits |
+| `Expand` | `var`, `rel?`, `dir`, `depth` ≤ 2 | Neighbours by BFS, with edge evidence |
+| `Path` | `a`, `b`, `max` ≤ 4 | Shortest edge path |
+| `Chunks` | `var` | Linked chunks; falls back to chunk search on the labels |
+| `Filter` | `var`, `field`, `op`, `value` | Subset (fields from the pack, e.g. `effective_from <= 2026-01-01`) |
+| `Sort` / `Count` | `var`, `field` / `by?` | Ordered rows / counts |
+| `Source` | `var`, `context` | The real cited text through the evidence adapter and the cache |
+| `Drift` | `var` | `is_current` for each evidence row |
+| `Output` | `vars` | Final evidence bundle |
+
+`Deduce` is not code: the agent writes the answer from the printed outputs and cites them. Default plan for `query.py "question"`: `Seed → Expand(2) → Chunks → Source(top 5) → Output`. Reflection: at most 3 plans; the third answer must state what stayed unverified.
+
+## 7. Term alignment (no vectors)
+
+1. **Rule terms (derived, never committed).** Pack `terms.toml` declares rule kinds — `identifier_split` (camelCase/snake_case pieces of code names), `title_words` (article or section titles), `field_value` (e.g. an obligation's name). Rebuilt each build, so renames need no term edit.
+2. **Seed terms** from the pack (`terms.toml [seed]`) enter as `owner` rows.
+3. **Agent-proposed terms** (`build-terms` skill): `term → concept`, and `synonym`/`isA`/`partOf`/`causes` between concepts, as `heuristic` until reviewed.
+4. **Online use — expansion, not re-ranking.** Question words (lowercased; trailing Korean particles stripped from a fixed list) → exact term match → concept → its terms, synonyms and isA children → OR-ed into the search query; BM25 ranks as usual. No term hit → identical to plain search.
+5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
+
+## 8. Source cache
+
+- **Where.** One SQLite file per machine, `~/.cache/kag-harness/cache.db` (`KAG_CACHE_DIR` overrides). Directory 0700, file 0600. Never in a repo, never committed.
+- **Keys.** Only immutable anchors: `(source, kind, anchor id, locator)` → text, e.g. `(shop-code, code, <commit sha>, refunds.py:40-48)`. A moving name (branch → commit, URL → today's page) is **never** cached; it is resolved after the freshness check.
+- **Admission — the adapter's `cache_policy`, three filters before a write; 2 and 3 again before a serve:**
+  1. **Allowlist by extension** (code pack default: `.py .js .jsx .ts .tsx .java .kt .go .rs .rb .php .swift .c .h .cpp .cs .sql .md .txt`). Anything else is read through the adapter each time, never stored.
+  2. **Deny by name** even if the extension matched: `.env*`, `*.yml`, `*.yaml`, `*.properties`, `*.ini`, `*.toml` outside `packs/`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `*secret*`, `*credential*`, any `.json` under `config/`, `conf/`, `settings/`.
+  3. **Scan the whole file for secrets.** The cited lines may look harmless while a key sits fifty lines lower, so the regex set is applied to the complete file content first: PEM private-key headers, `password|passwd|secret|token|api_key` given a quoted literal, SQL `IDENTIFIED BY '…'`, `AKIA[0-9A-Z]{16}`-style keys, URLs carrying `user:password@`. One match and no part of that file enters the cache. `cache.py stats` counts such files as `refused_secret`; the matched text is never written to any log.
+  - Files over 2 MB are not cached.
+- **Prune.** `cache.py prune` deletes every entry whose anchor fails `is_servable` (for code: the commit is no longer an ancestor of the main branch after a reset or history rewrite). It runs automatically when the cache opens and the fetch stamp is newer than the last prune.
+- **Size.** Entries never expire by age, since an immutable key can never become wrong. When the file grows past a cap (default 512 MB, `--cap`), the least recently read entries are dropped first; this trim happens each time the cache is opened.
+
+## 9. Fetch-freshness rule
+
+- `fetch.py` writes `kb/.state/fetch-stamp.json`: UTC time per source.
+- `extract.py`, `refresh`, and every `Source`/`Drift` step call `require_fresh_fetch(sources)`: a missing stamp or one older than 30 minutes for any listed source → one stderr line, exit 4.
+- **An empty source list is an error, not a pass.**
+- No bypass flag or variable; the only way through is running `fetch.py`.
+- Sources with no remote (plain folders, local PDFs) are stamped too, so the rule is uniform. `web` sources are not re-fetched by `fetch.py`; their freshness is the snapshot's `retrieved_at`, shown in every citation.
+
+## 10. Agent layer — one source, three projections
+
+`agent-src/` is the only editable copy: `skills/<name>/SKILL.md`, `agents/<role>.md`, `hooks/guard.py`, `instructions.md`. `project.py` renders the per-agent files; `project.py --check` (run by `check.py` and the tests) fails when a committed projection differs.
+
+### 10.1 Skills (same six everywhere)
+
+| Skill | When | Steps |
+|---|---|---|
+| `ask` | Any question about the sources | `fetch.py` if older than 30 min → `build.py` if dumps changed → `query.py` (default plan, then written plans, ≤ 3 rounds) → answer citing evidence; anything without evidence is "미확인" |
+| `record` | A fact worth keeping was learned | `record.py` as `heuristic` with an evidence record → `check.py`. Never edit `kb/` dumps by hand |
+| `add-source` | "이 폴더/규정/논문도 넣어줘" | `add_source.py` → `fetch.py` → `ingest.py` / `extract.py` → `build.py` → `check.py` |
+| `build-terms` | After new sources, or when answers miss everyday words | Read chunks and labels → propose terms and concept relations → `record.py` → hand to `review` |
+| `review` | Before trusting agent-written rows | Reviewer role per `heuristic` row with the pack's `reviewer.md` → `review.py add` → `promote.py` on passes |
+| `refresh` | "최신으로 맞춰줘" | `fetch.py` → `extract.py` / `ingest.py` → `check.py`; `moved` evidence re-anchored, `changed`/`gone` sent to `review` → `cache.py prune` |
+
+A seventh, `new-pack`, guides a person through writing a domain pack (§13.3).
+
+### 10.2 Sub-agent roles
+
+| Role | Can | Cannot |
+|---|---|---|
+| `kb-reader` | `query.py`, `check.py`, read files | Write anything |
+| `kb-writer` | Gateway scripts | Edit dumps directly; review its own rows |
+| `kb-reviewer` | Read the cited thing through `query.py --plan` with `Source`/`Drift`; read the pack's `reviewer.md` | Write; see the writer's explanation. It gets only the row and its evidence and tries to **refute** it. Verdict per row: `pass` / `refuted` / `unresolved` with a reason |
+
+Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. At most 3 rounds per row; after that it stays `heuristic`.
+
+### 10.3 Guard hook (`agent-src/hooks/guard.py`)
+
+One script; stdin is the tool call as JSON.
+- **Blocks writes** to `kb/**/dumps`, the store file, `packs/*/migrations/*` already applied, by file-editing tools and by shell commands that write (`>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`). The gateway scripts are the only writers.
+- **Blocks reading secret files**, for read and search tools and shell readers (`cat`, `head`, `tail`, `less`, `grep`, `rg`, `sed -n`, `awk`). This list is **narrower** than the §8 cache deny list, so the agent can still read `kb.toml`, pack `.toml` files, `pyproject.toml` and the generated agent files: `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, and any file whose name contains `secret` or `credential`. The broad list in §8 governs caching only.
+- Fails closed: unparsable input → block with a reason.
+
+Where an agent has no blocking hook, the projection puts the same rules into that agent's instructions file, and the gateway plus `check.py` remain the hard floor.
+
+### 10.4 Projection per agent
+
+Read from each agent's public docs on 2026-12-21 by a research helper; the URLs were not re-opened by the author of this file. Re-read them before implementing; formats move. Every command in this design uses `uv run` rather than a bare `python3`, so the same line works on macOS, Linux and Windows. Items marked UNVERIFIED were seen only in search snippets or not found at all.
+
+| Piece | Claude Code | Codex CLI | Antigravity (`agy`) |
+|---|---|---|---|
+| Skills | `.claude/skills/<name>/SKILL.md`; frontmatter `name` (defaults to folder), `description` (recommended); unknown fields ignored. [1] | `.agents/skills/<name>/SKILL.md` (searched from cwd up to repo root); required `name`, `description`; optional `agents/openai.yaml` (`policy.allow_implicit_invocation`). [4] | `.agents/skills/<name>/SKILL.md`; required `description`, optional `name`; skills become slash commands in `agy`. [8] |
+| Sub-agents | `.claude/agents/<role>.md`, YAML frontmatter `name`, `description` (required), `tools`, `model`, …; body = system prompt. [2] | `.codex/agents/<role>.toml`, one agent per file; required `name`, `description`, `developer_instructions`; optional `model`, `model_reasoning_effort`. Sandbox and approval fields in the file do not change the parent's. [5] | `.agents/agents/<role>.md` (or `<role>/agent.md`), YAML frontmatter `name`, `description` (required), `tools`, `model`, `skills`, `rules`, `hooks`. [9] |
+| Pre-tool hook config | `.claude/settings.json` → `hooks.PreToolUse[]` with `matcher` (exact name, `a\|b` list, or regex) and `{"type":"command","command":…}`. [3] | `.codex/hooks.json` (trusted project) or `[hooks]` in `config.toml`; `PreToolUse` with a regex matcher on the tool name; non-managed hooks must be trusted via `/hooks` before they run. [6] | `.agents/hooks.json`; `PreToolUse` with a regex matcher on the tool name. [10] |
+| Hook input | JSON on stdin: `tool_name`, `tool_input`. [3] | JSON on stdin; matcher examples `Bash`, `^apply_patch$`, `Edit\|Write`. [6] Stdin field names were **not** confirmed in this research (UNVERIFIED) — read [6] before writing the codex input normaliser. | camelCase JSON: `toolCall.name`, `toolCall.args`. [10] The full tool-name list (beyond `run_command`, `read_file` in the matcher example) is UNVERIFIED. |
+| How to block | exit 2 + stderr reason, or exit 0 + `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}`. Other exit codes and timeouts do **not** block by default. [3] | `permissionDecision:"deny"` JSON, or `{"decision":"block","reason":…}`, or exit 2 + stderr. [6] | **Only** exit 0 + stdout `{"decision":"deny","reason":…}`. A crash, timeout or bad JSON is logged and ignored (fail-open). [10] |
+| Instructions file | `CLAUDE.md` or `.claude/CLAUDE.md`; `.claude/rules/*.md`. `AGENTS.md` is read only when no `CLAUDE.md` exists. [7] | `AGENTS.md` (or `AGENTS.override.md`) per directory from root to cwd, merged up to 32 KiB by default. [11] | `AGENTS.md` / `GEMINI.md`, `.agents/rules/*.md` with required frontmatter `trigger` (`always_on` / `model_decision` / `glob` / `manual`); a rule without a valid `trigger` is silently dropped; 24,000 bytes per file. [12] |
+| Commands / workflows | `.claude/commands/*.md` still works; skills are preferred. [1] | `~/.codex/prompts/` is deprecated in favour of skills (UNVERIFIED). | `.agents/workflows/*.md` is deprecated in favour of skills (UNVERIFIED). |
+
+**What `project.py` writes from `agent-src/`:**
+
+| Source | Claude Code | Codex CLI | Antigravity |
+|---|---|---|---|
+| `skills/<name>/SKILL.md` | copy to `.claude/skills/<name>/SKILL.md` | copy to `.agents/skills/<name>/SKILL.md` | same `.agents/skills/` copy serves both (one file, two readers) |
+| `agents/<role>.md` (neutral frontmatter: `name`, `description`, `may_write: false\|gateway`, `model_tier: strong\|fast`, body) | `.claude/agents/<role>.md`; `may_write:false` → `tools: Read, Grep, Glob, Bash` and the guard; tier → `model` | `.codex/agents/<role>.toml`; body → `developer_instructions`; tier → `model_reasoning_effort` | `.agents/agents/<role>.md`; `tools` list; tier → `model: pro\|flash` |
+| `hooks/guard.py` | `.claude/settings.json` `PreToolUse` matcher `*` (every tool; the guard decides) → `uv run agent-src/hooks/guard.py --agent claude` | `.codex/hooks.json` `PreToolUse`, matcher `.*` → `… --agent codex`; README tells the user to trust it once in `/hooks` | `.agents/hooks.json` `PreToolUse`, matcher `.*` → `… --agent agy` |
+| `instructions.md` | `CLAUDE.md` (short pointer + the rules) | `AGENTS.md` | `.agents/rules/kag.md` with `trigger: always_on` (the root `AGENTS.md` is shared with Codex) |
+
+**Guard adapter per agent.** `guard.py --agent X` normalises input (`tool_name`/`tool_input` vs `toolCall.name`/`toolCall.args`) and output:
+- `claude`, `codex`: print the deny JSON **and** exit 2, so either path blocks.
+- `agy`: always exit 0 with `{"decision":"deny","reason":…}` or `{"decision":"allow"}`. The whole script body runs inside `try/except BaseException` that prints a deny, because a crash would otherwise be fail-open.
+- `test_guard` runs every fixture through all three adapters and asserts the agent-specific block signal.
+
+Sources:
+[1] https://code.claude.com/docs/en/skills
+[2] https://code.claude.com/docs/en/sub-agents
+[3] https://code.claude.com/docs/en/hooks
+[4] https://learn.chatgpt.com/docs/build-skills (redirected from developers.openai.com/codex)
+[5] https://learn.chatgpt.com/docs/agent-configuration/subagents
+[6] https://learn.chatgpt.com/docs/hooks
+[7] https://code.claude.com/docs/en/memory
+[8] https://antigravity.google/docs/skills.md
+[9] https://antigravity.google/docs/subagents.md
+[10] https://antigravity.google/docs/hooks.md
+[11] https://learn.chatgpt.com/docs/agent-configuration/agents-md
+[12] https://antigravity.google/docs/rules.md
+
+## 11. Checks (`check.py`) — each fails on empty input
+
+| # | Check | Fails when |
+|---|---|---|
+| C1 | Pack valid | `pack.py lint` fails; pack missing |
+| C2 | Migrations | a recorded migration's sha differs, a number gap, or a pending migration |
+| C3 | Inputs present | zero sources, zero nodes, zero chunks, zero evidence rows, or zero rule terms |
+| C4 | Store fresh | stored fingerprint ≠ dumps + pack fingerprint |
+| C5 | Rows match the pack | unknown type/field/relation, missing required field, wrong field type, endpoint type not allowed |
+| C6 | Referential integrity | any dangling reference (SQLite: `PRAGMA foreign_key_check`; jsonfile: validator) |
+| C7 | Evidence current | an evidence row whose adapter `is_current` is `changed` or `gone` on a `confirmed` row (a `heuristic` row only warns) |
+| C8 | Evidence servable | an anchor the adapter calls not servable |
+| C9 | Confirmed means reviewed | a `confirmed` row without a latest-round `pass` or with a hash mismatch |
+| C10 | No isA cycles | any cycle in `concept_rel` `isA` |
+| C11 | Projection current | `project.py --check` fails |
+| C12 | Dump format | not one row per line, or not sorted by primary key |
+| C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
+
+Each prints `ok <name> <count>` or `FAIL <name> <reason>`; any `FAIL` → exit 1. An empty input set prints `FAIL <name> empty input`.
+
+## 12. Example data — two invented packs
+
+**`packs/code-repo` + `examples/shop`** (invented online shop):
+- `docs/`: `refund-policy.md` (Korean: 환불은 결제 후 7일 이내, 쿠폰 사용 주문은 부분 환불), `shipping.md`, `faq.md`.
+- `code/` (Python): `orders.py` (`create_order`, `cancel_order`), `payments.py` (`charge`, `refund_payment`), `refunds.py` (`request_refund` → `check_refund_window` → `refund_payment`), `coupons.py`.
+- Seed terms `환불 → refund`, `결제 → payment`, `주문 → order`; one reviewed `confirmed` term so C9 has work.
+- `eval.json`: 10 Korean questions with expected citations, e.g. "환불 가능 기간은 어디서 검사해?" → `refunds.py` at `check_refund_window`.
+- The example code lives inside this repository, so its anchors are commits of the harness and a fresh clone carries them.
+
+**`packs/policy-docs` + `examples/town-library`** (invented town library rules, no code):
+- `regulations/`: `이용규칙.md` (제1조 목적, 제3조 대출 권수 5권, 제4조 대출 기간 14일, 제7조 연체 시 대출 정지), `개정-2025.md` (제4조 기간을 21일로 바꾸는 개정, effective 2025-03-01).
+- Types `regulation`, `article`, `obligation`, `penalty`; rels `contains`, `requires`, `penalises`, `amends`; evidence kind `law` (article + effective date).
+- `eval.json`: "지금 대출 기간은 며칠이야?" must cite the amended article with `effective_from 2025-03-01`, and `Drift` on the old article must print `superseded` with the new anchor (not a failure; C7 and C8 stay green).
+
+## 13. Korean README plan (for non-developers)
+
+### 13.1 README sections
+1. **이게 뭔가요** — 내 자료(코드·문서·규정·논문)에 AI 에이전트가 근거를 붙여 답하게 만드는 지식 창고. API 키·서버 필요 없음.
+2. **준비물** — git, uv, 에이전트 하나(Claude Code·Codex·Antigravity 중). macOS/Windows 설치 명령 각 한 줄.
+3. **처음 해 보기** — 복사해 붙일 명령: `git clone …`, `cd …`, `uv run scripts/fetch.py --kb examples/shop/kb`, `uv run scripts/build.py --kb examples/shop/kb`, `uv run scripts/check.py --kb examples/shop/kb`.
+4. **에이전트에게 처음 할 말 세 가지**
+   - 「예시 가게에서 환불 가능 기간을 어디서 검사하는지 근거와 함께 알려줘」
+   - 「내 문서 폴더 ~/문서/메모 를 지식 창고에 넣어줘」
+   - 「방금 넣은 자료에서 쓰는 말과 이름을 이어 주는 용어를 만들고 검토까지 해줘」
+5. **답을 믿어도 되나요** — `confirmed`(다른 검토자가 반박해 보고 통과) 와 `heuristic`(아직 추정), 근거 없는 답은 「미확인」.
+6. **막혔을 때** — 종료코드 4: 최신화가 30분 넘게 지남, fetch 다시. 1: 점검 실패, FAIL 줄을 에이전트에게 보여 주기.
+7. **지우고 싶을 때** — 캐시 `uv run scripts/cache.py purge`, 지식 창고는 `kb/` 폴더 하나.
+
+### 13.2 "내 분야로 바꾸기" (pack guide, written as prompts)
+- 「내 분야는 ○○이야. 자료는 ○○ 형태야. new-pack 스킬로 팩을 만들어 줘」
+- 「우리 분야에서 중요한 것(사람·문서·조항·장비 등)을 종류로 정리하고, 서로 어떤 관계인지 표로 보여 줘」
+- 「근거를 어떻게 가리킬지 정해 줘 — 파일 줄, 조항 번호, 논문 쪽수, 웹 주소 중에서」
+- 「검토자가 무엇을 보면 '틀렸다' 고 판단하는지 체크리스트를 써 줘」
+- 「예시 자료 다섯 개와 질문 열 개로 시험해 보고 결과를 알려 줘」
+- 「종류를 하나 더 넣고 싶어 — 마이그레이션으로 추가해 줘」
+
+### 13.3 `new-pack` skill steps
+Interview (field, sources, what counts as proof) → `pack.py new` → fill `types.toml`, `evidence.toml`, `extract.toml`, `terms.toml`, `reviewer.md` → put 5 invented example files and `eval.json` → `pack.py lint` → `init.py` on the example → `check.py` → `eval.py` → show the result to the user in plain Korean.
+
+## 14. Tests (`uv run python -m unittest discover -s tests`)
+
+- `test_layers`: forbidden imports per layer fail; an empty layer fails.
+- `test_store_contract`: one suite over every store adapter (`sqlite`, `jsonfile`).
+- `test_codec_contract`: `sqldump` and `jsonl` round-trip byte-identical after a second write.
+- `test_evidence_contract`: one suite over every evidence adapter — parse/format round-trip, `read` at anchor, `is_current` returns `same`, `moved`, `changed`, `gone` on prepared fixtures, `is_servable` false after a branch reset (code) or for a superseded version (law, when asked about today).
+- `test_pack_lint` and `test_migrations`: add a field, rename a type, retire a type with rows (fails), edited applied migration (fails).
+- `test_gateway`: a bad row refused with the reason; dumps stay sorted.
+- `test_ingest` / `test_extract`: shop code and library rules give the expected nodes and lines.
+- `test_fetch_freshness`: missing stamp → 4, 31-minute-old → 4, empty list → error.
+- `test_cache`: allowlist, deny list, whole-blob secret refusal counted, prune after reset, LRU under a tiny cap, modes 0700/0600.
+- `test_check_empty`: empty KB fails C3; each check's empty input → `FAIL … empty input`.
+- `test_review_promote`: refuted or hash-mismatched → promote fails; pass → `confirmed` and C9 passes.
+- `test_projection`: `project.py --check` passes on the committed tree, fails after a hand edit.
+- `test_guard`: blocks a dump write, `cat .env`, and passes a gateway call.
+- `test_e2e`: both examples in temp git repos, with each store adapter → ingest/extract/build/check rc 0 → the eval questions return their expected citations; an empty KB → check rc 1.
+
+## 15. Done when (record each command and its exit code)
+
+| # | Command | Expected rc |
+|---|---|---|
+| D1 | `uv run scripts/fetch.py --kb examples/shop/kb` | 0 |
+| D2 | `uv run scripts/build.py --kb examples/shop/kb` | 0 |
+| D3 | `uv run scripts/check.py --kb examples/shop/kb` | 0 |
+| D4 | `uv run scripts/query.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"` prints a `refunds.py:<line>@<sha>` citation | 0 |
+| D5 | D1–D4 for `examples/town-library/kb`; the query "지금 대출 기간은 며칠이야?" cites the amended article with its effective date | 0 |
+| D6 | D2–D4 with `store = "jsonfile"` in `kb.toml`; same citation lines as D4 | 0 |
+| D7 | `uv run python -m unittest discover -s tests` | 0 |
+| D8 | `uv run scripts/check.py --kb "$(mktemp -d)"` (empty KB) | 1 |
+| D9 | `uv run scripts/project.py --check` and `uv run scripts/pack.py lint packs/code-repo` and `… packs/policy-docs` | 0 each |
+| D10 | Fresh `git clone` into a new temp folder, then README §3 commands in order | all 0 |
+| D11 | One README §4 prompt in each of the three agents; the skill is found and the answer cites evidence | manual; record agent version |
+| D12 | Leak scan `grep -rinE '<publisher's own list of names and hosts>' .` | 1 (no hits) |
+
+## 16. Order of work
+
+1. Layers + `test_layers`; domain model, pack loader, row hash.
+2. `KnowledgeStore` port, `sqlite` adapter, `sqldump` codec, gateway, `build`, `check` C1–C6, C12 → contract tests.
+3. `code` evidence adapter, `git` VersionControl, fetch rule, `ingest`/`extract`, shop example → D1–D3.
+4. Query operators and term alignment → D4.
+5. Cache → `test_cache`.
+6. Review and promotion → C9.
+7. `jsonfile` store and `jsonl` codec → D6.
+8. `doc` and `law` adapters, `policy-docs` pack, library example, migrations → D5; then `paper` and `web` adapters with fixtures.
+9. `agent-src/`, `project.py`, guard → D9, D11.
+10. README and pack guide → D10.

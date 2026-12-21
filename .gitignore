@@ -1,0 +1,6 @@
+kb.db*
+.state/
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store

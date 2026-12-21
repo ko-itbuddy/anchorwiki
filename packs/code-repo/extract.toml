@@ -1,0 +1,45 @@
+[[chunkers]]
+name = "python-code"
+source_kind = "code"
+globs = ["*.py"]
+strategy = "code_symbols"
+
+[[chunkers]]
+name = "markdown-docs"
+source_kind = "doc"
+globs = ["*.md", "*.txt"]
+strategy = "markdown_sections"
+
+[[extractors]]
+name = "py-def"
+source_kind = "code"
+globs = ["*.py"]
+node_type = "function"
+pattern = "^\\s*def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\("
+kind = "symbol"
+
+[[extractors]]
+name = "py-class"
+source_kind = "code"
+globs = ["*.py"]
+node_type = "class"
+pattern = "^\\s*class\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*[:\\(]"
+kind = "symbol"
+
+[[extractors]]
+name = "py-call"
+source_kind = "code"
+globs = ["*.py"]
+node_type = "function"
+pattern = "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\("
+kind = "call"
+rel = "calls"
+
+[[extractors]]
+name = "py-import"
+source_kind = "code"
+globs = ["*.py"]
+node_type = "module"
+pattern = "^(?:from\\s+([A-Za-z_][A-Za-z0-9_.]*)\\s+import|import\\s+([A-Za-z_][A-Za-z0-9_.]*))"
+kind = "import"
+rel = "imports"

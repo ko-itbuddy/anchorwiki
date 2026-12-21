@@ -1,0 +1,42 @@
+concept_rels = []
+
+[types.module]
+label_ko = "모듈"
+fields = { path = "text", language = "text?" }
+
+[types.function]
+label_ko = "함수"
+fields = { path = "text", symbol = "text", language = "text?" }
+
+[types.class]
+label_ko = "클래스"
+fields = { path = "text", symbol = "text", language = "text?" }
+
+[types.policy_rule]
+label_ko = "정책 규칙"
+fields = { doc_id = "text", section = "text?" }
+
+[rels.contains]
+label_ko = "포함"
+src = ["module", "class"]
+dst = ["function", "class"]
+
+[rels.calls]
+label_ko = "호출"
+src = ["function"]
+dst = ["function"]
+
+[rels.imports]
+label_ko = "임포트"
+src = ["module"]
+dst = ["module"]
+
+[rels.implements]
+label_ko = "구현"
+src = ["function", "module"]
+dst = ["policy_rule"]
+
+[rels.documents]
+label_ko = "설명"
+src = ["policy_rule"]
+dst = ["module", "function", "class"]

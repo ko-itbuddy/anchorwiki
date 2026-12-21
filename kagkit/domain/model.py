@@ -1,0 +1,492 @@
+"""Pure domain data models and canonical table definitions."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+
+CONFIDENCE_VALUES: tuple[str, ...] = ("heuristic", "confirmed")
+ORIGIN_VALUES: tuple[str, ...] = ("extract", "agent", "owner")
+VERDICT_VALUES: tuple[str, ...] = ("pass", "refuted", "unresolved")
+CORE_CONCEPT_RELS: tuple[str, ...] = ("synonym", "isA", "partOf", "causes")
+
+# Canonical table order, columns, and primary keys.
+TABLE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "source": (
+        ("name", "kind", "location", "main_branch", "settings_json"),
+        ("name",),
+    ),
+    "node": (
+        ("id", "type", "label", "summary", "attrs_json", "origin", "confidence"),
+        ("id",),
+    ),
+    "edge": (
+        ("src", "rel", "dst", "origin", "confidence"),
+        ("src", "rel", "dst"),
+    ),
+    "evidence": (
+        ("row_key", "seq", "kind", "source", "locator_json", "anchor_json"),
+        ("row_key", "seq"),
+    ),
+    "chunk": (
+        ("chunk_id", "source", "locator_json", "anchor_json", "parent_id", "text"),
+        ("chunk_id",),
+    ),
+    "chunk_node": (
+        ("chunk_id", "node_id", "origin", "confidence"),
+        ("chunk_id", "node_id"),
+    ),
+    "concept": (
+        ("key", "phrase", "confidence"),
+        ("key",),
+    ),
+    "concept_rel": (
+        ("src", "rel", "dst", "evidence", "confidence"),
+        ("src", "rel", "dst"),
+    ),
+    "term": (
+        ("term", "concept", "origin", "evidence", "confidence"),
+        ("term", "concept"),
+    ),
+    "node_concept": (
+        ("node_id", "concept", "evidence", "confidence"),
+        ("node_id", "concept"),
+    ),
+    "review": (
+        (
+            "row_key",
+            "round",
+            "verdict",
+            "row_sha256",
+            "reason",
+            "reviewer_checklist_version",
+            "reviewed_at",
+        ),
+        ("row_key", "round"),
+    ),
+    "schema_migration": (
+        ("version", "pack", "applied_at", "sha256"),
+        ("version",),
+    ),
+}
+
+TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
+
+# Tables that carry a confidence column and can be reviewed/promoted.
+REVIEWABLE_TABLES: frozenset[str] = frozenset(
+    {"node", "edge", "chunk_node", "concept", "concept_rel", "term", "node_concept"}
+)
+
+JSON_COLUMNS: frozenset[str] = frozenset(
+    {"settings_json", "attrs_json", "locator_json", "anchor_json"}
+)
+
+INT_COLUMNS: frozenset[str] = frozenset({"seq", "round"})
+
+
+def canonical_json(value: Any) -> str:
+    """Serialize a JSON-compatible object deterministically."""
+    if isinstance(value, str):
+        parsed = json.loads(value)
+    else:
+        parsed = value
+    return json.dumps(parsed, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class DriftStatus(str, Enum):
+    SAME = "same"
+    MOVED = "moved"
+    SUPERSEDED = "superseded"
+    CHANGED = "changed"
+    GONE = "gone"
+
+
+@dataclass(frozen=True)
+class Locator:
+    kind: str
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def to_json(self) -> str:
+        return canonical_json(self.data)
+
+    def key(self) -> str:
+        return self.to_json()
+
+
+@dataclass(frozen=True)
+class Anchor:
+    kind: str
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def to_json(self) -> str:
+        return canonical_json(self.data)
+
+    def anchor_id(self) -> str:
+        for field_name in ("commit", "revision", "version", "retrieved_at", "sha256"):
+            val = self.data.get(field_name)
+            if val:
+                if field_name == "version" and self.data.get("effective_from"):
+                    return f"{self.data['effective_from']}:{val}"
+                return str(val)
+        return self.to_json()
+
+
+@dataclass(frozen=True)
+class Drift:
+    status: DriftStatus
+    detail: str = ""
+    new_locator: Locator | None = None
+    new_anchor: Anchor | None = None
+
+
+@dataclass(frozen=True)
+class CachePolicy:
+    allowed: bool
+    key: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class KBConfig:
+    pack: str
+    store: str = "sqlite"
+    codec: str = "sqldump"
+    cache: str = "sqlite-cache"
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    kind: str
+    location: str
+    main_branch: str | None = None
+    settings_json: str = "{}"
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return json.loads(self.settings_json or "{}")
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "kind": self.kind,
+            "location": self.location,
+            "main_branch": self.main_branch,
+            "settings_json": self.settings_json,
+        }
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    type: str
+    label: str
+    summary: str = ""
+    attrs_json: str = "{}"
+    origin: str = "extract"
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "type": self.type,
+            "label": self.label,
+            "summary": self.summary,
+            "attrs_json": self.attrs_json,
+            "origin": self.origin,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class Edge:
+    src: str
+    rel: str
+    dst: str
+    origin: str = "extract"
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "src": self.src,
+            "rel": self.rel,
+            "dst": self.dst,
+            "origin": self.origin,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class Evidence:
+    row_key: str
+    seq: int
+    kind: str
+    source: str
+    locator_json: str
+    anchor_json: str
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "row_key": self.row_key,
+            "seq": self.seq,
+            "kind": self.kind,
+            "source": self.source,
+            "locator_json": self.locator_json,
+            "anchor_json": self.anchor_json,
+        }
+
+
+@dataclass(frozen=True)
+class Chunk:
+    chunk_id: str
+    source: str
+    locator_json: str
+    anchor_json: str
+    parent_id: str | None
+    text: str
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "chunk_id": self.chunk_id,
+            "source": self.source,
+            "locator_json": self.locator_json,
+            "anchor_json": self.anchor_json,
+            "parent_id": self.parent_id,
+            "text": self.text,
+        }
+
+
+@dataclass(frozen=True)
+class ChunkNode:
+    chunk_id: str
+    node_id: str
+    origin: str = "extract"
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "chunk_id": self.chunk_id,
+            "node_id": self.node_id,
+            "origin": self.origin,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class Concept:
+    key: str
+    phrase: str
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "phrase": self.phrase,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class ConceptRel:
+    src: str
+    rel: str
+    dst: str
+    evidence: str = ""
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "src": self.src,
+            "rel": self.rel,
+            "dst": self.dst,
+            "evidence": self.evidence,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class Term:
+    term: str
+    concept: str
+    origin: str = "owner"
+    evidence: str = ""
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "term": self.term,
+            "concept": self.concept,
+            "origin": self.origin,
+            "evidence": self.evidence,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class NodeConcept:
+    node_id: str
+    concept: str
+    evidence: str = ""
+    confidence: str = "heuristic"
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "node_id": self.node_id,
+            "concept": self.concept,
+            "evidence": self.evidence,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class Review:
+    row_key: str
+    round: int
+    verdict: str
+    row_sha256: str
+    reason: str
+    reviewer_checklist_version: str
+    reviewed_at: str
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "row_key": self.row_key,
+            "round": self.round,
+            "verdict": self.verdict,
+            "row_sha256": self.row_sha256,
+            "reason": self.reason,
+            "reviewer_checklist_version": self.reviewer_checklist_version,
+            "reviewed_at": self.reviewed_at,
+        }
+
+
+@dataclass(frozen=True)
+class SchemaMigration:
+    version: str
+    pack: str
+    applied_at: str
+    sha256: str
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "pack": self.pack,
+            "applied_at": self.applied_at,
+            "sha256": self.sha256,
+        }
+
+
+def row_pk_tuple(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
+    if table not in TABLE_SPECS:
+        raise ValueError(f"unknown table: {table}")
+    _, pk_cols = TABLE_SPECS[table]
+    return tuple(row[col] for col in pk_cols)
+
+
+def normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    if table not in TABLE_SPECS:
+        raise ValueError(f"unknown table: {table}")
+    cols, _ = TABLE_SPECS[table]
+    out: dict[str, Any] = {}
+    for col in cols:
+        if col not in row:
+            raise ValueError(f"table {table} missing column {col}")
+        val = row[col]
+        if col in INT_COLUMNS and val is not None:
+            if isinstance(val, bool) or not isinstance(val, int):
+                raise ValueError(f"table {table}.{col} must be int, got {type(val).__name__}")
+        if col in JSON_COLUMNS and val is not None:
+            val = canonical_json(val)
+        out[col] = val
+    extra = set(row.keys()) - set(cols)
+    if extra:
+        raise ValueError(f"table {table} has unknown column(s): {sorted(extra)}")
+    return out
+
+
+class Rows:
+    """Canonical in-memory representation of all KB tables."""
+
+    def __init__(self, tables: dict[str, list[dict[str, Any]]] | None = None) -> None:
+        self._tables: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLE_ORDER}
+        if tables:
+            for t, items in tables.items():
+                if t not in TABLE_SPECS:
+                    raise ValueError(f"unknown table: {t}")
+                self._tables[t] = [normalize_row(t, r) for r in items]
+        self.sort_all()
+
+    @classmethod
+    def empty(cls) -> "Rows":
+        return cls()
+
+    def table(self, name: str) -> list[dict[str, Any]]:
+        if name not in TABLE_SPECS:
+            raise ValueError(f"unknown table: {name}")
+        return list(self._tables[name])
+
+    def set_table(self, name: str, items: list[dict[str, Any]]) -> None:
+        if name not in TABLE_SPECS:
+            raise ValueError(f"unknown table: {name}")
+        normalized = [normalize_row(name, r) for r in items]
+        normalized.sort(key=lambda r: row_pk_tuple(name, r))
+        self._tables[name] = normalized
+
+    def upsert(self, table: str, row: dict[str, Any]) -> None:
+        if table not in TABLE_SPECS:
+            raise ValueError(f"unknown table: {table}")
+        norm = normalize_row(table, row)
+        pk = row_pk_tuple(table, norm)
+        existing = self._tables[table]
+        for idx, cur in enumerate(existing):
+            if row_pk_tuple(table, cur) == pk:
+                existing[idx] = norm
+                break
+        else:
+            existing.append(norm)
+            existing.sort(key=lambda r: row_pk_tuple(table, r))
+
+    def get(self, table: str, pk: tuple[Any, ...]) -> dict[str, Any] | None:
+        for cur in self._tables[table]:
+            if row_pk_tuple(table, cur) == pk:
+                return dict(cur)
+        return None
+
+    def delete(self, table: str, pk: tuple[Any, ...]) -> bool:
+        existing = self._tables[table]
+        for idx, cur in enumerate(existing):
+            if row_pk_tuple(table, cur) == pk:
+                del existing[idx]
+                return True
+        return False
+
+    def sort_all(self) -> None:
+        for t in TABLE_ORDER:
+            self._tables[t].sort(key=lambda r: row_pk_tuple(t, r))
+
+    def to_dict(self) -> dict[str, list[dict[str, Any]]]:
+        return {t: [dict(r) for r in self._tables[t]] for t in TABLE_ORDER}
+
+    def copy(self) -> "Rows":
+        return Rows(self.to_dict())
+
+    def counts(self) -> dict[str, int]:
+        return {t: len(self._tables[t]) for t in TABLE_ORDER}
+
+
+@dataclass(frozen=True)
+class Change:
+    """One mutation applied through the KnowledgeStore gateway."""
+
+    op: str  # "upsert" | "delete"
+    table: str
+    row: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    ok: bool
+    applied: int = 0
+    error: str = ""

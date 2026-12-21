@@ -1,0 +1,6 @@
+[
+  {
+    "question": "할인 후 최종 금액은 어디서 계산해?",
+    "expected_citations": ["sample.py"]
+  }
+]

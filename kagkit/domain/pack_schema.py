@@ -1,0 +1,240 @@
+"""Pure domain pack schema models and pack lint rules."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from kagkit.domain.model import CORE_CONCEPT_RELS
+
+VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
+VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "law", "paper", "web"})
+VALID_TERM_RULE_KINDS: frozenset[str] = frozenset({"identifier_split", "title_words", "field_value"})
+VALID_MIGRATION_OPS: frozenset[str] = frozenset(
+    {
+        "add_type",
+        "add_field",
+        "rename_field",
+        "rename_type",
+        "add_rel",
+        "retire_type",
+        "map_values",
+    }
+)
+MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    name: str
+    field_type: str  # text | int | float | bool | date
+    required: bool = True
+
+    @staticmethod
+    def parse(name: str, spec: str) -> "FieldSpec":
+        raw = spec.strip()
+        required = True
+        if raw.endswith("?"):
+            required = False
+            raw = raw[:-1].strip()
+        return FieldSpec(name=name, field_type=raw, required=required)
+
+
+@dataclass(frozen=True)
+class NodeTypeSpec:
+    key: str
+    label_ko: str
+    fields: dict[str, FieldSpec] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RelSpec:
+    key: str
+    label_ko: str
+    src: tuple[str, ...]
+    dst: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class EvidenceKindSpec:
+    key: str
+    adapter: str
+    node_types: tuple[str, ...] = ()
+    locator_schema: dict[str, str] = field(default_factory=dict)
+    settings: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ChunkerRule:
+    name: str
+    source_kind: str
+    globs: tuple[str, ...]
+    strategy: str  # markdown_sections | code_symbols | law_articles | paper_paragraphs | web_sections
+
+
+@dataclass(frozen=True)
+class ExtractorRule:
+    name: str
+    source_kind: str
+    globs: tuple[str, ...]
+    node_type: str
+    pattern: str
+    kind: str  # symbol | call | import | article | regulation
+    rel: str = ""
+    attrs: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class TermRuleSpec:
+    kind: str  # identifier_split | title_words | field_value
+    node_types: tuple[str, ...] = ()
+    field_name: str = ""
+
+
+@dataclass(frozen=True)
+class TermSeed:
+    term: str
+    concept: str
+    phrase: str = ""
+
+
+@dataclass(frozen=True)
+class MigrationStep:
+    op: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MigrationSpec:
+    version: str
+    slug: str
+    sha256: str
+    steps: tuple[MigrationStep, ...] = ()
+
+
+@dataclass(frozen=True)
+class Pack:
+    name: str
+    version: str
+    description_ko: str
+    checklist_version: str
+    max_steps: int
+    max_rows: int
+    node_types: dict[str, NodeTypeSpec]
+    rels: dict[str, RelSpec]
+    concept_rels: tuple[str, ...]
+    evidence_kinds: dict[str, EvidenceKindSpec]
+    chunkers: tuple[ChunkerRule, ...]
+    extractors: tuple[ExtractorRule, ...]
+    term_rules: tuple[TermRuleSpec, ...]
+    term_seeds: tuple[TermSeed, ...]
+    reviewer_md: str
+    migrations: tuple[MigrationSpec, ...]
+    has_examples: bool
+    has_eval: bool
+    raw_fingerprint: str = ""
+
+    def all_concept_rels(self) -> frozenset[str]:
+        return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
+
+
+def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[str]) -> None:
+    if key not in known_types:
+        errors.append(f"{label} references unknown node type {key!r}")
+
+
+def lint_pack(pack: Pack) -> list[str]:
+    """Validate a domain pack and return a list of human-readable errors."""
+    errors: list[str] = []
+    if not pack.name.strip():
+        errors.append("pack.name is empty")
+    if not pack.version.strip():
+        errors.append("pack.version is empty")
+    if not pack.description_ko.strip():
+        errors.append("pack.description_ko is empty")
+    if pack.max_steps < 1 or pack.max_rows < 1:
+        errors.append("budget max_steps and max_rows must be >= 1")
+
+    if not pack.node_types:
+        errors.append("types.toml defines zero node types (empty input)")
+    known_types = set(pack.node_types.keys())
+    for tkey, tspec in sorted(pack.node_types.items()):
+        if not tspec.label_ko.strip():
+            errors.append(f"node type {tkey!r} missing label_ko")
+        for fname, fspec in sorted(tspec.fields.items()):
+            if fspec.field_type not in VALID_FIELD_TYPES:
+                errors.append(
+                    f"node type {tkey!r} field {fname!r} has invalid type {fspec.field_type!r}"
+                )
+
+    if not pack.rels:
+        errors.append("types.toml defines zero relations (empty input)")
+    for rkey, rspec in sorted(pack.rels.items()):
+        if not rspec.src:
+            errors.append(f"relation {rkey!r} has empty src types")
+        if not rspec.dst:
+            errors.append(f"relation {rkey!r} has empty dst types")
+        for st in rspec.src:
+            _check_type_ref(f"relation {rkey!r} src", st, known_types, errors)
+        for dt in rspec.dst:
+            _check_type_ref(f"relation {rkey!r} dst", dt, known_types, errors)
+
+    if not pack.evidence_kinds:
+        errors.append("evidence.toml defines zero evidence kinds (empty input)")
+    for ekey, espec in sorted(pack.evidence_kinds.items()):
+        if espec.adapter not in VALID_EVIDENCE_ADAPTERS:
+            errors.append(f"evidence kind {ekey!r} has unknown adapter {espec.adapter!r}")
+        for nt in espec.node_types:
+            if nt != "*":
+                _check_type_ref(f"evidence kind {ekey!r}", nt, known_types, errors)
+
+    if not pack.chunkers:
+        errors.append("extract.toml defines zero chunkers (empty input)")
+
+    for ex in pack.extractors:
+        _check_type_ref(f"extractor {ex.name!r}", ex.node_type, known_types, errors)
+        if ex.rel and ex.rel not in pack.rels:
+            errors.append(f"extractor {ex.name!r} references unknown rel {ex.rel!r}")
+        try:
+            re.compile(ex.pattern)
+        except re.error as exc:
+            errors.append(f"extractor {ex.name!r} has invalid regex: {exc}")
+
+    for tr in pack.term_rules:
+        if tr.kind not in VALID_TERM_RULE_KINDS:
+            errors.append(f"term rule has invalid kind {tr.kind!r}")
+        for nt in tr.node_types:
+            if nt != "*":
+                _check_type_ref(f"term rule {tr.kind!r}", nt, known_types, errors)
+
+    if not pack.reviewer_md.strip():
+        errors.append("reviewer.md is missing or empty")
+
+    if not pack.migrations:
+        errors.append("migrations/ has zero migration files (empty input)")
+    else:
+        seen_nums: list[int] = []
+        for mig in pack.migrations:
+            if not re.match(r"^\d{4}$", mig.version):
+                errors.append(f"migration version {mig.version!r} must be 4 digits")
+                continue
+            num = int(mig.version)
+            seen_nums.append(num)
+            for step in mig.steps:
+                if step.op not in VALID_MIGRATION_OPS:
+                    errors.append(f"migration {mig.version} has unknown op {step.op!r}")
+        if seen_nums:
+            expected = list(range(1, len(seen_nums) + 1))
+            if sorted(seen_nums) != expected:
+                errors.append(
+                    f"migration numbering gap or duplicate: got {sorted(seen_nums)}, expected {expected}"
+                )
+
+    if not pack.has_examples:
+        errors.append("examples/ directory missing or empty")
+    if not pack.has_eval:
+        errors.append("examples/eval.json missing")
+
+    return errors
