@@ -82,6 +82,14 @@ class TestGuard(unittest.TestCase):
                 self._assert_allowed(agent, _payload(agent, rtool, {pkey: "pyproject.toml"}))
                 self._assert_allowed(agent, _payload(agent, rtool, {pkey: ".env.example"}))
 
+                # Paired exclusion-glob test: excluding .env* is allowed, reading/searching .env* is blocked.
+                self._assert_allowed(agent, _payload(agent, stool, {ckey: "rg 환불 -g '!.env*'"}))
+                self._assert_allowed(agent, _payload(agent, stool, {ckey: "grep -rn 환불 --exclude '.env*' ."}))
+                self._assert_allowed(agent, _payload(agent, stool, {ckey: "grep -rn 환불 --exclude=.env* ."}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "cat .env*"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "grep 환불 .env*"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "rg -g '.env*' 환불"}))
+
     def test_allows_gateway_calls_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent=agent):

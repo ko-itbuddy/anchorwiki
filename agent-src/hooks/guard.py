@@ -146,10 +146,24 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         is_gateway = bool(_GATEWAY_CMD_RE.search(cmd))
 
         if has_read_op:
-            for tok in _extract_tokens(cmd):
+            tokens = _extract_tokens(cmd)
+            prev_clean = ""
+            for tok in tokens:
+                clean_tok = tok.strip().strip("'\"")
+                # Skip negated exclusion globs (e.g. `rg foo -g '!.env*'`, `--glob=!.env*`)
+                # and values passed to `--exclude` / `--exclude-dir`.
+                if (
+                    clean_tok.startswith("!")
+                    or re.match(r"^--(?:glob|exclude|exclude-dir)=!", clean_tok)
+                    or clean_tok.startswith(("--exclude=", "--exclude-dir="))
+                    or prev_clean in ("--exclude", "--exclude-dir")
+                ):
+                    prev_clean = clean_tok
+                    continue
                 sec = _is_secret_path(tok)
                 if sec:
                     return sec
+                prev_clean = clean_tok
         # Also block obvious secret file targets even without classic reader verb.
         if not is_gateway:
             for tok in _extract_tokens(cmd):
