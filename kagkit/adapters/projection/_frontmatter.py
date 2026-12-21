@@ -57,3 +57,57 @@ def normalize_skill_frontmatter(text: str) -> str:
     lines.append(body)
     lines.append("")
     return "\n".join(lines)
+
+
+def parse_models_toml_text(text: str) -> dict[str, dict[str, str]]:
+    """Pure line-based parser for simple `[section]\\nkey = \"val\"` in `agent-src/models.toml`."""
+    defaults: dict[str, dict[str, str]] = {
+        "claude": {"default_model": "sonnet", "reader_model": "haiku", "fast_model": "haiku", "strong_model": "sonnet"},
+        "codex": {
+            "default_model": "gpt-5.4",
+            "lead_effort": "medium",
+            "reader_model": "gpt-5.1-codex-mini",
+            "fast_model": "gpt-5.1-codex-mini",
+            "strong_model": "gpt-5.4",
+        },
+        "agy": {
+            "lead_model": "Orchestrator (Neon)",
+            "default_model": "flash",
+            "reader_model": "flash_lite",
+            "fast_model": "flash",
+            "strong_model": "pro",
+        },
+    }
+    section = ""
+    for raw in text.replace("\r\n", "\n").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            defaults.setdefault(section, {})
+            continue
+        if "=" in line and section:
+            k, v = line.split("=", 1)
+            defaults[section][k.strip()] = v.strip().strip('"').strip("'")
+    return defaults
+
+
+def parse_skillignore(text: str) -> set[str]:
+    """Return disabled skill names/globs from `.skillignore`."""
+    out: set[str] = set()
+    for raw in text.replace("\r\n", "\n").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        out.add(line)
+    return out
+
+
+def is_skill_ignored(skill_name: str, ignored: set[str]) -> bool:
+    for pat in ignored:
+        if pat == skill_name:
+            return True
+        if pat.endswith("*") and skill_name.startswith(pat[:-1]):
+            return True
+    return False

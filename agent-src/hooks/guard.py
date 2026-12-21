@@ -64,7 +64,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _GATEWAY_CMD_RE = re.compile(
-    r"\buv\s+run\s+(?:--[^\s]+\s+)*(?:\.\./)?scripts/(?:init|add_source|fetch|ingest|extract|record|review|promote|migrate|build|check|query|cache|eval|project|pack|refresh)\.py\b"
+    r"\buv\s+run\s+(?:--[^\s]+\s+)*(?:\.\./)?scripts/(?:init|add_source|fetch|ingest|extract|record|review|promote|migrate|build|check|query|cache|eval|project|pack|refresh|design_unit|connect|reader|collab|skill_share)\.py\b"
 )
 
 

@@ -1,0 +1,7 @@
+{
+  "lead_model": "Orchestrator (Neon)",
+  "default_model": "flash",
+  "reader_model": "flash_lite",
+  "fast_model": "flash",
+  "strong_model": "pro"
+}

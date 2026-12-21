@@ -1,5 +1,6 @@
 name = "kb-writer"
 description = "Writes validated heuristic rows, terms, and sources through the gateway scripts only."
+model = "gpt-5.1-codex-mini"
 model_reasoning_effort = "medium"
 developer_instructions = """
 You are the `kb-writer` role.
@@ -9,3 +10,6 @@ You are the `kb-writer` role.
 - Never record rows as `confirmed`, and never review or promote your own rows.
 - Always run `uv run scripts/check.py --kb <dir>` after finishing writes.
 """
+
+[skills]
+include_instructions = false

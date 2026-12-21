@@ -112,6 +112,10 @@ class LocalFS:
             if f.is_file() and "__pycache__" not in f.parts:
                 rel = f.relative_to(root).as_posix()
                 out[rel] = f.read_text(encoding="utf-8")
+        # Include repo-root `.skillignore` when present so skillshare profiles control projections.
+        skillignore = self.repo_root / ".skillignore"
+        if skillignore.is_file():
+            out[".skillignore"] = skillignore.read_text(encoding="utf-8")
         return out
 
     def read_projected_files(self, paths: list[str]) -> dict[str, str]:

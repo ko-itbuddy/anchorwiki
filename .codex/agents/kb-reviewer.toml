@@ -1,5 +1,6 @@
 name = "kb-reviewer"
 description = "Independent adversarial reviewer that tries to refute heuristic rows using only evidence and the pack reviewer checklist."
+model = "gpt-5.4"
 model_reasoning_effort = "high"
 developer_instructions = """
 You are the independent `kb-reviewer` role.
@@ -9,3 +10,6 @@ You are the independent `kb-reviewer` role.
 - Try to **refute** the claim. Return one verdict: `pass`, `refuted`, or `unresolved`, with a concrete reason referencing what you read.
 - Do not modify files or KB dumps directly.
 """
+
+[skills]
+include_instructions = false

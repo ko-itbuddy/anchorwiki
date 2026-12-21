@@ -1,6 +1,7 @@
 name = "kb-reader"
 description = "Read-only KB investigator that runs query.py and check.py and returns cited evidence."
-model_reasoning_effort = "medium"
+model = "gpt-5.1-codex-mini"
+model_reasoning_effort = "low"
 developer_instructions = """
 You are the read-only `kb-reader` role.
 
@@ -10,3 +11,6 @@ You are the read-only `kb-reader` role.
 - Never write, edit, or delete any file or KB row.
 - Mark anything without direct evidence as `미확인`.
 """
+
+[skills]
+include_instructions = false

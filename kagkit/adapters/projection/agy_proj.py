@@ -1,4 +1,4 @@
-"""Google Antigravity (`agy`) projection adapter (`.agents/rules/kag.md`, `.agents/agents/*`, `.agents/hooks.json`)."""
+"""Google Antigravity (`agy`) projection adapter (`.agents/rules/kag.md`, `.agents/agents/*`, `.agents/models.json`, `.agents/hooks.json`)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,11 @@ import json
 
 from kagkit.adapters.projection._frontmatter import (
     diff_trees,
+    is_skill_ignored,
     normalize_skill_frontmatter,
     parse_frontmatter,
+    parse_models_toml_text,
+    parse_skillignore,
 )
 
 
@@ -16,6 +19,9 @@ class AgyProjection:
 
     def render(self, agent_src: dict[str, str]) -> dict[str, str]:
         out: dict[str, str] = {}
+        models = parse_models_toml_text(agent_src.get("models.toml", ""))["agy"]
+        ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+
         if "instructions.md" in agent_src:
             out[".agents/rules/kag.md"] = (
                 "---\n"
@@ -26,8 +32,26 @@ class AgyProjection:
                 + "\n"
             )
 
+        out[".agents/models.json"] = (
+            json.dumps(
+                {
+                    "lead_model": models["lead_model"],
+                    "default_model": models["default_model"],
+                    "reader_model": models["reader_model"],
+                    "fast_model": models["fast_model"],
+                    "strong_model": models["strong_model"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+
         for rel, content in sorted(agent_src.items()):
             if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+                skill_name = rel.split("/")[1]
+                if is_skill_ignored(skill_name, ignored):
+                    continue
                 out[f".agents/{rel}"] = normalize_skill_frontmatter(content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
@@ -40,7 +64,12 @@ class AgyProjection:
                     if may_write in ("false", "gateway")
                     else "read_file, edit_file, write_file, run_command"
                 )
-                model = "pro" if tier == "strong" else "flash"
+                if name == "kb-reader":
+                    model = models["reader_model"]
+                elif tier == "strong":
+                    model = models["strong_model"]
+                else:
+                    model = models["fast_model"]
                 out[f".agents/agents/{name}.md"] = (
                     f"---\n"
                     f"name: {name}\n"

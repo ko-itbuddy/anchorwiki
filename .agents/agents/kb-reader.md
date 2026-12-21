@@ -2,7 +2,7 @@
 name: kb-reader
 description: Read-only KB investigator that runs query.py and check.py and returns cited evidence.
 tools: read_file, run_command
-model: flash
+model: flash_lite
 ---
 
 You are the read-only `kb-reader` role.

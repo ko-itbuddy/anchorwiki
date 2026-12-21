@@ -3,6 +3,7 @@ name: kb-reviewer
 description: Independent adversarial reviewer that tries to refute heuristic rows using only evidence and the pack reviewer checklist.
 tools: Read, Grep, Glob, Bash
 model: sonnet
+omitClaudeMd: true
 ---
 
 You are the independent `kb-reviewer` role.

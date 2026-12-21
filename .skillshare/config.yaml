@@ -1,0 +1,7 @@
+# Project-level skillshare configuration for minimal initial context.
+# Source of truth stays in `agent-src/skills/` (projected to `.claude/skills/` and `.agents/skills/`).
+targets:
+  - claude
+  - codex
+  - antigravity
+mode: merge

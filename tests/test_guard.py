@@ -103,6 +103,10 @@ class TestGuard(unittest.TestCase):
                     agent,
                     _payload(agent, stool, {ckey: "uv run scripts/check.py --kb examples/shop/kb"}),
                 )
+                self._assert_allowed(
+                    agent,
+                    _payload(agent, stool, {ckey: "uv run scripts/design_unit.py parse-url 'https://www.figma.com/design/Abc/App?node-id=1-2'"}),
+                )
 
     def test_fails_closed_on_bad_input_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):

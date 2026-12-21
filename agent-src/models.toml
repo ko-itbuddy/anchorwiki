@@ -1,0 +1,30 @@
+# Default model configuration for kag-harness-universal.
+# Override reader backend at runtime via `KAG_READER_BACKEND=ollama` (or haiku/codex/agy/rule).
+
+[reader]
+backend = "haiku"
+
+[ollama]
+host = "http://127.0.0.1:11434"
+model = "qwen2.5:3b"
+vision_model = "llava:7b"
+
+[claude]
+default_model = "sonnet"
+reader_model = "haiku"
+fast_model = "haiku"
+strong_model = "sonnet"
+
+[codex]
+default_model = "gpt-5.4"
+lead_effort = "medium"
+reader_model = "gpt-5.1-codex-mini"
+fast_model = "gpt-5.1-codex-mini"
+strong_model = "gpt-5.4"
+
+[agy]
+lead_model = "Orchestrator (Neon)"
+default_model = "flash"
+reader_model = "flash_lite"
+fast_model = "flash"
+strong_model = "pro"

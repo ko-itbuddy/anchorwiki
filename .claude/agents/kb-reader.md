@@ -3,6 +3,7 @@ name: kb-reader
 description: Read-only KB investigator that runs query.py and check.py and returns cited evidence.
 tools: Read, Grep, Glob, Bash
 model: haiku
+omitClaudeMd: true
 ---
 
 You are the read-only `kb-reader` role.
