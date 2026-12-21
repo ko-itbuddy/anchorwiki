@@ -44,6 +44,12 @@ class TestProjection(unittest.TestCase):
         self.assertIn("kag-guard", hooks)
         self.assertIn("PreToolUse", hooks["kag-guard"])
 
+    def test_readme_documents_uv_system_certs_and_new_kb_empty_checks(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("UV_SYSTEM_CERTS=1", readme)
+        self.assertIn("UnknownIssuer", readme)
+        self.assertIn("empty input", readme)
+
 
 if __name__ == "__main__":
     unittest.main()

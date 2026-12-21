@@ -27,6 +27,8 @@ winget install --id Git.Git -e && winget install --id astral-sh.uv -e
 
 Codex CLI를 쓰실 때는 처음 한 번 `/hooks` 명령으로 `.codex/hooks.json` 보호 훅을 신뢰(trust)해 주세요.
 
+TLS 검사 프록시(사내 보안 프록시 등) 환경에서 `uv`가 파이썬을 내려받을 때 `UnknownIssuer` 오류가 나면 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요(Windows PowerShell: `$env:UV_SYSTEM_CERTS = "1"`).
+
 ## 3. 처음 해 보기
 
 아래 명령을 순서대로 복사해 붙여 넣으면, 예시 온라인 가게 지식 창고를 내려받아 최신화하고 점검할 수 있습니다.
@@ -92,6 +94,11 @@ uv run scripts/eval.py --kb examples/shop/kb
     3. `record.py concept_rel` (`isA` 관계 1건 이상 → `C10` 해소)
     4. `review.py add` + `promote.py` (최소 1건 독립 검토·승격 → `C9` 해소)
 - **종료코드 `2` (사용법 오류)**: 명령 인자나 JSON 형식이 맞지 않습니다. `--help`로 옵션을 확인하세요.
+- **`uv` 파이썬 내려받기 시 `UnknownIssuer` 오류**: TLS 검사 프록시 환경일 수 있습니다. 시스템 인증서를 쓰도록 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.
+  ```bash
+  UV_SYSTEM_CERTS=1 uv run scripts/fetch.py --kb examples/shop/kb
+  ```
+  Windows PowerShell에서는 먼저 `$env:UV_SYSTEM_CERTS = "1"`을 실행합니다.
 
 ## 7. 지우고 싶을 때
 
