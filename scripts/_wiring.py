@@ -37,21 +37,13 @@ class KBContext:
 def make_codec(name: str) -> Any:
     if name == "sqldump":
         return SqlDumpCodec()
-    if name == "jsonl":
-        from kagkit.adapters.codec.jsonl_codec import JsonlCodec
-
-        return JsonlCodec()
-    raise ValueError(f"unknown codec adapter: {name!r}")
+    raise ValueError(f"unknown codec adapter: {name!r} (supported: 'sqldump')")
 
 
 def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
-    if name == "jsonfile":
-        from kagkit.adapters.store.jsonfile_store import JsonFileStore
-
-        return JsonFileStore(str(kb_dir / ".state" / "jsonstore.json"))
-    raise ValueError(f"unknown store adapter: {name!r}")
+    raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
 
 
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:
@@ -78,6 +70,7 @@ def make_vcs_by_kind() -> dict[str, Any]:
         "law": none_vcs,
         "paper": none_vcs,
         "web": none_vcs,
+        "design": none_vcs,
         "none": none_vcs,
     }
 
@@ -105,6 +98,12 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
 
         snap_dir = str(kb_dir / "snapshots") if kb_dir else None
         adapters["web"] = WebEvidenceAdapter(snap_dir)
+    except ImportError:
+        pass
+    try:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+
+        adapters["design"] = DesignEvidenceAdapter()
     except ImportError:
         pass
     return adapters

@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.design_unit import parse_unit_markdown
+
 
 @dataclass(frozen=True)
 class RawChunk:
@@ -257,3 +259,23 @@ def chunk_web_sections(source: str, url: str, text: str) -> list[RawChunk]:
         cid = stable_chunk_id(source, f"{url}#{fragment}", p)
         chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=p))
     return chunks
+
+
+def chunk_design_units(source: str, rel_path: str, text: str) -> list[RawChunk]:
+    """Chunk a `.unit.md` design/Figma unit file into a single deterministic unit chunk."""
+    fallback_id = rel_path.rsplit("/", 1)[-1].split(".", 1)[0]
+    spec = parse_unit_markdown(text, fallback_unit_id=fallback_id)
+    chunk_text = f"# {spec.title}\n{spec.body}".strip() if spec.title else spec.body.strip()
+    if not chunk_text:
+        return []
+    loc = {
+        "file": rel_path,
+        "unit_id": spec.unit_id,
+        "unit_kind": spec.unit_kind,
+        "connector": spec.connector,
+        "file_key": spec.file_key,
+        "node_id": spec.node_id,
+        "page_id": spec.page_id,
+    }
+    cid = stable_chunk_id(source, f"{rel_path}:{spec.unit_id}", chunk_text)
+    return [RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=chunk_text)]

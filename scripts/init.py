@@ -21,8 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
     parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
     parser.add_argument("--kb", default="kb", help="KB directory to create/initialize")
-    parser.add_argument("--store", default="sqlite", choices=["sqlite", "jsonfile"])
-    parser.add_argument("--codec", default="sqldump", choices=["sqldump", "jsonl"])
+    parser.add_argument("--store", default="sqlite", choices=["sqlite"])
+    parser.add_argument("--codec", default="sqldump", choices=["sqldump"])
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])
     args = parser.parse_args(argv)
 

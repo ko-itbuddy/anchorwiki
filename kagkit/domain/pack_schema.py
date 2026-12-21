@@ -9,7 +9,7 @@ from typing import Any
 from kagkit.domain.model import CORE_CONCEPT_RELS
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
-VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "law", "paper", "web"})
+VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "law", "paper", "web", "design"})
 VALID_TERM_RULE_KINDS: frozenset[str] = frozenset({"identifier_split", "title_words", "field_value"})
 VALID_MIGRATION_OPS: frozenset[str] = frozenset(
     {

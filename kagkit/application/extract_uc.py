@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.domain.chunking import chunk_law_articles, glob_matches
+from kagkit.domain.chunking import chunk_design_units, chunk_law_articles, glob_matches
+from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.extraction import extract_code_file
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
@@ -247,6 +249,189 @@ def extract_sources(
                         },
                     )
                     edges_added += 1
+            continue
+        if adapter_name == "design":
+            vcs_des = vcs_by_kind.get("design") or vcs_by_kind.get("none")
+            ad_des = evidence_adapters.get("design")
+            if vcs_des is None or ad_des is None:
+                continue
+            unit_to_node_id: dict[str, str] = {}
+            pending_parent_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
+            for rel in vcs_des.list_files(src):
+                if not rel.endswith(".unit.md"):
+                    continue
+                full = vcs_des.show(src, "", rel)
+                dchunks = chunk_design_units(src.name, rel, full)
+                if not dchunks:
+                    continue
+                fallback_id = rel.rsplit("/", 1)[-1].split(".", 1)[0]
+                spec = parse_unit_markdown(full, fallback_unit_id=fallback_id)
+                if spec.unit_kind == "component" and "component" in pack.node_types:
+                    preferred_type = "component"
+                elif spec.unit_kind == "page" and "page" in pack.node_types:
+                    preferred_type = "page"
+                elif "screen" in pack.node_types:
+                    preferred_type = "screen"
+                elif "page" in pack.node_types:
+                    preferred_type = "page"
+                else:
+                    continue
+                ntype = preferred_type
+                slug = sanitize_unit_slug(spec.unit_id)
+                nid = f"{ntype}.{slug}"
+                matches += 1
+                loc = Locator(kind="design", data=dict(dchunks[0].locator))
+                anc = ad_des.anchor(src, loc)
+                tspec = pack.node_types[ntype]
+                attr_pool: dict[str, object] = {
+                    "unit_id": spec.unit_id,
+                    "file_key": spec.file_key or None,
+                    "node_id": spec.node_id or None,
+                    "page_id": spec.page_id or None,
+                    "width": spec.image_width if spec.image_width > 0 else None,
+                    "height": spec.image_height if spec.image_height > 0 else None,
+                    "unit_kind": spec.unit_kind,
+                    "version": spec.version,
+                }
+                attrs: dict[str, object] = {}
+                for fname, fspec in tspec.fields.items():
+                    if fname in attr_pool:
+                        val = attr_pool[fname]
+                        if val is None and fspec.required:
+                            val = "" if fspec.field_type == "text" else 0
+                        attrs[fname] = val
+                    elif fspec.required:
+                        attrs[fname] = "" if fspec.field_type == "text" else 0
+                first_body_line = next(
+                    (ln.strip() for ln in spec.body.splitlines() if ln.strip()),
+                    spec.title,
+                )
+                ex_node = working.get("node", (nid,))
+                working.upsert(
+                    "node",
+                    {
+                        "id": nid,
+                        "type": ntype,
+                        "label": spec.title,
+                        "summary": first_body_line,
+                        "attrs_json": canonical_json(attrs),
+                        "origin": ex_node["origin"] if ex_node else "extract",
+                        "confidence": ex_node["confidence"] if ex_node else "heuristic",
+                    },
+                )
+                working.upsert(
+                    "evidence",
+                    {
+                        "row_key": format_row_key("node", (nid,)),
+                        "seq": 1,
+                        "kind": src.kind,
+                        "source": src.name,
+                        "locator_json": loc.to_json(),
+                        "anchor_json": anc.to_json(),
+                    },
+                )
+                working.upsert(
+                    "chunk_node",
+                    {
+                        "chunk_id": dchunks[0].chunk_id,
+                        "node_id": nid,
+                        "origin": "extract",
+                        "confidence": "heuristic",
+                    },
+                )
+                all_node_ids.add(nid)
+                unit_to_node_id[spec.unit_id] = nid
+                nodes_added += 1
+                for kw in spec.keywords:
+                    kw_low = kw.lower()
+                    existing_concept = next(
+                        (
+                            c
+                            for c in working.table("concept")
+                            if c["key"] == kw_low or str(c["phrase"]).lower() == kw_low
+                        ),
+                        None,
+                    )
+                    if existing_concept is not None:
+                        ckey = str(existing_concept["key"])
+                    else:
+                        try:
+                            kw_slug = sanitize_unit_slug(kw).lower()
+                        except ValueError:
+                            kw_slug = hashlib.sha256(kw_low.encode("utf-8")).hexdigest()[:12]
+                        ckey = f"kw.{kw_slug}"
+                        working.upsert(
+                            "concept",
+                            {"key": ckey, "phrase": kw, "confidence": "heuristic"},
+                        )
+                    ex_term = working.get("term", (kw_low, ckey))
+                    working.upsert(
+                        "term",
+                        {
+                            "term": kw_low,
+                            "concept": ckey,
+                            "origin": ex_term["origin"] if ex_term else "extract",
+                            "evidence": f"{src.name}:{rel}",
+                            "confidence": ex_term["confidence"] if ex_term else "heuristic",
+                        },
+                    )
+                    ex_nc = working.get("node_concept", (nid, ckey))
+                    working.upsert(
+                        "node_concept",
+                        {
+                            "node_id": nid,
+                            "concept": ckey,
+                            "evidence": f"{src.name}:{rel}",
+                            "confidence": ex_nc["confidence"] if ex_nc else "heuristic",
+                        },
+                    )
+                if spec.parent_unit_id.strip():
+                    pending_parent_edges.append(
+                        (spec.parent_unit_id.strip(), nid, ntype, src.name, loc, anc)
+                    )
+
+            for parent_uid, child_nid, child_ntype, sname, eloc, eanc in pending_parent_edges:
+                parent_nid = unit_to_node_id.get(parent_uid)
+                if not parent_nid or parent_nid == child_nid:
+                    continue
+                parent_node = working.get("node", (parent_nid,))
+                if parent_node is None:
+                    continue
+                chosen_rel = ""
+                for candidate_rel in ("contains", "uses_component"):
+                    rspec = pack.rels.get(candidate_rel)
+                    if (
+                        rspec is not None
+                        and parent_node["type"] in rspec.src
+                        and child_ntype in rspec.dst
+                    ):
+                        chosen_rel = candidate_rel
+                        break
+                if not chosen_rel:
+                    continue
+                ex_e = working.get("edge", (parent_nid, chosen_rel, child_nid))
+                working.upsert(
+                    "edge",
+                    {
+                        "src": parent_nid,
+                        "rel": chosen_rel,
+                        "dst": child_nid,
+                        "origin": ex_e["origin"] if ex_e else "extract",
+                        "confidence": ex_e["confidence"] if ex_e else "heuristic",
+                    },
+                )
+                working.upsert(
+                    "evidence",
+                    {
+                        "row_key": format_row_key("edge", (parent_nid, chosen_rel, child_nid)),
+                        "seq": 1,
+                        "kind": src.kind,
+                        "source": sname,
+                        "locator_json": eloc.to_json(),
+                        "anchor_json": eanc.to_json(),
+                    },
+                )
+                edges_added += 1
             continue
         if adapter_name != "code":
             continue

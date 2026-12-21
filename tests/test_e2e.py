@@ -1,4 +1,4 @@
-"""End-to-end tests: both examples across both store adapters + empty KB check rc 1."""
+"""End-to-end tests: both examples on sqlite store + citation checks."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E40
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.jsonfile_store import JsonFileStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
@@ -71,7 +70,6 @@ class TestE2E(unittest.TestCase):
 
             for store_name, store in (
                 ("sqlite", SqliteStore(str(kb_copy / "kb.db"))),
-                ("jsonfile", JsonFileStore(str(kb_copy / ".state" / "jsonstore.json"))),
             ):
                 with self.subTest(example=example, store=store_name):
                     bres = build_kb(codec, store, clock, str(kb_copy / "dumps"), pack)

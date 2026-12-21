@@ -184,7 +184,6 @@ class TestQueryAlignment(unittest.TestCase):
 
     def test_docs_only_kb_without_nodes_returns_matching_chunks_on_default_plan(self) -> None:
         import tempfile
-        from kagkit.adapters.store.jsonfile_store import JsonFileStore
         from kagkit.adapters.vcs.none_vcs import NoneVersionControl
         from kagkit.application.build_uc import build_kb
         from kagkit.application.fetch_uc import fetch_sources
@@ -240,7 +239,6 @@ class TestQueryAlignment(unittest.TestCase):
 
             for store_name, store in (
                 ("sqlite", SqliteStore(str(kb_dir / "kb.db"))),
-                ("jsonfile", JsonFileStore(str(kb_dir / ".state" / "jsonstore.json"))),
             ):
                 with self.subTest(store=store_name):
                     bres = build_kb(codec, store, clock, dump_dir, pack)

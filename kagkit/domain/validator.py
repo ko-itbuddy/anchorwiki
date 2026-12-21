@@ -1,7 +1,8 @@
 """Pure pack-driven row validator and SQLite DDL generator.
 
-Both the SQLite adapter (via generated DDL/triggers) and the jsonfile adapter
-(via validate_rows / validate_single_row) enforce the exact same pack rules.
+Both the SQLite adapter (via generated DDL/triggers) and any custom
+KnowledgeStore adapter (via validate_rows / validate_single_row) enforce the
+exact same pack rules.
 """
 
 from __future__ import annotations

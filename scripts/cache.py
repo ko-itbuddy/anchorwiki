@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
 from scripts._wiring import load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
 
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.action == "purge":
-        removed = purge_cache(cache)
+        removed = purge_cache(cache) + DesignImageCache().purge()
         print(f"ok cache purge removed={removed}")
         return 0
 

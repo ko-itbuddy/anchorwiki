@@ -53,6 +53,11 @@ _SECRET_BLOB_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(r"""(?i)\bIDENTIFIED\s+BY\s+['"][^'"\n]+['"]"""),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bfigd_[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bATATT[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"https?://[^/\s:@]+:[^/\s@]+@"),
 )
 

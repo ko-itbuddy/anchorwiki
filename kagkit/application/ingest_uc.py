@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from kagkit.domain.chunking import (
     chunk_code_symbols,
+    chunk_design_units,
     chunk_law_articles,
     chunk_markdown_sections,
     chunk_paper_paragraphs,
@@ -126,6 +127,8 @@ def ingest_sources(
                 raw_chunks = chunk_paper_paragraphs(src.name, rel, text)
             elif matched_rule.strategy == "web_sections":
                 raw_chunks = chunk_web_sections(src.name, src.location, text)
+            elif matched_rule.strategy == "design_units":
+                raw_chunks = chunk_design_units(src.name, rel, text)
             else:
                 errors.append(f"unknown chunker strategy: {matched_rule.strategy!r}")
                 continue
