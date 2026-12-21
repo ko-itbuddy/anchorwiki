@@ -1,17 +1,18 @@
-# 아키텍처 및 KAG 설계 가이드
+# 아키텍처 및 KAG 설계 가이드 (`KAG Wiki Harness`)
 
-`kag-harness-universal`은 **벡터 임베딩·도커·외부 서버 없이** 동작하는 **로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
+`KAG Wiki Harness` (`kag-wiki-harness`)는 **벡터 임베딩·도커·외부 서버 없이** 여러 Git 저장소·Figma·Confluence·Jira·규정 문서를 하나로 묶는 **Cross-Git-Repo 로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 엄격한 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
 
 ---
 
 ## 1. 왜 일반 벡터 RAG 대신 KAG인가?
 
-| 비교 항목 | 일반 벡터 RAG | kag-harness-universal (KAG) |
+| 비교 항목 | 일반 벡터 RAG | KAG Wiki Harness (KAG) |
 |---|---|---|
 | **인프라 비용** | 벡터 DB, 임베딩 API, GPU/서버 필요 | **SQLite(FTS5) + 로컬 파일 + git**만 사용 (서버·API 키 불필요) |
 | **다단계 관계 추론** | 비슷한 조각 몇 개만 가져와 연결 고리가 끊김 | `Expand` / `Path` 연산자로 **멀티홉 그래프 경로**를 추적 |
 | **용어·키워드 정렬** | 동의어·약어가 다르면 검색 누락 | `term` → `concept` → `concept_rel`(`isA`, `synonym`, `partOf`, `causes`) → `node_concept` 정렬로 일상어와 기술 용어를 연결 |
 | **변경 감지·신뢰도** | 문서가 바뀌어도 오래된 청크가 그대로 섞임 | `sha256`·커밋·버전·시행일 앵커로 `Drift`(`same`/`moved`/`superseded`/`changed`/`gone`)를 판정하고 바뀐 행을 자동 `heuristic` 강등 |
+| **원본 링크·응답 규격** | 출처 URL 누락 및 자유 서술 환각 위험 | `answer.py`가 **DB-first `AnswerPacket`**과 필수 `origin_url`(Figma·Confluence·Jira 원본 링크) 표를 강제 |
 | **검증 체계** | 모델이 생성한 답을 그대로 믿음 | 작성자(`kb-writer`)와 독립된 검토자(`kb-reviewer`)가 근거 원문을 반박 시도 후 `confirmed` 승격 |
 | **초기 컨텍스트** | 모든 도구·스킬 설명을 매번 로드 | `skillshare` 프로파일(`.skillignore`) + 경량 frontmatter + `omitClaudeMd: true`로 **초기 컨텍스트 최소화** |
 
@@ -21,36 +22,38 @@
 
 ```mermaid
 flowchart TB
-  subgraph CLI["Scripts / CLI (scripts/)"]
-    S1["query.py / check.py / build.py / record.py"]
-    S2["design_unit.py / connect.py"]
+  subgraph CLI["Scripts / Driving Adapters (scripts/)"]
+    S1["sync.py / answer.py / query.py / check.py / build.py / record.py"]
+    S2["design_unit.py / connect.py / install.py / security_audit.py"]
     S3["reader.py / collab.py / skill_share.py / project.py"]
   end
 
-  subgraph APP["Application (kagkit/application/)"]
-    A1["query_uc / extract_uc / ingest_uc"]
-    A2["review_uc / refresh_uc / check_uc / gateway / project_uc"]
+  subgraph APP["Application Use Cases (kagkit/application/)"]
+    A1["sync_uc / answer_uc / query_uc / extract_uc / ingest_uc"]
+    A2["config_uc / unit_uc / connect_uc / skill_budget_uc"]
+    A3["review_uc / refresh_uc / check_uc / gateway / project_uc"]
   end
 
   subgraph DOMAIN["Domain — PURE_STDLIB only (kagkit/domain/)"]
-    D1["model / validator / pack_schema / logical_form"]
-    D2["design_unit / confluence_md / chunking / alignment / cache_policy"]
+    D1["model / validator / pack_schema / logical_form / yaml_config"]
+    D2["answer_schema / design_unit / confluence_md / jira_md"]
+    D3["chunking / alignment / cache_policy / layer_rules"]
   end
 
   subgraph PORTS["Ports — Protocols (kagkit/ports/protocols.py)"]
-    P1["KnowledgeStore / DumpCodec / SourceCache"]
+    P1["KnowledgeStore / DumpCodec / SourceCache / BinaryAssetCachePort"]
     P2["EvidenceAdapter / RevisionedDocPort / ConnectorPort"]
-    P3["ReaderPort / WorkspaceCollabPort / Projection / VersionControl"]
+    P3["ReaderPort / WorkspaceCollabPort / Projection / VersionControl / WorkspaceFS"]
   end
 
   subgraph ADAPTERS["Adapters — Swappable Parts (kagkit/adapters/)"]
-    ST["store: sqlite (FTS5)"]
+    ST["store: sqlite (FTS5) + cache: sqlite-cache / image_cache"]
     CD["codec: sqldump (canonical SQL)"]
-    CN["connectors: figma · confluence"]
+    CN["connectors: figma · confluence · jira"]
     EV["evidence: code · doc · law · paper · web · design"]
-    RD["reader: haiku · ollama · codex · agy · rule"]
+    RD["reader: haiku · ollama · codex · agy · gemini · rule"]
     CL["collab: herdr-core · herdr-cli · orca"]
-    PR["projection: claude · codex · agy"]
+    PR["projection: claude · codex · agy · gemini · plugins"]
   end
 
   CLI --> APP
@@ -68,10 +71,11 @@ flowchart TB
 |---|---|---|
 | `KnowledgeStore` | `SqliteStore` (`kb.db`, FTS5/BM25) | 새 어댑터 구현 후 `scripts/_wiring.py`의 `make_store()`에 등록 (`tests/test_store_contract.py` 통과 확인) |
 | `DumpCodec` | `SqlDumpCodec` (`dumps/*.sql`) | 새 코덱 구현 후 `make_codec()`에 등록 (`tests/test_codec_contract.py` 통과 확인) |
-| `ConnectorPort` | `FigmaConnector`, `ConfluenceConnector` | 새 커넥터 구현 후 `scripts/connect.py`의 `_make_connector()`에 추가 |
-| `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `KAG_READER_BACKEND=ollama` 환경 변수 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`rule`) |
+| `BinaryAssetCachePort` | `DesignImageCache` (`$KAG_CACHE_DIR/design-units/`, `0700`/`0600`) | 경로 탈출(`..`)·크기(`4096px`/`10 MiB`)·비밀 검사 계약을 만족하는 저장소로 교체 (`scripts/_wiring.py` `make_asset_cache()`) |
+| `ConnectorPort` | `FigmaConnector`, `ConfluenceConnector`, `JiraConnector` | 새 커넥터 구현 후 `scripts/_wiring.py`의 `make_connector()`에 추가 |
+| `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `KAG_READER_BACKEND=ollama` 환경 변수, `kag.yaml` `models.reader_backend`, 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`gemini`·`rule`) |
 | `WorkspaceCollabPort` | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
-| `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection` | `scripts/project.py`에 새 투영 어댑터 추가 |
+| `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection`, `GeminiProjection`, `PluginProjection` | `scripts/_wiring.py`의 `make_projections()`에 새 투영 어댑터 추가 |
 
 > 참고: `jsonfile` 저장소와 `jsonl` 코덱은 유지보수 단순화를 위해 제거되었습니다. 기본 런타임은 **`sqlite` + `sqldump`** 조합이며, 헥사고날 포트 계약을 만족하는 어떤 DB·코덱으로도 교체할 수 있습니다.
 
@@ -84,7 +88,7 @@ flowchart TB
 1. **작업 형식 (소스 폴더 안)**: 가벼운 텍스트 `.unit.md` + 외부 캐시(`~/.cache/kag-harness/design-units/`, `KAG_CACHE_DIR`로 변경 가능, 디렉터리 `0700`·파일 `0600`)
    - 가로/세로 **`4096px` 초과 전체 캔버스**와 **`10 MiB` 초과 파일**은 기계적으로 거부합니다.
    - 명세 본문과 SVG는 비밀 정보 패턴 검사를 통과해야 저장됩니다.
-   - `.unit.md`에는 `unit_id`, `unit_kind`(`screen`·`component`·`section`·`page`), `version`, `connector`(`figma`·`confluence`·`local`), `file_key`/`node_id` 또는 `page_id`, `image_sha256`, `cached_image`(상대 경로), `extra_images`, `keywords`가 기록됩니다.
+   - `.unit.md`에는 `unit_id`, `unit_kind`(`screen`·`component`·`section`·`page`·`ticket`), `version`, `connector`(`figma`·`confluence`·`jira`·`local`), **`origin_url`(필수 원본 링크)**, `file_key`/`node_id`·`page_id`·`ticket_key`/`ticket_status`, `image_sha256`, `cached_image`(상대 경로, `..` 탈출 거부), `extra_images`, `keywords`가 기록됩니다.
 2. **이식용 번들 형식 (`export-bundle` / `import-dir`)**:
    ```text
    <bundle_dir>/
@@ -134,8 +138,9 @@ erDiagram
 기본 제공 팩:
 - `packs/code-repo` (코드 + 문서)
 - `packs/policy-docs` (규정/조항 시행일·개정 이력)
-- `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + 키워드)
-- `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·라벨 키워드)
+- `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + `origin_url` + 키워드)
+- `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·`origin_url`·라벨 키워드)
+- `packs/jira-tickets` (Jira 티켓·ADF→Markdown·`/browse/<KEY>` `origin_url`·라벨/상태 키워드)
 
 ---
 

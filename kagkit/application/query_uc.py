@@ -425,7 +425,7 @@ def execute_query(
                 if "id" in item:
                     rk = format_row_key("node", (item["id"],))
                     evs = ev_by_key.get(rk, [])
-                    for ev in evs[:1]:
+                    for ev in evs[:limit]:
                         kind_spec = pack.evidence_kinds.get(ev["kind"])
                         ad_name = kind_spec.adapter if kind_spec else ev["kind"]
                         ad = evidence_adapters.get(ad_name)
@@ -435,6 +435,7 @@ def execute_query(
                         loc = Locator(kind=ad_name, data=json.loads(ev["locator_json"]))
                         anc = Anchor(kind=ad_name, data=json.loads(ev["anchor_json"]))
                         cite_text = ""
+                        read_error = ""
                         cache_key = f"{src.name}|{ad_name}|{anc.anchor_id()}|{loc.key()}"
                         pol = ad.cache_policy(src, loc)
                         loc_path = str(
@@ -465,16 +466,20 @@ def execute_query(
                                         full_text=full_text,
                                     )
                             except Exception as exc:  # noqa: BLE001
-                                cite_text = f"<read error: {exc}>"
+                                read_error = str(exc)
+                                cite_text = ""
                         _, cite = _format_evidence_entry(ev, pack, src_map, evidence_adapters)
                         add_cite(cite)
                         snippets.append(
                             {
                                 "id": item["id"],
+                                "row_key": rk,
+                                "seq": int(ev["seq"]),
                                 "label": item.get("label", ""),
                                 "confidence": item.get("confidence", "heuristic"),
                                 "citation": cite,
                                 "text": cite_text,
+                                "read_error": read_error,
                             }
                         )
             # Docs-only fallback: if no node snippets were gathered, surface chunk hits.
@@ -595,8 +600,11 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 lines.append(f"  - {_badge(s.get('confidence', 'heuristic'))} {s['citation']} ({s['label']})")
-                for ln in str(s["text"]).splitlines()[:4]:
-                    lines.append(f"      {ln}")
+                if s.get("read_error"):
+                    lines.append(f"      <read error: {s['read_error']}>")
+                else:
+                    for ln in str(s["text"]).splitlines()[:4]:
+                        lines.append(f"      {ln}")
         elif kind == "chunks":
             lines.append(f"[{vname}] {len(items)} chunk(s)")
             for ch in items[:10]:

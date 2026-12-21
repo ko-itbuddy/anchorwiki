@@ -80,7 +80,8 @@ class CodeEvidenceAdapter:
         return snippet
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
-        commit = self.vcs.head(src)
+        requested = str(loc.data.get("commit") or "").strip()
+        commit = self.vcs.head(src, requested) if requested else self.vcs.head(src)
         rel_path = str(loc.data["path"])
         full = self.vcs.show(src, commit, rel_path)
         line = int(loc.data.get("line", 1))

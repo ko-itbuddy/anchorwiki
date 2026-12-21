@@ -14,17 +14,16 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
 from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
-from kagkit.adapters.projection.codex_proj import CodexProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from scripts._wiring import make_projections  # noqa: E402
 
 
 class TestProjection(unittest.TestCase):
     def test_committed_projections_match_agent_src(self) -> None:
         fs = LocalFS(ROOT)
-        projs = [ClaudeProjection(), CodexProjection(), AgyProjection()]
-        res = project_agents(fs, projs, check_only=True)
+        res = project_agents(fs, make_projections(), check_only=True)
         self.assertTrue(res.ok, res.diffs)
-        self.assertGreaterEqual(res.files, 20)
+        self.assertGreaterEqual(res.files, 70)
 
     def test_hand_edit_drift_fails_check(self) -> None:
         fs = LocalFS(ROOT)

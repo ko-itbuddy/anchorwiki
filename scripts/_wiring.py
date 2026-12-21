@@ -125,6 +125,29 @@ def make_projections() -> list[Any]:
     ]
 
 
+def make_asset_cache() -> Any:
+    from kagkit.adapters.cache.image_cache import DesignImageCache
+
+    return DesignImageCache()
+
+
+def make_connector(kind: str) -> Any:
+    cache = make_asset_cache()
+    if kind == "figma":
+        from kagkit.adapters.connectors.figma import FigmaConnector
+
+        return FigmaConnector(image_cache=cache)
+    if kind == "confluence":
+        from kagkit.adapters.connectors.confluence import ConfluenceConnector
+
+        return ConfluenceConnector(image_cache=cache)
+    if kind == "jira":
+        from kagkit.adapters.connectors.jira import JiraConnector
+
+        return JiraConnector(image_cache=cache)
+    raise ValueError(f"unsupported connector: {kind!r}")
+
+
 def resolve_pack_path(pack_ref: str) -> Path:
     p = Path(pack_ref)
     if p.is_absolute():

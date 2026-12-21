@@ -37,7 +37,10 @@ class GitVersionControl:
         return repo_root, rel
 
     def _full_repo_path(self, prefix: str, rel_path: str) -> str:
-        clean = rel_path.replace("\\", "/").lstrip("./")
+        clean = rel_path.replace("\\", "/")
+        while clean.startswith("./"):
+            clean = clean[2:]
+        clean = clean.lstrip("/")
         if not prefix:
             return clean
         if clean == prefix or clean.startswith(prefix + "/"):
@@ -97,15 +100,15 @@ class GitVersionControl:
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
         ref = sha or src.main_branch or "HEAD"
-        args = ["ls-tree", "-r", "--name-only", ref]
+        args = ["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        cp = self._run(repo_root, args)
+        cp = subprocess.run(args, cwd=str(repo_root), capture_output=True, check=False)
         if cp.returncode != 0:
             return []
         files: list[str] = []
-        for line in cp.stdout.splitlines():
-            p = line.strip()
+        for raw_part in cp.stdout.split(b"\0"):
+            p = raw_part.decode("utf-8", errors="replace").strip()
             if not p:
                 continue
             if prefix and p.startswith(prefix + "/"):

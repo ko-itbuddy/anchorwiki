@@ -1,34 +1,30 @@
-"""`design` evidence adapter and external unit-level image cache.
+"""`design` evidence adapter for Figma, Confluence, Jira, and local `.unit.md` bundles.
 
-Binary UI/Figma unit images live strictly outside the repository under
-`$KAG_CACHE_DIR/design-units/` (or `~/.cache/kag-harness/design-units/`) with
-`0700` directory and `0600` file permissions. Only lightweight `.unit.md`
-specifications (with relative cache pointers and image/text SHA-256 hashes)
-live inside the registered source folder.
+`DesignImageCache` is re-exported from `kagkit.adapters.cache.image_cache` so
+existing callers keep working without cross-adapter coupling in connectors.
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any
 
-from kagkit.adapters.cache.sqlite_cache import default_cache_dir
-from kagkit.domain.cache_policy import check_cache_path_admission, has_secret_content
+from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.design_unit import (
-    MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
-    inspect_image_bytes,
     parse_unit_markdown,
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Anchor, CachePolicy, Drift, DriftStatus, Locator, Source
 
+__all__ = ["DesignEvidenceAdapter", "DesignImageCache"]
+
 _FIGMA_LOC_RE = re.compile(r"^figma:(?P<file_key>[^/#]+)/(?P<node_id>[^#]+)(?:#(?P<unit_id>.+))?$")
 _CONFLUENCE_LOC_RE = re.compile(r"^confluence:(?P<page_id>[^#]+)(?:#(?P<unit_id>.+))?$")
+_JIRA_LOC_RE = re.compile(r"^jira:(?P<ticket_key>[A-Za-z][A-Za-z0-9_]*-\d+)(?:#(?P<unit_id>.+))?$")
 _DESIGN_FILE_UNIT_RE = re.compile(r"^design:(?P<file>[^#]+)#(?P<unit_id>.+)$")
 _DESIGN_UNIT_RE = re.compile(r"^design:(?P<unit_id>.+)$")
 _PLAIN_FILE_UNIT_RE = re.compile(r"^(?P<file>[^#]+)#(?P<unit_id>.+)$")
@@ -42,76 +38,6 @@ def _unit_snippet(spec: DesignUnitSpec) -> str:
     if spec.title:
         return f"# {spec.title}\n{spec.body}".strip()
     return spec.body.strip()
-
-
-class DesignImageCache:
-    """External `0700`/`0600` image cache for per-unit design screenshots."""
-
-    def __init__(self, cache_dir: str | Path | None = None) -> None:
-        base = Path(cache_dir) if cache_dir is not None else default_cache_dir()
-        self.root = base / "design-units"
-
-    def store_image(
-        self,
-        source: str,
-        unit_id: str,
-        data: bytes,
-        ext: str,
-        *,
-        version: str = "v1",
-        max_px: int = MAX_UNIT_DIMENSION_PX,
-    ) -> tuple[str, str, int, int]:
-        norm_ext = ("." + ext.lstrip(".")).lower()
-        width, height = inspect_image_bytes(data, norm_ext, max_px=max_px)
-        if norm_ext == ".svg":
-            svg_text = data.decode("utf-8")
-            if has_secret_content(svg_text):
-                raise ValueError("refused_secret in svg")
-
-        img_sha = hashlib.sha256(data).hexdigest()
-        src_slug = sanitize_unit_slug(source)
-        unit_slug = sanitize_unit_slug(unit_id)
-        ver_slug = sanitize_unit_slug(version or "v1")
-        rel_path = f"{src_slug}/{unit_slug}@{ver_slug}-{img_sha[:12]}{norm_ext}"
-
-        src_dir = self.root / src_slug
-        src_dir.mkdir(parents=True, exist_ok=True)
-        for d in (self.root, src_dir):
-            try:
-                os.chmod(d, 0o700)
-            except OSError:
-                pass
-
-        dest = self.root / rel_path
-        dest.write_bytes(data)
-        try:
-            os.chmod(dest, 0o600)
-        except OSError:
-            pass
-
-        return rel_path, img_sha, width, height
-
-    def resolve(self, rel_path: str) -> Path:
-        return (self.root / rel_path).resolve()
-
-    def purge(self) -> int:
-        if not self.root.is_dir():
-            return 0
-        removed = 0
-        for p in sorted(self.root.rglob("*"), reverse=True):
-            if p.is_file():
-                p.unlink()
-                removed += 1
-            elif p.is_dir():
-                try:
-                    p.rmdir()
-                except OSError:
-                    pass
-        try:
-            self.root.rmdir()
-        except OSError:
-            pass
-        return removed
 
 
 class DesignEvidenceAdapter:
@@ -129,8 +55,12 @@ class DesignEvidenceAdapter:
                 data={
                     "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
                     "unit_id": unit_id,
+                    "connector": "figma",
+                    "origin_url": "",
                     "file_key": file_key,
                     "node_id": node_id,
+                    "page_id": "",
+                    "ticket_key": "",
                 },
             )
         m = _CONFLUENCE_LOC_RE.match(raw)
@@ -143,9 +73,28 @@ class DesignEvidenceAdapter:
                     "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
                     "unit_id": unit_id,
                     "connector": "confluence",
+                    "origin_url": "",
                     "file_key": "",
                     "node_id": "",
                     "page_id": page_id,
+                    "ticket_key": "",
+                },
+            )
+        m = _JIRA_LOC_RE.match(raw)
+        if m:
+            ticket_key = m.group("ticket_key").upper()
+            unit_id = (m.group("unit_id") or "").strip()
+            return Locator(
+                kind=self.kind,
+                data={
+                    "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
+                    "unit_id": unit_id,
+                    "connector": "jira",
+                    "origin_url": "",
+                    "file_key": "",
+                    "node_id": "",
+                    "page_id": "",
+                    "ticket_key": ticket_key,
                 },
             )
         m = _DESIGN_FILE_UNIT_RE.match(raw)
@@ -189,15 +138,21 @@ class DesignEvidenceAdapter:
         file_key = str(loc.data.get("file_key") or "")
         node_id = str(loc.data.get("node_id") or "")
         page_id = str(loc.data.get("page_id") or "")
+        ticket_key = str(loc.data.get("ticket_key") or "")
+        origin_url = str(loc.data.get("origin_url") or anc.data.get("origin_url") or "")
         version = str(anc.data.get("version") or "v1")
         img7 = str(anc.data.get("image_sha256") or "")[:7]
         sha7 = str(anc.data.get("sha256") or "")[:7]
         suffix = f"#{img7 or sha7}" if (img7 or sha7) else ""
+        url_tag = f" [{origin_url}]" if origin_url else ""
+
         if file_key and node_id:
-            return f"figma:{file_key}/{node_id} ({unit_id}@{version}){suffix}"
+            return f"figma:{file_key}/{node_id} ({unit_id}@{version}){suffix}{url_tag}"
         if page_id:
-            return f"confluence:{page_id} ({unit_id}@{version}){suffix}"
-        return f"design:{unit_id}@{version}{suffix}"
+            return f"confluence:{page_id} ({unit_id}@{version}){suffix}{url_tag}"
+        if ticket_key:
+            return f"jira:{ticket_key} ({unit_id}@{version}){suffix}{url_tag}"
+        return f"design:{unit_id}@{version}{suffix}{url_tag}"
 
     def _iter_units(self, src: Source) -> list[tuple[str, DesignUnitSpec, str]]:
         base = Path(src.location).resolve()
@@ -222,6 +177,7 @@ class DesignEvidenceAdapter:
         target_fk = str(loc.data.get("file_key") or "")
         target_nid = str(loc.data.get("node_id") or "")
         target_pid = str(loc.data.get("page_id") or "")
+        target_tkey = str(loc.data.get("ticket_key") or "").upper()
 
         if target_file and target_uid:
             for rel, spec, raw in units:
@@ -243,9 +199,13 @@ class DesignEvidenceAdapter:
             for rel, spec, raw in units:
                 if spec.page_id == target_pid:
                     return rel, spec, raw
+        if target_tkey:
+            for rel, spec, raw in units:
+                if spec.ticket_key.upper() == target_tkey:
+                    return rel, spec, raw
         raise FileNotFoundError(
             f"design unit not found: file={target_file!r} unit_id={target_uid!r} "
-            f"figma={target_fk}/{target_nid} page_id={target_pid!r}"
+            f"figma={target_fk}/{target_nid} page_id={target_pid!r} ticket_key={target_tkey!r}"
         )
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
@@ -266,6 +226,7 @@ class DesignEvidenceAdapter:
                 "version": spec.version,
                 "image_sha256": spec.image_sha256,
                 "sha256": _sha256_text(snippet),
+                "origin_url": spec.origin_url,
             },
         )
 
@@ -278,9 +239,12 @@ class DesignEvidenceAdapter:
                 "unit_id": spec.unit_id,
                 "unit_kind": spec.unit_kind,
                 "connector": spec.connector,
+                "origin_url": spec.origin_url,
                 "file_key": spec.file_key,
                 "node_id": spec.node_id,
                 "page_id": spec.page_id,
+                "ticket_key": spec.ticket_key,
+                "ticket_status": spec.ticket_status,
             },
         )
         anc = Anchor(
@@ -290,6 +254,7 @@ class DesignEvidenceAdapter:
                 "version": spec.version,
                 "image_sha256": spec.image_sha256,
                 "sha256": _sha256_text(snippet),
+                "origin_url": spec.origin_url,
             },
         )
         return loc, anc
@@ -299,7 +264,11 @@ class DesignEvidenceAdapter:
         expected_img = str(anc.data.get("image_sha256") or "")
         expected_ver = str(anc.data.get("version") or "")
         expected_file = str(loc.data.get("file") or "")
-        expected_uid = str(loc.data.get("unit_id") or "")
+        expected_uid = str(loc.data.get("unit_id") or anc.data.get("unit_id") or "")
+        expected_fk = str(loc.data.get("file_key") or "")
+        expected_nid = str(loc.data.get("node_id") or "")
+        expected_pid = str(loc.data.get("page_id") or "")
+        expected_tkey = str(loc.data.get("ticket_key") or "").upper()
 
         units = self._iter_units(src)
         matched: tuple[str, DesignUnitSpec, str] | None = None
@@ -307,8 +276,14 @@ class DesignEvidenceAdapter:
             matched = next((u for u in units if u[0] == expected_file), None)
         if matched is None and expected_uid:
             matched = next((u for u in units if u[1].unit_id == expected_uid), None)
+        if matched is None and expected_fk and expected_nid:
+            matched = next((u for u in units if u[1].file_key == expected_fk and u[1].node_id == expected_nid), None)
+        if matched is None and expected_pid:
+            matched = next((u for u in units if u[1].page_id == expected_pid), None)
+        if matched is None and expected_tkey:
+            matched = next((u for u in units if u[1].ticket_key.upper() == expected_tkey), None)
         if matched is None:
-            for rel, spec, raw in units:
+            for rel, spec, _ in units:
                 cur_sha = _sha256_text(_unit_snippet(spec))
                 if cur_sha == expected_sha and spec.image_sha256 == expected_img:
                     new_loc, new_anc = self._build_loc_anc(rel, spec)
@@ -322,11 +297,13 @@ class DesignEvidenceAdapter:
 
         rel, spec, _ = matched
         cur_sha = _sha256_text(_unit_snippet(spec))
+        expected_origin = str(loc.data.get("origin_url") or anc.data.get("origin_url") or "")
         if cur_sha == expected_sha and spec.image_sha256 == expected_img:
             if (
                 (expected_file and rel != expected_file)
                 or (expected_uid and spec.unit_id != expected_uid)
                 or (expected_ver and spec.version != expected_ver)
+                or (expected_origin and spec.origin_url != expected_origin)
             ):
                 new_loc, new_anc = self._build_loc_anc(rel, spec)
                 return Drift(
@@ -357,7 +334,16 @@ class DesignEvidenceAdapter:
         return False
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
-        file_candidate = str(loc.data.get("file") or f"{loc.data.get('unit_id', 'unit')}.unit.md")
+        fk = str(loc.data.get("file_key") or "")
+        nid = str(loc.data.get("node_id") or "")
+        fallback_name = (
+            str(loc.data.get("unit_id") or "").strip()
+            or str(loc.data.get("page_id") or "").strip()
+            or str(loc.data.get("ticket_key") or "").strip()
+            or (f"{fk}-{nid}" if (fk and nid) else "")
+            or "unit"
+        )
+        file_candidate = str(loc.data.get("file") or "").strip() or f"{sanitize_unit_slug(fallback_name)}.unit.md"
         ok, reason = check_cache_path_admission(file_candidate)
         if not ok:
             return CachePolicy(allowed=False, reason=reason)

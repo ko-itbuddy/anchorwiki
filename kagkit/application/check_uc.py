@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 from kagkit.application.migrate_uc import check_migrations
+from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.model import (
@@ -359,25 +360,16 @@ def run_checks(
             else:
                 results.append(CheckResult("C10_no_isa_cycles", True, str(len(isa_rels))))
 
-    # C11: Projection current (enabled from Step 9)
+    # C11: Projection current (uses identical check as scripts/project.py --check)
     if enable_projection_check:
-        agent_src = fs.load_agent_src()
-        if not agent_src or not projections:
+        if not projections:
             results.append(CheckResult("C11_projection_current", False, "empty input"))
         else:
-            rendered_all: dict[str, str] = {}
-            for proj in projections:
-                rendered_all.update(proj.render(agent_src))
-            existing = fs.read_projected_files(sorted(rendered_all.keys()))
-            diffs: list[str] = []
-            for proj in projections:
-                rendered = proj.render(agent_src)
-                proj_existing = {k: existing[k] for k in rendered if k in existing}
-                diffs.extend(proj.diff(rendered, proj_existing))
-            if diffs:
-                results.append(CheckResult("C11_projection_current", False, "; ".join(diffs[:5])))
+            pres = project_agents(fs, list(projections), check_only=True)
+            if not pres.ok:
+                results.append(CheckResult("C11_projection_current", False, "; ".join(pres.diffs[:5])))
             else:
-                results.append(CheckResult("C11_projection_current", True, str(len(rendered_all))))
+                results.append(CheckResult("C11_projection_current", True, str(pres.files)))
 
     # C12: Dump format
     fmt_errs = codec.check_format(dump_dir)

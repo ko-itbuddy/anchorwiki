@@ -1,7 +1,7 @@
 {
   "name": "kag-wiki-harness",
   "version": "0.2.0",
-  "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and orchestrator collab.",
+  "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
   "author": {
     "name": "ko-itbuddy"
   },

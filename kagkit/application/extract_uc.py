@@ -14,7 +14,7 @@ from kagkit.domain.extraction import extract_code_file
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.row_hash import compute_row_sha256, format_row_key
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 
@@ -37,6 +37,32 @@ def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Sou
         main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
         settings_json=str(raw["settings_json"]),
     )
+
+
+def _reconcile_confidence(
+    table: str,
+    existing_row: dict[str, object] | None,
+    candidate_row: dict[str, object],
+    old_ev_rows: list[dict[str, object]],
+    new_ev_rows: list[dict[str, object]],
+) -> str:
+    """Keep `confirmed` only when row + evidence hash is strictly unchanged."""
+    if existing_row is None or existing_row.get("confidence") != "confirmed":
+        return "heuristic"
+    old_sha = compute_row_sha256(table, existing_row, old_ev_rows)
+    new_sha = compute_row_sha256(table, candidate_row, new_ev_rows)
+    return "confirmed" if old_sha == new_sha else "heuristic"
+
+
+def _code_namespace(src_name: str, rel_path: str, multi_code_sources: bool, dup_stems: set[str]) -> str:
+    stem = rel_path.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    parts: list[str] = []
+    if multi_code_sources:
+        parts.append(re.sub(r"[^A-Za-z0-9_-]+", "-", src_name).strip("-") or "src")
+    if stem in dup_stems and "/" in rel_path.replace("\\", "/"):
+        parent = rel_path.replace("\\", "/").rsplit("/", 1)[0]
+        parts.append(re.sub(r"[^A-Za-z0-9_.-]+", "-", parent.replace("/", ".")).strip(".-"))
+    return ".".join(p for p in parts if p)
 
 
 def extract_sources(
@@ -75,9 +101,14 @@ def extract_sources(
     working = rows.copy()
     nodes_added = 0
     edges_added = 0
-    raw_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
-    sym_to_node_id: dict[str, str] = {}
+    raw_edges: list[tuple[str, str, str, str, str, Locator, Anchor]] = []
+    sym_to_node_ids: dict[str, set[str]] = {}
+    sym_to_node_ids_by_source: dict[tuple[str, str], set[str]] = {}
     all_node_ids: set[str] = {n["id"] for n in working.table("node")}
+    old_ev_by_key: dict[str, list[dict[str, object]]] = {}
+    for ev_r in working.table("evidence"):
+        old_ev_by_key.setdefault(str(ev_r["row_key"]), []).append(ev_r)
+
     chunk_by_source_loc: dict[tuple[str, str, str], str] = {}
     for ch in working.table("chunk"):
         try:
@@ -91,11 +122,25 @@ def extract_sources(
 
     # Map existing code nodes.
     for n in working.table("node"):
-        sym_to_node_id[n["label"]] = n["id"]
+        sym_to_node_ids.setdefault(str(n["label"]), set()).add(str(n["id"]))
+
+    code_sources = [
+        raw
+        for raw in sources
+        if (pack.evidence_kinds.get(str(raw["kind"])).adapter if pack.evidence_kinds.get(str(raw["kind"])) else str(raw["kind"])) == "code"
+    ]
+    design_sources = [
+        raw
+        for raw in sources
+        if (pack.evidence_kinds.get(str(raw["kind"])).adapter if pack.evidence_kinds.get(str(raw["kind"])) else str(raw["kind"])) == "design"
+    ]
+    multi_code_sources = len(code_sources) > 1
+    multi_design_sources = len(design_sources) > 1
+    emitted_design_ids: set[str] = set()
 
     matches = 0
     law_reg_by_act: dict[str, str] = {}
-    law_pending_amends: list[tuple[str, str, str, Locator, Anchor]] = []
+    law_pending_amends: list[tuple[str, str, str, str, Locator, Anchor]] = []
     for raw in sources:
         src = _resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
@@ -151,7 +196,7 @@ def extract_sources(
 
                 am = re.search(r"amends\s*[:=]\s*(.+)", full)
                 if am:
-                    law_pending_amends.append((reg_id, am.group(1).strip(), src.name, first_loc, first_anc))
+                    law_pending_amends.append((reg_id, am.group(1).strip(), src.name, src.kind, first_loc, first_anc))
 
                 for ch in lchunks:
                     art = str(ch.locator["article"])
@@ -223,32 +268,6 @@ def extract_sources(
                             edges_added += 1
                         all_node_ids.add(art_id)
                         nodes_added += 1
-            for src_reg, target_act, sname, aloc, aanc in law_pending_amends:
-                dst_reg = law_reg_by_act.get(target_act)
-                if dst_reg and dst_reg != src_reg and "amends" in pack.rels:
-                    ex_e = working.get("edge", (src_reg, "amends", dst_reg))
-                    working.upsert(
-                        "edge",
-                        {
-                            "src": src_reg,
-                            "rel": "amends",
-                            "dst": dst_reg,
-                            "origin": ex_e["origin"] if ex_e else "extract",
-                            "confidence": ex_e["confidence"] if ex_e else "heuristic",
-                        },
-                    )
-                    working.upsert(
-                        "evidence",
-                        {
-                            "row_key": format_row_key("edge", (src_reg, "amends", dst_reg)),
-                            "seq": 1,
-                            "kind": "law",
-                            "source": sname,
-                            "locator_json": aloc.to_json(),
-                            "anchor_json": aanc.to_json(),
-                        },
-                    )
-                    edges_added += 1
             continue
         if adapter_name == "design":
             vcs_des = vcs_by_kind.get("design") or vcs_by_kind.get("none")
@@ -270,24 +289,34 @@ def extract_sources(
                     preferred_type = "component"
                 elif spec.unit_kind == "page" and "page" in pack.node_types:
                     preferred_type = "page"
+                elif spec.unit_kind == "ticket" and "ticket" in pack.node_types:
+                    preferred_type = "ticket"
                 elif "screen" in pack.node_types:
                     preferred_type = "screen"
                 elif "page" in pack.node_types:
                     preferred_type = "page"
+                elif "ticket" in pack.node_types:
+                    preferred_type = "ticket"
                 else:
                     continue
                 ntype = preferred_type
                 slug = sanitize_unit_slug(spec.unit_id)
                 nid = f"{ntype}.{slug}"
+                if multi_design_sources and nid in emitted_design_ids:
+                    nid = f"{ntype}.{sanitize_unit_slug(src.name)}.{slug}"
+                emitted_design_ids.add(nid)
                 matches += 1
                 loc = Locator(kind="design", data=dict(dchunks[0].locator))
                 anc = ad_des.anchor(src, loc)
                 tspec = pack.node_types[ntype]
                 attr_pool: dict[str, object] = {
                     "unit_id": spec.unit_id,
+                    "origin_url": spec.origin_url or None,
                     "file_key": spec.file_key or None,
                     "node_id": spec.node_id or None,
                     "page_id": spec.page_id or None,
+                    "ticket_key": spec.ticket_key or None,
+                    "status": spec.ticket_status or None,
                     "width": spec.image_width if spec.image_width > 0 else None,
                     "height": spec.image_height if spec.image_height > 0 else None,
                     "unit_kind": spec.unit_kind,
@@ -447,11 +476,23 @@ def extract_sources(
             continue
 
         sha = vcs.head(src)
-        for rel in vcs.list_files(src, sha):
-            if not any(glob_matches(rel, g) for g in code_globs):
-                continue
+        matched_rels = [
+            rel
+            for rel in vcs.list_files(src, sha)
+            if any(glob_matches(rel, g) for g in code_globs)
+        ]
+        stem_counts: dict[str, int] = {}
+        for rel in matched_rels:
+            st = rel.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            stem_counts[st] = stem_counts.get(st, 0) + 1
+        dup_stems = {st for st, cnt in stem_counts.items() if cnt > 1}
+
+        for rel in matched_rels:
             text = vcs.show(src, sha, rel)
-            mod_sym, syms, file_raw_edges = extract_code_file(rel, text, pack.extractors)
+            ns = _code_namespace(src.name, rel, multi_code_sources, dup_stems)
+            mod_sym, syms, file_raw_edges = extract_code_file(
+                rel, text, pack.extractors, namespace=ns
+            )
             if not syms and not mod_sym:
                 continue
             matches += 1
@@ -468,37 +509,39 @@ def extract_sources(
                         "symbol": item.symbol,
                     },
                 )
-                anc = adapter.anchor(src, loc)
-                # Preserve existing confirmed status if already reviewed and unchanged.
+                anc = adapter.anchor(src, Locator(kind="code", data={**loc.data, "commit": sha}))
                 existing_node = working.get("node", (item.node_id,))
                 origin = existing_node["origin"] if existing_node else "extract"
-                confidence = existing_node["confidence"] if existing_node else "heuristic"
-                working.upsert(
-                    "node",
-                    {
-                        "id": item.node_id,
-                        "type": item.node_type,
-                        "label": item.label,
-                        "summary": item.summary,
-                        "attrs_json": canonical_json(item.attrs),
-                        "origin": origin,
-                        "confidence": confidence,
-                    },
-                )
                 rk = format_row_key("node", (item.node_id,))
-                working.upsert(
-                    "evidence",
-                    {
-                        "row_key": rk,
-                        "seq": 1,
-                        "kind": src.kind,
-                        "source": src.name,
-                        "locator_json": loc.to_json(),
-                        "anchor_json": anc.to_json(),
-                    },
+                new_ev_row = {
+                    "row_key": rk,
+                    "seq": 1,
+                    "kind": src.kind,
+                    "source": src.name,
+                    "locator_json": loc.to_json(),
+                    "anchor_json": anc.to_json(),
+                }
+                cand_node = {
+                    "id": item.node_id,
+                    "type": item.node_type,
+                    "label": item.label,
+                    "summary": item.summary,
+                    "attrs_json": canonical_json(item.attrs),
+                    "origin": origin,
+                    "confidence": existing_node["confidence"] if existing_node else "heuristic",
+                }
+                cand_node["confidence"] = _reconcile_confidence(
+                    "node",
+                    existing_node,
+                    cand_node,
+                    old_ev_by_key.get(rk, []),
+                    [new_ev_row],
                 )
+                working.upsert("node", cand_node)
+                working.upsert("evidence", new_ev_row)
                 all_node_ids.add(item.node_id)
-                sym_to_node_id[item.symbol] = item.node_id
+                sym_to_node_ids.setdefault(item.symbol, set()).add(item.node_id)
+                sym_to_node_ids_by_source.setdefault((src.name, item.symbol), set()).add(item.node_id)
                 nodes_added += 1
 
                 # Link chunk_node if matching chunk exists.
@@ -518,9 +561,9 @@ def extract_sources(
                 kind="code",
                 data={"path": mod_sym.rel_path, "line": 1, "line_end": mod_sym.line_end, "symbol": mod_sym.symbol},
             )
-            mod_anc = adapter.anchor(src, mod_loc)
+            mod_anc = adapter.anchor(src, Locator(kind="code", data={**mod_loc.data, "commit": sha}))
             for src_id, rel_name, target in file_raw_edges:
-                raw_edges.append((src_id, rel_name, target, src.name, mod_loc, mod_anc))
+                raw_edges.append((src_id, rel_name, target, src.name, src.kind, mod_loc, mod_anc))
 
     if matches == 0 or nodes_added == 0:
         return ExtractOutcome(
@@ -534,9 +577,47 @@ def extract_sources(
             ],
         )
 
-    # Pass 2: resolve raw edges against extracted nodes and pack relations.
-    for src_id, rel_name, target, src_name, mod_loc, mod_anc in raw_edges:
-        dst_id = target if target in all_node_ids else sym_to_node_id.get(target)
+    # Pass 2a: resolve cross-source law amends edges using actual source kind.
+    for src_reg, target_act, sname, skind, aloc, aanc in law_pending_amends:
+        dst_reg = law_reg_by_act.get(target_act)
+        if dst_reg and dst_reg != src_reg and "amends" in pack.rels:
+            ex_e = working.get("edge", (src_reg, "amends", dst_reg))
+            working.upsert(
+                "edge",
+                {
+                    "src": src_reg,
+                    "rel": "amends",
+                    "dst": dst_reg,
+                    "origin": ex_e["origin"] if ex_e else "extract",
+                    "confidence": ex_e["confidence"] if ex_e else "heuristic",
+                },
+            )
+            working.upsert(
+                "evidence",
+                {
+                    "row_key": format_row_key("edge", (src_reg, "amends", dst_reg)),
+                    "seq": 1,
+                    "kind": skind,
+                    "source": sname,
+                    "locator_json": aloc.to_json(),
+                    "anchor_json": aanc.to_json(),
+                },
+            )
+            edges_added += 1
+
+    # Pass 2b: resolve raw code edges (prefer same-source unique match; skip ambiguous targets).
+    for src_id, rel_name, target, src_name, src_kind, mod_loc, mod_anc in raw_edges:
+        dst_id: str | None = None
+        if target in all_node_ids:
+            dst_id = target
+        else:
+            local_cands = sym_to_node_ids_by_source.get((src_name, target), set())
+            if len(local_cands) == 1:
+                dst_id = next(iter(local_cands))
+            elif len(local_cands) == 0:
+                global_cands = sym_to_node_ids.get(target, set())
+                if len(global_cands) == 1:
+                    dst_id = next(iter(global_cands))
         if not dst_id or dst_id == src_id:
             continue
         rspec = pack.rels.get(rel_name)
@@ -547,28 +628,31 @@ def extract_sources(
         if src_node["type"] not in rspec.src or dst_node["type"] not in rspec.dst:
             continue
         existing_edge = working.get("edge", (src_id, rel_name, dst_id))
-        working.upsert(
-            "edge",
-            {
-                "src": src_id,
-                "rel": rel_name,
-                "dst": dst_id,
-                "origin": existing_edge["origin"] if existing_edge else "extract",
-                "confidence": existing_edge["confidence"] if existing_edge else "heuristic",
-            },
-        )
         rk = format_row_key("edge", (src_id, rel_name, dst_id))
-        working.upsert(
-            "evidence",
-            {
-                "row_key": rk,
-                "seq": 1,
-                "kind": "code",
-                "source": src_name,
-                "locator_json": mod_loc.to_json(),
-                "anchor_json": mod_anc.to_json(),
-            },
+        new_ev_row = {
+            "row_key": rk,
+            "seq": 1,
+            "kind": src_kind,
+            "source": src_name,
+            "locator_json": mod_loc.to_json(),
+            "anchor_json": mod_anc.to_json(),
+        }
+        cand_edge = {
+            "src": src_id,
+            "rel": rel_name,
+            "dst": dst_id,
+            "origin": existing_edge["origin"] if existing_edge else "extract",
+            "confidence": existing_edge["confidence"] if existing_edge else "heuristic",
+        }
+        cand_edge["confidence"] = _reconcile_confidence(
+            "edge",
+            existing_edge,
+            cand_edge,
+            old_ev_by_key.get(rk, []),
+            [new_ev_row],
         )
+        working.upsert("edge", cand_edge)
+        working.upsert("evidence", new_ev_row)
         edges_added += 1
 
     codec.write(dump_dir, working)

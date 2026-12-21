@@ -1,9 +1,4 @@
-"""Figma REST connector implementing ConnectorPort.
-
-Uses only Python stdlib (`urllib.request`) and reads `FIGMA_TOKEN` from the
-process environment only when a live HTTP call is needed. For zero-token usage,
-use the `figma-read` MCP workflow or local unit exports (`scripts/design_unit.py`).
-"""
+"""Figma REST connector implementing `ConnectorPort` (uses `BinaryAssetCachePort`)."""
 
 from __future__ import annotations
 
@@ -14,31 +9,31 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from kagkit.adapters.evidence.design_adapter import DesignImageCache
+from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.adapters.connectors._http import safe_get_bytes, safe_get_json
 from kagkit.domain.cache_policy import has_secret_content
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
+    ensure_structured_unit_body,
     normalize_keywords,
     parse_figma_url,
     render_unit_markdown,
+    resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
+from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
 BytesGetter = Callable[[str, dict[str, str]], bytes]
 
 
 def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return safe_get_json(url, headers, allowed_origin_url=url)
 
 
 def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
+    return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
 def _collect_text_snippets(node: dict[str, Any], out: list[str], limit: int = 30) -> None:
@@ -72,7 +67,7 @@ class FigmaConnector:
         api_base: str = "https://api.figma.com/v1",
         http_get_json: JsonGetter | None = None,
         http_get_bytes: BytesGetter | None = None,
-        image_cache: DesignImageCache | None = None,
+        image_cache: BinaryAssetCachePort | None = None,
     ) -> None:
         self._token = token
         self._api_base = api_base.rstrip("/")
@@ -92,20 +87,30 @@ class FigmaConnector:
     def parse_target(self, target: str) -> dict[str, Any]:
         raw = target.strip()
         if raw.startswith(("http://", "https://")):
-            return parse_figma_url(raw)
-        if ":" in raw and "/" in raw:
+            info = parse_figma_url(raw)
+            info["origin_url"] = raw
+            return info
+        if raw.lower().startswith("figma:"):
+            raw = raw[6:].strip()
+        if "/" in raw:
             fk, nid = raw.split("/", 1)
+            fk = fk.strip()
+            nid_raw = nid.strip()
+            nid_norm = nid_raw.replace("-", ":") if nid_raw.count("-") == 1 and ":" not in nid_raw and all(p.isdigit() for p in nid_raw.split("-")) else nid_raw
+            safe_nid = sanitize_unit_slug(nid_norm)
             return {
-                "file_key": fk.strip(),
-                "node_id": nid.strip(),
-                "safe_node_id": sanitize_unit_slug(nid.strip()),
+                "file_key": fk,
+                "node_id": nid_norm,
+                "safe_node_id": safe_nid,
                 "has_node_id": True,
+                "origin_url": f"https://www.figma.com/design/{fk}/unit?node-id={safe_nid}",
             }
         return {
             "file_key": raw,
             "node_id": "",
             "safe_node_id": "",
             "has_node_id": False,
+            "origin_url": f"https://www.figma.com/design/{raw}",
         }
 
     def current_revision(self, target: dict[str, Any]) -> str | None:
@@ -135,6 +140,7 @@ class FigmaConnector:
                 width = int(round(float(bbox.get("width") or 0)))
                 height = int(round(float(bbox.get("height") or 0)))
                 nid = str(child.get("id") or "")
+                safe_nid = sanitize_unit_slug(nid) if nid else ""
                 units.append(
                     {
                         "page": page_name,
@@ -144,6 +150,7 @@ class FigmaConnector:
                         "width": width,
                         "height": height,
                         "within_unit_limit": (width <= max_px and height <= max_px),
+                        "origin_url": f"https://www.figma.com/design/{file_key}/unit?node-id={safe_nid}",
                     }
                 )
         return units
@@ -162,11 +169,15 @@ class FigmaConnector:
         if not node_id:
             raise ValueError("Figma node_id is required; run list_units first and choose a Frame/Component")
 
+        origin_url = resolve_and_validate_origin_url(
+            "figma",
+            str(target.get("origin_url") or ""),
+            file_key=file_key,
+            node_id=node_id,
+        )
         headers = self._headers()
         enc_id = urllib.parse.quote(node_id, safe="")
-        meta = self._get_json(
-            f"{self._api_base}/files/{file_key}/nodes?ids={enc_id}", headers
-        )
+        meta = self._get_json(f"{self._api_base}/files/{file_key}/nodes?ids={enc_id}", headers)
         ver = str(meta.get("version") or "v1")
         node_entry = (meta.get("nodes") or {}).get(node_id) or {}
         doc = node_entry.get("document") or {}
@@ -174,20 +185,37 @@ class FigmaConnector:
             raise FileNotFoundError(f"Figma node not found: {file_key}/{node_id}")
 
         title = str(doc.get("name") or node_id).strip()
-        unit_kind = _kind_from_figma_type(str(doc.get("type") or "FRAME"))
+        raw_type = str(doc.get("type") or "FRAME").upper()
+        if raw_type in ("CANVAS", "DOCUMENT"):
+            raise ValueError(
+                f"Figma node {file_key}/{node_id} is type {raw_type}; select a unit SECTION/FRAME/COMPONENT/COMPONENT_SET instead"
+            )
+        bbox = doc.get("absoluteBoundingBox") or {}
+        if bbox:
+            bw = int(round(float(bbox.get("width") or 0)))
+            bh = int(round(float(bbox.get("height") or 0)))
+            if bw > max_px or bh > max_px:
+                raise ValueError(
+                    f"Figma node {file_key}/{node_id} bounding box {bw}x{bh} exceeds max_px ({max_px})"
+                )
+        unit_kind = _kind_from_figma_type(raw_type)
         uid = unit_id.strip() or sanitize_unit_slug(f"{title}-{node_id}")
         snippets: list[str] = []
         desc = str((doc.get("description") or "")).strip()
         if desc:
             snippets.append(desc)
         _collect_text_snippets(doc, snippets)
-        body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
-        if has_secret_content(f"{title}\n{body}"):
+        raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
+        if has_secret_content(f"{title}\n{raw_body}"):
             raise ValueError("refused_secret in figma node text")
-
-        img_resp = self._get_json(
-            f"{self._api_base}/images/{file_key}?ids={enc_id}&format=png", headers
+        body = ensure_structured_unit_body(
+            "figma",
+            raw_body,
+            origin_url=origin_url,
+            extra_meta={"node_id": f"{file_key}/{node_id}"},
         )
+
+        img_resp = self._get_json(f"{self._api_base}/images/{file_key}?ids={enc_id}&format=png", headers)
         img_url = (img_resp.get("images") or {}).get(node_id)
         cached_rel = ""
         img_sha = ""
@@ -207,6 +235,7 @@ class FigmaConnector:
             unit_kind=unit_kind,
             version=ver,
             connector="figma",
+            origin_url=origin_url,
             file_key=file_key,
             node_id=node_id,
             image_sha256=img_sha,

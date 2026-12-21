@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -96,10 +97,11 @@ class LocalFS:
                 for py_file in sorted(folder.rglob("*.py")):
                     if "__pycache__" in py_file.parts:
                         continue
-                    if py_file.name == "__init__.py":
+                    text = py_file.read_text(encoding="utf-8")
+                    if py_file.name == "__init__.py" and not text.strip():
                         continue
                     rel = py_file.relative_to(folder).as_posix()
-                    modules[rel] = py_file.read_text(encoding="utf-8")
+                    modules[rel] = text
             result[layer] = modules
         return result
 
@@ -125,3 +127,31 @@ class LocalFS:
             if p.is_file():
                 out[rel] = p.read_text(encoding="utf-8")
         return out
+
+    def write_projected_file(self, rel_path: str, text: str) -> None:
+        self.write_text(str((self.repo_root / rel_path).resolve()), text)
+
+    def list_projected_skill_files(self) -> list[str]:
+        skill_roots = (
+            ".claude/skills",
+            ".agents/skills",
+            ".gemini/skills",
+            "plugins/kag-wiki-harness/skills",
+        )
+        found: list[str] = []
+        for base_rel in skill_roots:
+            base = self.repo_root / base_rel
+            if not base.is_dir():
+                continue
+            for p in sorted(base.glob("*/SKILL.md")):
+                if p.is_file():
+                    found.append(p.relative_to(self.repo_root).as_posix())
+        return sorted(set(found))
+
+    def read_bytes(self, path: str) -> bytes:
+        return Path(path).read_bytes()
+
+    def remove_tree(self, path: str) -> None:
+        target = Path(path)
+        if target.is_dir():
+            shutil.rmtree(target)

@@ -30,7 +30,7 @@ def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: s
         return OllamaReaderAdapter(
             host=cfg["ollama"]["host"],
             model=model_override or cfg["ollama"]["model"],
-            vision_model=cfg["ollama"].get("vision_model", "llava:7b"),
+            vision_model=model_override or cfg["ollama"].get("vision_model", "llava:7b"),
         )
     if b == "codex":
         return CodexCliReaderAdapter(model=model_override or cfg["codex"]["reader_model"])
@@ -92,6 +92,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             reader = _make_reader(backend, cfg, model_override=args.model)
             result = reader.read_document(src.stem, src.read_text(encoding="utf-8"), image_bytes=img_bytes)
+        except ValueError as exc:
+            print(f"FAIL reader summarize {exc}", file=sys.stderr)
+            return 2
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL reader summarize {exc}", file=sys.stderr)
             return 1

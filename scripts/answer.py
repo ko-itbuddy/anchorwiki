@@ -1,55 +1,40 @@
-"""CLI: uv run scripts/answer.py [--kb DIR] [--sync auto|always|manual] [--format markdown|json] QUESTION
-
-DB-first standardized answer packet generator. Static sync runs before reading
-so commit hashes, document revisions, and SQLite indexes stay fresh without AI calls.
-"""
+"""Thin CLI driving adapter: uv run scripts/answer.py [--kb DIR] [--sync auto|always|manual] [--format markdown|json] QUESTION"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.application.sync_uc import sync_kb  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.answer_uc import produce_answer  # noqa: E402
+from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
-    build_answer_packet,
     render_answer_markdown,
+    validate_ai_response_against_packet,
     validate_ai_response_markdown,
 )
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from kagkit.domain.yaml_config import merge_kag_config, parse_simple_yaml  # noqa: E402
-from scripts._wiring import (  # noqa: E402
-    load_kb_context,
-    make_cache,
-    make_evidence_adapters,
-    make_vcs_by_kind,
-)
-
-
-def _load_cfg(kb_dir: Path) -> dict:
-    root_yaml = ROOT / "kag.yaml"
-    override = parse_simple_yaml(root_yaml.read_text(encoding="utf-8")) if root_yaml.is_file() else {}
-    return merge_kag_config(override)
+from scripts._wiring import load_kb_context, make_cache, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Emit a standardized DB-first AnswerPacket (Markdown table or JSON) for AI explanation."
+        description="Emit a standardized DB-first AnswerPacket (Markdown table with origin links or JSON)."
     )
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Optional logical-form JSON plan")
     parser.add_argument("--kb", default="kb", help="KB directory")
-    parser.add_argument("--sync", default="auto", choices=["auto", "always", "manual"])
+    parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--no-align", action="store_true")
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
+    parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     args = parser.parse_args(argv)
 
     if args.validate_file:
@@ -57,7 +42,40 @@ def main(argv: list[str] | None = None) -> int:
         if not fp.is_file():
             print(f"FAIL answer validate file not found: {fp}", file=sys.stderr)
             return 2
-        ok, errs = validate_ai_response_markdown(fp.read_text(encoding="utf-8"))
+        md_text = fp.read_text(encoding="utf-8")
+        if args.against:
+            ap = Path(args.against)
+            if not ap.is_file():
+                print(f"FAIL answer validate --against file not found: {ap}", file=sys.stderr)
+                return 2
+            pkt_data = json.loads(ap.read_text(encoding="utf-8"))
+            ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
+        else:
+            badge = "미확인"
+            req_loc = True
+            req_ver = True
+            try:
+                cfg_v, cfg_errs = load_effective_kag_config(
+                    LocalFS(ROOT),
+                    str(ROOT / "kag.yaml"),
+                    str(Path(args.kb).resolve() / "kag.yaml"),
+                )
+                if cfg_errs:
+                    for e in cfg_errs:
+                        print(f"FAIL answer config {e}", file=sys.stderr)
+                    return 2
+                badge = str(cfg_v["answer"]["unverified_badge"])
+                req_loc = bool(cfg_v["answer"]["require_locator"])
+                req_ver = bool(cfg_v["answer"]["require_commit_or_version"])
+            except Exception as exc:  # noqa: BLE001
+                print(f"FAIL answer config {exc}", file=sys.stderr)
+                return 2
+            ok, errs = validate_ai_response_markdown(
+                md_text,
+                unverified_badge=badge,
+                require_locator=req_loc,
+                require_commit_or_version=req_ver,
+            )
         if not ok:
             for e in errs:
                 print(f"FAIL answer validate {e}", file=sys.stderr)
@@ -71,35 +89,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ctx = load_kb_context(args.kb)
+        cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
         return 1
-
-    cfg = _load_cfg(ctx.kb_dir)
-    fmt = args.fmt or str(cfg["answer"]["default_format"])
-    adapters = make_evidence_adapters(ctx.kb_dir)
-    vcs_map = make_vcs_by_kind()
-
-    sync_mode = "auto_before_io" if args.sync == "auto" else args.sync
-    sres = sync_kb(
-        ctx.fs,
-        ctx.codec,
-        ctx.store,
-        ctx.clock,
-        ctx.pack,
-        vcs_map,
-        adapters,
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        mode=sync_mode,
-        ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
-        auto_refresh=bool(cfg["sync"]["auto_refresh_on_drift"]),
-        auto_rebuild=bool(cfg["sync"]["rebuild_on_drift"]),
-    )
-    if not sres.ok:
-        for e in sres.errors:
-            print(f"FAIL answer sync {e}", file=sys.stderr)
-        return sres.exit_code
+    if cfg_errs:
+        for e in cfg_errs:
+            print(f"FAIL answer config {e}", file=sys.stderr)
+        return 2
 
     plan = None
     if args.plan:
@@ -115,61 +112,38 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:  # noqa: BLE001
         cache = None
 
-    qres = execute_query(
+    raw_mode = str(cfg["sync"]["mode"]) if args.sync is None else ("auto_before_io" if args.sync == "auto" else args.sync)
+    res = produce_answer(
         fs=ctx.fs,
         codec=ctx.codec,
         store=ctx.store,
         clock=ctx.clock,
         pack=ctx.pack,
-        evidence_adapters=adapters,
+        vcs_by_kind=make_vcs_by_kind(),
+        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+        kb_label=str(args.kb),
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         question=args.question,
         plan=plan,
         use_alignment=not args.no_align,
         cache=cache,
-    )
-    if not qres.ok:
-        for e in qres.errors:
-            print(f"FAIL answer query {e}", file=sys.stderr)
-        return qres.exit_code
-
-    rows = ctx.store.load_all()
-    ev_by_key: dict[str, list[dict]] = defaultdict(list)
-    for ev in rows.table("evidence"):
-        ev_by_key[str(ev["row_key"])].append(ev)
-    adapter_by_kind = {k: v.adapter for k, v in ctx.pack.evidence_kinds.items()}
-
-    excerpt_by_id: dict[str, str] = {}
-    for vdata in qres.bundle.values():
-        if vdata.get("kind") == "sources":
-            for s in vdata.get("items", []):
-                excerpt_by_id[str(s.get("id") or "")] = str(s.get("text") or "")
-
-    warnings: list[str] = []
-    for rk in sres.downgraded:
-        warnings.append(f"변경 감지로 `heuristic` 강등됨: `{rk}`")
-    for sup in sres.superseded:
-        warnings.append(f"대체된 조항/버전: `{sup}`")
-
-    packet = build_answer_packet(
-        question=qres.question,
-        kb=str(args.kb),
-        bundle=qres.bundle,
-        ev_by_key=ev_by_key,
-        adapter_by_kind=adapter_by_kind,
-        excerpt_by_id=excerpt_by_id,
-        synced_at=sres.synced_at,
-        store_fingerprint=sres.store_fingerprint,
-        sync_mode=sres.mode,
-        sync_fetched=sres.fetched_sources,
-        warnings=warnings,
+        sync_mode=raw_mode,
+        ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+        auto_refresh=bool(cfg["sync"]["auto_refresh_on_drift"]),
+        auto_rebuild=bool(cfg["sync"]["rebuild_on_drift"]),
         unverified_badge=str(cfg["answer"]["unverified_badge"]),
     )
+    if not res.ok or res.packet is None:
+        for e in res.errors:
+            print(f"FAIL answer {e}", file=sys.stderr)
+        return res.exit_code
+
+    fmt = args.fmt or str(cfg["answer"]["default_format"])
     if fmt == "json":
-        print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
+        print(json.dumps(res.packet.to_dict(), ensure_ascii=False, indent=2))
     else:
-        print(render_answer_markdown(packet), end="")
+        print(render_answer_markdown(res.packet), end="")
     return 0
 
 

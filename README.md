@@ -1,128 +1,168 @@
-# kag-harness-universal
+# KAG Wiki Harness
 
-내 자료(코드, 문서, 규정, Figma 화면·컴포넌트, Confluence 위키, 논문, 웹 글)에 AI 에이전트가 **근거를 붙여 답하게 만드는** 로컬 KAG 지식 창고입니다.
+> **한국어** | [English](docs/i18n/README.en.md) | [日本語](docs/i18n/README.ja.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [Deutsch](docs/i18n/README.de.md)
 
-- **API 키·서버·벡터 DB 없이 동작합니다.** 파이썬(`uv`), SQLite(FTS5), 로컬 파일, `git`만 있으면 바로 실행됩니다.
-- **헥사고날 아키텍처로 부품을 교체할 수 있습니다.** 저장소(`sqlite`), 코덱(`sqldump`), 커넥터(**Figma · Confluence**), 읽기 모델(**Haiku ↔ 로컬 Ollama**), 협업 런타임(**`herdr-core` · `herdr` CLI · `orca`**)을 포트 계약을 통해 바꿀 수 있습니다.
-- **근거가 없으면 모른다고 답합니다.** 모든 사실은 출처·위치·해시 앵커를 달고, 근거가 없는 내용은 「미확인」(`heuristic`)으로 표시합니다.
-- **초기 컨텍스트를 최소화합니다.** `agent-src/` 단일 원본에서 Claude Code · Codex CLI · Antigravity로 투영하고, `skillshare` 프로파일(`.skillignore`)로 필요한 스킬만 켭니다.
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
 
-상세 아키텍처, KAG 장점 비교, ER 다이어그램은 [docs/architecture.md](docs/architecture.md)에서 확인하세요.
+**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 커밋 해시와 문서 버전을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG Wiki 하네스입니다.
 
-## 1. 왜 KAG인가? (핵심 장점)
+- **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 연결해 멀티홉 관계를 추적합니다.
+- **정적 도구로 AI 호출 최소화**: `sync.py`(Git 해시·문서 Revision 확인)와 `answer.py`(SQLite FTS5/그래프 원천 결과표 생성)는 **AI 호출 0회**로 동작합니다.
+- **서버·벡터 DB·API 키 0개**: Python 3.11+ stdlib, SQLite(FTS5), Git만 있으면 macOS · Linux · Windows에서 실행됩니다.
+- **헥사고날 아키텍처**: 저장소·코덱·커넥터·읽기 모델(`haiku` ↔ `ollama`)·협업 오케스트레이터(`herdr-core` · `herdr` · `orca`)를 자유롭게 교체합니다.
 
-- **멀티홉 그래프 추론**: `Expand`/`Path` 연산자로 문서 조각을 넘어 호출·포함·참조·개정 경로를 따라갑니다.
-- **키워드·개념 정렬 스키마**: `concept` · `concept_rel`(`isA`/`partOf`/`causes`/`synonym`) · `term` · `node_concept` 테이블로 일상어와 기술 용어를 이어 줍니다.
-- **변경 감지(`Drift`)**: SHA-256·버전·시행일 앵커로 원문이 바뀌면 연결된 `confirmed` 행을 자동으로 `heuristic`으로 내립니다.
-- **독립 적대적 검증**: `kb-writer`가 쓴 행을 별도 역할 `kb-reviewer`가 원문으로 반박 시도한 뒤에만 승격합니다.
-- **로컬 우선 + 최소 컨텍스트**: 벡터 DB 없이 SQLite FTS5로 검색하고, 읽기 작업은 `haiku`/`gpt-5.1-codex-mini`/`flash_lite` 또는 로컬 `ollama`에 맡깁니다.
+> 인터랙티브 다이어그램 (Archify): [아키텍처](docs/diagrams/kag-architecture.html) · [12개 테이블 ERD](docs/diagrams/kag-schema-erd.html)  
+> 심화 문서: [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [아키텍처 상세](docs/architecture.md) · [Figma/Confluence 규격](docs/conventions.md) · [오픈소스 라이선스](THIRD_PARTY_LICENSES.md) · [기여 가이드](CONTRIBUTING.md)
 
-## 2. 준비물
+---
 
-`git`, `uv`, 그리고 지원 에이전트 중 하나(Claude Code · Codex CLI · Antigravity)만 있으면 됩니다.
+## 1. 프롬프트 한 줄로 설치하기 (1-Prompt Install)
 
-- **macOS**: `brew install git uv`
-- **Windows (PowerShell)**: `winget install --id Git.Git -e && winget install --id astral-sh.uv -e`
-- **선택 도구**: 로컬 읽기용 `ollama`, 별도 스페이스 협업용 `herdr-core`(`hc`) / `herdr` CLI / `orca`, 컨텍스트 분석용 `skillshare`
+사용 중인 AI 에이전트(Claude Code · Codex CLI · Antigravity · Gemini CLI)에 아래 문장을 그대로 붙여 넣으세요.
 
-Codex CLI를 쓰실 때는 처음 한 번 `/hooks` 명령으로 `.codex/hooks.json` 보호 훅을 신뢰(trust)해 주세요.
+```text
+https://github.com/ko-itbuddy/kag-wiki-harness 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify --print-modes` 를 실행해 설치·검증 결과를 한국어로 알려줘.
+```
+
+직접 실행하려면:
+
+```bash
+git clone https://github.com/ko-itbuddy/kag-wiki-harness.git
+cd kag-wiki-harness
+uv run scripts/install.py --verify --print-modes
+```
 
 TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `UnknownIssuer` 오류가 나면 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요(Windows PowerShell: `$env:UV_SYSTEM_CERTS = "1"`).
 
-## 3. 처음 해 보기
+---
+
+## 2. 5가지 사용 방식 (환경에 맞게 조합)
+
+| 방식 | 설명 | 명령 / 진입점 |
+|---|---|---|
+| **① 플러그인 설치형** | Claude Code / Codex CLI / Antigravity / Gemini CLI에 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/kag-wiki-harness/plugin.json` · `gemini-extension.json` |
+| **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
+| **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
+| **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
+| **⑤ 무료 로컬 Ollama 모드** | Haiku 대신 로컬 Ollama(`qwen2.5:3b` / `llava:7b`)로 문서·이미지 읽기 | `KAG_READER_BACKEND=ollama uv run scripts/reader.py status` |
+
+---
+
+## 3. 왜 KAG인가? (RAG vs CAG vs KAG)
+
+자세한 분석은 [docs/rag-vs-cag-vs-kag.md](docs/rag-vs-cag-vs-kag.md)에 정리되어 있습니다.
+
+| 항목 | 벡터 RAG | 장기 컨텍스트 CAG | **KAG Wiki Harness** |
+|---|---|---|---|
+| **Cross-Git-Repo 관계 추적** | 청크 경계에서 단절 | 레포 증가 시 비용·품질 저하 | `Expand`/`Path` **멀티홉 그래프 경로** |
+| **변경 감지** | 구버전 청크 혼입 위험 | 매번 전체 재주입 필요 | **Git 해시 · 문서 Revision** 정적 감지 (AI 0회) |
+| **근거 정밀도** | 대략적 문서 참조 | 환각 검증 어려움 | **`파일:라인` + `git:<sha>` / `rev:<n>`** 필수 표기 |
+| **인프라** | 벡터 DB + 임베딩 API | 고가 대용량 캐시 API | **SQLite FTS5 + 로컬 파일** (API 키 0개) |
+
+---
+
+## 4. DB 원천 쿼리 → 파이썬 표준 응답 → AI 해설
+
+AI가 추측해서 답하지 않도록, 항상 **정적 파이썬이 먼저 동기화 + DB 조회 결과를 표준 마크다운/JSON으로 출력**합니다.
 
 ```bash
-git clone https://github.com/ko-itbuddy/kag-harness-universal.git
-cd kag-harness-universal
-uv run scripts/fetch.py --kb examples/shop/kb
-uv run scripts/build.py --kb examples/shop/kb
-uv run scripts/check.py --kb examples/shop/kb
+# 읽기 전 자동 동기화(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+uv run scripts/answer.py --kb examples/shop/kb --format json "환불 가능 기간은 어디서 검사해?"
+
+# AI가 작성한 답변이 근거 배지와 커밋/버전 핀 규격을 지켰는지 검증
+uv run scripts/answer.py --validate-file ./reply.md
 ```
 
-규정 문서 예시(`examples/town-library/kb`)도 같은 방식으로 실행할 수 있습니다.
+### 동기화 옵션 (`scripts/sync.py` & `kag.yaml`)
+- `auto_before_io` (기본): 읽기/쓰기 전 TTL 초과 시 자동 동기화
+- `always`: 매 실행마다 강제 동기화
+- `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
+- `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
 
-```bash
-uv run scripts/fetch.py --kb examples/town-library/kb
-uv run scripts/build.py --kb examples/town-library/kb
-uv run scripts/check.py --kb examples/town-library/kb
-uv run scripts/query.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+---
+
+## 5. 기본 12개 테이블 ERD & 커스터마이징
+
+```mermaid
+erDiagram
+  SOURCE ||--o{ CHUNK : ingests
+  SOURCE ||--o{ EVIDENCE : anchors
+  NODE ||--o{ EDGE : src_dst
+  NODE ||--o{ CHUNK_NODE : links
+  CHUNK ||--o{ CHUNK_NODE : links
+  NODE ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ TERM : aliases
+  CONCEPT ||--o{ CONCEPT_REL : relates
+  NODE ||--o{ EVIDENCE : verified_by
+  NODE ||--o{ REVIEW : audited_by
 ```
 
-## 4. 이미지 + 문서 번들, Figma & Confluence 커넥터
+- 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](docs/diagrams/kag-schema-erd.html)
+- 모든 기본값·규격은 [`kag.yaml`](kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
+- 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
 
-바이너리 이미지는 저장소에 커밋하지 않고 외부 캐시(`~/.cache/kag-harness/design-units/`, `KAG_CACHE_DIR`로 변경 가능, `0700`/`0600`)에만 보관합니다. 가로·세로 `4096px` 초과 전체 캔버스와 `10 MiB` 초과 파일, 비밀 토큰 포함 텍스트·SVG는 자동 거부합니다.
+---
+
+## 6. Confluence · Figma · Jira 규격 (원본 링크 필수) & 이미지+문서 번들
+
+모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.
+
+- **Figma 그룹 단위 규격**: `SECTION` / `FRAME` / `COMPONENT` / `COMPONENT_SET`만 허용, **`node-id=` 포함 `origin_url` 필수**, `<= 4096px`.
+- **Confluence 페이지 규격**: 표준 섹션(`개요` · `결정 및 규칙` · `연관 코드·화면`), **`origin_url` 및 라벨 필수**, 리비전 선확인.
+- **Jira 티켓 규격**: 표준 섹션(`배경 및 목적` · `요구사항 및 완료 조건` · `연관 코드·문서·화면`), **`/browse/<KEY>` `origin_url` 필수**, 상태/라벨 키워드 자동 추출.
+- **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/kag-harness/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
+- 상세 규격: [docs/conventions.md](docs/conventions.md)
 
 ```bash
-# Figma 단위 저장 (MCP 캡처 또는 로컬 export) & URL 파싱
-uv run scripts/design_unit.py parse-url "https://www.figma.com/design/<fileKey>/App?node-id=12-34"
 uv run scripts/design_unit.py save --kb kb --source ui-src --unit-id refund-modal \
-  --title "환불 확인 모달" --unit-kind component --keywords "환불,모달,확인버튼" \
-  --url "https://www.figma.com/design/<fileKey>/App?node-id=12-34" --version v1 \
-  --image /tmp/refund-modal.png --text "환불 사유 선택 후 확인 버튼을 활성화한다."
-
-# 이미지+문서 번들 폴더(<unit_id>/doc.md + meta.json + image.png) 내보내기/가져오기
-uv run scripts/design_unit.py export-bundle --kb kb --source ui-src --out ./bundles
-uv run scripts/design_unit.py import-dir ./bundles --kb kb --source ui-src
-
-# Figma · Confluence 커넥터 (셸 환경 변수 토큰 사용, 리비전 우선 확인)
-uv run scripts/connect.py figma list "https://www.figma.com/design/<fileKey>/App"
-uv run scripts/connect.py figma sync "https://www.figma.com/design/<fileKey>/App?node-id=12-34" --kb kb --source ui-src
+  --title "환불 확인 모달" --unit-kind component --keywords "환불,모달" \
+  --url "https://www.figma.com/design/<fileKey>/App?node-id=12-34" --image /tmp/modal.png --text "사유 선택 후 확인 활성화"
 uv run scripts/connect.py confluence sync "https://docs.example.com/wiki/spaces/ENG/pages/1001" --kb kb --source wiki-src
+uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" --kb kb --source jira-src
 ```
 
-`extract.py`는 `.unit.md`의 `keywords`를 자동으로 키워드 스키마(`concept` · `term` · `node_concept`)에 등록합니다.
+---
 
-## 5. 기본 모델 & Haiku / 로컬 Ollama 전환
+## 7. 에이전트별 기본 모델 (`agent-src/models.toml`)
 
-`agent-src/models.toml`에서 기본 모델을 통합 관리하고 `uv run scripts/project.py`로 세 에이전트에 투영합니다.
+| 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
+|---|---|---|---|---|---|
+| 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
+| 읽기 (`kb-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
+| 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
+| 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
 
-- **Claude Code**: 기본 `sonnet`, 읽기(`kb-reader`) **`haiku`** (`omitClaudeMd: true`), 쓰기 `haiku`, 검토 `sonnet`
-- **Codex CLI**: 기본 `gpt-5.4` (`medium`), 읽기 `gpt-5.1-codex-mini` (`low`, `include_instructions = false`), 쓰기 `gpt-5.1-codex-mini`, 검토 `gpt-5.4` (`high`)
-- **Antigravity (`agy`)**: 리드 `Orchestrator (Neon)`, 기본/쓰기 `flash`, 읽기 `flash_lite`, 검토 `pro`
+---
+
+## 8. 보안 점검 & 막혔을 때
 
 ```bash
-uv run scripts/reader.py status
-uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend haiku
-uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend ollama --model qwen2.5:3b
+# tracked 파일 + git 전체 히스토리 비밀 값·토큰·내부 마커 점검
+uv run scripts/security_audit.py --include-git-history
 ```
 
-## 6. 별도 스페이스 협업 & `skillshare` 최소 컨텍스트
+- **종료코드 `4` (최신화 필요)**: `uv run scripts/fetch.py --kb <dir>` 또는 `uv run scripts/answer.py --sync auto ...`
+- **종료코드 `1` (`empty input`)**: 새 KB 직후 또는 문서 전용 소스(`doc`)에서 `C3`/`C7–C10` 또는 `extract.py`가 `empty input`으로 실패하는 것은 **정상**입니다. `add_source.py` → `fetch.py` → `ingest.py` → `extract.py`/`record.py node --evidence` → `record.py concept_rel` (`isA`) → `review.py add` + `promote.py` → `build.py` → `check.py` 순서로 해소됩니다.
+- **`UnknownIssuer` 오류**: TLS 검사 프록시 환경에서 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.
 
-```bash
-# herdr-core (hc + herdr-app) -> herdr CLI -> orca 자동 감지 및 별도 스페이스 협업
-uv run scripts/collab.py detect
-uv run scripts/collab.py --runtime auto open-space \
-  --name kag-review --folder . --cli claude --role kb-reviewer --task "근거만 보고 검토"
+---
 
-# 시작 컨텍스트 바이트 점검 및 스킬 프로파일 전환
-uv run scripts/skill_share.py budget
-uv run scripts/skill_share.py profile minimal   # ask 만 활성 (core / connectors / all 지원)
-```
+## 9. Agenda & Roadmap
 
-## 7. 기본 테이블 · 팩 커스터마이징
+- [x] Cross-Git-Repo 정적 동기화 + `AnswerPacket` DB 원천 출력 (`sync.py` / `answer.py`)
+- [x] Figma · Confluence · Jira 커넥터 + 원본 링크(`origin_url`) 강제 + 이미지+문서 번들 + 키워드 스키마 자동 추출
+- [x] Claude · Codex · Antigravity · Gemini 플러그인 & `herdr-core` · `herdr` · `orca` 협업
+- [x] `skillshare` 최소 초기 컨텍스트 + `kag.yaml` 통합 설정 + Linux/macOS/Windows CI
+- [ ] **Rust 기반 네이티브 GUI 툴 (`kag-wiki-gui`)**: 멀티 레포 지식 그래프 탐색기, Figma/Confluence 이미지+문서 번들 뷰어, 드리프트·독립 검토 인박스, 원클릭 정적 동기화 대시보드
+- [ ] 추가 커넥터(Notion · Linear · GitLab) 및 다국어 문서 확충
 
-기본 12개 정규 테이블(`source`, `node`, `edge`, `evidence`, `chunk`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept`, `review`, `schema_migration`)은 `sqlite` + `sqldump`로 관리하며, 도메인별 타입·관계·용어 씨앗·검토 기준은 `packs/<이름>/`에서 무코드로 커스터마이징합니다.
+---
 
-```bash
-uv run scripts/pack.py lint packs/code-repo
-uv run scripts/pack.py lint packs/policy-docs
-uv run scripts/pack.py lint packs/ui-design
-uv run scripts/pack.py lint packs/confluence-wiki
-```
+## 10. 기여 및 라이선스
 
-(`jsonfile` 저장소와 `jsonl` 코덱은 제거되었습니다. 다른 DB·코덱이 필요하면 `KnowledgeStore` / `DumpCodec` 포트를 구현해 `scripts/_wiring.py`에 연결하세요.)
-
-## 8. 막혔을 때
-
-- **종료코드 `4` (최신화 필요)**: 마지막 `fetch` 이후 30분이 지났습니다. `uv run scripts/fetch.py --kb <dir>` 후 다시 실행하세요.
-- **종료코드 `1` (점검 실패)**: 빈 지식 창고는 `FAIL ... empty input`으로 막아 줍니다.
-  - **새 지식 창고에서의 정상 동작**: `init.py` 직후나 문서만 `ingest.py`한 직후에는 `query.py` 검색이 동작하지만 `check.py`의 `C3`, `C7–C10`에서 `FAIL ... empty input`이 나오는 것이 **정상**입니다(`doc` 소스의 `extract.py` 종료코드 `1`도 정상). `add_source.py` → `fetch.py` → `ingest.py` → `extract.py` 또는 `record.py node --evidence` → `record.py concept_rel` (`isA`) → `review.py add` + `promote.py` → `build.py` → `check.py` 순서로 채우면 모두 `ok`가 됩니다.
-- **종료코드 `2` (사용법 오류)**: 인자나 JSON 형식이 맞지 않습니다. `--help`를 확인하세요.
-- **`UnknownIssuer` 오류**: TLS 검사 프록시 환경이면 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.
-
-## 9. 라이선스
-
-이 저장소는 **[MIT License with Anthropic Commercial Exception](LICENSE)** 을 따릅니다.
-
-- **일반 사용자·개인·학술·오픈소스·기타 모든 기업**: 표준 MIT 조건으로 자유롭게 무료 사용·수정·배포할 수 있습니다.
-- **Anthropic, PBC 및 그 계열사**: 무료 허가 대상에서 제외되며, 내부·상업·호스팅·평가·모델 학습 등 어떤 용도로든 사용하려면 저작권자(`ko-itbuddy`)와 별도의 **유료 상업 라이선스 계약**을 체결해야 합니다.
+- 기여를 적극 환영합니다! [CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 새 팩, 커넥터, 번역, Rust GUI 툴 PR을 보내 주세요.
+- 오픈소스/동반 도구 라이선스 현황: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (예: `context-mode`는 ELv2, `git`은 GPL-2.0, 코어 런타임 의존성 0개).
+- 본 저장소 라이선스: **[MIT License with Anthropic Commercial Exception](LICENSE)** (일반 사용자·개인·학술·타 기업은 MIT 무료, **Anthropic, PBC 및 계열사는 별도 유료 상업 라이선스 계약 필수**).

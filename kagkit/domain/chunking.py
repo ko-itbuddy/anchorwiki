@@ -273,9 +273,12 @@ def chunk_design_units(source: str, rel_path: str, text: str) -> list[RawChunk]:
         "unit_id": spec.unit_id,
         "unit_kind": spec.unit_kind,
         "connector": spec.connector,
+        "origin_url": spec.origin_url,
         "file_key": spec.file_key,
         "node_id": spec.node_id,
         "page_id": spec.page_id,
+        "ticket_key": spec.ticket_key,
+        "ticket_status": spec.ticket_status,
     }
     cid = stable_chunk_id(source, f"{rel_path}:{spec.unit_id}", chunk_text)
     return [RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=chunk_text)]

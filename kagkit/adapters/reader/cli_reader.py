@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from typing import Any, Callable
 
@@ -11,15 +12,19 @@ Runner = Callable[[list[str], str], tuple[int, str, str]]
 
 
 def _default_runner(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
-    cp = subprocess.run(
-        argv,
-        input=stdin_text,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=90,
-    )
-    return cp.returncode, cp.stdout, cp.stderr
+    exe = shutil.which(argv[0]) or argv[0]
+    try:
+        cp = subprocess.run(
+            [exe, *argv[1:]],
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=90,
+        )
+        return cp.returncode, cp.stdout, cp.stderr
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, "", str(exc)
 
 
 def _build_prompt(title: str, text: str) -> str:
@@ -41,6 +46,8 @@ class HaikuCliReaderAdapter:
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]:
+        if image_bytes is not None:
+            raise ValueError("haiku CLI reader adapter does not support image_bytes; use --backend ollama")
         prompt = _build_prompt(title, text)
         rc, out, err = self._runner(["claude", "-p", "--model", self.model], prompt)
         if rc != 0:
@@ -71,6 +78,8 @@ class CodexCliReaderAdapter:
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]:
+        if image_bytes is not None:
+            raise ValueError("codex CLI reader adapter does not support image_bytes; use --backend ollama")
         prompt = _build_prompt(title, text)
         argv = ["codex", "exec", "-m", self.model]
         if self.use_oss:
@@ -98,6 +107,8 @@ class AgyCliReaderAdapter:
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]:
+        if image_bytes is not None:
+            raise ValueError("agy CLI reader adapter does not support image_bytes; use --backend ollama")
         prompt = _build_prompt(title, text)
         rc, out, err = self._runner(["agy", "--model", self.model, "-p", prompt], "")
         if rc != 0:
@@ -121,6 +132,8 @@ class GeminiCliReaderAdapter:
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]:
+        if image_bytes is not None:
+            raise ValueError("gemini CLI reader adapter does not support image_bytes; use --backend ollama")
         prompt = _build_prompt(title, text)
         rc, out, err = self._runner(["gemini", "-m", self.model, "-p", prompt], "")
         if rc != 0:

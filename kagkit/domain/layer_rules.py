@@ -93,6 +93,9 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
                 imports.append((node.lineno, mod))
             elif node.module:
                 imports.append((node.lineno, node.module))
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "__import__":
+                imports.append((node.lineno, "__import__"))
     return imports
 
 
@@ -151,6 +154,8 @@ def _check_application_import(layer: str, module: str, lineno: int, target: str)
 
 
 def _check_adapters_import(layer: str, module: str, lineno: int, target: str) -> LayerViolation | None:
+    if target.startswith(".") and ("application" in target.split(".") or "scripts" in target.split(".")):
+        return LayerViolation(layer, module, lineno, target, "adapters must not import application or scripts")
     top = _top_level(target)
     if target == "kagkit.application" or target.startswith("kagkit.application."):
         return LayerViolation(layer, module, lineno, target, "adapters must not import application")

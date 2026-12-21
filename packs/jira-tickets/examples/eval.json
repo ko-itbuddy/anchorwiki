@@ -1,0 +1,6 @@
+[
+  {
+    "question": "PROJ-101 환불 모달 완료 조건은 뭐야?",
+    "expected_citations": ["jira:PROJ-101", "https://jira.example.com/browse/PROJ-101"]
+  }
+]

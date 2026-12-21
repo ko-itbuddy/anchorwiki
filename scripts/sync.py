@@ -1,9 +1,10 @@
-"""CLI: uv run scripts/sync.py once|watch|schedule|config [--kb DIR] ..."""
+"""CLI: uv run scripts/sync.py once|plan|watch|schedule|config [--kb DIR] ..."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -12,27 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.sync_uc import sync_kb  # noqa: E402
-from kagkit.domain.yaml_config import merge_kag_config, parse_simple_yaml, validate_kag_config  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
+from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def load_effective_yaml(kb_dir: Path) -> dict:
-    override: dict = {}
-    root_yaml = ROOT / "kag.yaml"
-    if root_yaml.is_file():
-        override = parse_simple_yaml(root_yaml.read_text(encoding="utf-8"))
-    merged = merge_kag_config(override)
-    kb_yaml = kb_dir / "kag.yaml"
-    if kb_yaml.is_file():
-        kb_override = parse_simple_yaml(kb_yaml.read_text(encoding="utf-8"))
-        # Merge kb override on top of root yaml
-        for k, v in kb_override.items():
-            if isinstance(v, dict) and isinstance(merged.get(k), dict):
-                merged[k] = {**merged[k], **v}
-            else:
-                merged[k] = v
-    return merged
+    fs = LocalFS(ROOT)
+    cfg, errs = load_effective_kag_config(fs, str(ROOT / "kag.yaml"), str(kb_dir / "kag.yaml"))
+    if errs:
+        raise ValueError("; ".join(errs))
+    return cfg
 
 
 def _run_once(args: argparse.Namespace) -> int:
@@ -83,6 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     p_once.add_argument("--mode", default=None, choices=["auto_before_io", "always", "ttl", "periodic", "manual"])
     p_once.add_argument("--ttl-seconds", type=int, default=None)
 
+    p_plan = sub.add_parser("plan", help="Read-only per-source sync plan (0 writes, 0 AI calls).")
+    p_plan.add_argument("--kb", default="kb")
+    p_plan.add_argument("--mode", default=None, choices=["auto_before_io", "always", "ttl", "periodic", "manual"])
+    p_plan.add_argument("--json", action="store_true", dest="as_json")
+
     p_watch = sub.add_parser("watch", help="Run periodic static sync loop.")
     p_watch.add_argument("--kb", default="kb")
     p_watch.add_argument("--interval", type=int, default=None, help="Interval in seconds")
@@ -94,16 +91,58 @@ def main(argv: list[str] | None = None) -> int:
 
     p_cfg = sub.add_parser("config", help="Validate and print effective merged kag.yaml.")
     p_cfg.add_argument("--kb", default="kb")
+    p_cfg.add_argument("--explain", action="store_true", help="Show layer origin per dotted setting.")
 
     args = parser.parse_args(argv)
     if args.cmd == "config":
-        cfg = load_effective_yaml(Path(args.kb).resolve())
-        errs = validate_kag_config(cfg)
-        if errs:
-            for e in errs:
-                print(f"FAIL sync config {e}", file=sys.stderr)
+        fs = LocalFS(ROOT)
+        kb_dir = Path(args.kb).resolve()
+        try:
+            if args.explain:
+                explained, errs = explain_kag_config(
+                    fs,
+                    str(ROOT / "kag.yaml"),
+                    str(kb_dir / "kag.yaml"),
+                    dict(os.environ),
+                )
+                if errs:
+                    for e in errs:
+                        print(f"FAIL sync config {e}", file=sys.stderr)
+                    return 1
+                print(json.dumps(explained, ensure_ascii=False, indent=2, sort_keys=True))
+                return 0
+            cfg = load_effective_yaml(kb_dir)
+        except ValueError as exc:
+            print(f"FAIL sync config {exc}", file=sys.stderr)
             return 1
         print(json.dumps(cfg, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == "plan":
+        try:
+            ctx = load_kb_context(args.kb)
+            cfg = load_effective_yaml(ctx.kb_dir)
+            plan = plan_sync_kb(
+                ctx.fs,
+                ctx.codec,
+                ctx.store,
+                ctx.clock,
+                ctx.pack,
+                kb_dir=str(ctx.kb_dir),
+                dump_dir=str(ctx.dump_dir),
+                mode=args.mode or str(cfg["sync"]["mode"]),
+                ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL sync plan {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(plan, ensure_ascii=False, indent=2))
+        else:
+            print(f"{'SOURCE':<18} {'KIND':<8} {'LAST_FETCHED':<28} {'ACTION'}")
+            for row in plan["sources"]:
+                print(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}")
+            print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
         return 0
 
     if args.cmd == "schedule":
@@ -131,16 +170,22 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if args.cmd == "watch":
-        cfg = load_effective_yaml(Path(args.kb).resolve())
-        interval = args.interval if args.interval is not None else int(cfg["sync"]["periodic_interval_seconds"])
-        runs = 0
-        while True:
-            runs += 1
-            ns = argparse.Namespace(kb=args.kb, mode="always", ttl_seconds=0)
-            rc = _run_once(ns)
-            if args.max_runs and runs >= args.max_runs:
-                return rc
-            time.sleep(max(1, interval))
+        try:
+            cfg = load_effective_yaml(Path(args.kb).resolve())
+            interval = args.interval if args.interval is not None else int(cfg["sync"]["periodic_interval_seconds"])
+            runs = 0
+            while True:
+                runs += 1
+                ns = argparse.Namespace(kb=args.kb, mode="always", ttl_seconds=0)
+                rc = _run_once(ns)
+                if args.max_runs and runs >= args.max_runs:
+                    return rc
+                time.sleep(max(1, interval))
+        except KeyboardInterrupt:
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL sync watch {exc}", file=sys.stderr)
+            return 1
 
     return 2
 

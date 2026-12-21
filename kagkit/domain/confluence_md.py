@@ -34,6 +34,10 @@ _CONF_WIKI_RE = re.compile(
     r"^https?://([^/]+)(?:/wiki)?/spaces/([^/]+)/pages/(\d+)(?:/([^?#]*))?",
     re.IGNORECASE,
 )
+_CONF_SPACE_RE = re.compile(
+    r"^https?://([^/]+)(?:/wiki)?/spaces/([^/?#]+)(?:/overview)?/?(?:[?#].*)?$",
+    re.IGNORECASE,
+)
 _CONF_VIEWPAGE_RE = re.compile(
     r"^https?://([^/]+).*?[?&]pageId=(\d+)",
     re.IGNORECASE,
@@ -76,6 +80,15 @@ def parse_confluence_url(url_or_id: str) -> dict[str, Any]:
             "space_key": space_key,
             "host": host,
             "slug": sanitize_unit_slug(f"confluence-{page_id}-{slug}" if slug else f"confluence-{page_id}"),
+        }
+    ms = _CONF_SPACE_RE.match(raw)
+    if ms:
+        host, space_key = ms.group(1), ms.group(2)
+        return {
+            "page_id": "",
+            "space_key": space_key,
+            "host": host,
+            "slug": sanitize_unit_slug(f"confluence-space-{space_key}"),
         }
     mv = _CONF_VIEWPAGE_RE.match(raw)
     if mv:

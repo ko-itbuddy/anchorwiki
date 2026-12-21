@@ -8,6 +8,7 @@ from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
     normalize_skill_frontmatter,
+    parse_frontmatter,
     parse_skillignore,
 )
 
@@ -25,12 +26,15 @@ class PluginProjection:
         claude_plugin = {
             "name": "kag-wiki-harness",
             "version": "0.2.0",
-            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and orchestrator collab.",
+            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
             "author": {"name": "ko-itbuddy"},
             "repository": REPO_URL,
             "license": "SEE LICENSE IN LICENSE",
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
+        out["plugins/kag-wiki-harness/.claude-plugin/plugin.json"] = (
+            json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
+        )
 
         marketplace = {
             "name": "kag-wiki-marketplace",
@@ -39,7 +43,7 @@ class PluginProjection:
                 {
                     "name": "kag-wiki-harness",
                     "source": "./plugins/kag-wiki-harness",
-                    "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, guard hook).",
+                    "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, agents).",
                 }
             ],
         }
@@ -49,7 +53,7 @@ class PluginProjection:
         agy_plugin = {
             "name": "kag-wiki-harness",
             "version": "0.2.0",
-            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-space collab.",
+            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
             "author": {"name": "ko-itbuddy"},
             "homepage": REPO_URL,
             "repository": REPO_URL,
@@ -67,6 +71,13 @@ class PluginProjection:
                 if is_skill_ignored(skill_name, ignored):
                     continue
                 out[f"plugins/kag-wiki-harness/{rel}"] = normalize_skill_frontmatter(content)
+            elif rel.startswith("agents/") and rel.endswith(".md"):
+                meta, body = parse_frontmatter(content)
+                name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
+                desc = meta.get("description", "")
+                out[f"plugins/kag-wiki-harness/agents/{name}.md"] = (
+                    f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}\n"
+                )
 
         return out
 

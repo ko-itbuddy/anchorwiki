@@ -2,11 +2,11 @@ concept_rels = []
 
 [types.screen]
 label_ko = "화면"
-fields = { unit_id = "text", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
+fields = { unit_id = "text", origin_url = "text?", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
 
 [types.component]
 label_ko = "컴포넌트"
-fields = { unit_id = "text", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
+fields = { unit_id = "text", origin_url = "text?", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
 
 [types.flow]
 label_ko = "흐름"

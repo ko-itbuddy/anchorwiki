@@ -38,7 +38,7 @@ For each missing or `"stale"` Frame/Component `node-id`:
      --image <tmp-unit.png> \
      --text "<spec summary>"
    ```
-   Delete the temporary image file after saving if no longer needed.
+   Always pass `--url` (or `--origin-url`) containing `node-id=`. Plain text is auto-wrapped into `## 요약` / `## 구성 및 문구` / `## 상태 및 동작` with the origin link. Delete the temporary image file after saving if no longer needed.
 
 ## Step 2B: Local Exported Unit Image Folder
 When per-unit images are already exported locally (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg` with optional `<stem>.md` / `<stem>.txt` sidecar notes or `manifest.json` `{"units": {"<stem>": {...}}}`):

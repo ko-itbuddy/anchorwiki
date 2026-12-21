@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from typing import Any, Callable
@@ -11,18 +12,19 @@ from typing import Any, Callable
 Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 
 
-def _default_runner(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+def _default_runner(argv: list[str], env: dict[str, str], timeout_s: int = 30) -> tuple[int, str, str]:
+    exe = shutil.which(argv[0]) or argv[0]
     try:
         cp = subprocess.run(
-            argv,
+            [exe, *argv[1:]],
             env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=30,
+            timeout=timeout_s,
         )
         return cp.returncode, cp.stdout, cp.stderr
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, "", str(exc)
 
 
@@ -85,8 +87,16 @@ class HerdrCliCollabAdapter:
         if tab_id:
             self._call(["tab", "rename", tab_id, tab_label])
         if pane_id:
-            launch = f"{agent_cli}" if not task else f"{agent_cli} {json.dumps(task, ensure_ascii=False)}"
+            # Avoid double-quoted backtick/$(...) expansion in interactive POSIX shells.
+            if task and os.name != "nt":
+                launch = f"{shlex.quote(agent_cli)} {shlex.quote(task)}"
+            elif task:
+                launch = agent_cli
+            else:
+                launch = agent_cli
             self._call(["pane", "run", pane_id, launch])
+            if task and os.name == "nt":
+                self._call(["agent", "prompt", pane_id, task])
         return {"runtime": self.name, "workspace": created.get("workspace"), "tab": tab_id, "pane": pane_id}
 
     def send_message(

@@ -1,9 +1,4 @@
-"""Confluence REST connector implementing ConnectorPort and RevisionedDocPort.
-
-Reads `CONFLUENCE_BASE_URL`, `CONFLUENCE_TOKEN`, and optional `CONFLUENCE_EMAIL`
-from the process environment only when live HTTP calls are made. Never writes
-credentials or raw remote binaries into git or KB dumps.
-"""
+"""Confluence REST connector implementing `ConnectorPort` and `RevisionedDocPort`."""
 
 from __future__ import annotations
 
@@ -15,32 +10,32 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from kagkit.adapters.evidence.design_adapter import DesignImageCache
+from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
 from kagkit.domain.cache_policy import has_secret_content
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
+    ensure_structured_unit_body,
     normalize_keywords,
     render_unit_markdown,
+    resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Source
+from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
 BytesGetter = Callable[[str, dict[str, str]], bytes]
 
 
 def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return safe_get_json(url, headers, allowed_origin_url=url)
 
 
 def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
+    return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
 class ConfluenceConnector:
@@ -54,7 +49,7 @@ class ConfluenceConnector:
         email: str | None = None,
         http_get_json: JsonGetter | None = None,
         http_get_bytes: BytesGetter | None = None,
-        image_cache: DesignImageCache | None = None,
+        image_cache: BinaryAssetCachePort | None = None,
     ) -> None:
         self._base_url = base_url
         self._token = token
@@ -88,7 +83,14 @@ class ConfluenceConnector:
         return {"Authorization": f"Bearer {tok}"}
 
     def parse_target(self, target: str) -> dict[str, Any]:
-        return parse_confluence_url(target)
+        info = parse_confluence_url(target)
+        raw = target.strip()
+        if raw.startswith(("http://", "https://")):
+            info["origin_url"] = raw
+        else:
+            base = (self._base_url or os.environ.get("CONFLUENCE_BASE_URL", "")).rstrip("/")
+            info["origin_url"] = f"{base}/pages/viewpage.action?pageId={info['page_id']}" if base else ""
+        return info
 
     def _page_revision(self, page_id: str) -> str | None:
         base = self._resolve_base_url()
@@ -100,22 +102,26 @@ class ConfluenceConnector:
         return str(ver) if ver is not None else None
 
     def current_revision(self, target: dict[str, Any] | Source, doc_id: str = "") -> str | None:
-        # Works as both ConnectorPort.current_revision(target_dict) and RevisionedDocPort.current_revision(src, doc_id).
         if isinstance(target, Source):
             page_id = parse_confluence_url(doc_id)["page_id"]
         else:
             page_id = str(target["page_id"])
+        if not page_id:
+            return None
         return self._page_revision(page_id)
 
     def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str:
         page_id = parse_confluence_url(doc_id)["page_id"]
+        if not page_id:
+            raise ValueError("Confluence page_id is required for fetch_doc")
         base = self._resolve_base_url()
         data = self._get_json(
             f"{base}/rest/api/content/{urllib.parse.quote(page_id)}?expand=body.storage,version",
             self._headers(),
         )
-        cur_ver = str((data.get("version") or {}).get("number") or "")
-        if revision and cur_ver and cur_ver != str(revision):
+        cur_ver = str((data.get("version") or {}).get("number") or "").lstrip("v")
+        req_ver = str(revision or "").lstrip("v")
+        if req_ver and cur_ver and cur_ver != req_ver:
             raise FileNotFoundError(
                 f"Confluence revision mismatch for {page_id}: requested {revision}, current {cur_ver}"
             )
@@ -124,13 +130,14 @@ class ConfluenceConnector:
         md, _ = confluence_storage_to_markdown(xhtml)
         return f"# {title}\n\n{md}\n"
 
-    def list_units(self, target: dict[str, Any]) -> list[dict[str, Any]]:
+    def list_units(self, target: dict[str, Any], *, max_px: int = MAX_UNIT_DIMENSION_PX) -> list[dict[str, Any]]:
         base = self._resolve_base_url()
         space_key = str(target.get("space_key") or "")
-        if not space_key:
-            page_id = str(target.get("page_id") or "")
+        page_id = str(target.get("page_id") or "")
+        if page_id or not space_key:
             rev = self._page_revision(page_id)
-            return [{"page_id": page_id, "unit_kind": "page", "version": f"v{rev}" if rev else "v1"}]
+            origin_url = str(target.get("origin_url") or f"{base}/pages/viewpage.action?pageId={page_id}")
+            return [{"page_id": page_id, "title": target.get("slug") or page_id, "origin_url": origin_url, "unit_kind": "page", "version": f"v{rev}" if rev else "v1"}]
         qs = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 50, "expand": "version"})
         data = self._get_json(f"{base}/rest/api/content?{qs}", self._headers())
         out: list[dict[str, Any]] = []
@@ -139,10 +146,13 @@ class ConfluenceConnector:
                 continue
             pid = str(item.get("id") or "")
             ver = (item.get("version") or {}).get("number")
+            webui = str((item.get("_links") or {}).get("webui") or "")
+            origin_url = f"{base}{webui}" if webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={pid}"
             out.append(
                 {
                     "page_id": pid,
                     "title": str(item.get("title") or pid),
+                    "origin_url": origin_url,
                     "unit_kind": "page",
                     "version": f"v{ver}" if ver is not None else "v1",
                 }
@@ -159,6 +169,8 @@ class ConfluenceConnector:
         max_px: int = MAX_UNIT_DIMENSION_PX,
     ) -> DesignUnitSpec:
         page_id = str(target["page_id"])
+        if not page_id:
+            raise ValueError("Confluence page_id is required; run list_units on the space URL first")
         base = self._resolve_base_url()
         headers = self._headers()
         data = self._get_json(
@@ -170,10 +182,25 @@ class ConfluenceConnector:
         ver_num = (data.get("version") or {}).get("number")
         version = f"v{ver_num}" if ver_num is not None else "v1"
         uid = unit_id.strip() or sanitize_unit_slug(str(target.get("slug") or f"confluence-{page_id}"))
+
+        links = data.get("_links") or {}
+        api_webui = str(links.get("webui") or "")
+        api_base = str(links.get("base") or base).rstrip("/")
+        raw_origin = str(target.get("origin_url") or "")
+        if not raw_origin:
+            raw_origin = f"{api_base}{api_webui}" if api_webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={page_id}"
+        origin_url = resolve_and_validate_origin_url("confluence", raw_origin, page_id=page_id)
+
         xhtml = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
-        body, attached_names = confluence_storage_to_markdown(xhtml)
-        if has_secret_content(f"{title}\n{body}"):
+        raw_body, attached_names = confluence_storage_to_markdown(xhtml)
+        if has_secret_content(f"{title}\n{raw_body}"):
             raise ValueError("refused_secret in confluence page body")
+        body = ensure_structured_unit_body(
+            "confluence",
+            raw_body,
+            origin_url=origin_url,
+            extra_meta={"page_id": page_id},
+        )
 
         labels = [
             str(lb.get("name") or "")
@@ -182,7 +209,6 @@ class ConfluenceConnector:
         ]
         keywords = normalize_keywords(labels)
 
-        # Download referenced image attachments into external DesignImageCache.
         att_map: dict[str, str] = {}
         for att in ((data.get("children") or {}).get("attachment") or {}).get("results") or []:
             if not isinstance(att, dict):
@@ -203,7 +229,7 @@ class ConfluenceConnector:
             if not dl_url:
                 continue
             ext = Path(fname).suffix.lower() or ".png"
-            img_bytes = self._get_bytes(dl_url, headers)
+            img_bytes = self._get_bytes(dl_url, filter_headers_for_url(headers, dl_url, base))
             rel, sha, w, h = cache.store_image(
                 source_name,
                 uid if idx == 0 else f"{uid}-{idx}",
@@ -223,6 +249,7 @@ class ConfluenceConnector:
             unit_kind="page",
             version=version,
             connector="confluence",
+            origin_url=origin_url,
             page_id=page_id,
             image_sha256=img_sha,
             image_width=width,

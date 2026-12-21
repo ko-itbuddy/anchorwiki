@@ -13,7 +13,9 @@ from typing import Any
 
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
-VALID_UNIT_KINDS: frozenset[str] = frozenset({"screen", "component", "section", "page"})
+VALID_UNIT_KINDS: frozenset[str] = frozenset({"screen", "component", "section", "page", "ticket"})
+EXTERNAL_CONNECTORS: frozenset[str] = frozenset({"figma", "confluence", "jira"})
+_URL_CREDS_RE = re.compile(r"https?://[^/\s:@]+:[^/\s@]+@")
 ALLOWED_IMAGE_EXTS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
 
 _WIN_RESERVED_NAMES: frozenset[str] = frozenset(
@@ -61,10 +63,19 @@ _SVG_NUM_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*$", re.IGNORECA
 
 
 def sanitize_unit_slug(raw: str) -> str:
-    """Convert an arbitrary unit/node/source identifier into an NTFS-safe slug."""
-    cleaned = raw.strip().replace(":", "-").replace("/", "-").replace("\\", "-")
+    """Convert an arbitrary unit/node/source identifier into a collision-safe NTFS-safe slug."""
+    import hashlib
+
+    orig = raw.strip()
+    if not orig:
+        raise ValueError(f"empty slug from {raw!r}")
+    has_non_ascii = any(ord(ch) > 127 for ch in orig)
+    cleaned = orig.replace(":", "-").replace("/", "-").replace("\\", "-")
     cleaned = _NON_SLUG_RE.sub("-", cleaned)
     cleaned = re.sub(r"-{2,}", "-", cleaned).strip(".-_")
+    if has_non_ascii:
+        digest = hashlib.sha256(orig.encode("utf-8")).hexdigest()[:8]
+        cleaned = f"{cleaned}-{digest}" if cleaned else f"u-{digest}"
     if not cleaned:
         raise ValueError(f"empty slug from {raw!r}")
     base = cleaned.split(".", 1)[0].upper()
@@ -274,9 +285,12 @@ class DesignUnitSpec:
     unit_kind: str = "screen"
     version: str = "v1"
     connector: str = ""
+    origin_url: str = ""
     file_key: str = ""
     node_id: str = ""
     page_id: str = ""
+    ticket_key: str = ""
+    ticket_status: str = ""
     parent_unit_id: str = ""
     image_sha256: str = ""
     image_width: int = 0
@@ -285,6 +299,146 @@ class DesignUnitSpec:
     extra_images: tuple[str, ...] = ()
     keywords: tuple[str, ...] = ()
     body: str = ""
+
+
+def resolve_and_validate_origin_url(
+    connector: str,
+    origin_url: str,
+    *,
+    file_key: str = "",
+    node_id: str = "",
+    page_id: str = "",
+    ticket_key: str = "",
+) -> str:
+    """Validate (or canonically derive for Figma) the mandatory source `origin_url` and object identity."""
+    conn = (connector or "").strip().lower()
+    url = (origin_url or "").strip()
+    if url and _URL_CREDS_RE.search(url):
+        raise ValueError("origin_url must not contain embedded credentials")
+
+    if conn == "figma":
+        if not url and file_key.strip() and node_id.strip():
+            url = f"https://www.figma.com/design/{file_key.strip()}/unit?node-id={sanitize_unit_slug(node_id.strip())}"
+        if not url.startswith(("https://", "http://")):
+            raise ValueError("figma units require a valid http(s) origin_url with node-id")
+        if "figma.com/" not in url.lower() or "node-id=" not in url.lower():
+            raise ValueError("figma origin_url must include figma.com/ and node-id= for unit-level provenance")
+        parsed = parse_figma_url(url)
+        if file_key.strip() and parsed["file_key"] != file_key.strip():
+            raise ValueError(
+                f"figma origin_url file_key {parsed['file_key']!r} does not match {file_key.strip()!r}"
+            )
+        if node_id.strip():
+            want_nid = node_id.strip().replace("-", ":") if (node_id.strip().count("-") == 1 and ":" not in node_id.strip()) else node_id.strip()
+            got_nid = str(parsed["node_id"]).replace("-", ":") if (str(parsed["node_id"]).count("-") == 1 and ":" not in str(parsed["node_id"])) else str(parsed["node_id"])
+            if got_nid != want_nid:
+                raise ValueError(
+                    f"figma origin_url node_id {parsed['node_id']!r} does not match {node_id.strip()!r}"
+                )
+        return url
+
+    if conn == "confluence":
+        if not url.startswith(("https://", "http://")):
+            raise ValueError("confluence units require a valid http(s) origin_url")
+        if page_id.strip():
+            pid = re.escape(page_id.strip())
+            if not re.search(rf"(?:/pages/|pageId=){pid}(?:[/?#&]|$)", url):
+                raise ValueError(f"confluence origin_url does not match page_id {page_id.strip()!r}")
+        return url
+
+    if conn == "jira":
+        if not url.startswith(("https://", "http://")):
+            raise ValueError("jira units require a valid http(s) origin_url (/browse/KEY)")
+        m = re.search(r"/browse/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#]|$)", url)
+        if not m:
+            raise ValueError("jira origin_url must be a /browse/<TICKET-KEY> URL")
+        url_key = m.group(1).upper()
+        if ticket_key.strip() and url_key != ticket_key.strip().upper():
+            raise ValueError(
+                f"jira origin_url key {url_key!r} does not match ticket_key {ticket_key.strip().upper()!r}"
+            )
+        return url
+
+    if url and not url.startswith(("https://", "http://")):
+        raise ValueError(f"origin_url must start with http:// or https://: {url!r}")
+    return url
+
+
+def _extract_h2_headings(md_text: str) -> set[str]:
+    """Extract `## Heading` titles strictly outside fenced code blocks."""
+    found: set[str] = set()
+    in_fence = False
+    for line in md_text.splitlines():
+        s = line.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence and s.startswith("## "):
+            found.add(s[3:].strip())
+    return found
+
+
+def ensure_structured_unit_body(
+    connector: str,
+    body: str,
+    *,
+    cfg: dict[str, Any] | None = None,
+    origin_url: str = "",
+    extra_meta: dict[str, str] | None = None,
+) -> str:
+    """Wrap or append missing configured template sections outside fenced code blocks."""
+    clean_body = (body or "").replace("\r\n", "\n").strip()
+    conn = (connector or "").strip().lower()
+    if conn not in EXTERNAL_CONNECTORS:
+        return clean_body
+
+    convs = (cfg or {}).get("conventions") or {}
+    if conn == "figma":
+        sections = list((convs.get("figma") or {}).get("required_sections") or ["요약", "구성 및 문구", "상태 및 동작"])
+    elif conn == "confluence":
+        sections = list((convs.get("confluence") or {}).get("template_sections") or ["개요", "결정 및 규칙", "연관 코드·화면"])
+    else:
+        sections = list((convs.get("jira") or {}).get("template_sections") or ["배경 및 목적", "요구사항 및 완료 조건", "연관 코드·문서·화면"])
+
+    meta = extra_meta or {}
+    existing_h2 = _extract_h2_headings(clean_body)
+    if existing_h2:
+        missing = [sec for sec in sections if sec not in existing_h2]
+        if not missing:
+            return clean_body
+        parts = [clean_body, ""]
+        for sec in missing:
+            parts.append(f"## {sec}")
+            if sec == sections[-1]:
+                refs: list[str] = []
+                if origin_url:
+                    refs.append(f"- 원본 링크: {origin_url}")
+                for k, v in meta.items():
+                    if v:
+                        refs.append(f"- {k}: {v}")
+                parts.append("\n".join(refs) if refs else "- 미확인")
+            else:
+                parts.append("- 미확인")
+            parts.append("")
+        return "\n".join(parts).strip()
+
+    out: list[str] = []
+    for idx, sec in enumerate(sections):
+        out.append(f"## {sec}")
+        if idx == 0:
+            out.append(clean_body or "미확인")
+        elif idx == len(sections) - 1:
+            refs = []
+            if origin_url:
+                refs.append(f"- 원본 링크: {origin_url}")
+            for k, v in meta.items():
+                if v:
+                    refs.append(f"- {k}: {v}")
+            out.append("\n".join(refs) if refs else "- 미확인")
+        else:
+            out.append("- 미확인")
+        out.append("")
+    return "\n".join(out).strip()
 
 
 def normalize_keywords(items: Any) -> tuple[str, ...]:
@@ -309,8 +463,11 @@ def normalize_keywords(items: Any) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _is_absolute_path(path: str) -> bool:
-    return path.startswith(("/", "\\")) or bool(_DRIVE_PREFIX_RE.match(path))
+def _is_unsafe_rel_path(path: str) -> bool:
+    if path.startswith(("/", "\\")) or bool(_DRIVE_PREFIX_RE.match(path)):
+        return True
+    parts = path.replace("\\", "/").split("/")
+    return ".." in parts
 
 
 def render_unit_markdown(spec: DesignUnitSpec) -> str:
@@ -323,11 +480,20 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         raise ValueError("unit_id cannot be empty")
     if not spec.title.strip():
         raise ValueError("title cannot be empty")
-    if spec.cached_image_rel and _is_absolute_path(spec.cached_image_rel):
-        raise ValueError("cached_image_rel must be a relative cache path, not absolute")
+    if spec.cached_image_rel and _is_unsafe_rel_path(spec.cached_image_rel):
+        raise ValueError("cached_image_rel must be a safe relative cache path without '..'")
     for ex in spec.extra_images:
-        if ex and _is_absolute_path(ex):
-            raise ValueError("extra_images entries must be relative cache paths, not absolute")
+        if ex and _is_unsafe_rel_path(ex):
+            raise ValueError("extra_images entries must be safe relative cache paths without '..'")
+
+    norm_origin = resolve_and_validate_origin_url(
+        spec.connector,
+        spec.origin_url,
+        file_key=spec.file_key,
+        node_id=spec.node_id,
+        page_id=spec.page_id,
+        ticket_key=spec.ticket_key,
+    )
 
     lines = [
         f"# {spec.title.strip()}",
@@ -337,12 +503,18 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
     ]
     if spec.connector.strip():
         lines.append(f"connector: {spec.connector.strip()}")
+    if norm_origin:
+        lines.append(f"origin_url: {norm_origin}")
     if spec.file_key.strip():
         lines.append(f"file_key: {spec.file_key.strip()}")
     if spec.node_id.strip():
         lines.append(f"node_id: {spec.node_id.strip()}")
     if spec.page_id.strip():
         lines.append(f"page_id: {spec.page_id.strip()}")
+    if spec.ticket_key.strip():
+        lines.append(f"ticket_key: {spec.ticket_key.strip()}")
+    if spec.ticket_status.strip():
+        lines.append(f"ticket_status: {spec.ticket_status.strip()}")
     if spec.parent_unit_id.strip():
         lines.append(f"parent_unit_id: {spec.parent_unit_id.strip()}")
     if spec.image_sha256.strip():
@@ -418,9 +590,12 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         unit_kind=unit_kind,
         version=meta.get("version") or "v1",
         connector=meta.get("connector", ""),
+        origin_url=meta.get("origin_url", ""),
         file_key=meta.get("file_key", ""),
         node_id=meta.get("node_id", ""),
         page_id=meta.get("page_id", ""),
+        ticket_key=meta.get("ticket_key", ""),
+        ticket_status=meta.get("ticket_status", ""),
         parent_unit_id=meta.get("parent_unit_id", ""),
         image_sha256=meta.get("image_sha256", ""),
         image_width=width,

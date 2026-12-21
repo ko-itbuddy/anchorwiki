@@ -12,17 +12,19 @@ Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 
 
 def _default_runner(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    exe = shutil.which(argv[0]) or argv[0]
+    is_wait = len(argv) >= 2 and argv[1] == "wait"
     try:
         cp = subprocess.run(
-            argv,
+            [exe, *argv[1:]],
             env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=30,
+            timeout=None if is_wait else 30,
         )
         return cp.returncode, cp.stdout, cp.stderr
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, "", str(exc)
 
 
@@ -132,6 +134,8 @@ class HerdrCoreCollabAdapter:
             wrc, wout, werr = self._runner([self.hc_bin, "wait", target], env)
             result["wait_rc"] = wrc
             result["wait_output"] = (wout or werr).strip()
+            if wrc != 0:
+                raise RuntimeError(f"hc wait failed (rc={wrc}): {(werr or wout).strip()}")
         return result
 
     def read_status(self, target: str) -> dict[str, Any]:

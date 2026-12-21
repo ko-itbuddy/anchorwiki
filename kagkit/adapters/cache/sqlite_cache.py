@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.domain.cache_policy import (
     DEFAULT_CACHE_CAP_BYTES,
     MAX_CACHE_BYTES,
@@ -25,13 +26,6 @@ _STAT_KEYS: tuple[str, ...] = (
     "pruned",
     "evicted",
 )
-
-
-def default_cache_dir() -> Path:
-    override = os.environ.get("KAG_CACHE_DIR")
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "kag-harness"
 
 
 class SqliteSourceCache:

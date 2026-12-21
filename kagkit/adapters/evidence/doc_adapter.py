@@ -111,6 +111,11 @@ class DocEvidenceAdapter:
                 return None
         return None
 
+    def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str:
+        """Implement `RevisionedDocPort.fetch_doc` returning markdown text."""
+        text, _ = self.fetch_revisioned_doc(src, doc_id, revision)
+        return text
+
     def fetch_revisioned_doc(
         self, src: Source, doc_id: str, revision: str
     ) -> tuple[str, bool]:

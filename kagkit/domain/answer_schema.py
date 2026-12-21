@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -17,7 +17,11 @@ class EvidencePin:
     kind: str
     locator: str
     version: str
+    origin_url: str = ""
     excerpt: str = ""
+    drift_status: str = "same"
+    superseded_by: str = ""
+    read_error: str = ""
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -25,7 +29,11 @@ class EvidencePin:
             "kind": self.kind,
             "locator": self.locator,
             "version": self.version,
+            "origin_url": self.origin_url,
             "excerpt": self.excerpt,
+            "drift_status": self.drift_status,
+            "superseded_by": self.superseded_by,
+            "read_error": self.read_error,
         }
 
 
@@ -61,10 +69,12 @@ class AnswerPacket:
     edges: tuple[dict[str, str], ...]
     warnings: tuple[str, ...] = ()
     unverified_badge: str = "미확인"
+    counts: tuple[dict[str, Any], ...] = ()
+    drifts: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "question": self.question,
             "kb": self.kb,
             "sync": {
@@ -75,6 +85,8 @@ class AnswerPacket:
             },
             "facts": [f.to_dict() for f in self.facts],
             "edges": [dict(e) for e in self.edges],
+            "counts": [dict(c) for c in self.counts],
+            "drifts": [dict(d) for d in self.drifts],
             "warnings": list(self.warnings),
             "unverified_badge": self.unverified_badge,
         }
@@ -127,17 +139,21 @@ def extract_version_and_locator(
         fk = str(locator.get("file_key") or "")
         nid = str(locator.get("node_id") or "")
         pid = str(locator.get("page_id") or "")
+        tkey = str(locator.get("ticket_key") or "")
         uid = str(locator.get("unit_id") or anchor.get("unit_id") or "unit")
         if fk and nid:
             loc_str = f"figma:{fk}/{nid}"
         elif pid:
             loc_str = f"confluence:{pid}"
+        elif tkey:
+            loc_str = f"jira:{tkey}"
         else:
             loc_str = f"unit:{uid}"
         ver = str(anchor.get("version") or "v1")
+        ver_tag = ver if ver.startswith("@") else f"@{ver}"
         img_sha = str(anchor.get("image_sha256") or "")[:12] or "none"
         doc_sha = str(anchor.get("sha256") or "")[:12] or "none"
-        return loc_str, f"{ver} (img:{img_sha}, doc:{doc_sha})"
+        return loc_str, f"{ver_tag} (img:{img_sha}, sha:{doc_sha})"
 
     if kind == "paper":
         doi = str(locator.get("doi") or "")
@@ -161,6 +177,47 @@ def extract_version_and_locator(
     )
 
 
+def extract_origin_url(
+    kind: str, locator: dict[str, Any], anchor: dict[str, Any] | None = None
+) -> str:
+    anc = anchor or {}
+    if kind == "design":
+        url = str(locator.get("origin_url") or anc.get("origin_url") or "").strip()
+        if url:
+            return url
+        fk = str(locator.get("file_key") or "").strip()
+        nid = str(locator.get("node_id") or "").strip()
+        if fk and nid:
+            return f"https://www.figma.com/design/{fk}?node-id={nid.replace(':', '-')}"
+        return ""
+    if kind == "web":
+        return str(locator.get("url") or "").strip()
+    return str(locator.get("origin_url") or anc.get("origin_url") or "").strip()
+
+
+def _infer_chunk_kind(
+    ch: dict[str, Any],
+    loc_obj: dict[str, Any],
+    adapter_by_kind: dict[str, str],
+    source_kind_by_name: dict[str, str],
+) -> str:
+    src_name = str(ch.get("source") or "")
+    skind = source_kind_by_name.get(src_name, "")
+    if skind and skind in adapter_by_kind:
+        return adapter_by_kind[skind]
+    if "act" in loc_obj and "article" in loc_obj:
+        return "law"
+    if "unit_id" in loc_obj:
+        return "design"
+    if "path" in loc_obj:
+        return "code"
+    if "doi" in loc_obj:
+        return "paper"
+    if "url" in loc_obj:
+        return "web"
+    return "doc"
+
+
 def build_answer_packet(
     *,
     question: str,
@@ -168,7 +225,11 @@ def build_answer_packet(
     bundle: dict[str, Any],
     ev_by_key: dict[str, list[dict[str, Any]]],
     adapter_by_kind: dict[str, str],
-    excerpt_by_id: dict[str, str] | None = None,
+    source_kind_by_name: dict[str, str] | None = None,
+    edge_by_key: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    excerpt_by_ev: dict[tuple[str, int], str] | None = None,
+    error_by_ev: dict[tuple[str, int], str] | None = None,
+    drift_by_ev: dict[tuple[str, int], tuple[str, str]] | None = None,
     synced_at: str = "",
     store_fingerprint: str = "",
     sync_mode: str = "manual",
@@ -176,11 +237,41 @@ def build_answer_packet(
     warnings: list[str] | None = None,
     unverified_badge: str = "미확인",
 ) -> AnswerPacket:
-    excerpts = excerpt_by_id or {}
+    sk_map = source_kind_by_name or {}
+    edges_lookup = edge_by_key or {}
+    excerpts = excerpt_by_ev or {}
+    errors = error_by_ev or {}
+    drifts_map = drift_by_ev or {}
+
     seen_ids: set[str] = set()
     facts: list[CitedFact] = []
     edges: list[dict[str, str]] = []
     seen_edges: set[tuple[str, str, str]] = set()
+    counts: list[dict[str, Any]] = []
+    drifts_out: list[dict[str, Any]] = []
+
+    def _enrich_edge(src: str, rel: str, dst: str) -> dict[str, str]:
+        ekey = (src, rel, dst)
+        erow = edges_lookup.get(ekey) or {}
+        rk = f"edge:{src}|{rel}|{dst}"
+        info: dict[str, str] = {
+            "src": src,
+            "rel": rel,
+            "dst": dst,
+            "confidence": str(erow.get("confidence") or "heuristic"),
+            "origin": str(erow.get("origin") or ""),
+        }
+        evs = ev_by_key.get(rk, [])
+        if evs:
+            ev0 = evs[0]
+            ad_kind = adapter_by_kind.get(str(ev0["kind"]), str(ev0["kind"]))
+            loc_obj = json.loads(str(ev0["locator_json"]))
+            anc_obj = json.loads(str(ev0["anchor_json"]))
+            loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
+            info["source"] = str(ev0["source"])
+            info["locator"] = loc_s
+            info["version"] = ver_s
+        return info
 
     for vdata in bundle.values():
         vkind = vdata.get("kind")
@@ -193,17 +284,25 @@ def build_answer_packet(
                 rk = f"node:{nid}"
                 pins: list[EvidencePin] = []
                 for ev in ev_by_key.get(rk, []):
+                    seq = int(ev.get("seq") or 0)
+                    ev_id = (rk, seq)
                     ad_kind = adapter_by_kind.get(str(ev["kind"]), str(ev["kind"]))
                     loc_obj = json.loads(str(ev["locator_json"]))
                     anc_obj = json.loads(str(ev["anchor_json"]))
                     loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
+                    origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
+                    d_status, sup_by = drifts_map.get(ev_id, ("same", ""))
                     pins.append(
                         EvidencePin(
                             source=str(ev["source"]),
                             kind=ad_kind,
                             locator=loc_s,
                             version=ver_s,
-                            excerpt=excerpts.get(nid, ""),
+                            origin_url=origin_u,
+                            excerpt=excerpts.get(ev_id, ""),
+                            drift_status=d_status,
+                            superseded_by=sup_by if d_status == "superseded" else "",
+                            read_error=errors.get(ev_id, ""),
                         )
                     )
                 facts.append(
@@ -220,13 +319,17 @@ def build_answer_packet(
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append({"src": key[0], "rel": key[1], "dst": key[2]})
+                    edges.append(_enrich_edge(*key))
         elif vkind == "edges":
             for e in vdata.get("items", []):
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append({"src": key[0], "rel": key[1], "dst": key[2]})
+                    edges.append(_enrich_edge(*key))
+        elif vkind == "counts":
+            counts.extend(dict(c) for c in vdata.get("items", []))
+        elif vkind == "drifts":
+            drifts_out.extend(dict(d) for d in vdata.get("items", []))
         elif vkind == "chunks" and not facts:
             for ch in vdata.get("items", []):
                 cid = str(ch.get("chunk_id") or "")
@@ -235,8 +338,9 @@ def build_answer_packet(
                 seen_ids.add(cid)
                 loc_obj = json.loads(str(ch.get("locator_json") or "{}"))
                 anc_obj = json.loads(str(ch.get("anchor_json") or "{}"))
-                ad_kind = "design" if "unit_id" in loc_obj else ("code" if "path" in loc_obj else "doc")
+                ad_kind = _infer_chunk_kind(ch, loc_obj, adapter_by_kind, sk_map)
                 loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
+                origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
                 txt = str(ch.get("text") or "")
                 facts.append(
                     CitedFact(
@@ -251,6 +355,7 @@ def build_answer_packet(
                                 kind=ad_kind,
                                 locator=loc_s,
                                 version=ver_s,
+                                origin_url=origin_u,
                                 excerpt=txt[:400],
                             ),
                         ),
@@ -268,6 +373,8 @@ def build_answer_packet(
         edges=tuple(edges),
         warnings=tuple(warnings or []),
         unverified_badge=unverified_badge,
+        counts=tuple(counts),
+        drifts=tuple(drifts_out),
     )
 
 
@@ -276,34 +383,46 @@ def _cell(text: str) -> str:
 
 
 def render_answer_markdown(packet: AnswerPacket) -> str:
+    has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
     lines: list[str] = [
         f"# KAG Wiki 응답: {packet.question}",
         "",
         "## 1. 핵심 결과 (DB Query Summary)",
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{', '.join(packet.sync_fetched) or 'none(fresh)'}`",
-        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**",
+        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.drifts)}건**",
         "",
         "## 2. 근거 명세표 (Provenance Table)",
-        "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 버전·커밋 해시 | 요약 |",
-        "|---|---|---|---|---|---|",
+        "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
+        "|---|---|---|---|---|---|---|",
     ]
     if not packet.facts:
-        lines.append(
-            f"| `{packet.unverified_badge}` | - | - | - | - | 일치하는 근거를 찾지 못했습니다 ({packet.unverified_badge}). |"
-        )
+        if has_any:
+            lines.append(
+                f"| `{packet.unverified_badge}` | - | - | - | - | - | 노드 행은 없으며 아래 관계 경로/집계/드리프트 결과를 확인하세요. |"
+            )
+        else:
+            lines.append(
+                f"| `{packet.unverified_badge}` | - | - | - | - | - | 일치하는 근거를 찾지 못했습니다 ({packet.unverified_badge}). |"
+            )
     else:
         for f in packet.facts:
             badge = "[confirmed]" if f.confidence == "confirmed" else f"[heuristic:{packet.unverified_badge}]"
             if f.evidence:
                 for ev in f.evidence:
+                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
+                    ver_cell = _cell(ev.version)
+                    if ev.drift_status == "superseded":
+                        ver_cell = f"{ver_cell} [superseded -> {_cell(ev.superseded_by)}]"
+                    elif ev.drift_status in ("changed", "gone"):
+                        ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | `{_cell(ev.version)}` | {_cell(f.summary or f.label)} |"
+                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}` | {_cell(f.summary or f.label)} |"
                     )
             else:
                 lines.append(
-                    f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | "
+                    f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
                     f"{_cell(f.summary or f.label)} |"
                 )
 
@@ -312,17 +431,36 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.append("- 연결된 관계 경로 없음")
     else:
         for e in packet.edges[:20]:
-            lines.append(f"- `{e['src']}` --`{e['rel']}`--> `{e['dst']}`")
+            econf = e.get("confidence", "heuristic")
+            ebadge = "[confirmed]" if econf == "confirmed" else f"[heuristic:{packet.unverified_badge}]"
+            extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}")
+
+    if packet.counts:
+        lines.extend(["", "## 3b. 집계 결과 (Counts)"])
+        for c in packet.counts:
+            if "group" in c:
+                lines.append(f"- `{c['group']}`: **{c['count']}**")
+            else:
+                lines.append(f"- total: **{c.get('count', 0)}**")
+
+    if packet.drifts:
+        lines.extend(["", "## 3c. 드리프트 점검 (Drift)"])
+        for d in packet.drifts:
+            lines.append(f"- `{d.get('status')}` `{d.get('citation')}` ({d.get('detail')})")
 
     lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
     shown_excerpts = 0
     for f in packet.facts:
-        for ev in f.evidence[:1]:
+        for ev in f.evidence:
             if ev.excerpt:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`** (`{ev.version}`):")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
+            elif ev.read_error:
+                shown_excerpts += 1
+                lines.append(f"- **`{ev.locator}`**: 읽기 오류 (`{ev.read_error}`)")
     if shown_excerpts == 0:
         lines.append("- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)")
 
@@ -330,10 +468,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     if packet.warnings:
         for w in packet.warnings:
             lines.append(f"- {w}")
-    elif not packet.facts:
+    elif not has_any:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
     else:
-        has_heu = any(f.confidence != "confirmed" for f in packet.facts)
+        has_heu = any(f.confidence != "confirmed" for f in packet.facts) or any(
+            e.get("confidence", "heuristic") != "confirmed" for e in packet.edges
+        )
         if has_heu:
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
@@ -344,16 +484,82 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
 
 
 _BADGE_RE = re.compile(r"(\[confirmed\]|\[heuristic:[^\]]+\]|미확인)")
-_VERSION_PIN_RE = re.compile(r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})")
+_VERSION_PIN_RE = re.compile(
+    r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
+)
+_LOCATOR_RE = re.compile(
+    r"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+|[^\s`]+#[^\s`:]+:\d+|figma:[^/\s`]+/[^\s`]+|confluence:\d+|jira:[A-Z][A-Z0-9_]*-\d+|unit:[A-Za-z0-9_.-]+|제\d+조)"
+)
+_EXTERNAL_FIGMA_RE = re.compile(r"\bfigma:([A-Za-z0-9_-]+)/[^\s`|)]+", re.IGNORECASE)
+_EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)\b", re.IGNORECASE)
+_EXTERNAL_REF_RE = re.compile(r"\b(?:figma:|confluence:|jira:)", re.IGNORECASE)
+_HTTP_LINK_RE = re.compile(r"https?://\S+")
 
 
-def validate_ai_response_markdown(md_text: str) -> tuple[bool, list[str]]:
+def validate_ai_response_markdown(
+    md_text: str,
+    *,
+    unverified_badge: str = "미확인",
+    require_locator: bool = True,
+    require_commit_or_version: bool = True,
+) -> tuple[bool, list[str]]:
     """Verify an AI-generated reply complies with the standardized provenance format."""
     errors: list[str] = []
     if not md_text.strip():
         return False, ["empty response"]
-    if not _BADGE_RE.search(md_text):
-        errors.append("missing confidence badge ([confirmed] / [heuristic:미확인] / 미확인)")
-    if not _VERSION_PIN_RE.search(md_text) and "일치하는 근거를 찾지 못했습니다" not in md_text:
-        errors.append("missing commit/version pin (git:/rev:/effective:/@v/sha:)")
+    has_badge = bool(_BADGE_RE.search(md_text)) or (
+        bool(unverified_badge) and unverified_badge in md_text
+    )
+    if not has_badge:
+        errors.append(
+            f"missing confidence badge ([confirmed] / [heuristic:{unverified_badge}] / {unverified_badge})"
+        )
+    no_results = "일치하는 근거를 찾지 못했습니다" in md_text or "관계 경로/집계/드리프트 결과를 확인하세요" in md_text
+    if require_commit_or_version and not no_results:
+        if not _VERSION_PIN_RE.search(md_text):
+            errors.append("missing commit/version pin (git:/rev:/effective:/@v/sha:)")
+    if require_locator and "[confirmed]" in md_text and not _LOCATOR_RE.search(md_text):
+        errors.append("confirmed citation requires a concrete locator (path:line, doc#sec:para, figma:/confluence:/jira:/제N조)")
+
+    urls = _HTTP_LINK_RE.findall(md_text)
+    if _EXTERNAL_REF_RE.search(md_text) and not urls:
+        errors.append("figma/confluence/jira citation requires an http(s) origin_url link")
+    else:
+        for fk in _EXTERNAL_FIGMA_RE.findall(md_text):
+            if not any(fk in u for u in urls):
+                errors.append(f"figma:{fk} citation missing matching figma.com origin_url containing {fk!r}")
+        for key in _EXTERNAL_JIRA_RE.findall(md_text):
+            up = key.upper()
+            if not any(re.search(rf"/browse/{re.escape(up)}(?:[/?#)|\]]|$)", u, re.IGNORECASE) for u in urls):
+                errors.append(f"jira:{up} citation missing matching /browse/{up} origin_url")
+
+    return len(errors) == 0, errors
+
+
+def validate_ai_response_against_packet(
+    md_text: str,
+    packet_data: dict[str, Any],
+) -> tuple[bool, list[str]]:
+    """Cross-check an AI Markdown response against the exact DB-first AnswerPacket JSON."""
+    badge = str(packet_data.get("unverified_badge") or "미확인")
+    ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
+    facts_by_id = {str(f.get("id")): f for f in packet_data.get("facts") or []}
+    for m in re.finditer(r"`\[confirmed\]`\s*\|\s*`([^`]+)`", md_text):
+        nid = m.group(1).strip()
+        fact = facts_by_id.get(nid)
+        if fact is None:
+            errors.append(f"cited confirmed node {nid!r} not present in AnswerPacket")
+            continue
+        if fact.get("confidence") != "confirmed":
+            errors.append(f"node {nid!r} is {fact.get('confidence')!r} in AnswerPacket, not confirmed")
+            continue
+        evs = fact.get("evidence") or []
+        if evs and not any(str(e.get("version") or "").split(" ")[0] in md_text for e in evs if e.get("version")):
+            errors.append(f"node {nid!r} missing matching version pin from AnswerPacket")
+        for ev in evs:
+            if ev.get("drift_status") == "superseded" and not any(
+                tok in md_text.lower() for tok in ("superseded", "구판", "개정", "대체")
+            ):
+                errors.append(f"node {nid!r} cites superseded evidence without noting superseded/구판/개정")
+                break
     return len(errors) == 0, errors

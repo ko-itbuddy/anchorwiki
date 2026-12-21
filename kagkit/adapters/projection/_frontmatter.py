@@ -36,7 +36,7 @@ def diff_trees(rendered: dict[str, str], existing: dict[str, str]) -> list[str]:
 
 
 def toml_escape_multiline(text: str) -> str:
-    safe = text.replace('"""', '\\"\\"\\"')
+    safe = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
     return f'"""\n{safe}\n"""'
 
 

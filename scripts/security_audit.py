@@ -3,6 +3,11 @@
 Audits tracked files (and optionally git commit history) for forbidden sensitive
 filenames, live API token patterns, private keys, and accidental internal terms.
 Never prints matched token text.
+
+Exit codes:
+  0 = clean (zero findings, complete scan)
+  1 = policy violation (one or more findings)
+  2 = audit execution failure (e.g., git ls-files / git log failed)
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ _FORBIDDEN_FILE_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"\.(?:pem|key|p12|jks|keystore)$", re.IGNORECASE),
     re.compile(r"(?:^|/)id_(?:rsa|ed25519)", re.IGNORECASE),
     re.compile(r"(?:^|/)\.(?:netrc|npmrc|pypirc)$", re.IGNORECASE),
+    re.compile(r"(?:^|/)[^/]*(?:sec" + r"ret|creden" + r"tial)[^/]*$", re.IGNORECASE),
 )
 
 _TOKEN_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -64,31 +70,53 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cp = subprocess.run(
-        ["git", "ls-files"],
+        ["git", "ls-files", "-z"],
         cwd=str(ROOT),
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
+        check=False,
     )
-    tracked = [line.strip() for line in cp.stdout.splitlines() if line.strip()]
+    if cp.returncode != 0:
+        err_report = {
+            "ok": False,
+            "error": f"git ls-files failed (rc={cp.returncode})",
+            "files_tracked": 0,
+            "files_scanned": 0,
+            "files_skipped": 0,
+            "commits_scanned": 0,
+            "findings": [],
+        }
+        print(json.dumps(err_report, ensure_ascii=False, indent=2))
+        return 2
+
+    tracked = [part.decode("utf-8", errors="replace") for part in cp.stdout.split(b"\0") if part]
     findings: list[dict[str, str]] = []
     markers = _private_marker_res()
+    files_scanned = 0
+    files_skipped = 0
 
     for rel in tracked:
+        forbidden = False
         for pat in _FORBIDDEN_FILE_RES:
             if pat.search(rel):
                 findings.append({"target": rel, "kind": "forbidden_filename"})
+                forbidden = True
                 break
+        if forbidden:
+            files_skipped += 1
+            continue
         p = ROOT / rel
-        if not p.is_file():
+        if p.is_symlink() or not p.is_file():
+            files_skipped += 1
             continue
         if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff", ".woff2"):
+            files_skipped += 1
             continue
         try:
             content = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            files_skipped += 1
             continue
+        files_scanned += 1
         _scan_text(rel, content, findings, markers)
 
     commits_scanned = 0
@@ -100,22 +128,36 @@ def main(argv: list[str] | None = None) -> int:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            check=False,
         )
+        if log_cp.returncode != 0:
+            err_report = {
+                "ok": False,
+                "error": f"git log --all -p failed (rc={log_cp.returncode})",
+                "files_tracked": len(tracked),
+                "files_scanned": files_scanned,
+                "files_skipped": files_skipped,
+                "commits_scanned": 0,
+                "findings": findings,
+            }
+            print(json.dumps(err_report, ensure_ascii=False, indent=2))
+            return 2
         cur_commit = "unknown"
         for line in log_cp.stdout.splitlines():
             if line.startswith("__COMMIT__"):
                 cur_commit = line.removeprefix("__COMMIT__").strip()
                 commits_scanned += 1
                 continue
-            if line.startswith("+") and not line.startswith("+++"):
+            if line.startswith("+") and not line.startswith("+++" ):
                 _scan_text(f"commit:{cur_commit}", line[1:], findings, markers)
 
-    # Deduplicate (target, kind) pairs cleanly
     deduped = list({(f["target"], f["kind"]): f for f in findings}.values())
     ok = len(deduped) == 0
     report = {
         "ok": ok,
-        "files_scanned": len(tracked),
+        "files_tracked": len(tracked),
+        "files_scanned": files_scanned,
+        "files_skipped": files_skipped,
         "commits_scanned": commits_scanned,
         "findings": deduped,
     }

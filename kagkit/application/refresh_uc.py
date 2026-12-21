@@ -14,7 +14,7 @@ from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, WorkspaceFS
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,7 @@ def refresh_evidence(
     *,
     kb_dir: str,
     dump_dir: str,
+    revisioned_doc: RevisionedDocPort | None = None,
 ) -> RefreshOutcome:
     rows = codec.read(dump_dir)
     sources = rows.table("source")
@@ -108,12 +109,15 @@ def refresh_evidence(
                 doc_ev_groups[(ev["source"], doc_id)].append(idx)
 
     handled_ev_indices: set[int] = set()
-    if doc_adapter is not None and hasattr(doc_adapter, "current_revision"):
+    rev_port: Any = revisioned_doc
+    if rev_port is None and doc_adapter is not None and hasattr(doc_adapter, "current_revision") and hasattr(doc_adapter, "fetch_doc"):
+        rev_port = doc_adapter
+    if rev_port is not None:
         for (src_name, doc_id), indices in sorted(doc_ev_groups.items()):
             src = src_map.get(src_name)
             if src is None:
                 continue
-            cur_rev = doc_adapter.current_revision(src, doc_id)  # type: ignore[attr-defined]
+            cur_rev = rev_port.current_revision(src, doc_id)
             if cur_rev is None:
                 continue
             handled_ev_indices.update(indices)
@@ -128,7 +132,7 @@ def refresh_evidence(
             # Revision changed: fetch THIS doc once, re-split deterministically, diff block hashes.
             refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
             try:
-                raw_text, _ = doc_adapter.fetch_revisioned_doc(src, doc_id, str(cur_rev))  # type: ignore[attr-defined]
+                raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))
                 new_chunks = chunk_markdown_sections(src_name, doc_id, raw_text)
                 sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
             except FileNotFoundError:

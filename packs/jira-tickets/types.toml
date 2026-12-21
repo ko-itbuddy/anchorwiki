@@ -1,0 +1,33 @@
+concept_rels = []
+
+[types.ticket]
+label_ko = "Jira 티켓"
+fields = { unit_id = "text", ticket_key = "text", origin_url = "text", status = "text?", width = "int?", height = "int?" }
+
+[types.requirement]
+label_ko = "요구사항"
+fields = {}
+
+[types.decision]
+label_ko = "결정"
+fields = {}
+
+[rels.contains]
+label_ko = "포함"
+src = ["ticket"]
+dst = ["requirement", "decision"]
+
+[rels.relates_to]
+label_ko = "관련"
+src = ["ticket"]
+dst = ["ticket"]
+
+[rels.blocks]
+label_ko = "차단"
+src = ["ticket"]
+dst = ["ticket"]
+
+[rels.specifies]
+label_ko = "명세"
+src = ["requirement", "decision"]
+dst = ["ticket"]

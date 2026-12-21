@@ -1,0 +1,21 @@
+---
+name: jira-read
+description: Sync Jira tickets with origin URLs, status, labels, and templates.
+---
+
+# jira-read
+
+1. Parse Jira browse URL (or key with `JIRA_BASE_URL`):
+   ```bash
+   uv run scripts/connect.py jira parse-url "https://<host>/browse/<KEY>"
+   ```
+2. Check remote `updated` timestamp before downloading full issue:
+   ```bash
+   uv run scripts/connect.py jira status "https://<host>/browse/<KEY>" --kb <dir> --source <src> --unit-id jira-<key>
+   ```
+3. Sync ADF description -> standard template (`배경 및 목적` / `요구사항 및 완료 조건` / `연관 코드·문서·화면`), mandatory `origin_url`, labels/components/status -> `keywords`, and image attachments -> external cache:
+   ```bash
+   uv run scripts/connect.py jira sync "https://<host>/browse/<KEY>" --kb <dir> --source <src>
+   ```
+4. Manual entry (no API token needed): pass `--connector jira --origin-url https://<host>/browse/<KEY> --ticket-key <KEY> --ticket-status "<status>"` to `uv run scripts/design_unit.py save`.
+5. Run `fetch.py -> ingest.py -> extract.py -> build.py -> check.py`, and always cite `jira:<KEY>` with its `origin_url`.

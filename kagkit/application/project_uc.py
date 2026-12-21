@@ -25,18 +25,39 @@ def project_agents(
         return ProjectOutcome(ok=False, files=0, diffs=["empty input"])
 
     rendered_all: dict[str, str] = {}
+    conflicts: list[str] = []
     for proj in projections:
-        rendered_all.update(proj.render(agent_src))
+        for rel, content in proj.render(agent_src).items():
+            if rel in rendered_all and rendered_all[rel] != content:
+                conflicts.append(f"conflict: {rel}")
+            rendered_all[rel] = content
+    if conflicts:
+        return ProjectOutcome(ok=False, files=len(rendered_all), diffs=conflicts)
 
     if check_only:
-        existing = fs.read_projected_files(sorted(rendered_all.keys()))
+        active_skill_roots = {
+            k.split("/skills/", 1)[0] + "/skills/"
+            for k in rendered_all
+            if "/skills/" in k and k.endswith("/SKILL.md")
+        }
+        scoped_existing_skills = [
+            p
+            for p in fs.list_projected_skill_files()
+            if any(p.startswith(prefix) for prefix in active_skill_roots)
+        ]
+        all_keys = sorted(set(rendered_all.keys()) | set(scoped_existing_skills))
+        existing = fs.read_projected_files(all_keys)
         diffs: list[str] = []
+        rendered_skill_keys = {k for k in rendered_all if k.endswith("/SKILL.md")}
         for proj in projections:
             rendered = proj.render(agent_src)
             proj_existing = {k: existing[k] for k in rendered if k in existing}
             diffs.extend(proj.diff(rendered, proj_existing))
+        for k in sorted(existing.keys()):
+            if k.endswith("/SKILL.md") and k not in rendered_skill_keys:
+                diffs.append(f"extra: {k}")
         return ProjectOutcome(ok=len(diffs) == 0, files=len(rendered_all), diffs=diffs)
 
     for rel, content in sorted(rendered_all.items()):
-        fs.write_text(fs.resolve_path(fs.repo_root if hasattr(fs, "repo_root") else ".", rel), content)  # type: ignore[arg-type]
+        fs.write_projected_file(rel, content)
     return ProjectOutcome(ok=True, files=len(rendered_all), diffs=[])

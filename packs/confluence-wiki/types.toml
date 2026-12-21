@@ -2,7 +2,7 @@ concept_rels = []
 
 [types.page]
 label_ko = "위키 페이지"
-fields = { unit_id = "text", page_id = "text?", width = "int?", height = "int?" }
+fields = { unit_id = "text", origin_url = "text?", page_id = "text?", width = "int?", height = "int?" }
 
 [types.section]
 label_ko = "섹션"

@@ -9,6 +9,7 @@ from kagkit.application.build_uc import build_kb
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.refresh_uc import refresh_evidence
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import (
     Clock,
@@ -37,29 +38,83 @@ class SyncOutcome:
 
 def _needs_fetch(
     source_names: list[str],
-    stamp: dict[str, str],
+    stamp: dict[str, str] | None,
     now: datetime,
     mode: str,
     ttl_seconds: int,
 ) -> bool:
-    if mode == "manual":
+    if mode == "manual" or not source_names:
         return False
     if mode == "always":
         return True
-    if not source_names:
-        return False
-    for name in source_names:
-        raw = stamp.get(name)
-        if not raw:
-            return True
-        try:
-            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        except ValueError:
-            return True
-        age = (now - dt).total_seconds()
-        if age > ttl_seconds:
-            return True
-    return False
+    effective_ttl = max(0, min(ttl_seconds, FETCH_FRESHNESS_MAX_SECONDS))
+    return not require_fresh_fetch(
+        source_names, stamp, now, max_age_seconds=effective_ttl
+    ).ok
+
+
+def plan_sync_kb(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    store: KnowledgeStore,
+    clock: Clock,
+    pack: Pack,
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    mode: str = "auto_before_io",
+    ttl_seconds: int = 1800,
+) -> dict[str, object]:
+    """Read-only sync planner: report per-source freshness and needed actions (0 writes, 0 AI calls)."""
+    now = clock.now()
+    rows = codec.read(dump_dir)
+    sources = list(rows.table("source"))
+    stamp = load_fetch_stamp(fs, kb_dir) or {}
+    effective_ttl = max(0, min(ttl_seconds, FETCH_FRESHNESS_MAX_SECONDS))
+
+    ev_sources = {str(e["source"]) for e in rows.table("evidence")}
+    chunk_sources = {str(c["source"]) for c in rows.table("chunk")}
+
+    expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
+    actual_fp = store.fingerprint()
+    needs_rebuild = actual_fp is None or actual_fp != expected_fp
+
+    items: list[dict[str, object]] = []
+    for raw in sources:
+        name = str(raw["name"])
+        kind = str(raw["kind"])
+        ts = stamp.get(name)
+        fresh = require_fresh_fetch([name], stamp, now, max_age_seconds=effective_ttl)
+        actions: list[str] = []
+        if mode != "manual" and (mode == "always" or not fresh.ok):
+            actions.append("fetch")
+        if name not in chunk_sources:
+            actions.append("ingest")
+        if name not in ev_sources:
+            actions.append("extract")
+        elif "fetch" in actions:
+            actions.append("refresh")
+        if needs_rebuild:
+            actions.append("rebuild")
+        items.append(
+            {
+                "source": name,
+                "kind": kind,
+                "last_fetched": ts or "missing",
+                "fresh": fresh.ok,
+                "action": " + ".join(actions) if actions else "current",
+            }
+        )
+
+    return {
+        "kb_dir": kb_dir,
+        "mode": mode,
+        "ttl_seconds": effective_ttl,
+        "store_fingerprint": (actual_fp or "missing")[:12],
+        "expected_fingerprint": expected_fp[:12],
+        "needs_rebuild": needs_rebuild,
+        "sources": items,
+    }
 
 
 def sync_kb(
@@ -120,20 +175,6 @@ def sync_kb(
                 moved = rres.moved
                 downgraded = list(rres.downgraded)
                 superseded = list(rres.superseded)
-    elif mode != "manual" and auto_refresh and mode == "always" and rows.table("evidence"):
-        rres = refresh_evidence(
-            fs,
-            codec,
-            clock,
-            pack,
-            evidence_adapters,
-            kb_dir=kb_dir,
-            dump_dir=dump_dir,
-        )
-        if rres.ok:
-            moved = rres.moved
-            downgraded = list(rres.downgraded)
-            superseded = list(rres.superseded)
 
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint()
@@ -152,7 +193,16 @@ def sync_kb(
                 errors=list(bres.errors) + errors,
             )
         rebuilt = True
-        actual_fp = expected_fp
+        actual_fp = bres.fingerprint or store.fingerprint() or expected_fp
+
+    if fetched_list or rebuilt:
+        synced_at = now.isoformat()
+    elif stamp:
+        synced_at = max(stamp.values())
+    elif mode == "manual":
+        synced_at = "manual(not-synced)"
+    else:
+        synced_at = "never"
 
     return SyncOutcome(
         ok=len(errors) == 0,
@@ -163,7 +213,7 @@ def sync_kb(
         downgraded=downgraded,
         superseded=superseded,
         rebuilt=rebuilt,
-        synced_at=now.isoformat(),
+        synced_at=synced_at,
         store_fingerprint=(actual_fp or "")[:12],
         errors=errors,
     )

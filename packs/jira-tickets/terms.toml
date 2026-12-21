@@ -1,0 +1,14 @@
+[[rules]]
+kind = "title_words"
+node_types = ["ticket", "requirement", "decision"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["ticket"]
+field_name = "ticket_key"
+
+[seed]
+"티켓" = { concept = "ticket", phrase = "티켓" }
+"환불" = { concept = "refund", phrase = "환불" }
+"결제" = { concept = "checkout", phrase = "결제" }
+"완료조건" = { concept = "acceptance", phrase = "완료 조건" }

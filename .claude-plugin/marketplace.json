@@ -7,7 +7,7 @@
     {
       "name": "kag-wiki-harness",
       "source": "./plugins/kag-wiki-harness",
-      "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, guard hook)."
+      "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, agents)."
     }
   ]
 }

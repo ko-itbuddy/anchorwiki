@@ -35,9 +35,10 @@ models:
   gemini_reader: "gemini-2.5-flash-lite"
   gemini_default: "gemini-2.5-pro"
 
-# 작성·제작 규격 (Figma 그룹 단위 / Confluence 양식)
+# 작성·제작 규격 (Figma 그룹 단위 / Confluence 양식 / Jira 티켓 양식 — 원본 링크 필수)
 conventions:
   figma:
+    require_origin_url: true
     allowed_group_units: [SECTION, FRAME, COMPONENT, COMPONENT_SET]
     forbid_full_canvas: true
     max_dimension_px: 4096
@@ -45,9 +46,16 @@ conventions:
     naming_regex: "^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$"
     required_sections: ["요약", "구성 및 문구", "상태 및 동작"]
   confluence:
+    require_origin_url: true
     template_sections: ["개요", "결정 및 규칙", "연관 코드·화면"]
     require_labels: true
     revision_check_first: true
+    max_image_px: 4096
+  jira:
+    require_origin_url: true
+    key_regex: "^[A-Z][A-Z0-9_]*-[0-9]+$"
+    template_sections: ["배경 및 목적", "요구사항 및 완료 조건", "연관 코드·문서·화면"]
+    require_labels_or_status: true
     max_image_px: 4096
 
 # 멀티 스페이스 오케스트레이터 협업

@@ -29,10 +29,22 @@ _WRITE_TOOLS = frozenset(
         "write_file",
         "edit_file",
         "apply_patch",
+        "replace",
     }
 )
-_READ_TOOLS = frozenset({"Read", "Grep", "Glob", "read_file", "view_file"})
-_SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command"})
+_READ_TOOLS = frozenset(
+    {
+        "Read",
+        "Grep",
+        "Glob",
+        "read_file",
+        "view_file",
+        "grep_search",
+        "glob",
+        "read_many_files",
+    }
+)
+_SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command", "run_shell_command"})
 
 _PROTECTED_WRITE_RE = re.compile(
     r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
@@ -101,7 +113,7 @@ def _extract_tokens(command: str) -> list[str]:
 
 def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     # File path candidates across Claude, Codex, and Antigravity.
-    path_keys = ("file_path", "path", "Path", "TargetFile", "notebook_path")
+    path_keys = ("file_path", "path", "Path", "TargetFile", "notebook_path", "dir_path", "pattern")
     target_paths = [
         str(tool_input[k]) for k in path_keys if k in tool_input and tool_input[k]
     ]
@@ -201,7 +213,7 @@ def _normalize_input(agent: str, data: Any) -> tuple[str, dict[str, Any]]:
 
 
 def _emit(agent: str, decision: str, reason: str = "") -> int:
-    if agent == "agy":
+    if agent in ("agy", "gemini"):
         payload: dict[str, str] = {"decision": decision}
         if reason:
             payload["reason"] = reason

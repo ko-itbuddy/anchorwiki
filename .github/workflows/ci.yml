@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit & contract tests
+        run: uv run python -m unittest discover -s tests
+      - name: Lint domain packs
+        run: |
+          uv run scripts/pack.py lint packs/code-repo
+          uv run scripts/pack.py lint packs/policy-docs
+          uv run scripts/pack.py lint packs/ui-design
+          uv run scripts/pack.py lint packs/confluence-wiki
+          uv run scripts/pack.py lint packs/jira-tickets
+      - name: Check example KBs & projections
+        run: |
+          uv run scripts/fetch.py --kb examples/shop/kb
+          uv run scripts/fetch.py --kb examples/town-library/kb
+          uv run scripts/build.py --kb examples/shop/kb
+          uv run scripts/build.py --kb examples/town-library/kb
+          uv run scripts/check.py --kb examples/shop/kb
+          uv run scripts/check.py --kb examples/town-library/kb
+          uv run scripts/project.py --check
+          uv run scripts/skill_share.py budget
+          uv run scripts/install.py --verify
+          uv run scripts/security_audit.py --include-git-history

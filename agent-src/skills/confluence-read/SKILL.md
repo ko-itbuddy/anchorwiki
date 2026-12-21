@@ -14,7 +14,7 @@ description: Sync Confluence pages, labels, and images into `.unit.md` bundles.
    uv run scripts/connect.py confluence status "<url-or-id>" --kb <dir> --source <src> --unit-id <id>
    ```
    Skip syncing when `status` is `"unchanged"`.
-3. Sync page HTML -> Markdown, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
+3. Sync page HTML -> standard template (`개요` / `결정 및 규칙` / `연관 코드·화면`), mandatory `origin_url`, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
    ```bash
    uv run scripts/connect.py confluence sync "<url-or-id>" --kb <dir> --source <src>
    ```
@@ -23,4 +23,4 @@ description: Sync Confluence pages, labels, and images into `.unit.md` bundles.
    ```bash
    uv run scripts/reader.py summarize --file <source_dir>/<unit_id>.unit.md [--backend ollama]
    ```
-5. Index and verify: `fetch.py -> ingest.py -> extract.py -> build.py -> check.py`. Cite `confluence:<page_id>`.
+5. Index and verify: `fetch.py -> ingest.py -> extract.py -> build.py -> check.py`. Always cite `confluence:<page_id>` with its `origin_url`.

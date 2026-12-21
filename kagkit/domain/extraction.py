@@ -123,11 +123,15 @@ def extract_code_file(
     rel_path: str,
     text: str,
     rules: tuple[ExtractorRule, ...],
+    *,
+    namespace: str = "",
 ) -> tuple[ExtractedSymbol, list[ExtractedSymbol], list[tuple[str, str, str]]]:
     """Extract module node, symbol nodes, and raw (src_id, rel, target_name) tuples."""
     lines = text.replace("\r\n", "\n").split("\n")
     stem = _module_stem(rel_path)
-    mod_id = f"mod.{stem}"
+    ns_clean = re.sub(r"[^A-Za-z0-9_.-]+", "-", namespace.strip()).strip(".-") if namespace else ""
+    scoped_stem = f"{ns_clean}.{stem}" if ns_clean else stem
+    mod_id = f"mod.{scoped_stem}"
     summary = ""
     if lines and lines[0].strip().startswith(('"""', "'''")):
         summary = lines[0].strip().strip("\"' ")
@@ -164,7 +168,7 @@ def extract_code_file(
                 continue
             name = m.group(1)
             prefix = "fn" if r.node_type == "function" else r.node_type[:3]
-            nid = f"{prefix}.{stem}.{name}"
+            nid = f"{prefix}.{scoped_stem}.{name}"
             line_no = idx + 1
             end_no = _symbol_block_end(lines, idx)
             doc = _first_doc_line(lines, idx) or f"{r.node_type} {name} in {rel_path}"
