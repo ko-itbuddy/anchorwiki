@@ -1,0 +1,198 @@
+# 아키텍처 및 KAG 설계 가이드
+
+`kag-harness-universal`은 **벡터 임베딩·도커·외부 서버 없이** 동작하는 **로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
+
+---
+
+## 1. 왜 일반 벡터 RAG 대신 KAG인가?
+
+| 비교 항목 | 일반 벡터 RAG | kag-harness-universal (KAG) |
+|---|---|---|
+| **인프라 비용** | 벡터 DB, 임베딩 API, GPU/서버 필요 | **SQLite(FTS5) + 로컬 파일 + git**만 사용 (서버·API 키 불필요) |
+| **다단계 관계 추론** | 비슷한 조각 몇 개만 가져와 연결 고리가 끊김 | `Expand` / `Path` 연산자로 **멀티홉 그래프 경로**를 추적 |
+| **용어·키워드 정렬** | 동의어·약어가 다르면 검색 누락 | `term` → `concept` → `concept_rel`(`isA`, `synonym`, `partOf`, `causes`) → `node_concept` 정렬로 일상어와 기술 용어를 연결 |
+| **변경 감지·신뢰도** | 문서가 바뀌어도 오래된 청크가 그대로 섞임 | `sha256`·커밋·버전·시행일 앵커로 `Drift`(`same`/`moved`/`superseded`/`changed`/`gone`)를 판정하고 바뀐 행을 자동 `heuristic` 강등 |
+| **검증 체계** | 모델이 생성한 답을 그대로 믿음 | 작성자(`kb-writer`)와 독립된 검토자(`kb-reviewer`)가 근거 원문을 반박 시도 후 `confirmed` 승격 |
+| **초기 컨텍스트** | 모든 도구·스킬 설명을 매번 로드 | `skillshare` 프로파일(`.skillignore`) + 경량 frontmatter + `omitClaudeMd: true`로 **초기 컨텍스트 최소화** |
+
+---
+
+## 2. 헥사고날 아키텍처 (Ports & Adapters)
+
+```mermaid
+flowchart TB
+  subgraph CLI["Scripts / CLI (scripts/)"]
+    S1["query.py / check.py / build.py / record.py"]
+    S2["design_unit.py / connect.py"]
+    S3["reader.py / collab.py / skill_share.py / project.py"]
+  end
+
+  subgraph APP["Application (kagkit/application/)"]
+    A1["query_uc / extract_uc / ingest_uc"]
+    A2["review_uc / refresh_uc / check_uc / gateway / project_uc"]
+  end
+
+  subgraph DOMAIN["Domain — PURE_STDLIB only (kagkit/domain/)"]
+    D1["model / validator / pack_schema / logical_form"]
+    D2["design_unit / confluence_md / chunking / alignment / cache_policy"]
+  end
+
+  subgraph PORTS["Ports — Protocols (kagkit/ports/protocols.py)"]
+    P1["KnowledgeStore / DumpCodec / SourceCache"]
+    P2["EvidenceAdapter / RevisionedDocPort / ConnectorPort"]
+    P3["ReaderPort / WorkspaceCollabPort / Projection / VersionControl"]
+  end
+
+  subgraph ADAPTERS["Adapters — Swappable Parts (kagkit/adapters/)"]
+    ST["store: sqlite (FTS5)"]
+    CD["codec: sqldump (canonical SQL)"]
+    CN["connectors: figma · confluence"]
+    EV["evidence: code · doc · law · paper · web · design"]
+    RD["reader: haiku · ollama · codex · agy · rule"]
+    CL["collab: herdr-core · herdr-cli · orca"]
+    PR["projection: claude · codex · agy"]
+  end
+
+  CLI --> APP
+  APP --> DOMAIN
+  APP --> PORTS
+  ADAPTERS -. implements .-> PORTS
+  CLI --> ADAPTERS
+```
+
+> AST 경계 검사(`C13_layers`, `tests/test_layers.py`)가 매 검증마다 강제됩니다. `domain/`과 `application/`은 `os`, `pathlib`, `urllib`, `subprocess`, `sqlite3` 등 I/O 모듈을 전혀 import할 수 없습니다.
+
+### 교체 가능한 부품 표
+
+| 포트 (`kagkit/ports/protocols.py`) | 기본 어댑터 | 교체 방법 |
+|---|---|---|
+| `KnowledgeStore` | `SqliteStore` (`kb.db`, FTS5/BM25) | 새 어댑터 구현 후 `scripts/_wiring.py`의 `make_store()`에 등록 (`tests/test_store_contract.py` 통과 확인) |
+| `DumpCodec` | `SqlDumpCodec` (`dumps/*.sql`) | 새 코덱 구현 후 `make_codec()`에 등록 (`tests/test_codec_contract.py` 통과 확인) |
+| `ConnectorPort` | `FigmaConnector`, `ConfluenceConnector` | 새 커넥터 구현 후 `scripts/connect.py`의 `_make_connector()`에 추가 |
+| `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `KAG_READER_BACKEND=ollama` 환경 변수 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`rule`) |
+| `WorkspaceCollabPort` | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
+| `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection` | `scripts/project.py`에 새 투영 어댑터 추가 |
+
+> 참고: `jsonfile` 저장소와 `jsonl` 코덱은 유지보수 단순화를 위해 제거되었습니다. 기본 런타임은 **`sqlite` + `sqldump`** 조합이며, 헥사고날 포트 계약을 만족하는 어떤 DB·코덱으로도 교체할 수 있습니다.
+
+---
+
+## 3. 이미지 + 문서 통합 저장 형식 (`.unit.md` & 번들)
+
+바이너리 이미지는 git 저장소나 `dumps/`에 **절대 커밋하지 않습니다**.
+
+1. **작업 형식 (소스 폴더 안)**: 가벼운 텍스트 `.unit.md` + 외부 캐시(`~/.cache/kag-harness/design-units/`, `KAG_CACHE_DIR`로 변경 가능, 디렉터리 `0700`·파일 `0600`)
+   - 가로/세로 **`4096px` 초과 전체 캔버스**와 **`10 MiB` 초과 파일**은 기계적으로 거부합니다.
+   - 명세 본문과 SVG는 비밀 정보 패턴 검사를 통과해야 저장됩니다.
+   - `.unit.md`에는 `unit_id`, `unit_kind`(`screen`·`component`·`section`·`page`), `version`, `connector`(`figma`·`confluence`·`local`), `file_key`/`node_id` 또는 `page_id`, `image_sha256`, `cached_image`(상대 경로), `extra_images`, `keywords`가 기록됩니다.
+2. **이식용 번들 형식 (`export-bundle` / `import-dir`)**:
+   ```text
+   <bundle_dir>/
+     refund-modal/
+       doc.md       # 정제된 마크다운 본문
+       meta.json    # unit_id, version, connector, file_key/node_id/page_id, keywords, images
+       image.png    # 단위 이미지 (다중 첨부 시 image-1.png, ...)
+   ```
+
+---
+
+## 4. 기본 제공 테이블 구조와 커스터마이징
+
+`kagkit/domain/model.py`의 `TABLE_SPECS`는 모든 도메인에서 공통으로 쓰는 **12개 정규 테이블**을 제공합니다.
+
+```mermaid
+erDiagram
+  SOURCE ||--o{ CHUNK : ingests
+  SOURCE ||--o{ EVIDENCE : anchors
+  NODE ||--o{ EDGE : src_dst
+  NODE ||--o{ CHUNK_NODE : links
+  CHUNK ||--o{ CHUNK_NODE : links
+  NODE ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ TERM : aliases
+  CONCEPT ||--o{ CONCEPT_REL : relates
+  NODE ||--o{ EVIDENCE : verified_by
+  NODE ||--o{ REVIEW : audited_by
+```
+
+| 구분 | 테이블 | 역할 |
+|---|---|---|
+| 출처·조각 | `source`, `chunk`, `chunk_node` | 등록된 소스, 결정론적 청크, 청크-노드 연결 |
+| 지식 그래프 | `node`, `edge`, `evidence` | 개념/화면/페이지/함수 노드, 타입 검증 관계, 불변 근거 앵커 |
+| **키워드 스키마** | `concept`, `concept_rel`, `term`, `node_concept` | 동의어·상하위(`isA`, `partOf`, `causes`, `synonym`) 개념망과 일상어↔노드 정렬 |
+| 신뢰·이력 | `review`, `schema_migration` | 추가 전용(append-only) 독립 검토 판정(1~3라운드), 팩 마이그레이션 이력 |
+| 파생 인덱스 (SQLite) | `node_fts`, `chunk_fts`, `term_rule`, `chunk_node_rule` | `build.py`가 재생성하는 FTS5 전문 검색과 규칙 기반 키워드 인덱스 |
+
+### 무코드 커스터마이징 (`packs/<이름>/`)
+코드를 건드리지 않고 도메인 팩 폴더만 수정해 새 분야로 확장할 수 있습니다.
+- `types.toml`: 노드 종류, 필드 타입(`text`/`int`/`float`/`bool`/`date`, `?` 선택), 관계(`src`/`dst` 타입 제약)
+- `terms.toml`: 자동 키워드 추출 규칙(`identifier_split`, `title_words`, `field_value`)과 초기 한국어/영어 씨앗 용어
+- `evidence.toml` / `extract.toml`: 근거 어댑터(`code`, `doc`, `law`, `paper`, `web`, `design`)와 청커 규칙
+- `reviewer.md`: 독립 검토 체크리스트
+- `migrations/NNNN_slug.toml`: 스키마 진화(이미 적용된 마이그레이션은 수정 금지)
+
+기본 제공 팩:
+- `packs/code-repo` (코드 + 문서)
+- `packs/policy-docs` (규정/조항 시행일·개정 이력)
+- `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + 키워드)
+- `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·라벨 키워드)
+
+---
+
+## 5. 기본 모델 설정 및 로컬 Ollama 전환
+
+기본 모델은 `agent-src/models.toml` 한 곳에서 관리하고 `uv run scripts/project.py`로 세 에이전트에 투영합니다.
+
+| 역할 / 에이전트 | Claude Code | Codex CLI | Antigravity (`agy`) |
+|---|---|---|---|
+| **기본(리드)** | `sonnet` (`.claude/settings.json`) | `gpt-5.4` / `medium` (`.codex/config.toml`) | `Orchestrator (Neon)` / `flash` (`.agents/models.json`) |
+| **읽기 (`kb-reader`)** | **`haiku`** (`omitClaudeMd: true`) | `gpt-5.1-codex-mini` / `low` (`include_instructions = false`) | `flash_lite` |
+| **쓰기 (`kb-writer`)** | `haiku` | `gpt-5.1-codex-mini` / `medium` | `flash` |
+| **독립 검토 (`kb-reviewer`)** | `sonnet` (`omitClaudeMd: true`) | `gpt-5.4` / `high` | `pro` |
+
+### Haiku 대신 로컬 Ollama 쓰기
+```bash
+# 1) 설정 확인 및 Ollama 도달 가능 여부 체크
+uv run scripts/reader.py status
+
+# 2) 일회성 실행 (텍스트 / 이미지+문서)
+uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend ollama --model qwen2.5:3b
+uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend ollama --image /tmp/modal.png --model llava:7b
+
+# 3) 기본 백엔드를 환경 변수로 전환
+KAG_READER_BACKEND=ollama OLLAMA_MODEL=qwen2.5:3b uv run scripts/reader.py summarize --file ./docs/sample.unit.md
+```
+
+---
+
+## 6. 별도 스페이스 협업 (`herdr-core` · `herdr` CLI · `orca`)
+
+한 세션에 모든 대화를 쌓지 않고 역할별 별도 스페이스/탭으로 분리 협업합니다. `scripts/collab.py`는 `herdr-core` (`hc` + `herdr-app`) → `herdr` CLI → `orca` 순으로 자동 감지합니다.
+
+```bash
+uv run scripts/collab.py detect
+uv run scripts/collab.py --runtime auto spaces
+uv run scripts/collab.py --runtime herdr-core open-space \
+  --name kag-review --folder . --cli claude --role kb-reviewer \
+  --task "Review node:component.refund-modal against evidence only"
+uv run scripts/collab.py send <target> "상태 요약 보고해줘" --wait
+```
+
+- `herdr-core`: 앱 창이 열려 있으면 `--focus false`로 탭/스페이스를 열고, 창이 닫혀 있으면(`rc 2`) `hc run --bg` 헤드리스 코어로 폴백합니다.
+- `herdr` CLI: `ORCA_*` 환경 변수를 정리한 뒤 `--no-focus`로 워크스페이스를 생성합니다.
+- `orca`: 동일한 `WorkspaceCollabPort` 인터페이스로 워크스페이스 생성·전송·상태 조회를 수행합니다.
+
+---
+
+## 7. `skillshare`로 최소 초기 컨텍스트 유지
+
+- `agent-src/instructions.md`를 핵심 7규칙으로 압축하고, 모든 스킬 `description`을 80자 이내 한 줄로 유지합니다.
+- `kb-reader` / `kb-reviewer`는 `omitClaudeMd: true`(Claude), `[skills] include_instructions = false`(Codex)로 시작 비용을 줄입니다.
+- `.skillshare/config.yaml` + `.skillignore` 프로파일로 작업 단계별 스킬만 활성화할 수 있습니다.
+
+```bash
+uv run scripts/skill_share.py budget
+uv run scripts/skill_share.py profile minimal     # ask 만 활성
+uv run scripts/skill_share.py profile connectors  # ask, record, review, refresh, figma-read, confluence-read, collab-space
+uv run scripts/skill_share.py profile all         # 전체 스킬 활성
+```

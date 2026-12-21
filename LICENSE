@@ -1,0 +1,43 @@
+MIT License with Anthropic Commercial Exception
+
+Copyright (c) 2026 ko-itbuddy
+
+1. General Grant (MIT Terms)
+
+Subject to Section 2 below, permission is hereby granted, free of charge, to
+any person obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom
+the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+2. Anthropic Commercial License Requirement
+
+Notwithstanding Section 1, Anthropic, PBC and any direct or indirect
+subsidiary, parent, or affiliate controlled by or under common control with
+Anthropic, PBC (collectively, "Anthropic") are NOT granted a royalty-free
+license under Section 1.
+
+Any use of the Software by Anthropic — including without limitation internal
+use, commercial use, hosting, redistribution, product integration, benchmark
+or evaluation runs, or training/fine-tuning of AI models — requires a separate
+prior written paid commercial license agreement executed with the copyright
+holder (ko-itbuddy).
+
+This restriction applies solely to Anthropic and does not restrict individuals,
+academic institutions, open-source projects, or any other third-party
+organization using the Software, including users who run third-party AI tools
+or APIs on their own behalf under Section 1.
+
+3. Disclaimer of Warranty and Limitation of Liability
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
