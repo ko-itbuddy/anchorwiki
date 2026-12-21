@@ -71,6 +71,18 @@ class TestCheckEmpty(unittest.TestCase):
                 self.assertFalse(by_name[must_fail].ok, msg=f"{must_fail} must fail on empty input")
                 self.assertIn("empty input", by_name[must_fail].detail)
 
+            # New-KB empty failures explain that they are expected and name the clearing step.
+            self.assertIn("expected on a new KB", by_name["C3_inputs_present"].detail)
+            self.assertIn("add_source.py", by_name["C3_inputs_present"].detail)
+            self.assertIn("ingest.py", by_name["C3_inputs_present"].detail)
+            self.assertIn("expected on a new KB", by_name["C7_evidence_current"].detail)
+            self.assertIn("record.py", by_name["C7_evidence_current"].detail)
+            self.assertIn("expected on a new KB", by_name["C8_evidence_servable"].detail)
+            self.assertIn("expected on a new KB", by_name["C9_confirmed_reviewed"].detail)
+            self.assertIn("promote.py", by_name["C9_confirmed_reviewed"].detail)
+            self.assertIn("expected on a new KB", by_name["C10_no_isa_cycles"].detail)
+            self.assertIn("concept_rel", by_name["C10_no_isa_cycles"].detail)
+
 
 if __name__ == "__main__":
     unittest.main()

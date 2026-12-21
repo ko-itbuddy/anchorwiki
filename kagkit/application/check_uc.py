@@ -117,7 +117,13 @@ def run_checks(
 
     # C1: Pack valid
     if pack is None:
-        results.append(CheckResult("C1_pack_valid", False, "empty input"))
+        results.append(
+            CheckResult(
+                "C1_pack_valid",
+                False,
+                "empty input (expected before init; run: uv run scripts/init.py --pack packs/<name> --kb <dir>)",
+            )
+        )
         return results
     pack_errs = lint_pack(pack)
     if pack_errs:
@@ -154,7 +160,12 @@ def run_checks(
         missing_inputs.append("term_rules=0")
     if missing_inputs:
         results.append(
-            CheckResult("C3_inputs_present", False, f"empty input ({', '.join(missing_inputs)})")
+            CheckResult(
+                "C3_inputs_present",
+                False,
+                f"empty input ({', '.join(missing_inputs)}; expected on a new KB — clear with: "
+                "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules)",
+            )
         )
     else:
         results.append(
@@ -165,7 +176,13 @@ def run_checks(
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint() if store is not None else None
     if actual_fp is None:
-        results.append(CheckResult("C4_store_fresh", False, "empty input (store missing)"))
+        results.append(
+            CheckResult(
+                "C4_store_fresh",
+                False,
+                "empty input (store missing; expected before first build — clear with: uv run scripts/build.py --kb <dir>)",
+            )
+        )
     elif actual_fp != expected_fp:
         results.append(
             CheckResult(
@@ -179,7 +196,13 @@ def run_checks(
 
     # C5: Rows match pack
     if n_nodes == 0 and n_sources == 0:
-        results.append(CheckResult("C5_rows_match_pack", False, "empty input"))
+        results.append(
+            CheckResult(
+                "C5_rows_match_pack",
+                False,
+                "empty input (expected on a new KB — clear with: add_source.py + ingest.py + extract.py or record.py)",
+            )
+        )
     else:
         row_errs = validate_rows(rows, pack)
         if row_errs:
@@ -190,7 +213,13 @@ def run_checks(
 
     # C6: Referential integrity
     if n_nodes == 0 and n_sources == 0:
-        results.append(CheckResult("C6_referential_integrity", False, "empty input"))
+        results.append(
+            CheckResult(
+                "C6_referential_integrity",
+                False,
+                "empty input (expected on a new KB — clear with: add_source.py + ingest.py + extract.py or record.py)",
+            )
+        )
     else:
         fk_errs = check_referential_integrity(rows)
         if store is not None and actual_fp is not None:
@@ -206,8 +235,20 @@ def run_checks(
     if enable_evidence_checks:
         ev_rows = rows.table("evidence")
         if not ev_rows:
-            results.append(CheckResult("C7_evidence_current", False, "empty input"))
-            results.append(CheckResult("C8_evidence_servable", False, "empty input"))
+            results.append(
+                CheckResult(
+                    "C7_evidence_current",
+                    False,
+                    "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
+                )
+            )
+            results.append(
+                CheckResult(
+                    "C8_evidence_servable",
+                    False,
+                    "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
+                )
+            )
         else:
             adapters = evidence_adapters or {}
             src_map = {
@@ -275,7 +316,13 @@ def run_checks(
                 if r.get("confidence") == "confirmed":
                     confirmed_items.append((table, r))
         if not confirmed_items:
-            results.append(CheckResult("C9_confirmed_reviewed", False, "empty input"))
+            results.append(
+                CheckResult(
+                    "C9_confirmed_reviewed",
+                    False,
+                    "empty input (expected on a new KB until a row is reviewed and promoted via review.py add + promote.py)",
+                )
+            )
         else:
             c9_fails: list[str] = []
             for table, r in confirmed_items:
@@ -298,7 +345,13 @@ def run_checks(
 
         isa_rels = [r for r in rows.table("concept_rel") if r["rel"] == "isA"]
         if not isa_rels:
-            results.append(CheckResult("C10_no_isa_cycles", False, "empty input"))
+            results.append(
+                CheckResult(
+                    "C10_no_isa_cycles",
+                    False,
+                    "empty input (expected on a new KB until an isA relation is recorded via record.py concept_rel)",
+                )
+            )
         else:
             cyc = _has_isa_cycle(isa_rels)
             if cyc:

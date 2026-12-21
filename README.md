@@ -85,6 +85,12 @@ uv run scripts/eval.py --kb examples/shop/kb
   uv run scripts/fetch.py --kb examples/shop/kb
   ```
 - **종료코드 `1` (점검 실패)**: 출력에서 `FAIL`로 시작하는 줄을 그대로 복사해 에이전트에게 보여 주세요. 빈 지식 창고나 빠진 파일도 통과하지 않고 `FAIL ... empty input`으로 막아 줍니다.
+  - **새 지식 창고에서의 정상 동작**: `init.py` 직후나 문서만 넣은(`ingest.py`) 직후에는 `query.py`로 문서 조각 검색이 바로 동작하지만, `check.py`는 빈 입력을 통과시키지 않으므로 `C3`, `C7–C10`에서 `FAIL ... empty input`이 나오는 것이 **정상**입니다. 문서만 있는 소스(`doc`)에서 `extract.py`가 추출 대상이 없어 종료코드 `1`을 내는 것도 정상입니다.
+  - 아래 순서대로 한 번씩 채운 뒤 `build.py` → `check.py`를 다시 실행하면 모두 `ok`가 됩니다:
+    1. `add_source.py` (소스 등록) → `fetch.py` → `ingest.py` (문서 조각)
+    2. 코드/규정 소스는 `extract.py`, 문서 전용 소스는 `record.py node --evidence ...` (노드·근거)
+    3. `record.py concept_rel` (`isA` 관계 1건 이상 → `C10` 해소)
+    4. `review.py add` + `promote.py` (최소 1건 독립 검토·승격 → `C9` 해소)
 - **종료코드 `2` (사용법 오류)**: 명령 인자나 JSON 형식이 맞지 않습니다. `--help`로 옵션을 확인하세요.
 
 ## 7. 지우고 싶을 때

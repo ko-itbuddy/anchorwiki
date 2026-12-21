@@ -343,7 +343,10 @@ def extract_sources(
             exit_code=1,
             nodes_written=0,
             edges_written=0,
-            errors=["empty input: zero extractor matches"],
+            errors=[
+                "empty input: zero extractor matches (expected for docs-only sources; "
+                "use ingest.py for chunks and record.py to record facts)"
+            ],
         )
 
     # Pass 2: resolve raw edges against extracted nodes and pack relations.
