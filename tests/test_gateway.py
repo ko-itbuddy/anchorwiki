@@ -105,6 +105,113 @@ class TestGateway(unittest.TestCase):
             loaded_ids = [n["id"] for n in codec.read(dump_dir).table("node")]
             self.assertEqual(loaded_ids, ["fn.a", "fn.m", "fn.z"])
 
+    def test_record_cli_missing_column_and_bad_usage_exit_2(self) -> None:
+        import json
+        import subprocess
+
+        script = str(ROOT / "scripts" / "record.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            kb_dir = Path(tmp) / "kb"
+            fs = LocalFS(ROOT)
+            loader = TomlPackLoader()
+            codec = SqlDumpCodec()
+            clock = FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
+            init_kb(
+                fs,
+                loader,
+                codec,
+                clock,
+                kb_dir=str(kb_dir),
+                pack_rel="packs/code-repo",
+                pack_abs=str(ROOT / "packs" / "code-repo"),
+            )
+
+            bad_usage_cases = [
+                # Missing column
+                ["node", "--kb", str(kb_dir), "--json", '{"id":"n1"}'],
+                # Unknown column
+                [
+                    "node",
+                    "--kb",
+                    str(kb_dir),
+                    "--json",
+                    json.dumps(
+                        {
+                            "id": "n1",
+                            "type": "function",
+                            "label": "n1",
+                            "summary": "",
+                            "attrs_json": '{"path":"a.py","symbol":"n1"}',
+                            "origin": "agent",
+                            "confidence": "heuristic",
+                            "extra_col": "nope",
+                        }
+                    ),
+                ],
+                # Unknown table
+                ["bogus_table", "--kb", str(kb_dir), "--json", "{}"],
+                # --evidence missing source
+                [
+                    "node",
+                    "--kb",
+                    str(kb_dir),
+                    "--json",
+                    json.dumps(
+                        {
+                            "id": "n1",
+                            "type": "function",
+                            "label": "n1",
+                            "summary": "",
+                            "attrs_json": '{"path":"a.py","symbol":"n1"}',
+                            "origin": "agent",
+                            "confidence": "heuristic",
+                        }
+                    ),
+                    "--evidence",
+                    '{"kind":"code","locator_json":{},"anchor_json":{}}',
+                ],
+            ]
+            for cli_args in bad_usage_cases:
+                with self.subTest(args=cli_args):
+                    cp = subprocess.run(
+                        [sys.executable, script, *cli_args],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(cp.returncode, 2, f"stderr={cp.stderr} stdout={cp.stdout}")
+                    self.assertIn("FAIL record", cp.stderr)
+                    self.assertNotIn("Traceback", cp.stderr + cp.stdout)
+
+            # Complete columns but pack validation fails -> exit 1, FAIL line, no traceback.
+            cp_val = subprocess.run(
+                [
+                    sys.executable,
+                    script,
+                    "node",
+                    "--kb",
+                    str(kb_dir),
+                    "--json",
+                    json.dumps(
+                        {
+                            "id": "n2",
+                            "type": "bogus",
+                            "label": "n2",
+                            "summary": "",
+                            "attrs_json": "{}",
+                            "origin": "agent",
+                            "confidence": "heuristic",
+                        }
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(cp_val.returncode, 1, f"stderr={cp_val.stderr} stdout={cp_val.stdout}")
+            self.assertIn("FAIL record", cp_val.stderr)
+            self.assertNotIn("Traceback", cp_val.stderr + cp_val.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

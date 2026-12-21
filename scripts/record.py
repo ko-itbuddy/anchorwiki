@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.gateway import record_row  # noqa: E402
+from kagkit.domain.model import TABLE_SPECS, normalize_row  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 
 
@@ -28,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 
+    if args.table not in TABLE_SPECS:
+        print(f"FAIL record unknown table: {args.table}", file=sys.stderr)
+        return 2
+
     try:
         row_data = json.loads(args.row_json)
         if not isinstance(row_data, dict):
@@ -39,6 +44,35 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"FAIL record invalid JSON: {exc}", file=sys.stderr)
         return 2
+
+    try:
+        normalize_row(args.table, row_data)
+    except (ValueError, KeyError, TypeError) as exc:
+        print(f"FAIL record invalid row for {args.table}: {exc}", file=sys.stderr)
+        return 2
+
+    if ev_list is not None:
+        try:
+            for ev in ev_list:
+                if not isinstance(ev, dict):
+                    raise ValueError("each evidence item must be a JSON object")
+                for req_key in ("kind", "source", "locator_json", "anchor_json"):
+                    if req_key not in ev:
+                        raise ValueError(f"evidence missing column {req_key}")
+                normalize_row(
+                    "evidence",
+                    {
+                        "row_key": "node:_check",
+                        "seq": int(ev.get("seq", 1)),
+                        "kind": ev["kind"],
+                        "source": ev["source"],
+                        "locator_json": ev["locator_json"],
+                        "anchor_json": ev["anchor_json"],
+                    },
+                )
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
+            return 2
 
     try:
         ctx = load_kb_context(args.kb)

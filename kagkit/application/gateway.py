@@ -145,30 +145,33 @@ def record_row(
     allow_confirmed: bool = False,
 ) -> ApplyResult:
     rows = codec.read(dump_dir)
-    norm_row = normalize_row(table, row_data)
-    if table == "term":
-        norm_row["term"] = norm_row["term"].lower()
-    changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
-    if evidence_list:
-        rk = row_key_for_row(table, norm_row)
-        existing_seqs = [
-            int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk
-        ]
-        next_seq = (max(existing_seqs) + 1) if existing_seqs else 1
-        for ev in evidence_list:
-            ev_row = normalize_row(
-                "evidence",
-                {
-                    "row_key": rk,
-                    "seq": int(ev.get("seq", next_seq)),
-                    "kind": ev["kind"],
-                    "source": ev["source"],
-                    "locator_json": ev["locator_json"],
-                    "anchor_json": ev["anchor_json"],
-                },
-            )
-            next_seq = max(next_seq + 1, ev_row["seq"] + 1)
-            changes.append(Change(op="upsert", table="evidence", row=ev_row))
+    try:
+        norm_row = normalize_row(table, row_data)
+        if table == "term":
+            norm_row["term"] = norm_row["term"].lower()
+        changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
+        if evidence_list:
+            rk = row_key_for_row(table, norm_row)
+            existing_seqs = [
+                int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk
+            ]
+            next_seq = (max(existing_seqs) + 1) if existing_seqs else 1
+            for ev in evidence_list:
+                ev_row = normalize_row(
+                    "evidence",
+                    {
+                        "row_key": rk,
+                        "seq": int(ev.get("seq", next_seq)),
+                        "kind": ev["kind"],
+                        "source": ev["source"],
+                        "locator_json": ev["locator_json"],
+                        "anchor_json": ev["anchor_json"],
+                    },
+                )
+                next_seq = max(next_seq + 1, ev_row["seq"] + 1)
+                changes.append(Change(op="upsert", table="evidence", row=ev_row))
+    except (ValueError, KeyError, TypeError) as exc:
+        return ApplyResult(ok=False, error=str(exc))
 
     updated, result = apply_gateway_changes(
         rows, changes, pack, allow_confirmed=allow_confirmed
