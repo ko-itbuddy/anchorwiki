@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.jsonfile_store import JsonFileStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 
@@ -20,6 +21,7 @@ from kagkit.domain.model import Change, Rows  # noqa: E402
 def _make_store_factories() -> list[tuple[str, Callable[[Path], object]]]:
     return [
         ("sqlite", lambda d: SqliteStore(str(d / "kb.db"))),
+        ("jsonfile", lambda d: JsonFileStore(str(d / "jsonstore.json"))),
     ]
 
 
