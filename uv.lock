@@ -3,8 +3,8 @@ revision = 1
 requires-python = ">=3.11"
 
 [[package]]
-name = "kag-harness-universal"
-version = "0.1.0"
+name = "kag-wiki-harness"
+version = "0.2.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]

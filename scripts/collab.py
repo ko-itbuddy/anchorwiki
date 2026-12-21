@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     p_open = sub.add_parser("open-space", help="Open a new collaboration space/tab without stealing focus.")
     p_open.add_argument("--name", required=True, help="Space name")
     p_open.add_argument("--folder", required=True, help="Working directory for the space")
-    p_open.add_argument("--cli", default="claude", choices=["claude", "codex", "agy"], help="Agent CLI")
+    p_open.add_argument("--cli", default="claude", choices=["claude", "codex", "agy", "gemini"], help="Agent CLI")
     p_open.add_argument("--role", default="kb-reader", help="Role label used in <role>·<cli>")
     p_open.add_argument("--task", default="", help="Optional initial task prompt")
     p_open.add_argument("--focus", action="store_true", help="Focus the newly created space/tab")

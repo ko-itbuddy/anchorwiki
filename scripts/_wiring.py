@@ -109,6 +109,22 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
     return adapters
 
 
+def make_projections() -> list[Any]:
+    from kagkit.adapters.projection.agy_proj import AgyProjection
+    from kagkit.adapters.projection.claude_proj import ClaudeProjection
+    from kagkit.adapters.projection.codex_proj import CodexProjection
+    from kagkit.adapters.projection.gemini_proj import GeminiProjection
+    from kagkit.adapters.projection.plugin_proj import PluginProjection
+
+    return [
+        ClaudeProjection(),
+        CodexProjection(),
+        AgyProjection(),
+        GeminiProjection(),
+        PluginProjection(),
+    ]
+
+
 def resolve_pack_path(pack_ref: str) -> Path:
     p = Path(pack_ref)
     if p.is_absolute():

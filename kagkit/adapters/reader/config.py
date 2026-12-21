@@ -25,6 +25,12 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
         "fast_model": "flash",
         "strong_model": "pro",
     },
+    "gemini": {
+        "default_model": "gemini-2.5-pro",
+        "reader_model": "gemini-2.5-flash-lite",
+        "fast_model": "gemini-2.5-flash",
+        "strong_model": "gemini-2.5-pro",
+    },
 }
 
 

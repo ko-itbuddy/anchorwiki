@@ -1,0 +1,19 @@
+{
+  "model": {
+    "name": "gemini-2.5-pro"
+  },
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "kag-guard",
+            "type": "command",
+            "command": "uv run agent-src/hooks/guard.py --agent gemini"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -19,10 +19,8 @@ from kagkit.adapters.projection._frontmatter import (  # noqa: E402
     parse_frontmatter,
     parse_skillignore,
 )
-from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
-from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
-from kagkit.adapters.projection.codex_proj import CodexProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from scripts._wiring import make_projections  # noqa: E402
 
 PROFILES: dict[str, set[str] | None] = {
     "minimal": {"ask"},
@@ -114,14 +112,19 @@ def _apply_profile(root: Path, profile: str) -> None:
         si_path.write_text(content, encoding="utf-8", newline="\n")
 
     # Remove stale projected skill directories for disabled skills.
-    for proj_base in (root / ".claude" / "skills", root / ".agents" / "skills"):
+    for proj_base in (
+        root / ".claude" / "skills",
+        root / ".agents" / "skills",
+        root / ".gemini" / "skills",
+        root / "plugins" / "kag-wiki-harness" / "skills",
+    ):
         for d in disabled:
             target = proj_base / d
             if target.is_dir():
                 shutil.rmtree(target)
 
     fs = LocalFS(root)
-    res = project_agents(fs, [ClaudeProjection(), CodexProjection(), AgyProjection()], check_only=False)
+    res = project_agents(fs, make_projections(), check_only=False)
     if not res.ok:
         raise RuntimeError("; ".join(res.diffs))
 

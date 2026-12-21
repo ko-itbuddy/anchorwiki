@@ -1,0 +1,6 @@
+{
+  "name": "kag-wiki-harness",
+  "version": "0.2.0",
+  "description": "Zero-vector hexagonal KAG Wiki Harness (Cross-Git-Repo, Figma, Confluence, static sync).",
+  "contextFileName": "GEMINI.md"
+}

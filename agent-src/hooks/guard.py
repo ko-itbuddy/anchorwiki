@@ -64,7 +64,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _GATEWAY_CMD_RE = re.compile(
-    r"\buv\s+run\s+(?:--[^\s]+\s+)*(?:\.\./)?scripts/(?:init|add_source|fetch|ingest|extract|record|review|promote|migrate|build|check|query|cache|eval|project|pack|refresh|design_unit|connect|reader|collab|skill_share)\.py\b"
+    r"\buv\s+run\s+(?:--[^\s]+\s+)*(?:\.\./)?scripts/(?:init|add_source|fetch|ingest|extract|record|review|promote|migrate|build|check|query|cache|eval|project|pack|refresh|design_unit|connect|reader|collab|skill_share|sync|answer|install|security_audit)\.py\b"
 )
 
 
@@ -236,7 +236,7 @@ def _parse_agent(argv: list[str]) -> str:
             i += 1
         else:
             i += 1
-    return agent if agent in ("claude", "codex", "agy") else "claude"
+    return agent if agent in ("claude", "codex", "agy", "gemini") else "claude"
 
 
 def main(argv: list[str] | None = None) -> int:

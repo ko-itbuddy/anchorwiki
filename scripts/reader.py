@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.reader.cli_reader import (  # noqa: E402
     AgyCliReaderAdapter,
     CodexCliReaderAdapter,
+    GeminiCliReaderAdapter,
     HaikuCliReaderAdapter,
 )
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
@@ -35,6 +36,8 @@ def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: s
         return CodexCliReaderAdapter(model=model_override or cfg["codex"]["reader_model"])
     if b == "agy":
         return AgyCliReaderAdapter(model=model_override or cfg["agy"]["reader_model"])
+    if b == "gemini":
+        return GeminiCliReaderAdapter(model=model_override or cfg["gemini"]["reader_model"])
     if b == "rule":
         return RuleReaderAdapter()
     raise ValueError(f"unknown reader backend: {backend!r}")
@@ -53,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sum.add_argument(
         "--backend",
         default=None,
-        choices=["haiku", "ollama", "codex", "agy", "rule"],
+        choices=["haiku", "ollama", "codex", "agy", "gemini", "rule"],
         help="Reader backend (default from agent-src/models.toml or KAG_READER_BACKEND)",
     )
     p_sum.add_argument("--model", default=None, help="Optional model override")

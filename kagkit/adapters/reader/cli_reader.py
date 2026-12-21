@@ -109,3 +109,26 @@ class AgyCliReaderAdapter:
             "summary": parsed["summary"],
             "keywords": parsed["keywords"],
         }
+
+
+class GeminiCliReaderAdapter:
+    name = "gemini"
+
+    def __init__(self, model: str = "gemini-2.5-flash-lite", runner: Runner | None = None) -> None:
+        self.model = model
+        self._runner = runner or _default_runner
+
+    def read_document(
+        self, title: str, text: str, *, image_bytes: bytes | None = None
+    ) -> dict[str, Any]:
+        prompt = _build_prompt(title, text)
+        rc, out, err = self._runner(["gemini", "-m", self.model, "-p", prompt], "")
+        if rc != 0:
+            raise RuntimeError(f"gemini reader failed (rc={rc}): {(err or out).strip()[:200]}")
+        parsed = parse_reader_json(out, fallback_text=text)
+        return {
+            "backend": self.name,
+            "model": self.model,
+            "summary": parsed["summary"],
+            "keywords": parsed["keywords"],
+        }

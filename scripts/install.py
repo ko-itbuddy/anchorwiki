@@ -1,0 +1,112 @@
+"""CLI: uv run scripts/install.py [--verify] [--init-kb DIR --pack PACK] [--print-modes]
+
+One-command environment verification, plugin/agent projection check, optional KB
+bootstrap, and integration snippet printer (context-mode, skillshare, orchestrators).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _run_py(script: str, args: list[str]) -> tuple[int, str]:
+    cp = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / script), *args],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return cp.returncode, (cp.stdout + cp.stderr).strip()
+
+
+def _detect_tools() -> dict[str, bool]:
+    return {
+        "git": shutil.which("git") is not None,
+        "uv": shutil.which("uv") is not None,
+        "claude": shutil.which("claude") is not None,
+        "codex": shutil.which("codex") is not None,
+        "agy": shutil.which("agy") is not None,
+        "gemini": shutil.which("gemini") is not None,
+        "ollama": shutil.which("ollama") is not None,
+        "skillshare": shutil.which("skillshare") is not None,
+        "herdr-core": shutil.which("hc") is not None,
+        "herdr-cli": shutil.which("herdr") is not None,
+        "orca": shutil.which("orca") is not None,
+    }
+
+
+def _modes_payload() -> dict[str, object]:
+    return {
+        "plugin_mode": {
+            "claude_codex_marketplace": ".claude-plugin/marketplace.json",
+            "agy_plugin": "agy plugin validate plugins/kag-wiki-harness --strict",
+            "gemini_extension": "gemini-extension.json",
+        },
+        "orchestrator_collab_mode": "uv run scripts/collab.py detect",
+        "skillshare_minimal_context": "uv run scripts/skill_share.py profile minimal",
+        "context_mode_mcp_snippet": {
+            "mcpServers": {
+                "context-mode": {
+                    "command": "npx",
+                    "args": ["-y", "context-mode"],
+                    "note": "Optional external MCP (ELv2 license, not bundled here).",
+                }
+            }
+        },
+        "ollama_local_reader": "KAG_READER_BACKEND=ollama uv run scripts/reader.py status",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify or bootstrap KAG Wiki Harness in one command.")
+    parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and example KB.")
+    parser.add_argument("--init-kb", default=None, help="Optional KB directory to initialize.")
+    parser.add_argument("--pack", default="packs/code-repo", help="Domain pack used with --init-kb.")
+    parser.add_argument("--print-modes", action="store_true", help="Print integration snippets for 5 usage modes.")
+    args = parser.parse_args(argv)
+
+    tools = _detect_tools()
+    report: dict[str, object] = {
+        "os": platform.system(),
+        "python": platform.python_version(),
+        "repo_root": str(ROOT),
+        "tools": tools,
+    }
+
+    ok = sys.version_info >= (3, 11) and tools["git"]
+    checks: dict[str, int] = {}
+
+    if args.verify or (not args.init_kb and not args.print_modes):
+        rc_proj, _ = _run_py("project.py", ["--check"])
+        checks["project_check"] = rc_proj
+        rc_sync, _ = _run_py("sync.py", ["once", "--kb", "examples/shop/kb", "--mode", "auto_before_io"])
+        checks["example_shop_sync"] = rc_sync
+        rc_chk, _ = _run_py("check.py", ["--kb", "examples/shop/kb"])
+        checks["example_shop_check"] = rc_chk
+        ok = ok and all(v == 0 for v in checks.values())
+        report["checks"] = checks
+
+    if args.init_kb:
+        rc_init, out_init = _run_py("init.py", ["--pack", args.pack, "--kb", args.init_kb])
+        report["init_kb"] = {"rc": rc_init, "output": out_init}
+        ok = ok and rc_init == 0
+
+    if args.print_modes:
+        report["modes"] = _modes_payload()
+
+    report["ok"] = ok
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -11,10 +11,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
-from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
-from kagkit.adapters.projection.codex_proj import CodexProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from scripts._wiring import make_projections  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     fs = LocalFS(ROOT)
-    projections = [ClaudeProjection(), CodexProjection(), AgyProjection()]
+    projections = make_projections()
     res = project_agents(fs, projections, check_only=args.check)
     if not res.ok:
         for d in res.diffs:
