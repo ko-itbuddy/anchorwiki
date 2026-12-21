@@ -322,11 +322,14 @@ def execute_query(
             direction = str(args.get("dir", "both"))
             depth = min(int(args.get("depth", 1)), 2)
             nodes, edges = store.neighbours(seed_ids, rel=rel, direction=direction, depth=depth)
-            env[step.out] = {
+            out_graph: dict[str, Any] = {
                 "kind": "graph",
                 "items": nodes[:row_budget],
                 "edges": edges[:row_budget],
             }
+            if not seed_ids and var_data.get("chunk_hits"):
+                out_graph["chunk_hits"] = list(var_data.get("chunk_hits", []))
+            env[step.out] = out_graph
 
         elif op == "Path":
             a_ref = str(args["a"])
@@ -353,18 +356,27 @@ def execute_query(
                 for cid in node_to_chunks.get(nid, ()):
                     ch = chunk_by_id.get(cid)
                     if ch is not None:
-                        collected[cid] = ch
+                        collected.setdefault(cid, ch)
             if not collected:
                 labels = [str(r.get("label", "")) for r in var_data.get("items", []) if r.get("label")]
                 if labels:
                     for ch in store.search_chunks(labels, limit=10):
-                        collected[ch["chunk_id"]] = ch
+                        collected.setdefault(ch["chunk_id"], ch)
             # Also include direct chunk hits from Seed when present.
             for ch in var_data.get("chunk_hits", []):
                 collected.setdefault(ch["chunk_id"], ch)
+            # Docs-only fallback: when there are no node seeds or linked chunks,
+            # search chunks directly using the plan question.
+            if not collected and active_plan.question.strip():
+                q_terms, _ = expand_terms(
+                    active_plan.question, rows, term_rules, use_alignment=use_alignment
+                )
+                q_limit = min(int(args.get("limit", 10)), row_budget)
+                for ch in store.search_chunks(q_terms, limit=q_limit):
+                    collected.setdefault(ch["chunk_id"], ch)
             env[step.out] = {
                 "kind": "chunks",
-                "items": [collected[k] for k in sorted(collected)][:row_budget],
+                "items": list(collected.values())[:row_budget],
             }
 
         elif op == "Filter":
@@ -465,6 +477,33 @@ def execute_query(
                                 "text": cite_text,
                             }
                         )
+            # Docs-only fallback: if no node snippets were gathered, surface chunk hits.
+            if not snippets:
+                fallback_chunks = [
+                    it for it in var_data.get("items", []) if "chunk_id" in it
+                ] or list(var_data.get("chunk_hits", []))
+                for ch in fallback_chunks[:limit]:
+                    src_name = str(ch.get("source", ""))
+                    src = src_map.get(src_name)
+                    cite = str(ch["chunk_id"])
+                    if src is not None:
+                        kind_spec = pack.evidence_kinds.get(src.kind)
+                        ad_name = kind_spec.adapter if kind_spec else src.kind
+                        ad = evidence_adapters.get(ad_name)
+                        if ad is not None:
+                            loc = Locator(kind=ad_name, data=json.loads(ch["locator_json"]))
+                            anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
+                            cite = ad.format(loc, anc)
+                    add_cite(cite)
+                    snippets.append(
+                        {
+                            "id": ch["chunk_id"],
+                            "label": src_name,
+                            "confidence": "heuristic",
+                            "citation": cite,
+                            "text": str(ch.get("text", "")),
+                        }
+                    )
             env[step.out] = {"kind": "sources", "items": snippets}
 
         elif op == "Drift":

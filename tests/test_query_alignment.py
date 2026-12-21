@@ -182,6 +182,89 @@ class TestQueryAlignment(unittest.TestCase):
             src_items,
         )
 
+    def test_docs_only_kb_without_nodes_returns_matching_chunks_on_default_plan(self) -> None:
+        import tempfile
+        from kagkit.adapters.store.jsonfile_store import JsonFileStore
+        from kagkit.adapters.vcs.none_vcs import NoneVersionControl
+        from kagkit.application.build_uc import build_kb
+        from kagkit.application.fetch_uc import fetch_sources
+        from kagkit.application.gateway import init_kb, record_row
+        from kagkit.application.ingest_uc import ingest_sources
+
+        fs = LocalFS(ROOT)
+        loader = TomlPackLoader()
+        codec = SqlDumpCodec()
+        clock = FixedClock(datetime.now(timezone.utc))
+        pack_path = ROOT / "packs" / "code-repo"
+        pack = loader.load(str(pack_path))
+        vcs_map = {"doc": NoneVersionControl(), "none": NoneVersionControl()}
+        adapters = {"doc": DocEvidenceAdapter()}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kb_dir = Path(tmp) / "kb"
+            dump_dir = str(kb_dir / "dumps")
+            init_kb(
+                fs,
+                loader,
+                codec,
+                clock,
+                kb_dir=str(kb_dir),
+                pack_rel="packs/code-repo",
+                pack_abs=str(pack_path),
+            )
+            docs_loc = str((ROOT / "examples" / "shop" / "docs").resolve())
+            res_src = record_row(
+                codec,
+                None,
+                dump_dir,
+                pack,
+                "source",
+                {
+                    "name": "docs-only",
+                    "kind": "doc",
+                    "location": docs_loc,
+                    "main_branch": None,
+                    "settings_json": "{}",
+                },
+            )
+            self.assertTrue(res_src.ok, res_src.error)
+            fres = fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_dir), dump_dir=dump_dir)
+            self.assertTrue(fres.ok, fres.errors)
+            ires = ingest_sources(
+                fs, codec, pack, vcs_map, adapters, kb_dir=str(kb_dir), dump_dir=dump_dir
+            )
+            self.assertTrue(ires.ok, ires.errors)
+            self.assertGreater(ires.chunks_written, 0)
+            # Confirm zero nodes in this docs-only KB.
+            self.assertEqual(codec.read(dump_dir).table("node"), [])
+
+            for store_name, store in (
+                ("sqlite", SqliteStore(str(kb_dir / "kb.db"))),
+                ("jsonfile", JsonFileStore(str(kb_dir / ".state" / "jsonstore.json"))),
+            ):
+                with self.subTest(store=store_name):
+                    bres = build_kb(codec, store, clock, dump_dir, pack)
+                    self.assertTrue(bres.ok, bres.errors)
+                    qres = execute_query(
+                        fs=fs,
+                        codec=codec,
+                        store=store,
+                        clock=clock,
+                        pack=pack,
+                        evidence_adapters=adapters,
+                        kb_dir=str(kb_dir),
+                        dump_dir=dump_dir,
+                        question="환불은 결제 후 며칠 이내야?",
+                    )
+                    self.assertTrue(qres.ok, qres.errors)
+                    self.assertGreater(len(qres.bundle["s3"]["items"]), 0)
+                    self.assertGreater(len(qres.bundle["s4"]["items"]), 0)
+                    self.assertTrue(
+                        any("refund-policy.md" in c for c in qres.citations),
+                        qres.citations,
+                    )
+                    self.assertIn("refund-policy.md", qres.rendered_text)
+
 
 if __name__ == "__main__":
     unittest.main()
