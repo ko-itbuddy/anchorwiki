@@ -39,7 +39,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL refresh {err}", file=sys.stderr)
         return res.exit_code
     print(
-        f"ok refresh moved={res.moved} downgraded={len(res.downgraded)} superseded={len(res.superseded)}"
+        f"ok refresh moved={res.moved} downgraded={len(res.downgraded)} "
+        f"superseded={len(res.superseded)} skipped_docs={len(res.skipped_docs or [])} "
+        f"refetched_docs={len(res.refetched_docs or [])}"
     )
     for item in res.downgraded:
         print(f"  review_needed {item}")

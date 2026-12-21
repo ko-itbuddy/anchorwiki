@@ -234,6 +234,13 @@ Rules:
 - `superseded` is **not** a failure. A citation to a past version that still exists is legitimate history (an old rule, an earlier paper version). `query` prints it with the newer anchor next to it, and `Drift` reports it, so the agent can say "this was the rule until 2025-03-01".
 - The web adapter never fetches during `query`. Snapshots are taken by `add_source`/`refresh` into `kb/snapshots/` (committed text, so the KB stays reproducible offline). `law` and `paper` sources are local files the user supplied; the harness does not scrape.
 
+### 4.1 Revisioned `doc` sources (addendum, 2026-12-21)
+
+- The `doc` evidence adapter also supports sources that expose a per-document revision number (such as remote document tools with page versions or design files with version IDs) through the `RevisionedDocPort` (`current_revision(src, doc_id)`, `fetch_doc(src, doc_id, revision)`).
+- For revisioned documents, the anchor is `{doc_id, revision, sha256}` (block SHA-256).
+- `refresh` checks `current_revision(src, doc_id)` once per document before fetching (no model call): unchanged revision skips the document; changed revision re-fetches only that document, re-splits deterministically, and diffs block hashes so only links to changed/removed blocks drop to `heuristic` while unchanged blocks stay `confirmed`.
+- Remote document content is cached only under §8 rules and is never committed to git or dumps.
+
 ## 5. Scripts
 
 All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad usage, 4 stale fetch.

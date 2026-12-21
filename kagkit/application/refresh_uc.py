@@ -1,11 +1,15 @@
-"""Refresh use case: mechanically re-anchor moved evidence, downgrade changed/gone."""
+"""Refresh use case: re-anchor moved evidence, revision-first doc refresh, downgrade changed/gone."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections import defaultdict
 from dataclasses import dataclass
+from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
@@ -21,6 +25,12 @@ class RefreshOutcome:
     downgraded: list[str]
     superseded: list[str]
     errors: list[str]
+    skipped_docs: list[str] | None = None
+    refetched_docs: list[str] | None = None
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -33,6 +43,18 @@ def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Sou
         main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
         settings_json=str(raw["settings_json"]),
     )
+
+
+def _downgrade_row(working: Any, row_key: str, downgraded: list[str]) -> None:
+    try:
+        tname, pk_parts = parse_row_key(row_key)
+        trow = working.get(tname, pk_parts)
+        if trow is not None and trow.get("confidence") == "confirmed":
+            trow["confidence"] = "heuristic"
+            working.upsert(tname, trow)
+            downgraded.append(row_key)
+    except ValueError:
+        pass
 
 
 def refresh_evidence(
@@ -57,6 +79,8 @@ def refresh_evidence(
             downgraded=[],
             superseded=[],
             errors=[fresh.message],
+            skipped_docs=[],
+            refetched_docs=[],
         )
 
     src_map = {s["name"]: _resolve_source(s, kb_dir, fs) for s in sources}
@@ -64,9 +88,78 @@ def refresh_evidence(
     moved = 0
     downgraded: list[str] = []
     superseded: list[str] = []
+    skipped_docs: list[str] = []
+    refetched_docs: list[str] = []
+
+    # Pre-check revisioned doc sources: ONE current_revision() call per (source, doc_id).
+    doc_adapter = evidence_adapters.get("doc")
+    doc_ev_groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    ev_list = list(working.table("evidence"))
+    for idx, ev in enumerate(ev_list):
+        kind_spec = pack.evidence_kinds.get(ev["kind"])
+        ad_name = kind_spec.adapter if kind_spec else ev["kind"]
+        if ad_name != "doc":
+            continue
+        loc_obj = json.loads(ev["locator_json"])
+        anc_obj = json.loads(ev["anchor_json"])
+        if anc_obj.get("revision"):
+            doc_id = str(loc_obj.get("doc_id") or anc_obj.get("doc_id") or "")
+            if doc_id:
+                doc_ev_groups[(ev["source"], doc_id)].append(idx)
+
+    handled_ev_indices: set[int] = set()
+    if doc_adapter is not None and hasattr(doc_adapter, "current_revision"):
+        for (src_name, doc_id), indices in sorted(doc_ev_groups.items()):
+            src = src_map.get(src_name)
+            if src is None:
+                continue
+            cur_rev = doc_adapter.current_revision(src, doc_id)  # type: ignore[attr-defined]
+            if cur_rev is None:
+                continue
+            handled_ev_indices.update(indices)
+            anchored_revs = {
+                str(json.loads(ev_list[i]["anchor_json"]).get("revision", ""))
+                for i in indices
+            }
+            if anchored_revs == {str(cur_rev)}:
+                skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
+                continue
+
+            # Revision changed: fetch THIS doc once, re-split deterministically, diff block hashes.
+            refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
+            try:
+                raw_text, _ = doc_adapter.fetch_revisioned_doc(src, doc_id, str(cur_rev))  # type: ignore[attr-defined]
+                new_chunks = chunk_markdown_sections(src_name, doc_id, raw_text)
+                sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
+            except FileNotFoundError:
+                sha_to_loc = {}
+
+            for i in indices:
+                ev = ev_list[i]
+                anc_obj = json.loads(ev["anchor_json"])
+                old_sha = str(anc_obj.get("sha256", ""))
+                if old_sha in sha_to_loc:
+                    # Unchanged block hash: mechanically update revision/locator, keep confirmed!
+                    new_loc = Locator(kind="doc", data=dict(sha_to_loc[old_sha]))
+                    new_anc = Anchor(
+                        kind="doc",
+                        data={"doc_id": doc_id, "revision": str(cur_rev), "sha256": old_sha},
+                    )
+                    ev_list[i] = dict(
+                        ev,
+                        locator_json=new_loc.to_json(),
+                        anchor_json=new_anc.to_json(),
+                    )
+                    moved += 1
+                else:
+                    # Changed or removed block: drop linked confirmed row to heuristic.
+                    _downgrade_row(working, ev["row_key"], downgraded)
 
     updated_ev = []
-    for ev in working.table("evidence"):
+    for idx, ev in enumerate(ev_list):
+        if idx in handled_ev_indices:
+            updated_ev.append(ev)
+            continue
         kind_spec = pack.evidence_kinds.get(ev["kind"])
         adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
         adapter = evidence_adapters.get(adapter_name)
@@ -87,15 +180,7 @@ def refresh_evidence(
         elif drift.status == DriftStatus.SUPERSEDED:
             superseded.append(f"{ev['row_key']}#{ev['seq']}: {drift.detail}")
         elif drift.status in (DriftStatus.CHANGED, DriftStatus.GONE):
-            try:
-                tname, pk_parts = parse_row_key(ev["row_key"])
-                trow = working.get(tname, pk_parts)
-                if trow is not None and trow.get("confidence") == "confirmed":
-                    trow["confidence"] = "heuristic"
-                    working.upsert(tname, trow)
-                    downgraded.append(ev["row_key"])
-            except ValueError:
-                pass
+            _downgrade_row(working, ev["row_key"], downgraded)
         updated_ev.append(ev)
 
     working.set_table("evidence", updated_ev)
@@ -107,4 +192,6 @@ def refresh_evidence(
         downgraded=sorted(set(downgraded)),
         superseded=superseded,
         errors=[],
+        skipped_docs=skipped_docs,
+        refetched_docs=refetched_docs,
     )

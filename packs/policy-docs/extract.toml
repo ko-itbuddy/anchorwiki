@@ -1,0 +1,11 @@
+[[chunkers]]
+name = "law-articles"
+source_kind = "law"
+globs = ["*.md", "*.txt"]
+strategy = "law_articles"
+
+[[chunkers]]
+name = "policy-docs"
+source_kind = "doc"
+globs = ["*.md", "*.txt"]
+strategy = "markdown_sections"

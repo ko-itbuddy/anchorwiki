@@ -1,0 +1,9 @@
+[kinds.law]
+adapter = "law"
+node_types = ["regulation", "article", "obligation", "penalty"]
+locator_schema = { act = "text", article = "text", clause = "int", item = "text?" }
+
+[kinds.doc]
+adapter = "doc"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }

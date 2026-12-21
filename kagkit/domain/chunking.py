@@ -148,7 +148,7 @@ def chunk_code_symbols(source: str, rel_path: str, text: str) -> list[RawChunk]:
     return chunks
 
 
-_ACT_HEADER_RE = re.compile(r"^#\s*(.+?)\s*$")
+_ACT_HEADER_RE = re.compile(r"^#(?!#)\s*(.+?)\s*$")
 _EFFECTIVE_RE = re.compile(r"effective_from\s*[:=]\s*(\d{4}-\d{2}-\d{2})")
 _VERSION_RE = re.compile(r"version\s*[:=]\s*([A-Za-z0-9._-]+)")
 _ARTICLE_RE = re.compile(r"^##\s*(제\d+조(?:의\d+)?)\s*(?:\(([^)]*)\)|(.*?))?\s*$")

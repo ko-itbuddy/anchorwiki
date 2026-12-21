@@ -288,6 +288,28 @@ def execute_query(
                 item[1]
                 for item in sorted(scored.values(), key=lambda pair: (-pair[0], pair[1]["id"]))
             ][:limit]
+            # Demote superseded historical rows behind in-force rows.
+            in_force: list[dict[str, Any]] = []
+            superseded_rows: list[dict[str, Any]] = []
+            for n in ranked:
+                rk = format_row_key("node", (n["id"],))
+                is_sup = False
+                for ev in ev_by_key.get(rk, []):
+                    ks = pack.evidence_kinds.get(ev["kind"])
+                    an = ks.adapter if ks else ev["kind"]
+                    ad = evidence_adapters.get(an)
+                    sr = src_map.get(ev["source"])
+                    if ad is not None and sr is not None:
+                        lc = Locator(kind=an, data=json.loads(ev["locator_json"]))
+                        ac = Anchor(kind=an, data=json.loads(ev["anchor_json"]))
+                        if ad.is_current(sr, lc, ac).status == DriftStatus.SUPERSEDED:
+                            is_sup = True
+                            break
+                if is_sup:
+                    superseded_rows.append(n)
+                else:
+                    in_force.append(n)
+            ranked = in_force + superseded_rows
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":

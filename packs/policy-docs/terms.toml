@@ -1,0 +1,16 @@
+[[rules]]
+kind = "title_words"
+node_types = ["regulation", "article", "obligation", "penalty"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["article"]
+field_name = "number"
+
+[seed]
+"대출" = { concept = "loan", phrase = "대출" }
+"대출기간" = { concept = "loan_period", phrase = "대출 기간" }
+"기간" = { concept = "loan_period", phrase = "대출 기간" }
+"권수" = { concept = "loan_limit", phrase = "대출 권수" }
+"연체" = { concept = "overdue", phrase = "연체" }
+"정지" = { concept = "suspension", phrase = "대출 정지" }

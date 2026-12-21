@@ -1,0 +1,8 @@
+name = "policy-docs"
+version = "0.1.0"
+description_ko = "규정·조항·의무·제재를 다루는 정책 문서 도메인 팩 (코드 없음)"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

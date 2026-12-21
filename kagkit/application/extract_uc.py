@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.domain.chunking import glob_matches
+from kagkit.domain.chunking import chunk_law_articles, glob_matches
 from kagkit.domain.extraction import extract_code_file
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
@@ -91,10 +92,162 @@ def extract_sources(
         sym_to_node_id[n["label"]] = n["id"]
 
     matches = 0
+    law_reg_by_act: dict[str, str] = {}
+    law_pending_amends: list[tuple[str, str, str, Locator, Anchor]] = []
     for raw in sources:
         src = _resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
         adapter_name = kind_spec.adapter if kind_spec else src.kind
+        if adapter_name == "law":
+            vcs_law = vcs_by_kind.get("law") or vcs_by_kind.get("none")
+            ad_law = evidence_adapters.get("law")
+            if vcs_law is None or ad_law is None:
+                continue
+            for rel in vcs_law.list_files(src):
+                if not rel.endswith((".md", ".txt")):
+                    continue
+                full = vcs_law.show(src, "", rel)
+                lchunks = chunk_law_articles(src.name, rel, full)
+                if not lchunks:
+                    continue
+                matches += 1
+                act = str(lchunks[0].locator["act"])
+                eff = str(lchunks[0].locator.get("effective_from", ""))
+                ver = str(lchunks[0].locator.get("version", "v1"))
+                slug = re.sub(r"[^a-zA-Z0-9가-힣_]+", "_", rel.rsplit(".", 1)[0]).strip("_")
+                reg_id = f"reg.{slug}"
+                law_reg_by_act[act] = reg_id
+                first_loc = Locator(kind="law", data=dict(lchunks[0].locator))
+                first_anc = ad_law.anchor(src, first_loc)
+                if "regulation" in pack.node_types:
+                    ex_reg = working.get("node", (reg_id,))
+                    working.upsert(
+                        "node",
+                        {
+                            "id": reg_id,
+                            "type": "regulation",
+                            "label": act,
+                            "summary": f"{act} (effective_from {eff}, {ver})",
+                            "attrs_json": canonical_json({"effective_from": eff, "owner_team": None}),
+                            "origin": ex_reg["origin"] if ex_reg else "extract",
+                            "confidence": ex_reg["confidence"] if ex_reg else "heuristic",
+                        },
+                    )
+                    working.upsert(
+                        "evidence",
+                        {
+                            "row_key": format_row_key("node", (reg_id,)),
+                            "seq": 1,
+                            "kind": src.kind,
+                            "source": src.name,
+                            "locator_json": first_loc.to_json(),
+                            "anchor_json": first_anc.to_json(),
+                        },
+                    )
+                    all_node_ids.add(reg_id)
+                    nodes_added += 1
+
+                am = re.search(r"amends\s*[:=]\s*(.+)", full)
+                if am:
+                    law_pending_amends.append((reg_id, am.group(1).strip(), src.name, first_loc, first_anc))
+
+                for ch in lchunks:
+                    art = str(ch.locator["article"])
+                    title = str(ch.locator.get("title", ""))
+                    art_id = f"art.{slug}.{art}"
+                    aloc = Locator(kind="law", data=dict(ch.locator))
+                    aanc = ad_law.anchor(src, aloc)
+                    if "article" in pack.node_types:
+                        ex_art = working.get("node", (art_id,))
+                        first_body_line = next(
+                            (ln.strip() for ln in ch.text.splitlines()[1:] if ln.strip()),
+                            title,
+                        )
+                        working.upsert(
+                            "node",
+                            {
+                                "id": art_id,
+                                "type": "article",
+                                "label": f"{art} {title}".strip(),
+                                "summary": f"{first_body_line} (effective_from {eff})",
+                                "attrs_json": canonical_json({"number": art}),
+                                "origin": ex_art["origin"] if ex_art else "extract",
+                                "confidence": ex_art["confidence"] if ex_art else "heuristic",
+                            },
+                        )
+                        working.upsert(
+                            "evidence",
+                            {
+                                "row_key": format_row_key("node", (art_id,)),
+                                "seq": 1,
+                                "kind": src.kind,
+                                "source": src.name,
+                                "locator_json": aloc.to_json(),
+                                "anchor_json": aanc.to_json(),
+                            },
+                        )
+                        working.upsert(
+                            "chunk_node",
+                            {
+                                "chunk_id": ch.chunk_id,
+                                "node_id": art_id,
+                                "origin": "extract",
+                                "confidence": "heuristic",
+                            },
+                        )
+                        if "contains" in pack.rels and "regulation" in pack.node_types:
+                            ex_e = working.get("edge", (reg_id, "contains", art_id))
+                            working.upsert(
+                                "edge",
+                                {
+                                    "src": reg_id,
+                                    "rel": "contains",
+                                    "dst": art_id,
+                                    "origin": ex_e["origin"] if ex_e else "extract",
+                                    "confidence": ex_e["confidence"] if ex_e else "heuristic",
+                                },
+                            )
+                            working.upsert(
+                                "evidence",
+                                {
+                                    "row_key": format_row_key("edge", (reg_id, "contains", art_id)),
+                                    "seq": 1,
+                                    "kind": src.kind,
+                                    "source": src.name,
+                                    "locator_json": aloc.to_json(),
+                                    "anchor_json": aanc.to_json(),
+                                },
+                            )
+                            edges_added += 1
+                        all_node_ids.add(art_id)
+                        nodes_added += 1
+            for src_reg, target_act, sname, aloc, aanc in law_pending_amends:
+                dst_reg = law_reg_by_act.get(target_act)
+                if dst_reg and dst_reg != src_reg and "amends" in pack.rels:
+                    ex_e = working.get("edge", (src_reg, "amends", dst_reg))
+                    working.upsert(
+                        "edge",
+                        {
+                            "src": src_reg,
+                            "rel": "amends",
+                            "dst": dst_reg,
+                            "origin": ex_e["origin"] if ex_e else "extract",
+                            "confidence": ex_e["confidence"] if ex_e else "heuristic",
+                        },
+                    )
+                    working.upsert(
+                        "evidence",
+                        {
+                            "row_key": format_row_key("edge", (src_reg, "amends", dst_reg)),
+                            "seq": 1,
+                            "kind": "law",
+                            "source": sname,
+                            "locator_json": aloc.to_json(),
+                            "anchor_json": aanc.to_json(),
+                        },
+                    )
+                    edges_added += 1
+            continue
         if adapter_name != "code":
             continue
         vcs = vcs_by_kind.get("code")

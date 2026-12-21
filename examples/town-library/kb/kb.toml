@@ -1,0 +1,4 @@
+pack = "packs/policy-docs"
+store = "sqlite"
+codec = "sqldump"
+cache = "sqlite-cache"

@@ -77,6 +77,13 @@ class EvidenceAdapter(Protocol):
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy: ...
 
 
+class RevisionedDocPort(Protocol):
+    """Optional port for doc sources exposing a cheap per-document revision number."""
+
+    def current_revision(self, src: Source, doc_id: str) -> str | None: ...
+    def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str: ...
+
+
 class VersionControl(Protocol):
     name: str
 

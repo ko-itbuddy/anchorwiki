@@ -1,0 +1,37 @@
+concept_rels = []
+
+[types.regulation]
+label_ko = "규정"
+fields = { effective_from = "date", owner_team = "text?" }
+
+[types.article]
+label_ko = "조항"
+fields = { number = "text" }
+
+[types.obligation]
+label_ko = "의무"
+fields = {}
+
+[types.penalty]
+label_ko = "제재"
+fields = {}
+
+[rels.contains]
+label_ko = "포함"
+src = ["regulation"]
+dst = ["article"]
+
+[rels.requires]
+label_ko = "의무 부과"
+src = ["article"]
+dst = ["obligation"]
+
+[rels.penalises]
+label_ko = "제재 부과"
+src = ["article"]
+dst = ["penalty"]
+
+[rels.amends]
+label_ko = "개정"
+src = ["regulation"]
+dst = ["regulation"]
