@@ -1,0 +1,9 @@
+[kinds.design]
+adapter = "design"
+node_types = ["page", "section", "spec_rule"]
+locator_schema = { file = "text", unit_id = "text", unit_kind = "text?", connector = "text?", page_id = "text?" }
+
+[kinds.doc]
+adapter = "doc"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }

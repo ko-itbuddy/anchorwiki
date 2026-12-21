@@ -1,0 +1,11 @@
+[[chunkers]]
+name = "wiki-pages"
+source_kind = "design"
+globs = ["*.unit.md"]
+strategy = "design_units"
+
+[[chunkers]]
+name = "wiki-docs"
+source_kind = "doc"
+globs = ["*.md", "*.txt"]
+strategy = "markdown_sections"

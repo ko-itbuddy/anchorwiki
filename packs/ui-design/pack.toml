@@ -1,0 +1,8 @@
+name = "ui-design"
+version = "0.1.0"
+description_ko = "Figma·UI 화면·컴포넌트 단위 이미지 캐시와 명세를 다루는 도메인 팩"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

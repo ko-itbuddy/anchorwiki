@@ -1,0 +1,8 @@
+name = "confluence-wiki"
+version = "0.1.0"
+description_ko = "Confluence 위키 페이지·첨부 이미지·라벨 키워드를 다루는 도메인 팩"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

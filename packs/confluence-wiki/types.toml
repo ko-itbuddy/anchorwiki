@@ -1,0 +1,28 @@
+concept_rels = []
+
+[types.page]
+label_ko = "위키 페이지"
+fields = { unit_id = "text", page_id = "text?", width = "int?", height = "int?" }
+
+[types.section]
+label_ko = "섹션"
+fields = {}
+
+[types.spec_rule]
+label_ko = "명세 규칙"
+fields = {}
+
+[rels.contains]
+label_ko = "포함"
+src = ["page"]
+dst = ["section", "spec_rule"]
+
+[rels.references]
+label_ko = "참조"
+src = ["page", "section"]
+dst = ["page"]
+
+[rels.specifies]
+label_ko = "명세"
+src = ["spec_rule"]
+dst = ["page", "section"]

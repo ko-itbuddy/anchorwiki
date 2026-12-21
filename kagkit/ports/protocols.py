@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Protocol
 
+from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.model import (
     Anchor,
     ApplyResult,
@@ -138,3 +139,56 @@ class WorkspaceFS(Protocol):
     def load_layer_sources(self) -> dict[str, dict[str, str]]: ...
     def load_agent_src(self) -> dict[str, str]: ...
     def read_projected_files(self, paths: list[str]) -> dict[str, str]: ...
+
+
+class ConnectorPort(Protocol):
+    """Port for external design/wiki connectors (Figma, Confluence, etc.)."""
+
+    kind: str
+
+    def parse_target(self, target: str) -> dict[str, Any]: ...
+    def current_revision(self, target: dict[str, Any]) -> str | None: ...
+    def list_units(self, target: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def sync_unit(
+        self,
+        target: dict[str, Any],
+        *,
+        source_name: str,
+        source_dir: str,
+        unit_id: str = "",
+        max_px: int = 4096,
+    ) -> DesignUnitSpec: ...
+
+
+class ReaderPort(Protocol):
+    """Port for swappable lightweight document/image readers (Haiku, Ollama, Codex, agy, rule)."""
+
+    name: str
+    model: str
+
+    def read_document(
+        self, title: str, text: str, *, image_bytes: bytes | None = None
+    ) -> dict[str, Any]: ...
+
+
+class WorkspaceCollabPort(Protocol):
+    """Port for cross-space multi-agent collaboration (herdr-core, herdr CLI, orca)."""
+
+    name: str
+
+    def is_available(self) -> bool: ...
+    def list_spaces(self) -> list[dict[str, Any]]: ...
+    def open_space(
+        self,
+        space_name: str,
+        folder: str,
+        *,
+        agent_cli: str = "claude",
+        role: str = "kb-reader",
+        task: str = "",
+        focus: bool = False,
+    ) -> dict[str, Any]: ...
+    def send_message(
+        self, target: str, message: str, *, wait: bool = False
+    ) -> dict[str, Any]: ...
+    def read_status(self, target: str) -> dict[str, Any]: ...

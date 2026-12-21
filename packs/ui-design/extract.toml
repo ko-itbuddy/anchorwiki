@@ -1,0 +1,11 @@
+[[chunkers]]
+name = "design-units"
+source_kind = "design"
+globs = ["*.unit.md"]
+strategy = "design_units"
+
+[[chunkers]]
+name = "design-docs"
+source_kind = "doc"
+globs = ["*.md", "*.txt"]
+strategy = "markdown_sections"

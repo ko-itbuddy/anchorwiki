@@ -1,0 +1,6 @@
+[
+  {
+    "question": "환불 확인 모달에서 확인 버튼은 언제 활성화돼?",
+    "expected_citations": ["figma:DemoFile123/12:34"]
+  }
+]

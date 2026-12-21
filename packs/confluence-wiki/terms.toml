@@ -1,0 +1,14 @@
+[[rules]]
+kind = "title_words"
+node_types = ["page", "section", "spec_rule"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["page"]
+field_name = "page_id"
+
+[seed]
+"아키텍처" = { concept = "architecture", phrase = "아키텍처" }
+"배포" = { concept = "deploy", phrase = "배포" }
+"장애" = { concept = "incident", phrase = "장애" }
+"설계" = { concept = "design", phrase = "설계" }

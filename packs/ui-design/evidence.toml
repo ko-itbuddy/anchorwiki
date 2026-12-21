@@ -1,0 +1,9 @@
+[kinds.design]
+adapter = "design"
+node_types = ["screen", "component", "flow", "spec_rule"]
+locator_schema = { file = "text", unit_id = "text", unit_kind = "text?", file_key = "text?", node_id = "text?" }
+
+[kinds.doc]
+adapter = "doc"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }

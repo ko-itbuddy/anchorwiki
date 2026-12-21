@@ -1,0 +1,16 @@
+[[rules]]
+kind = "title_words"
+node_types = ["screen", "component", "flow", "spec_rule"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["screen", "component"]
+field_name = "unit_id"
+
+[seed]
+"화면" = { concept = "screen", phrase = "화면" }
+"컴포넌트" = { concept = "component", phrase = "컴포넌트" }
+"모달" = { concept = "modal", phrase = "모달" }
+"버튼" = { concept = "button", phrase = "버튼" }
+"결제" = { concept = "checkout", phrase = "결제" }
+"환불" = { concept = "refund", phrase = "환불" }

@@ -1,0 +1,37 @@
+concept_rels = []
+
+[types.screen]
+label_ko = "화면"
+fields = { unit_id = "text", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
+
+[types.component]
+label_ko = "컴포넌트"
+fields = { unit_id = "text", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
+
+[types.flow]
+label_ko = "흐름"
+fields = {}
+
+[types.spec_rule]
+label_ko = "명세 규칙"
+fields = {}
+
+[rels.contains]
+label_ko = "포함"
+src = ["screen", "flow"]
+dst = ["screen", "component", "spec_rule"]
+
+[rels.uses_component]
+label_ko = "컴포넌트 사용"
+src = ["screen", "component"]
+dst = ["component"]
+
+[rels.navigates_to]
+label_ko = "이동"
+src = ["screen", "component"]
+dst = ["screen"]
+
+[rels.specifies]
+label_ko = "명세"
+src = ["spec_rule"]
+dst = ["screen", "component", "flow"]
