@@ -1,0 +1,15 @@
+{
+  "kag-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --project .. ../agent-src/hooks/guard.py --agent agy"
+          }
+        ]
+      }
+    ]
+  }
+}

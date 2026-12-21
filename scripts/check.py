@@ -12,6 +12,9 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
+from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
+from kagkit.adapters.projection.codex_proj import CodexProjection  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
 
@@ -49,10 +52,10 @@ def main(argv: list[str] | None = None) -> int:
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-        projections=[],
+        projections=[ClaudeProjection(), CodexProjection(), AgyProjection()],
         enable_evidence_checks=True,
         enable_review_checks=True,
-        enable_projection_check=False,
+        enable_projection_check=True,
     )
     ok = True
     for r in results:

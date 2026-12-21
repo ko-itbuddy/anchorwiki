@@ -1,0 +1,107 @@
+"""Tests for agent-src/hooks/guard.py across Claude, Codex, and Antigravity adapters."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
+
+
+def _run_guard(agent: str, payload: str | dict[str, object]) -> tuple[int, str, str]:
+    raw = payload if isinstance(payload, str) else json.dumps(payload)
+    cp = subprocess.run(
+        [sys.executable, str(GUARD), "--agent", agent],
+        input=raw,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return cp.returncode, cp.stdout, cp.stderr
+
+
+def _payload(agent: str, tool: str, args: dict[str, object]) -> dict[str, object]:
+    if agent == "agy":
+        return {"toolCall": {"name": tool, "args": args}}
+    return {"tool_name": tool, "tool_input": args}
+
+
+class TestGuard(unittest.TestCase):
+    def _assert_blocked(self, agent: str, payload: str | dict[str, object]) -> None:
+        rc, out, err = _run_guard(agent, payload)
+        if agent == "agy":
+            self.assertEqual(rc, 0, f"agy must always exit 0, got {rc} stderr={err}")
+            data = json.loads(out)
+            self.assertEqual(data["decision"], "deny", out)
+            self.assertTrue(data.get("reason"))
+        else:
+            self.assertEqual(rc, 2, f"{agent} must exit 2 on block, got {rc} out={out}")
+            data = json.loads(out)
+            self.assertEqual(data["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def _assert_allowed(self, agent: str, payload: dict[str, object]) -> None:
+        rc, out, err = _run_guard(agent, payload)
+        self.assertEqual(rc, 0, f"{agent} should allow: rc={rc} out={out} err={err}")
+        if agent == "agy":
+            self.assertEqual(json.loads(out)["decision"], "allow")
+
+    def test_blocks_dump_writes_all_agents(self) -> None:
+        for agent in ("claude", "codex", "agy"):
+            with self.subTest(agent=agent):
+                wtool = "write_file" if agent == "agy" else "Write"
+                pkey = "Path" if agent == "agy" else "file_path"
+                self._assert_blocked(agent, _payload(agent, wtool, {pkey: "examples/shop/kb/dumps/node.sql"}))
+                self._assert_blocked(agent, _payload(agent, wtool, {pkey: "kb/kb.db"}))
+                self._assert_blocked(agent, _payload(agent, wtool, {pkey: "packs/code-repo/migrations/0001_init.toml"}))
+
+                stool = "run_command" if agent == "agy" else "Bash"
+                ckey = "CommandLine" if agent == "agy" else "command"
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "echo bad >> kb/dumps/node.sql"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "rm kb/kb.db"}))
+
+    def test_blocks_secret_reads_and_allows_config_toml_all_agents(self) -> None:
+        for agent in ("claude", "codex", "agy"):
+            with self.subTest(agent=agent):
+                rtool = "read_file" if agent == "agy" else "Read"
+                pkey = "Path" if agent == "agy" else "file_path"
+                stool = "run_command" if agent == "agy" else "Bash"
+                ckey = "CommandLine" if agent == "agy" else "command"
+
+                self._assert_blocked(agent, _payload(agent, rtool, {pkey: ".env"}))
+                self._assert_blocked(agent, _payload(agent, rtool, {pkey: "keys/server.pem"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "cat .env"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "head id_ed25519"}))
+
+                # Allowed non-secret config & .env.example
+                self._assert_allowed(agent, _payload(agent, rtool, {pkey: "kb/kb.toml"}))
+                self._assert_allowed(agent, _payload(agent, rtool, {pkey: "packs/code-repo/types.toml"}))
+                self._assert_allowed(agent, _payload(agent, rtool, {pkey: "pyproject.toml"}))
+                self._assert_allowed(agent, _payload(agent, rtool, {pkey: ".env.example"}))
+
+    def test_allows_gateway_calls_all_agents(self) -> None:
+        for agent in ("claude", "codex", "agy"):
+            with self.subTest(agent=agent):
+                stool = "run_command" if agent == "agy" else "Bash"
+                ckey = "CommandLine" if agent == "agy" else "command"
+                self._assert_allowed(
+                    agent,
+                    _payload(agent, stool, {ckey: "uv run scripts/record.py node --kb kb --json '{}'"}),
+                )
+                self._assert_allowed(
+                    agent,
+                    _payload(agent, stool, {ckey: "uv run scripts/check.py --kb examples/shop/kb"}),
+                )
+
+    def test_fails_closed_on_bad_input_all_agents(self) -> None:
+        for agent in ("claude", "codex", "agy"):
+            with self.subTest(agent=agent):
+                self._assert_blocked(agent, "")
+                self._assert_blocked(agent, "{not valid json")
+
+
+if __name__ == "__main__":
+    unittest.main()
