@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
-            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=args.include_refuted,
+            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=args.include_refuted, peers=ctx.peers,
         )
         if view is None:
             for err in errors:

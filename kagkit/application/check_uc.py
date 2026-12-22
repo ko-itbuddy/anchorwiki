@@ -1,4 +1,4 @@
-"""Verification checks C1-C17. Every check fails on empty input; C15 to C17 may have nothing to check."""
+"""Verification checks C1-C18. Every check fails on empty input; C15 to C18 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
+    PeerGuard,
     Projection,
     VersionControl,
     WorkspaceFS,
@@ -122,6 +123,7 @@ def run_checks(
     fallback_ok: Mapping[str, str] | None = None,
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
+    peers: PeerGuard | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     unreached = unreached or {}
@@ -480,5 +482,11 @@ def run_checks(
     wrong, unclear, n_decisions = stored_problems(rows, pack)
     detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
     results.append(CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear)))
+
+    # C18: nothing here tells of another KB what this one may not say
+    if peers is not None:
+        broken, looked, cut = peers.check(rows)
+        more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
+        results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
     return results

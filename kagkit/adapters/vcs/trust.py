@@ -10,8 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import stat
+import tempfile
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -29,6 +33,11 @@ def shown(text: object, limit: int = 120) -> str:
     return "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in str(text))[:limit]
 
 
+def spelled(text: object) -> str:
+    """All of it, on one line: what cannot be shown is written as its code."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
+
+
 def _line(folder: Path, facts: Iterable[str]) -> str:
     said = json.dumps([str(folder), *sorted(set(facts))])
     return f"{hashlib.sha256(said.encode('utf-8', 'surrogatepass')).hexdigest()} {folder}"
@@ -38,7 +47,29 @@ def _nameable(folder: Path) -> bool:
     return str(folder).isprintable() and str(folder) == str(folder).strip()
 
 
-def _only_mine(path: Path) -> bool:
+@dataclass(frozen=True)
+class Question:
+    """Something only the user can accept: the folder, what was found there, and why it is asked.
+
+    `whole` says all that a yes accepts, when `why` is only a short form of it; `too_much` says why
+    that cannot be shown on a screen, and then no yes is asked for.
+    """
+
+    folder: Path
+    facts: tuple[str, ...]
+    why: str
+    whole: str = ""
+    too_much: str = ""
+
+    UNSHOWABLE = "The name of this folder has characters that cannot be shown, so it cannot be accepted: rename it first"
+
+    @property
+    def line(self) -> str:
+        """The line of the list, "" for a name that cannot be shown truly: it is never offered."""
+        return _line(self.folder, self.facts) if _nameable(self.folder) else ""
+
+
+def only_mine(path: Path) -> bool:
     if not hasattr(os, "getuid"):
         return True
     info = path.stat()
@@ -48,7 +79,7 @@ def _only_mine(path: Path) -> bool:
 def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
     file = trust_file()
     try:
-        if not (_nameable(folder) and _only_mine(file) and _only_mine(file.parent)):
+        if not (_nameable(folder) and only_mine(file) and only_mine(file.parent)):
             return False  # others can write to the list, so it does not say what the user accepted
         lines = file.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
@@ -59,18 +90,81 @@ def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
 def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
     """The exact line to add. A name that cannot be shown truly is never offered."""
     if not _nameable(folder):
-        return "The name of this folder has characters that cannot be shown, so it cannot be accepted: rename it first"
+        return Question.UNSHOWABLE
     return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}"
 
 
+_BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
+
+
+def quoted(text: str, windows: bool = os.name == "nt") -> str:
+    """One argument of a command that a person may paste. On Windows it is right in PowerShell and in
+    cmd.exe when it needs no quotes, and else only in PowerShell: say so with `in_powershell`."""
+    if not windows:
+        return shlex.quote(text)
+    if _BARE.fullmatch(text):
+        return text
+    # PowerShell runs `$(...)` inside double quotes, and takes curly quotes for straight ones.
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
+
+
+def in_powershell(*texts: str, windows: bool = os.name == "nt") -> str:
+    return " (in PowerShell)" if windows and not all(_BARE.fullmatch(text) for text in texts) else ""
+
+
+def how_to_accept(kb_dir: Path) -> str:
+    """The command that asks about everything, or why there is none."""
+    kb = str(kb_dir.resolve())
+    if not kb.isprintable():
+        return "The path of this knowledge base has characters that cannot be shown, so no command can be printed for it: rename the folder first"
+    return (
+        f"Run this yourself in a terminal window{in_powershell(kb)}. It shows each one and asks yes or no:\n"
+        f"  uv run scripts/trust.py --kb {quoted(kb)}"
+    )
+
+
 def remember(folder: Path, facts: Iterable[str]) -> None:
-    """Only for what the user has just named in a command of their own (`add_source.py`)."""
+    """Only for what the user has just named in a command of their own (`add_source.py`) or accepted (`trust.py`)."""
     if is_trusted(folder, facts) or not _nameable(folder):
         return
     file = trust_file()
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        there = file.read_bytes()
+        cut = there[-1:] not in (b"", b"\n")  # the last line was pasted without an end
+        if not (only_mine(file) and only_mine(file.parent)):
+            return  # others can write to the list: what is added does not count either
+    except FileNotFoundError:
+        cut = False
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as out:
-        out.write(_line(folder, facts) + "\n")
+        out.write("\n" * cut + _line(folder, facts) + "\n")
+
+
+_ACCEPTED = re.compile(r"[0-9a-f]{64} (.+)")
+
+
+def accepted() -> list[str]:
+    """The folder of every line in the list."""
+    try:
+        lines = trust_file().read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    return [m.group(1) for line in lines if (m := _ACCEPTED.fullmatch(line.strip()))]
+
+
+def take_back(folder: str) -> int:
+    """Take out all lines of this folder; how many there were. Other lines and notes stay."""
+    file = trust_file().resolve()  # people keep such files elsewhere and link to them
+    if not file.exists():
+        return 0
+    lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
+    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) == folder)]
+    if len(kept) < len(lines):
+        handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+            out.writelines(kept)
+        os.replace(name, file)
+    return len(lines) - len(kept)
 
 
 def _own_area(kb_dir: Path) -> list[Path]:

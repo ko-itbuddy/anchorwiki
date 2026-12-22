@@ -210,7 +210,7 @@ class TestSettingsOfTheFolder(Case):
         git(self.user, "config", "core.sshCommand", "ssh -i mine")
         said = self.use()
         self.assertIn("you, or a tool you use, wrote them", said)
-        self.assertRegex(said, r"\nTo accept it, add this line to ")
+        self.assertRegex(said, r"(?s)scripts/trust\.py --kb .*To accept it, add this line to ")
         for address in (self.author.as_uri(), str(self.author), "../author"):
             folder = self.tmp / "copy"
             git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(folder))

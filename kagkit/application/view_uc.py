@@ -33,6 +33,7 @@ from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
+    PeerGuard,
     SourceCache,
     SourceHistory,
     VersionControl,
@@ -190,10 +191,12 @@ def open_view(
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
     include_refuted: bool = False,
+    peers: PeerGuard | None = None,
 ) -> tuple[CheckedView | None, list[str]]:
     """The checked view: the kept one while nothing it was made from has changed, else a new one.
 
-    The key covers the dumps, the pack, the program and which sources were just fetched. The
+    The key covers the dumps, the pack, the program, what this KB may say about others and which
+    sources were just fetched. The
     inputs are the states of the sources that evidence was read from. Both are compared in full:
     there is no age limit and no guess, so a kept view says what checking everything again would.
     A view with the refuted rows is asked for rarely: it is neither taken from the cache nor kept.
@@ -202,7 +205,7 @@ def open_view(
         cache = None
 
     def view_key(fingerprint: str, program: str) -> str:
-        parts = json.dumps([fingerprint, program, sorted(latest_sources)])
+        parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else ""])
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
@@ -249,8 +252,9 @@ def open_view(
         rules = hashlib.sha256(json.dumps([pack.raw_fingerprint, cache.program]).encode("utf-8")).hexdigest()
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
+    stored = peers.readable(dump.rows) if peers else dump.rows
     view, errors = build_view(
-        fs, dump.rows, clock, pack, vcs_by_kind, evidence_adapters,
+        fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
         proven=proven, states=known,
     )
@@ -268,7 +272,7 @@ def open_view(
         and not unsure
         and all(state is not None for _, _, state in before)
         and states() == before
-        and not refuse_rows(view.rows, dump.rows)[1]  # text that may not enter the dumps is not kept either
+        and not refuse_rows(view.rows, stored)[1]  # text that may not enter the dumps is not kept either
     ):
         cache.keep(
             view_key(fingerprint, cache.program),

@@ -183,6 +183,11 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
             return None
         if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
             return "--by-person records a person's verdict; ask the user to run it in their own terminal"
+        if _answers_for_the_user(cmd):
+            return (
+                "scripts/trust.py asks the user what a knowledge base may read on their machine; "
+                "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
+            )
         # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
         has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
@@ -211,6 +216,27 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     return None
+
+
+_READERS = frozenset({"awk", "cat", "diff", "git", "grep", "head", "less", "ls", "nl", "rg", "sed", "tail", "wc"})
+
+
+def _answers_for_the_user(command: str) -> bool:
+    """Whether scripts/trust.py is started: what a KB may read is accepted by a person. Reading the script is fine."""
+    for part in re.split(r"[;&|()\n]+", command.replace("\\\n", " ")):
+        tokens = [token.strip("'\"") for token in _extract_tokens(part)]
+        paths = [token.replace("\\", "/") for token in tokens]
+        if not paths or paths[0] in _READERS:
+            continue
+        if any(_basename(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
+            return True
+        if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
+            return True  # python -m scripts.trust
+        if any(_basename(p) in ("anc", "anc.py", "anc.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
+            return True
+        if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
+            return True  # sh -c '...'
+    return False
 
 
 # A person's verdict is typed by a person; argparse also accepts the shortened option.

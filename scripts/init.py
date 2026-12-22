@@ -1,9 +1,11 @@
-"""CLI: uv run scripts/init.py --pack packs/<name> [--kb DIR]"""
+"""CLI: uv run scripts/init.py --pack packs/<name> [--kb DIR] [--name N] [--visibility private|public]"""
 
 from __future__ import annotations
 
 import argparse
 import sys
+import uuid
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +15,9 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
+from kagkit.domain.peers import VISIBILITIES, Identity, problem_with  # noqa: E402
 from scripts._wiring import make_codec, resolve_pack_path  # noqa: E402
 
 
@@ -25,7 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--codec", default="sqldump-2", choices=["sqldump-2", "sqldump"])
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])
     parser.add_argument("--force", action="store_true", help="Empty an existing knowledge base and start over")
+    parser.add_argument("--name", default=None, help="Name by which other knowledge bases know this one: a-z, 0-9 and -")
+    parser.add_argument("--visibility", default=None, choices=VISIBILITIES, help="Who may read this knowledge base")
     args = parser.parse_args(argv)
+    if args.name is not None and (problem := problem_with("name", args.name)):
+        parser.error(f"--{problem}")
 
     pack_abs = resolve_pack_path(args.pack)
     if not pack_abs.is_dir():
@@ -42,6 +50,17 @@ def main(argv: list[str] | None = None) -> int:
     loader = TomlPackLoader()
     codec = make_codec(args.codec)
     clock = SystemClock()
+    before = who = Identity()
+    if args.force and (kb_dir / "kb.toml").exists():
+        try:
+            before = who = read_identity(kb_dir)  # others know the KB by its id: starting over does not change it
+        except (OSError, ValueError) as exc:
+            print(f"FAIL init its id would be lost: {exc}; repair or delete kb.toml first; nothing changed", file=sys.stderr)
+            return 1
+    who = replace(who, name=args.name or who.name, visibility=args.visibility or who.visibility)
+    if who != before:
+        who = replace(who, id="")  # often a copy that becomes a KB of its own
+    who = replace(who, id=who.id or uuid.uuid4().hex)
     try:
         init_kb(
             fs,
@@ -55,10 +74,16 @@ def main(argv: list[str] | None = None) -> int:
             codec_name=args.codec,
             cache_name=args.cache,
             overwrite=args.force,
+            identity=who,
         )
     except ValueError as exc:
         print(f"FAIL init {exc}; nothing changed (--force empties it)", file=sys.stderr)
         return 1
+    if before.id and who.id != before.id:
+        print(
+            f"note init the name or visibility changed, so this is another knowledge base now, with the new id {who.id}. "
+            "To change them and keep the id, use scripts/peers.py name"
+        )
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
     return 0
 

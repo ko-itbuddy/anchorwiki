@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, ContextManager as AbstractContextManager, Protocol
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Protocol
 
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.redaction import Refusal
@@ -46,10 +46,37 @@ class DumpCodec(Protocol):
         """The rows of one table, without reading the others."""
         ...
 
-    def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]: ...
+    def write(self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = ()) -> tuple[Refusal, ...]:
+        """`by_hand` are rows that a person or a model wrote, whatever origin they give."""
+        ...
+
+    def screen(self, rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
+        """What `write` would keep of `rows`, and what it would refuse."""
+        ...
+
     def check_format(self, dump_dir: str) -> list[str]: ...
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]: ...
     def fingerprint(self, dump_dir: str) -> str: ...
+
+
+class PeerGuard(Protocol):
+    """What this KB may say about other KBs, on this machine."""
+
+    def itself(self) -> dict[str, str]:
+        """Name, id and visibility as this KB states them; empty for an older KB without an id."""
+        ...
+
+    def state(self) -> str:
+        """Changes with everything the answers below depend on, besides the rows."""
+        ...
+
+    def readable(self, rows: Rows) -> Rows:
+        """`rows` without those that name a KB which this one may not name."""
+        ...
+
+    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
+        ...
 
 
 class KnowledgeStore(Protocol):
@@ -307,9 +334,6 @@ class WorkspaceFS(Protocol):
     def change_private(self, path: str, change: Callable[[str], str]) -> None: ...
     def resolve_path(self, base: str, rel: str) -> str: ...
 
-    def refusal_to_read(self, kb_dir: str, places: list[str]) -> str:
-        """Why the KB may not read one of these places of this machine, or ""."""
-        ...
     def join_path(self, *parts: str) -> str: ...
     def load_layer_sources(self) -> dict[str, dict[str, str]]: ...
     def load_agent_src(self) -> dict[str, str]: ...

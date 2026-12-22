@@ -62,9 +62,6 @@ def snapshot_sources(
     redirects: dict[str, str] = {}
     names: set[str] = set()
     rows = codec.read_table(dump_dir, "source")
-    local = [fs.resolve_path(kb_dir, str(r["location"])) for r in rows if not str(r["location"]).startswith(("http://", "https://"))]
-    if refusal := fs.refusal_to_read(kb_dir, local):  # before any remote is asked
-        raise SourceUnreachableError(refusal)
     places = [
         (str(raw["name"]), str(raw["location"]), fs.resolve_path(kb_dir, str(raw["location"])),
          str(raw["main_branch"]) if raw.get("main_branch") is not None else None)

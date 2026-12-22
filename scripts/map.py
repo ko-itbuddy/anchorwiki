@@ -63,6 +63,7 @@ from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa:
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
@@ -363,7 +364,7 @@ def draw_into_kb(
     if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)
-    print(f"next: uv run scripts/build.py --kb {ctx.kb_dir}")
+    print(f"next{in_powershell(str(ctx.kb_dir))}: uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}")
     return 1 if done.failed else code
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,6 +66,7 @@ def save_unit(
     image_ext: str = ".png",
     max_px: int = MAX_UNIT_DIMENSION_PX,
     cfg: dict[str, Any] | None = None,
+    tells_of_others: Callable[[str, str, Iterable[str]], Refusal | None] | None = None,
 ) -> UnitOpOutcome:
     if unit_kind not in VALID_UNIT_KINDS:
         return UnitOpOutcome(False, 2, f"invalid --unit-kind: {unit_kind!r}")
@@ -86,6 +88,12 @@ def save_unit(
     refusal = refusal_for(source_name, unit_id, unit_id, f"{title}\n{body}")
     if refusal:
         return UnitOpOutcome(False, 1, "refused_secret", refused=(refusal,))
+    written = (
+        unit_id, title, body, version, connector, origin_url, file_key, node_id, page_id, ticket_key, ticket_status,
+        parent_unit_id, *normalize_keywords(keywords),
+    )
+    if tells_of_others and (refusal := tells_of_others(source_name, unit_id, written)):
+        return UnitOpOutcome(False, 1, "it tells of another knowledge base", refused=(refusal,))
 
     cached_rel = ""
     img_sha = ""

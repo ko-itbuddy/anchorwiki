@@ -8,12 +8,13 @@ import re
 import shutil
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.domain.disclosure import Guard, RowKey
 from kagkit.domain.model import (
     INT_COLUMNS,
     TABLE_ORDER,
@@ -123,7 +124,7 @@ def _parse_values_expr(expr: str) -> list[Any]:
     return values
 
 
-def _parse_line(line: str, expected_table: str) -> dict[str, Any]:
+def parse_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
         raise ValueError("line is not canonical single-line INSERT")
@@ -253,7 +254,7 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
             try:
                 if not line:
                     raise ValueError("blank line not allowed in dump")
-                row = _parse_line(line, table)
+                row = parse_line(line, table)
             except ValueError as exc:
                 if strict:
                     raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
@@ -267,8 +268,31 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
     return tables, errors if any(tables.values()) else ["empty input"]
 
 
+def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    """The rows of a KB that is not the one in use, without a trace in it: no lock, nothing finished.
+
+    A committed write that waits to be moved into place is read as well, so a table can hold the
+    old and the new version of a row.
+    """
+    for name in ("dumps", ".state"):
+        refuse_kb_link(kb_dir, name)
+    base = kb_dir / "dumps"
+    if not base.is_dir():
+        raise ValueError(f"{base} is not there")
+    journal = _journal_dir(base)
+    waiting = _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
+    tables = _parse_files(_files(base), strict=True)[0]
+    for table, rows in _parse_files(waiting, strict=True)[0].items():
+        tables.setdefault(table, []).extend(rows)
+    return tables
+
+
 class SqlDumpCodec:
     name = "sqldump"
+
+    def __init__(self, guard: Guard | None = None) -> None:
+        """`guard` names the rows that would tell of another KB what this one may not say."""
+        self._guard = guard
 
     @contextmanager
     def locked(self, dump_dir: str) -> Iterator[None]:
@@ -315,18 +339,24 @@ class SqlDumpCodec:
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
-        return [_parse_line(line, table) for line in _lines(text) if line]
+        return [parse_line(line, table) for line in _lines(text) if line]
 
-    def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
+    def write(self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
-        Every dump write passes here: rows bringing in a sensitive value are left out and returned.
+        Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
+        what this one may not say, are left out and returned. `by_hand` are rows that a person or
+        a model wrote, whatever origin they give.
         """
         with self.locked(dump_dir):
             stored = self.read(dump_dir)
-            rows, refused = refuse_rows(rows, stored)
+            rows, refused = self.screen(rows, stored, by_hand)
             self._write_locked(Path(dump_dir), rows, stored)
         return refused
+
+    def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
+        """What `write` would keep of `rows`, and what it would refuse."""
+        return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
 
     def _write_locked(self, base: Path, rows: Rows, stored: Rows | None = None) -> None:
         base.mkdir(parents=True, exist_ok=True)
@@ -341,7 +371,7 @@ class SqlDumpCodec:
             ]
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
-                parsed = _parse_line(line, table)
+                parsed = parse_line(line, table)
                 if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
                     raise ValueError(f"{table}: row does not survive a dump round trip")
             contents[table] = content.encode("utf-8")

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.vcs.trust import may_read, outside_fact, remember  # noqa: E402
+from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
@@ -38,6 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL add_source {exc}", file=sys.stderr)
         return 1
 
+    if args.name.lower().startswith("kb."):
+        print("FAIL add_source names that begin with kb. are kept for other knowledge bases; choose another name", file=sys.stderr)
+        return 1
+
     if args.kind not in ctx.pack.evidence_kinds:
         print(
             f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}",
@@ -49,8 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         # The address is not repeated: it can hold a token.
         print(
             f"FAIL add_source {args.name!r}: a {args.kind} source is read from a folder on this machine, not from an address. "
-            f"Clone it and name the clone:\n  git clone <address> <folder>\n"
-            f"  uv run scripts/add_source.py {args.name} <folder> --kind {args.kind} --kb {args.kb}\n"
+            f"Clone it and name the clone{in_powershell(args.name, args.kb)}:\n  git clone <address> <folder>\n"
+            f"  uv run scripts/add_source.py {quoted(args.name)} <folder> --kind {args.kind} --kb {quoted(args.kb)}\n"
             f"A relative <folder> in the second command starts at the KB folder.",
             file=sys.stderr,
         )

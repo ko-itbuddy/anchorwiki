@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec.sqldump import _lock_file as lock_file
-from kagkit.adapters.vcs.inside import inside, refuse_kb_link
-from kagkit.adapters.vcs.trust import how_to_trust, may_read, outside_fact, shown
+from kagkit.adapters.peers import identity_lines
+from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
+from kagkit.domain.peers import identity_of, identity_problems
 
 
 class LocalFS:
@@ -57,7 +58,7 @@ class LocalFS:
         )
 
     def read_kb_config(self, kb_dir: str) -> KBConfig:
-        for name in ("dumps", "snapshots", ".state", "kb.db"):
+        for name in KB_FOLDERS:
             refuse_kb_link(Path(kb_dir), name)
         cfg_path = Path(kb_dir) / "kb.toml"
         data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
@@ -74,6 +75,8 @@ class LocalFS:
             cache=str(data.get("cache", "sqlite-cache")),
             grouper=str(data.get("grouper", "none")),
             fallback_ok=fallback,
+            identity=identity_of(data.get("kb")),
+            identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
         )
 
@@ -84,6 +87,8 @@ class LocalFS:
             f'codec = "{cfg.codec}"\n'
             f'cache = "{cfg.cache}"\n'
         )
+        if cfg.identity.id:
+            content += f"\n[kb]\n{identity_lines(cfg.identity)}"
         self.write_text(str(Path(kb_dir) / "kb.toml"), content)
 
     def read_json(self, path: str) -> Any:
@@ -128,18 +133,6 @@ class LocalFS:
         p = Path(rel)
         resolved = str(p.resolve() if p.is_absolute() else (Path(base) / p).resolve())
         return self.redirects.get(resolved, resolved)
-
-    def refusal_to_read(self, kb_dir: str, places: list[str]) -> str:
-        kb = Path(kb_dir).resolve()
-        closed = sorted({Path(place).resolve() for place in places if not may_read(kb, Path(place))})
-        if not closed:
-            return ""
-        return (
-            f"the knowledge base {shown(kb)} names places outside its own repository, and this machine has not "
-            "accepted them yet. If someone else gave you the knowledge base, look at each place first: its text "
-            "is copied into the knowledge base.\n"
-            + "\n".join(f"- {shown(place)}\n  {how_to_trust(place, outside_fact(kb))}" for place in closed)
-        )
 
     def join_path(self, *parts: str) -> str:
         return str(Path(*parts))

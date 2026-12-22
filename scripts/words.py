@@ -23,9 +23,10 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.words_uc import add_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
 
+@closes_snapshots("words")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Add everyday words to rows, for search only.")
     parser.add_argument("--row", default="", metavar="ID", help="Node id that gets the words of --add")

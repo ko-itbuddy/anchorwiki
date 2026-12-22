@@ -1,0 +1,323 @@
+"""Where a KB says who it is, and the user's own list of KBs.
+
+The list belongs to one user on one machine and never lies in a KB: a KB that came from someone
+else must not be able to name the folders that are read here.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tomllib
+from collections.abc import Collection, Iterable, Mapping
+from functools import cached_property
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.codec.sqldump import parse_line, read_apart
+from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
+from kagkit.adapters.vcs.git_env import run_git, stream_git
+from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
+from kagkit.domain.disclosure import (
+    KnownPeers,
+    Peer,
+    RowKey,
+    changed_rows,
+    claims,
+    closed_rows,
+    leave_out,
+    peer_sources,
+    peers_named,
+    refuse_closed,
+    why_closed,
+)
+from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
+from kagkit.domain.redaction import Refusal, describe
+from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
+
+_ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
+_TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
+
+
+def list_file() -> Path:
+    return settings_dir() / "knowledge-bases.toml"
+
+
+def _parsed(kb_dir: Path) -> tuple[str, dict[str, Any]]:
+    refuse_kb_link(kb_dir, "kb.toml")
+    text = (kb_dir / "kb.toml").read_text(encoding="utf-8")
+    return text, tomllib.loads(text)
+
+
+def read_identity(kb_dir: Path) -> Identity:
+    """Raises ValueError or OSError when the KB cannot say who it is."""
+    table = _parsed(kb_dir)[1].get("kb")
+    if problems := identity_problems(table):
+        raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: {'; '.join(problems)}")
+    return identity_of(table)
+
+
+def identity_lines(identity: Identity) -> str:
+    stated = (("id", identity.id), ("name", identity.name), ("visibility", identity.visibility))
+    return "".join(f'{key} = "{value}"\n' for key, value in stated if value)
+
+
+def write_identity(kb_dir: Path, identity: Identity) -> None:
+    """Change the table `[kb]` and nothing else of kb.toml: comments and other settings stay."""
+    text, before = _parsed(kb_dir)
+    lines = identity_lines(identity)
+    if found := _TABLE.search(text):
+        following = re.search(r"(?m)^[ \t]*\[", text[found.end():])
+        end = found.end() + following.start() if following else len(text)
+        kept = re.sub(r"(?m)^[ \t]*(?:id|name|visibility)[ \t]*=.*\n?", "", text[found.end():end].removeprefix("\n"))
+        new = f"{text[:found.end()]}\n{lines}{kept}{text[end:]}"
+    else:
+        new = f"{text.rstrip()}\n\n[kb]\n{lines}"
+    try:
+        said = tomllib.loads(new)
+    except tomllib.TOMLDecodeError:
+        said = {}
+    others = {key: value for key, value in before.get("kb", {}).items() if key not in ("id", "name", "visibility")}
+    wanted = {**before, "kb": {**others, **tomllib.loads(lines)}}
+    if said != wanted:
+        raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: [kb] is written in a form this command does not change; edit it by hand")
+    _replace(kb_dir / "kb.toml", new)
+
+
+def read_list() -> tuple[ListedKB, ...]:
+    """The user's KBs. A list that is there and cannot be used raises ValueError: it is not an empty one."""
+    file = list_file()
+    try:
+        if not (only_mine(file) and only_mine(file.parent)):
+            raise ValueError(f"{file} can be written by others, so it does not say what you listed: take that right away")
+        data = tomllib.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{file} cannot be read: {exc}") from exc
+    found = []
+    for name, entry in data.items():
+        if problem_with("name", name) or not isinstance(entry, dict):
+            raise ValueError(f"{file}: {shown(name)!r} is not an entry [<name of a KB>]")
+        path, trust = entry.get("path"), entry.get("trust", False)
+        if not (isinstance(path, str) and os.path.isabs(path) and isinstance(trust, bool)) or problem_with("id", entry.get("id")):
+            raise ValueError(f"{file}: [{name}] needs a whole path, an id and trust = true or false")
+        found.append(ListedKB(name, path, entry["id"], trust))
+    return tuple(found)
+
+
+class PeersOfThisMachine:
+    """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
+
+    def __init__(self, kb_dir: Path, me: Identity, problems: Iterable[str] = ()) -> None:
+        self._kb_dir, self._me, self._problems = kb_dir.resolve(), me, tuple(problems)
+        self._read: dict[str, tuple[Facts, str]] = {}
+
+    @cached_property
+    def known(self) -> KnownPeers:
+        try:
+            listed = read_list()
+        except ValueError as exc:
+            return KnownPeers(problem=f"your list of knowledge bases cannot be used: {exc}")
+        return KnownPeers(tuple(_as_it_is(entry) for entry in listed))
+
+    def itself(self) -> dict[str, str]:
+        me = self._me
+        return {"name": me.name, "id": me.id, "visibility": me.visibility} if me.id else {}
+
+    def state(self) -> str:
+        if self._me.visibility == PRIVATE:
+            return PRIVATE
+        return json.dumps([self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers]])
+
+    def readable(self, rows: Rows) -> Rows:
+        return leave_out(rows, closed_rows(rows, self._me, self.known)) if self._me.visibility != PRIVATE else rows
+
+    def refuse(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey, Refusal]:
+        if self._me.visibility == PRIVATE:
+            return {}
+        changed = changed_rows(rows, stored)
+        hand = written_by_hand(rows, by_hand)
+        # Evidence that a tool brings up to date was looked at when it was given.
+        look = {k: row for k, row in hand.items() if k in changed and (k[0] != "evidence" or k in by_hand)}
+        refused = {
+            key: describe(rows, key[0], look[key], 1, said)
+            for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in look.items()}, by_hand).items()
+        }
+        return refused | refuse_closed(rows, changed, self._me, self.known)
+
+    def telling(
+        self, rows: Rows, texts: Mapping[RowKey, Iterable[str]], by_hand: Collection[RowKey] = ()
+    ) -> dict[RowKey, str]:
+        """The texts that must not stand here, and why. What cannot be compared must not either."""
+        if self._me.visibility == PRIVATE or not texts:
+            return {}
+        if blind := self.blind():
+            return {key: blind for key in texts}
+        unproven = written_by_hand(rows, by_hand, graded=True)
+        own = OwnSource(self._kb_dir, rows)
+        found: dict[RowKey, str] = {}
+        for peer in self._closed:
+            for key, what in told(rows, texts, self._facts(peer)[0], unproven, own.has).items():
+                found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
+        return found
+
+    def refuse_unit(self, rows: Rows, source: str, unit_id: str, texts: Iterable[str]) -> Refusal | None:
+        """The same for a unit that a person or a model writes into a folder of this KB: `ingest` makes chunks of it."""
+        said = self.telling(rows, {("unit", (unit_id,)): list(texts)}).values()
+        return next((Refusal("unit", unit_id, source, unit_id, why) for why in said), None)
+
+    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
+        problems = list(self._problems)
+        if self._me.visibility == PRIVATE:
+            return problems, "private, so it may name other knowledge bases", False
+        closed = closed_rows(rows, self._me, self.known)
+        problems += [f"{_shown_key(key)} names the knowledge base {name}, and {why}" for key, (name, why) in closed.items()]
+        hand, looked_at = written_by_hand(rows), written_by_hand(rows, graded=True)
+        if blind := self.blind():
+            problems.append(f"{len(hand)} hand-written row(s) {blind}")
+        else:
+            problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in looked_at.items()}).items()]
+        if self._closed and not blind:
+            said = f"{len(hand)} hand-written row(s) compared with {', '.join(p.name for p in self._closed)}"
+            if unchecked := len(looked_at) - len(hand):
+                said += f", and {unchecked} that give a tool as origin without its check"
+        else:
+            said = "names checked, text NOT compared: no private knowledge base is on the list of this machine"
+        others = peer_sources(rows.table("source"))
+        cut = False
+        named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table))
+        if self._closed or named or self._me.visibility == PUBLIC:
+            found, looked, cut = self._in_history(claims(rows.table("source")))
+            problems += found
+            said += f"; {looked}"
+        return problems, said, cut
+
+    def _in_history(self, claimed: dict[str, tuple[str, str]]) -> tuple[list[str], str, bool]:
+        """Names that once stood in the dumps: with the repository they reach everyone who can clone it."""
+        shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
+        if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
+            return [], "no git history to look at", False
+        ids = {p.id.encode(): p.name for p in self._closed}
+        seen: dict[str, str] = {}  # name -> the latest commit that brought it
+        tells: dict[str, str] = {}
+        earlier: dict[str, set[tuple[str, str]]] = {}
+        files = [f"dumps/{table}.sql" for table in TABLE_ORDER]
+        commit = ""
+        with stream_git(self._kb_dir, ["log", "-p", "--cc", "--no-color", "--no-renames", "--format=%x01%H", "HEAD", "--", *files]) as log:
+            for line in log.out:
+                if line.startswith(b"\x01"):
+                    commit = line[1:11].decode("ascii")
+                    continue
+                if not (added := _ADDED.match(line)):
+                    continue
+                for peer_id in ids:
+                    if peer_id in line:
+                        tells.setdefault(ids[peer_id], commit)
+                if b"kb" in line:
+                    table, row = _old_row(line[added.end() :], added.group(1).decode("ascii"))
+                    for name in peers_named(table, row) if row else ():
+                        seen.setdefault(name, commit)
+                    if row and table == "source":
+                        for name, claim in claims([row]).items():
+                            earlier.setdefault(name, set()).add(claim)
+            if log.failed:
+                return ["the git history of the dumps could not be read to its end"], "history not read", False
+        # A public KB that is no longer linked was named rightly at the time.
+        once = {name: next(iter(said)) for name, said in earlier.items() if len(said) == 1}
+        problems = [
+            f"commit {at} in the git history names the knowledge base {shown(name)}, and {why}"
+            for name, at in seen.items() if (why := why_closed(name, {**once, **claimed}, self.known))
+        ]
+        problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
+        if shallow.stdout.strip() != "false":
+            return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True
+        return problems, "git history looked through for names", False
+
+    @cached_property
+    def _closed(self) -> tuple[Peer, ...]:
+        """KBs of the list whose text must not stand in this one.
+
+        One with the same id is a clone of this KB when both state the same. Otherwise one of them may be an
+        open fork of the other.
+        """
+        return tuple(
+            p for p in self.known.peers
+            if p.visibility != PUBLIC and Path(p.path).resolve() != self._kb_dir
+            and (p.id != self._me.id or p.problem or p.visibility != self._me.visibility)
+        )
+
+    def blind(self) -> str:
+        """Why rows cannot be compared with the KBs of the list, or ""."""
+        if self.known.problem:
+            return f"cannot be compared: {self.known.problem}"
+        for peer in self._closed:
+            if problem := self._facts(peer)[1]:
+                return (
+                    f"cannot be compared with the knowledge base {peer.name} on your list, which cannot be read ({problem}); "
+                    f"repair {peer.path}, or run: uv run scripts/peers.py remove {peer.name}"
+                )
+        return ""
+
+    def _facts(self, peer: Peer) -> tuple[Facts, str]:
+        if peer.name not in self._read:
+            problem = peer.problem
+            facts = Facts({}, ())
+            if not problem:
+                try:
+                    tables = read_apart(Path(peer.path))
+                    facts = facts_of(tables, peer.id, addresses_of(folders_of(Path(peer.path), tables.get("source", ())).values()))
+                except Exception as exc:  # noqa: BLE001  # whatever it is, nothing was compared
+                    problem = shown(f"{type(exc).__name__}: {exc}", 300)
+            self._read[peer.name] = facts, problem
+        return self._read[peer.name]
+
+
+def _shown_key(key: RowKey) -> str:
+    return shown(f"{key[0]}:{'|'.join(map(str, key[1]))}")
+
+
+def _old_row(statement: bytes, table: str) -> tuple[str, dict[str, Any]]:
+    """A row as some version wrote it, or an empty one when it cannot be read."""
+    try:
+        row = parse_line(statement.decode("utf-8").rstrip("\r\n"), table)
+        peers_named(table, row)
+    except (ValueError, KeyError):
+        return table, {}
+    return table, row
+
+
+def _as_it_is(entry: ListedKB) -> Peer:
+    try:
+        who = read_identity(Path(entry.path))
+    except (OSError, ValueError) as exc:
+        return Peer(entry.name, entry.id, problem=shown(exc, 300), path=entry.path)
+    if who.id != entry.id:
+        return Peer(entry.name, entry.id, problem="another KB lies in this folder now (its id differs)", path=entry.path)
+    return Peer(entry.name, entry.id, who.visibility, path=entry.path)
+
+
+def write_list(listed: Iterable[ListedKB]) -> None:
+    text = "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
+        f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"
+        for kb in sorted(listed, key=lambda kb: kb.name)
+    )
+    file = list_file()
+    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _replace(file, text, mode=0o600)
+
+
+def _replace(path: Path, text: str, mode: int | None = None) -> None:
+    """The old content or the new, never half; a link the user made stays a link."""
+    path = path.resolve()
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.unlink(missing_ok=True)
+    if mode is None:
+        mode = path.stat().st_mode & 0o777
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8", newline="\n") as out:
+        out.write(text)
+    os.replace(temporary, path)

@@ -15,7 +15,7 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, ca
 from kagkit.domain.node_id import evidence_by_key, old_form_nodes, old_ids, pending_old_ids
 from kagkit.domain.old_refs import id_mapping, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
-from kagkit.domain.redaction import Refusal, refuse_rows
+from kagkit.domain.redaction import Refusal
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import (
@@ -229,7 +229,7 @@ def apply_pending_migrations(
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
         # All or nothing: a half-applied migration recorded as applied could never be rerun.
-        _, refused = refuse_rows(working, rows)
+        _, refused = codec.screen(working, rows)
         if refused:
             return MigrationStatus(ok=False, applied=[], errors=[], refused=refused)
         codec.write(dump_dir, working)
@@ -561,7 +561,7 @@ def migrate_ids(
         except (ResolveError, UnaccountedError, RuntimeError, FileNotFoundError) as exc:
             return IdMigration(False, 1, (str(exc),))
 
-        _, refused = refuse_rows(final, stored)
+        _, refused = codec.screen(final, stored)
         if refused:
             return IdMigration(False, 1, refused=tuple(refused))
         before, after = _sorted_rows(stored), _sorted_rows(final)

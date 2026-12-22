@@ -22,6 +22,7 @@ from kagkit.domain.model import (
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
@@ -120,6 +121,7 @@ def init_kb(
     codec_name: str = "sqldump-2",
     cache_name: str = "sqlite-cache",
     overwrite: bool = False,
+    identity: Identity = Identity(),
 ) -> None:
     """Create an empty KB. An existing one is emptied only with `overwrite`."""
     existing = fs.join_path(kb_dir, "dumps")
@@ -133,7 +135,7 @@ def init_kb(
     fs.mkdir(dump_dir)
     fs.mkdir(fs.join_path(kb_dir, "snapshots"))
 
-    cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name)
+    cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name, identity=identity)
     fs.write_kb_config(kb_dir, cfg)
     # What one machine keeps for itself must not reach others, who would take it for their own:
     # its state, and the search database, which `build.py` makes again from the dumps.
@@ -362,7 +364,8 @@ def record_row(
     if not result.ok:
         return result
     # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
-    refused = codec.write(dump_dir, updated)
+    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
+    refused = codec.write(dump_dir, updated, by_hand)
     if refused:
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
     return result

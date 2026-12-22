@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +24,17 @@ from kagkit.domain.design_unit import (  # noqa: E402
     parse_unit_markdown,
     sanitize_unit_slug,
 )
-from scripts._wiring import closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
+from kagkit.domain.redaction import Refusal  # noqa: E402
+from scripts._wiring import KBContext, closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
 
 
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _tells_of_others(ctx: KBContext) -> Callable[[str, str, Iterable[str]], Refusal | None]:
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    return lambda source, unit_id, texts: ctx.peers.refuse_unit(rows, source, unit_id, texts) if ctx.peers else None
 
 
 def _cmd_parse_url(args: argparse.Namespace) -> int:
@@ -153,6 +160,7 @@ def _cmd_save(args: argparse.Namespace) -> int:
         image_ext=img_ext,
         max_px=args.max_px,
         cfg=cfg,
+        tells_of_others=_tells_of_others(ctx),
     )
     if not res.ok:
         report_refused(res.refused)
@@ -200,6 +208,7 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
         return 2
 
     cache = make_asset_cache()
+    tells_of_others = _tells_of_others(ctx)
     imported = 0
     refused: list[Any] = []
 
@@ -254,6 +263,7 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
             extra_images=extra_imgs,
             max_px=args.max_px,
             cfg=cfg,
+            tells_of_others=tells_of_others,
         )
         if res.refused:
             refused.extend(res.refused)
@@ -296,6 +306,7 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
             image_ext=img_path.suffix,
             max_px=args.max_px,
             cfg=cfg,
+            tells_of_others=tells_of_others,
         )
         if res.refused:
             refused.extend(res.refused)

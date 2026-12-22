@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -260,7 +261,7 @@ def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) 
     return Refusal(table, item, source, where, kind)
 
 
-def _parents(table: str, row: dict[str, Any]) -> list[tuple[str, tuple[Any, ...]]]:
+def parents(table: str, row: dict[str, Any]) -> list[tuple[str, tuple[Any, ...]]]:
     if table == "edge":
         return [("node", (row["src"],)), ("node", (row["dst"],))]
     if table == "chunk_node":
@@ -279,8 +280,12 @@ def _parents(table: str, row: dict[str, Any]) -> list[tuple[str, tuple[Any, ...]
     return []
 
 
-def refuse_rows(rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
+def refuse_rows(
+    rows: Rows, stored: Rows, others: Mapping[tuple[str, tuple[Any, ...]], Refusal] | None = None
+) -> tuple[Rows, tuple[Refusal, ...]]:
     """Rows safe to write: a row bringing in a new value keeps its stored version or is left out.
+
+    `others` are changed rows that are refused for another reason; they are treated the same way.
 
     A value already on disk is not deleted here (check reports it); it only may not spread.
     """
@@ -292,6 +297,10 @@ def refuse_rows(rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
         for pk, row in after[table].items():
             old = before[table].get(pk)
             if row == old:
+                continue
+            if others and (table, pk) in others:
+                refusals.append(others[(table, pk)])
+                bad.append((table, pk))
                 continue
             for column in TABLE_SPECS[table][0]:
                 new = column_values(row, column)
@@ -331,7 +340,7 @@ def refuse_rows(rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
             for pk, row in list(after[table].items()):
                 if pk in before[table]:
                     continue
-                if any(parent not in after[t] for t, parent in _parents(table, row)):
+                if any(parent not in after[t] for t, parent in parents(table, row)):
                     del after[table][pk]
                     changed = True
     return Rows({t: list(after[t].values()) for t in TABLE_ORDER}), tuple(refusals)

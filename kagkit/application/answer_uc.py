@@ -26,6 +26,7 @@ from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
+    PeerGuard,
     SourceCache,
     SourceHistory,
     VersionControl,
@@ -85,6 +86,7 @@ def produce_answer(
     about: tuple[str, ...] = (),
     include_stale: bool = False,
     include_refuted: bool = False,
+    peers: PeerGuard | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
@@ -96,7 +98,7 @@ def produce_answer(
     view, view_errors = open_view(
         fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
-        include_refuted=include_refuted,
+        include_refuted=include_refuted, peers=peers,
         stores=stores, cache=view_cache,
     )
     if view is None:
@@ -182,7 +184,9 @@ def produce_answer(
         said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
     now = clock.now()
 
+    itself = peers.itself() if peers is not None else {}
     packet = build_answer_packet(
+        kbs=[itself] if itself else [],
         record_by_key=date_records(said, codec, records, now, kept_records),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),

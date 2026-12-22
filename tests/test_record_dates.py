@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -341,6 +342,16 @@ class ShownTest(GitKBCase):
             self.assertEqual((passage["kb"], passage["evidence"][0]["kb"]), (name, name))
             self.assertEqual([p["kb"] for part in ("facts", "leads") for f in found[part] for p in f["evidence"]], [name, name])
 
+    def test_an_answer_states_what_its_kb_says_of_itself(self) -> None:
+        self.register()
+        ask = lambda: json.loads(self.ok("answer", "refund", "--format", "json"))["kbs"]  # noqa: E731
+        toml = self.kb / "kb.toml"
+        toml.write_text(re.sub(r"(?m)^\[kb\]\n(?:\w+ = .*\n)*", "", toml.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertEqual(ask(), [])
+        with toml.open("a", encoding="utf-8") as out:
+            out.write('\n[kb]\nid = "' + "a" * 32 + '"\nname = "shop"\nvisibility = "private"\n')
+        self.assertEqual(ask(), [{"name": "shop", "id": "a" * 32, "visibility": "private"}])
+
     def test_a_relation_without_evidence_has_its_date_too(self) -> None:
         edge = {"src": "a", "rel": "calls", "dst": "b"}
         when = RecordDate("2025-06-07", "exact", "2024-01-02", "or_earlier")
@@ -355,10 +366,12 @@ class KeptReadingTest(unittest.TestCase):
     def test_everything_the_reading_rests_on_decides_whether_it_is_still_valid(self) -> None:
         from scripts._wiring import RECORD_READERS
 
-        # These find the commit, refuse to write, or word a date; none of them reads the history.
+        # These find the commit, refuse to write, say who a KB is, or word a date; none of them reads the history.
         others = {"kagkit/adapters/vcs/git_vcs.py", "kagkit/domain/redaction.py", "kagkit/domain/validator.py", "kagkit/domain/source_date.py",
+                  "kagkit/domain/disclosure.py", "kagkit/domain/peers.py",
                   "kagkit/ports/protocols.py", "kagkit/ports/route_map.py",
-                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py"}
+                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py",
+                  "kagkit/adapters/vcs/all_settings.py"}
         used = set(RECORD_READERS)
         for file in RECORD_READERS:
             for part in ast.walk(ast.parse((ROOT / file).read_text(encoding="utf-8"))):

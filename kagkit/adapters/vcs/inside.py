@@ -6,9 +6,10 @@ import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from kagkit.adapters.vcs.trust import how_to_trust, is_trusted, shown
+from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
 
 _TOLD: set[Path] = set()
+KB_FOLDERS = ("dumps", "snapshots", ".state", "kb.db")  # what the program reads and writes in a KB
 
 
 def is_inside(base: Path, path: Path) -> bool:
@@ -45,13 +46,19 @@ def refuse_link_out(base: Path, target: Path) -> None:
 
 def refuse_kb_link(kb_dir: Path, name: str) -> None:
     """A folder of the KB may lie elsewhere only when the user accepted where."""
-    kb, place = kb_dir.resolve(), kb_dir / name
-    fact = [f"{name} leads to {place.resolve()}"]
-    if not is_inside(kb, place) and not is_trusted(kb, fact):
+    if asked := kb_link_question(kb_dir, name):
         raise ValueError(
-            f"{shown(place)} is a link that leads out of the knowledge base, to {shown(place.resolve())}. "
-            f"{how_to_trust(kb, fact)}"
+            f"{asked.why}\n{how_to_accept(kb_dir)}\n"
+            f"{how_to_trust(asked.folder, asked.facts)}"
         )
+
+
+def kb_link_question(kb_dir: Path, name: str) -> Question | None:
+    kb, place = kb_dir.resolve(), kb_dir / name
+    fact = (f"{name} leads to {place.resolve()}",)
+    if is_inside(kb, place) or is_trusted(kb, fact):
+        return None
+    return Question(kb, fact, f"{spelled(place)} is a link that leads out of the knowledge base, to {spelled(place.resolve())}.")
 
 
 def write_unit(folder: str | Path, name: str, text: str) -> None:
