@@ -193,7 +193,10 @@ class LastChangeTest(unittest.TestCase):
         self.commit("side", **{"a.py": "side\n", "b.py": "side\n"})
         git(self.repo, "checkout", "-q", "main")
         main = self.commit("main", **{"a.py": "main\n"})
-        subprocess.run(["git", "merge", "-q", "side"], cwd=self.repo, capture_output=True, check=False)  # a conflict
+        with self.assertRaises(subprocess.CalledProcessError) as stopped:
+            git(self.repo, "merge", "-q", "side")
+        self.assertEqual(stopped.exception.returncode, 1)  # a conflict, and not a merge that never began
+        self.assertTrue((self.repo / ".git" / "MERGE_HEAD").is_file())
         merged = self.commit("solved", **{"a.py": "both\n"})
         self.assertEqual(self.last("a.py", "b.py"), {"a.py": merged, "b.py": merged})
         git(self.repo, "checkout", "-q", "-b", "other", main)

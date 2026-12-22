@@ -11,7 +11,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, report_refused  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    closes_snapshots,
+    load_kb_context,
+    make_evidence_adapters,
+    make_vcs_by_kind,
+    report_refused,
+)
 
 
 @closes_snapshots("refresh")
@@ -34,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
+        code_vcs=make_vcs_by_kind()["code"],
     )
     if not res.ok:
         for err in res.errors:

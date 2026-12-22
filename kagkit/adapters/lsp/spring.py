@@ -16,6 +16,7 @@ from typing import Any
 from kagkit.adapters.lsp.catalog import Ready
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.launch import start
+from kagkit.adapters.lsp.patience import Patience
 from kagkit.adapters.lsp.workspace import Workspace
 from kagkit.ports.lsp import FrameworkRoute, ServerFailed
 
@@ -47,8 +48,8 @@ def libraries(ready: Ready) -> list[Path]:
 
 
 class SpringServer:
-    def __init__(self, ready: Ready, java: LspClient, space: Workspace, data: Path, timeout: float) -> None:
-        self._space, self._timeout = space, timeout
+    def __init__(self, ready: Ready, java: LspClient, space: Workspace, data: Path, patience: Patience) -> None:
+        self._space = space
         started: list[LspClient] = []
 
         def to_java(method: str, params: Any) -> Any:
@@ -65,19 +66,20 @@ class SpringServer:
             return started[0].request("workspace/executeCommand", params)
 
         java.relay = to_spring
-        self.client, _ = start(ready, space.root, data, timeout, relay=to_java, started=started)
+        self.client, _ = start(
+            ready, space.root, data, patience, relay=to_java, partners=[java], started=started)
 
     def routes(self) -> list[FrameworkRoute]:
         """Every route it lists, once the known one is there and the list has stopped growing."""
-        end = time.monotonic() + self._timeout
+        watch = self.client.watch("did not list a route that is known to be there")
         before: list[FrameworkRoute] | None = None
-        while time.monotonic() < end:
+        while True:
             found = self._listed()
             if found == before and any(r.path == CANARY for r in found):
                 return [r for r in found if r.path != CANARY]
             before = found
-            time.sleep(0.5)
-        raise ServerFailed("did not list a route that is known to be there")
+            watch.look(len(found))
+            time.sleep(max(0.5, watch.pause()))
 
     def _listed(self) -> list[FrameworkRoute]:
         found = []
