@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Route, Unread, split_path
+from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
 _VERBS = {"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE",
@@ -44,6 +45,8 @@ class _Context:
     prefix: str = ""
     controller: str = ""
     controller_class: str = ""  # as written, for the lookup of its file
+    controller_node: Node = None  # its name, for the language server
+    namespace: str | None = ""  # put before a handler written as text; None = it cannot be read
     broken: str = ""  # reason code that makes every route in this scope unreadable
 
 
@@ -104,7 +107,8 @@ def _class_name(node: Node) -> str:
 class _Controllers:
     """Where the controller methods of the source are, by module and full class name."""
 
-    def __init__(self, trees: dict[str, Node]) -> None:
+    def __init__(self, trees: dict[str, Node], server: LanguageServer | None = None) -> None:
+        self.trees, self.server = trees, server
         self.found: dict[tuple[str, str], tuple[str, dict[str, Lines]]] = {}
         self.imports: dict[str, dict[str, str]] = {}  # file -> short name -> full name
         for name, tree in trees.items():
@@ -138,12 +142,64 @@ class _Controllers:
         return (file, methods[method]) if method in methods else ("", (0, 0))
 
 
+    def asked(self, file: str, name: Node, method: str, depth: int = 0) -> tuple[str, Lines] | None:
+        """The method of the class the server says `name` is, as PHP looks it up: the class,
+        its traits, its parent. None as soon as one of them is not in the source."""
+        if self.server is None or depth > 10:
+            return None
+        places = self.server.definition(file, *name.start_point)
+        if len(places) != 1 or places[0].file not in self.trees:
+            return None
+        found, place = places[0].file, places[0]
+        label = self.trees[found].descendant_for_point_range(
+            (place.row, place.column), (place.row, place.end_column))
+        cls = label.parent if label is not None else None
+        if cls is None or cls.type not in ("class_declaration", "trait_declaration"):
+            return None
+        members = named(child(cls, "body"))
+        for member in members:
+            if member.type == "method_declaration" and text(child(member, "name")).lower() == method.lower():
+                return found, lines(member)
+        above = [n for m in members if m.type == "use_declaration" for n in named(m) if n.type != "use_list"]
+        parents = [n for m in named(cls) if m.type == "base_clause" for n in named(m)]
+        for index, node in enumerate([*above, *parents]):
+            last = named(node)[-1] if node.type == "qualified_name" else node
+            if (result := self.asked(found, last, method, depth + 1)) is not None:
+                return result
+            if index < len(above) and not self._known(found, last):
+                return None  # a trait that is not here may have the method
+        return None
+
+    def _known(self, file: str, name: Node) -> bool:
+        return self.server is not None and any(p.file in self.trees for p in self.server.definition(file, *name.start_point))
+
+
+def _class_node(node: Node, context: _Context) -> Node | None:
+    """The name in the `X::class` that says which controller handles a route."""
+    items = _array(node)
+    if items is not None and len(items) == 2:
+        node = items[0][-1]
+    elif _string(node) is not None and "@" not in _string(node):
+        return context.controller_node
+    if node.type != "class_constant_access_expression" or not text(node).endswith("::class"):
+        return None
+    first = named(node)[0]
+    return named(first)[-1] if first.type == "qualified_name" else first
+
+
+def _in_namespace(name: str, context: _Context) -> str:
+    """Full name of a controller written as text, or "" when the group's namespace is unknown."""
+    return "\\" + f"{context.namespace}\\{name}".strip("\\") if context.namespace is not None else ""
+
+
 def _handler_class(node: Node, context: _Context) -> str:
-    """The controller class as written; empty when it is not a `::class` constant."""
+    """The controller class as written; empty when it is neither a `::class` constant nor text."""
     items = _array(node)
     if items is not None and len(items) == 2:
         return _class_written(items[0][-1])
     value = _string(node)
+    if value is not None and "@" in value:
+        return _in_namespace(value.partition("@")[0], context)
     return _class_written(node) or (context.controller_class if value is not None and "@" not in value else "")
 
 
@@ -300,7 +356,10 @@ class _Walker:
                     context = replace(context, prefix=f"{context.prefix}/{_literal(args[0])}")
                 elif name == "controller" and args:
                     context = replace(context, controller=_class_name(args[0]),
-                                      controller_class=_class_written(args[0]))
+                                      controller_class=_class_written(args[0]),
+                                      controller_node=_class_node(args[0], context))
+                elif name == "namespace" and args:
+                    context = self.namespaced(context, args[0])
                 elif name == "group" and len(args) > 1:
                     items = _array(args[0])
                     if items is None:
@@ -308,11 +367,23 @@ class _Walker:
                     for item in items:
                         if len(item) == 2 and _string(item[0]) == "prefix":
                             context = replace(context, prefix=f"{context.prefix}/{_literal(item[1])}")
+                        elif len(item) == 2 and _string(item[0]) == "namespace":
+                            context = self.namespaced(context, item[1])
                         elif len(item) == 1:  # a spread may override the prefix
                             raise _Unreadable("non_literal_path")
         except _Unreadable as reason:
             return replace(context, broken=context.broken or str(reason))
         return context
+
+    def namespaced(self, context: _Context, node: Node) -> _Context:
+        value = _string(node)
+        if value is None and text(node).startswith("$this->"):  # a property of the provider itself
+            given = [_string(child(n, "default_value")) for n in walk(self.controllers.trees.get(self.file) or node)
+                     if n.type == "property_element" and text(named(n)[0]) == "$" + text(node)[7:]
+                     and child(n, "default_value") is not None]
+            value = given[0] if len(given) == 1 else None
+        joined = None if value is None or context.namespace is None else f"{context.namespace}\\{value}".strip("\\")
+        return replace(context, namespace=joined)
 
     def register(self, chain: list[_Link], terminal: _Link, context: _Context) -> None:
         name, args, number = terminal
@@ -326,9 +397,10 @@ class _Walker:
             path = f"{context.prefix}/{_literal(args[offset])}"
             handler = _handler(args[offset + 1], context) if len(args) > offset + 1 else "?"
             written = _handler_class(args[offset + 1], context) if len(args) > offset + 1 else ""
+            named_by = _class_node(args[offset + 1], context) if len(args) > offset + 1 else None
             for segments in _variants(path):
                 for verb in verbs:
-                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written)
+                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by)
         elif name in ("resource", "apiResource"):
             self.resource(chain, name, args, number, context)
         else:
@@ -358,11 +430,16 @@ class _Walker:
         for action, verb, tail in _RESOURCE:
             if action in actions:
                 path = tuple(PARAM if s.startswith("{") else s for s in split_path(f"{base}/{tail}"))
-                self.add((number, lines(args[-1])[1]), verb, path, f"{controller}.{action}", _class_written(args[1]))
+                self.add((number, lines(args[-1])[1]), verb, path, f"{controller}.{action}",
+                         _class_written(args[1]) or _in_namespace(_string(args[1]) or "", context),
+                         _class_node(args[1], context) if _string(args[1]) is None else None)
 
-    def add(self, at: Lines, verb: str, path: tuple[str, ...], handler: str, written: str) -> None:
+    def add(self, at: Lines, verb: str, path: tuple[str, ...], handler: str, written: str,
+            named_by: Node | None = None) -> None:
         path = self.root + path
-        file, where = self.controllers.locate(self.file, written, handler.rpartition(".")[2])
+        method = handler.rpartition(".")[2]
+        asked = self.controllers.asked(self.file, named_by, method) if named_by is not None else None
+        file, where = asked or self.controllers.locate(self.file, written, method)
         route = Route(self.repo, self.file, at[0], verb, path, handler, ordered=True, lines=at,
                       handler_file=file, handler_lines=where)
         if self.result is not None and route not in self.result.routes:
@@ -373,15 +450,33 @@ class LaravelRouteReader:
     name = "laravel-routes"
     version = f"1+{grammar_version('tree-sitter-php')}"
     side = "route"
-    servers: tuple[str, ...] = ()
+    servers: tuple[str, ...] = ("php",)
+
+    def __init__(self, servers: Servers | None = None) -> None:
+        self._servers = servers
 
     def language(self, rel_path: str) -> str | None:
+        if self._servers is not None and rel_path.endswith(".php") and not rel_path.endswith(".blade.php"):
+            return "php"  # the server finds a controller wherever it is written
         return "php" if any(p.search(rel_path) for p in (_ROUTE_FILE, _BOOTSTRAP, _CONTROLLER)) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
         return sum(len(_SITE.findall(s)) for n, s in files.items() if _ROUTE_FILE.search(n))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
+        server = self._servers.open(repo, "php", files) if self._servers is not None else None
+        if self._servers is None or server is None:
+            return self._read(repo, files, config, None)
+        try:
+            return self._read(repo, files, config, server)
+        except ServerFailed:
+            return self._read(repo, files, config, None)  # nothing of a failed server is kept
+        finally:
+            self._servers.done(server)
+
+    def _read(
+        self, repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None
+    ) -> ReadResult:
         result = ReadResult()
         source = config.source(repo)
         root = split_path(source.prefix or "")
@@ -392,7 +487,7 @@ class LaravelRouteReader:
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
 
-        controllers = _Controllers(trees)
+        controllers = _Controllers(trees, server)
         mounted: dict[str, list[_Context]] = {}
         pending: list[tuple[str, _Context]] = []
 
@@ -406,7 +501,7 @@ class LaravelRouteReader:
             if _BOOTSTRAP.search(name) and any(n.type == "name" and text(n) in ("Route", "withRouting")
                                                for n in walk(tree)):
                 found: list[tuple[str, _Context]] = []
-                _Walker(repo, name, result, found, True).walk(tree, _Context())
+                _Walker(repo, name, result, found, True, controllers=controllers).walk(tree, _Context())
                 mount(found)
         for name in trees:
             if not _ROUTE_FILE.search(name):

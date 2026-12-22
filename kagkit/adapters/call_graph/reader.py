@@ -7,6 +7,7 @@ in by method name when it does not know a type.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -18,6 +19,8 @@ from kagkit.adapters.route_map.syntax import ParseFailed, grammar_version, parse
 from kagkit.domain.code_facts import FileFacts, RefFact
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 
+# A bundle or a minified library: its calls are not the source's own.
+_GENERATED = re.compile(r"__webpack_require__|[^\n]{5000}")
 Target = tuple[str, str]
 Fallback = Callable[[str, Site], "Target | None"]
 
@@ -59,19 +62,27 @@ def _resolve(
     real: dict[str, str], fallback: Fallback,
 ) -> RefFact | None:
     """The call as a reference; None for a call that certainly leaves this source."""
-    if server is not None:
+    # A name nobody here defines or renames cannot be a call to this source.
+    if server is not None and (site.name in read.names or site.name in read.codes[file].aliases):
         places = server.definition(shown.get(file, file), site.row, site.column)
         if places and not any(p.file for p in places):
             return None
         if places:
             found: set[Target] = set()
+            unknown = False
             for place in places:
                 origin = real.get(place.file, place.file)
                 item = read.places.get((origin, place.row, place.column))
-                if item is None:
+                if item is not None:
+                    found.add((origin, item.symbol.qualname))
+                elif origin in read.codes and (place.row, place.column) in read.codes[origin].imported:
+                    unknown = True  # the server got no further than the import
+                else:
                     return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
-                found.add((origin, item.symbol.qualname))
-            return _call(site, found.pop() if len(found) == 1 else None, SEVERAL)
+            if site.form == "new" and len(found) == 2:  # the class and its own constructor
+                found = {t for t in found if (t[0], t[1].rpartition(".")[0]) in found} or found
+            if not unknown:
+                return _call(site, found.pop() if len(found) == 1 else None, SEVERAL)
     target = fallback(file, site)
     return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
 
@@ -137,6 +148,9 @@ class _Reader:
         read = _Read()
         for name, source in sorted(files.items()):
             if self.language(name) in (None, "typescript-config"):
+                continue
+            if _GENERATED.search(source):
+                read.errors[name] = "generated_file"
                 continue
             try:
                 read.add(name, parse_code(name, self._text(name, source), self._grammar(name)))
@@ -247,19 +261,22 @@ class PythonCallReader(_Reader):
         """The analyzer on `ast`; it reports a call by its lines, so a line with two answers has none."""
         from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 
-        certain: dict[tuple[str, str, int, int, str], set[Target]] = {}
+        certain: dict[tuple[str, str, int, int], set[Target]] = {}
         for facts in PythonAstAnalyzer(_Given(files)).analyze(_Named(), "", list(read.codes)):
             for ref in facts.refs:
                 if ref.rel == "calls" and ref.target is not None:
-                    name = ref.target[1].rpartition(".")[2]
-                    key = facts.path, ref.from_qualname, ref.line, ref.line_end, name
-                    certain.setdefault(key, set()).add(ref.target)
+                    certain.setdefault((facts.path, ref.from_qualname, ref.line, ref.line_end), set()).add(ref.target)
+        beside: dict[tuple[str, str, int, int], list[str]] = {}
+        for file, code in read.codes.items():
+            for site in code.sites:
+                beside.setdefault((file, site.caller, site.line, site.line_end), []).append(site.name)
 
         def answer(file: str, site: Site) -> Target | None:
-            found = certain.get((file, site.caller, site.line, site.line_end, site.name), set())
-            same = [s for s in read.codes[file].sites
-                    if (s.caller, s.line, s.line_end, s.name) == (site.caller, site.line, site.line_end, site.name)]
-            return next(iter(found)) if len(found) == 1 and len(same) == 1 else None
+            key = file, site.caller, site.line, site.line_end
+            found, names = certain.get(key, set()), beside[key]
+            if len(names) > 1:
+                found = {t for t in found if t[1].rpartition(".")[2] == site.name}
+            return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
 
@@ -316,7 +333,7 @@ class AngularTemplateReader(_Reader):
         read = _Read()
         self._of: dict[str, list[Component]] = {}
         for name, source in sorted(files.items()):
-            if self.language(name) != "typescript":
+            if self.language(name) != "typescript" or _GENERATED.search(source):
                 continue
             try:
                 code = parse_code(name, source, "typescript")
@@ -332,7 +349,7 @@ class AngularTemplateReader(_Reader):
                     code.sites += template_sites(item.template, source, item.start, item.name)
             read.add(name, code)
         for name, source in sorted(files.items()):
-            if name in self._of and name.endswith(".html"):
+            if name in self._of and name.endswith(".html") and not _GENERATED.search(source):
                 read.add(name, FileCode(sites=template_sites(source, source, 0, "")))
         return read
 

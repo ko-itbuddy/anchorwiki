@@ -78,6 +78,7 @@ while True:
         asked = read()
         write({"method": "$/hello", "params": asked["result"]})
         write({"id": m["id"], "result": {"capabilities": {"definitionProvider": True}}})
+        write({"method": "$/progress", "params": {"token": 1, "value": {"kind": "end"}}})
     elif method == "textDocument/definition":
         if mode == "silent": continue
         if mode == "die": sys.stderr.write("x" * 200000); sys.exit(3)

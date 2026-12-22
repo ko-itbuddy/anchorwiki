@@ -72,7 +72,7 @@ from scripts._wiring import (  # noqa: E402
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
-    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader()
+    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers)
 
 
 def make_servers(choice: str) -> Servers | None:

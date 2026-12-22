@@ -62,10 +62,10 @@ Route::get(PATHS['x'], 'CartController@x');
 """
 LIST, ONE = "route.api/GET /v1/orders", "route.api/GET /v1/orders/{}"
 BIND = "bind.web/API_URL"
-SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # no server reads Laravel routes yet
+SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # the PHP server is missing in these tests
 FALLBACK = SHOP_ONLY + 'web = "test"\napi = "test"\n'
-SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",)}
-PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0"}
+SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",), "php": (".php",)}
+PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0"}
 
 
 class StandIn:
@@ -142,7 +142,7 @@ class KbCase(unittest.TestCase):
         self.dumps = str(self.kb / "dumps")
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
             config.write(SHOP_ONLY)
-        self.states: dict[str, str] = {}
+        self.states: dict[str, str] = {"php": "missing"}
         self.versions: dict[str, str] = {}
         self.started: list[StandIn] = []
         self.enterContext(mock.patch.object(map_cli, "LocalServers", self.stand_in))
@@ -252,13 +252,15 @@ class TestMapIntoKb(KbCase):
         self.assertIn("web: read by parsing without its language server, and kb.toml", self.c15())
 
     def test_servers_are_asked_first_and_named_in_the_index(self) -> None:
+        self.states.clear()
         out, _ = self.map()
         self.assertIn("language server web: typescript@1.0 used", out)
         self.assertIn("language server api: java@2.0 used", out)
         self.assertTrue(all(s.closed for s in self.started))
         web, api, shop = (self.index(n) for n in ("web", "api", "shop"))
         self.assertEqual((web["methods"], api["methods"], shop["methods"]), (
-            "requests=server routes=none", "requests=none routes=server", "requests=none routes=parse"))
+            "requests=server routes=none", "requests=none routes=server", "requests=none routes=server"))
+        self.assertIn("lsp.php@4.0", shop["analyzers"].split())
         self.assertIn("lsp.typescript@1.0", web["analyzers"].split())
         self.assertIn("lsp.java@2.0", api["analyzers"].split())
         self.assertEqual(self.gaps("no-analyzer"), [])
@@ -283,6 +285,7 @@ class TestMapIntoKb(KbCase):
         self.assertTrue(all(s.closed for s in self.started))
 
     def test_an_accepted_failure_is_a_gap_until_the_server_is_back(self) -> None:
+        self.states.clear()
         self.map()
         first = self.bytes()
         self.states["java"] = "missing"
@@ -292,7 +295,7 @@ class TestMapIntoKb(KbCase):
         self.assertEqual((api["methods"], api["coverage"]), ("requests=none routes=parse", "requests=none routes=partial"))
         self.assertNotIn("lsp.", api["analyzers"])
         self.assertEqual([(g["at"], g["raw"]) for g in self.gaps("no-analyzer")], [("api:src/main/java/Orders.java:1", "java missing")])
-        self.assertIn("without a language server=2", self.c15())
+        self.assertIn("without a language server=1", self.c15())
         self.states.clear()
         self.map()
         self.assertEqual(self.bytes(), first)

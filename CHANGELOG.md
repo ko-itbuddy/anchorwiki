@@ -27,7 +27,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - `map.py --kb <dir>`은 등록한 소스를 읽어 라우트·연결·못 이은 곳을 KB에 저장합니다. `--dry-run`은 쓰지 않고 바뀔 내용만, `--status`는 소스별 상태를, `--gaps`는 못 이은 곳을 보여 줍니다.
 - KB에서는 바인딩을 `binding` 행으로 적습니다(`record.py node --gap <id>`). 검토를 통과하지 않은 바인딩으로 이은 연결은 미확인입니다.
 - `map.py`는 언어 서버에 먼저 묻고, 서버가 답하지 못한 것만 파싱으로 읽습니다. 서버마다 몇 번 묻고 몇 번 답을 받았는지 한 줄씩 보여 줍니다. 필요한 서버가 없거나 실패하거나 고정한 버전이 아니면 그 소스는 저장하지 않고 종료코드 1로 끝납니다.
-- 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. Laravel은 아직 읽는 서버가 없어 이유가 필요합니다. `--servers off`는 서버에 묻지 않습니다.
+- Laravel 라우트는 PHP 언어 서버(`anc install php`)로 컨트롤러 메서드를 찾습니다. 부모 클래스와 트레이트에 있는 메서드, `'KiteController@index'`처럼 글자로 적은 컨트롤러도 찾습니다.
+- 한 소스 안의 함수 호출을 읽는 도구(Java·TypeScript·Vue 스크립트·Angular 템플릿·PHP·Python)를 더했습니다. 아직 `map.py`에는 연결하지 않았습니다. 정의한 곳을 언어 서버가 알려 준 호출만 잇고, 모르면 이유와 함께 비워 둡니다.
+- 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. `--servers off`는 서버에 묻지 않습니다.
 - 색인에 언어 서버의 버전을 남깁니다. `lsp-servers.toml`의 버전과 다르면 `check.py`의 C15가 실패하므로 `map.py`를 다시 실행하세요.
 - `scripts/map.py`는 `uv run --extra map`으로 실행합니다. TypeScript·JavaScript(Vue 포함)·Java·PHP를 버전을 고정한 tree-sitter 파서로 읽습니다.
 - 화면 쪽 호출은 바인딩(기준 주소 → 서버 소스)이 있을 때만 서버 라우트와 잇습니다. 없으면 필요한 바인딩과 후보를 알려 줍니다.

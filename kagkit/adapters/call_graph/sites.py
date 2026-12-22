@@ -7,7 +7,7 @@ import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import SymbolFact
 
@@ -40,6 +40,8 @@ class Site:
 class FileCode:
     definitions: list[Definition] = field(default_factory=list)
     sites: list[Site] = field(default_factory=list)
+    imported: set[tuple[int, int]] = field(default_factory=set)  # where import statements write names
+    aliases: set[str] = field(default_factory=set)  # names that imports give to something else
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,12 @@ def syntax_code(root: Node) -> FileCode:
     stack = [(root, _Around())]
     while stack:
         node, around = stack.pop()
+        if node.type in ("import_statement", "namespace_use_declaration"):
+            for part in walk(node):
+                if part.type in ("identifier", "name"):
+                    code.imported.add(tuple(part.start_point))
+                    code.aliases.add(text(part))
+            continue
         if (called := _called(node)) is not None:
             name, form = called
             first, last = lines(node)
@@ -171,6 +179,8 @@ def python_code(source: str) -> FileCode:
     code = FileCode()
 
     def visit(node: ast.AST, around: _Around) -> None:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            code.aliases.update(a.asname for a in node.names if a.asname)
         if isinstance(node, ast.Call) and (site := _python_site(node, around)) is not None:
             code.sites.append(site)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

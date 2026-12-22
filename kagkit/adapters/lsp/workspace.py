@@ -20,6 +20,7 @@ _STUBS = Path(__file__).resolve().parent / "stubs"
 STUB_DIR = "anchorwiki-stubs"
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
 _CONFIG = re.compile(r"(^|/)(tsconfig|jsconfig)\.json$")
+_NAMED_IMPORT = re.compile(r"import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['\"]([^'\".][^'\"]*)['\"]")
 _JSON_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*(?:(?://[^\n]*|/\*.*?\*/)\s*)*[}\]])', re.DOTALL)
 
 
@@ -92,10 +93,31 @@ class Workspace:
         path.write_text(text, encoding="utf-8", newline="")
 
     def _angular(self) -> None:
+        """The compiler gives up a component whose constructor takes a type it cannot find, so
+        every name imported from a library that is not here is declared as an empty class."""
         package = "node_modules/@angular/core"
+        core = (_STUBS / "angular" / "index.d.ts").read_text(encoding="utf-8")
+        names: dict[str, set[str]] = {}
+        for text in self.files.values():
+            for listed, module in _NAMED_IMPORT.findall(text):
+                found = {part.split(" as ")[0].strip().removeprefix("type ") for part in listed.split(",")}
+                names.setdefault(module, set()).update(n for n in found if n.isidentifier())
+        core += "".join(
+            f"export declare class {n} {{}}\n" for n in sorted(names.pop("@angular/core", ()))
+            if not re.search(rf"\b{n}\b", core))
+        folders = {part for name in self.files for part in name.split("/")[:-1]}
+        aliases = [alias.rstrip("*") for name in self.files if is_ts_config(name)
+                   for alias in _compiler_options(self.files, name).get("paths", {})]
+        for module in sorted(names):
+            # Written in the source itself, under an alias or a base folder: the real one is there.
+            if module.split("/")[0] in folders or any(module.startswith(a) for a in aliases):
+                continue
+            classes = "".join(f"  export class {n} {{}}\n" for n in sorted(names[module]))
+            label = re.sub(r"\W", "-", module)
+            self._write(f"{STUB_DIR}/{label}.d.ts", f"declare module '{module}' {{\n{classes}}}\n")
         self._write(f"{package}/package.json", json.dumps(
             {"name": "@angular/core", "version": "22.3.4", "types": "index.d.ts"}))
-        self._write(f"{package}/index.d.ts", (_STUBS / "angular" / "index.d.ts").read_text(encoding="utf-8"))
+        self._write(f"{package}/index.d.ts", core)
         self._typescript(stubs=False)
 
     def _typescript(self, stubs: bool = True) -> None:
