@@ -8,6 +8,7 @@ from pathlib import Path
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.domain.extraction import _first_doc_line, _symbol_block_end
 from kagkit.domain.model import Locator, Source, canonical_json
 
@@ -31,6 +32,7 @@ def commit(repo: Path, files: dict[str, str]) -> None:
     git(repo, "commit", "-qm", "c", "--allow-empty")
 
 
+@command_scope()  # one command: git is asked once for each file
 def old_extract(dump_dir: str, repos: dict[str, Path]) -> None:
     """Run the old rules over `repos`: ids depend on how many sources are extracted at once."""
     codec, adapter = SqlDumpCodec(), CodeEvidenceAdapter()

@@ -24,6 +24,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
@@ -89,6 +90,7 @@ class _KB:
         self.record("concept", {"key": key, "phrase": f"about {key}", "confidence": "heuristic"})
         self.record("node_concept", {"node_id": node_id, "concept": key, "evidence": "hand", "confidence": "heuristic"})
 
+    @command_scope()  # as every command of scripts/ runs
     def migrate(self, *, apply: bool = True, **options: object) -> IdMigration:
         git_vcs = make_vcs_by_kind()["code"]
         return migrate_ids(
@@ -97,6 +99,7 @@ class _KB:
             kb_dir=str(self.dir), dump_dir=self.dumps, apply=apply, **options,
         )
 
+    @command_scope()
     def ingest(self) -> None:
         vcs = make_vcs_by_kind()
         outcome = ingest_sources(
@@ -105,6 +108,7 @@ class _KB:
         )
         assert outcome.ok, outcome.errors
 
+    @command_scope()
     def extract(self):
         vcs = make_vcs_by_kind()
         fetch_sources(self.fs, self.codec, self.clock, vcs, kb_dir=str(self.dir), dump_dir=self.dumps)
