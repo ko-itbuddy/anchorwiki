@@ -493,6 +493,7 @@ def execute_query(
                     # `비` in `배송비` may still be what was meant, so such a row is shown, but as a weak one.
                     loose, faint = weigh(ids, named, said, asked, with_rows, whole=False)
                     weak = {i: words for i, words in {**dict.fromkeys(loose, []), **faint, **weak}.items() if i not in strong}
+                    strong = {i: loose.get(i, much) for i, much in strong.items()}  # only the mark changes, not the order
                 return strong, weak
 
             def weigh(

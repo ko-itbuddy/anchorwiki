@@ -45,6 +45,19 @@ class OneSyllableTest(unittest.TestCase):
         done = self.ask(store, "되돌려줄 돈 계산하는 데가 어디지")[0]
         self.assertEqual((done.result, [n["id"] for n in done.bundle["s1"]["items"]]), ("found", ["rule.pay"]))
 
+    def test_only_the_mark_changes_and_not_the_order(self) -> None:
+        # Both rows are answers by `환불 기간`; the syllable inside `배송비` counts for the order as it always did.
+        rows = small_kb([("rule.a", "환불 기간", "환불 기간"), ("rule.b", "환불 기간", "환불 기간 배송비")], filler=30)
+        store = self.index(rows, "kb")
+        real = store.holders
+        question = "비 환불 기간"
+        shown = []
+        for whole in (True, False):
+            store.holders = lambda words, ids, said=False, only=False, whole=whole: real(words, ids, said, only and whole)
+            shown.append([(n["id"], n["score"]) for n in self.ask(store, question)[0].bundle["s1"]["items"]])
+        self.assertEqual(len(shown[0]), 2)
+        self.assertEqual(shown[0], shown[1])
+
 
 if __name__ == "__main__":
     unittest.main()
