@@ -366,7 +366,28 @@ class TestSettingsOfTheFolder(Case):
         self.assertEqual(sum("--show-scope" in argv for argv in started), 1)
 
 
-@POSIX
+class TestMarksOfThisFile(unittest.TestCase):
+    def test_what_needs_a_shell_or_file_modes_is_left_out_on_windows(self) -> None:
+        """A class put between `@POSIX` and the class it stood over takes the mark away from that one."""
+        def marked(node: ast.ClassDef | ast.FunctionDef) -> bool:
+            return any(isinstance(d, ast.Name) and d.id == "POSIX" for d in node.decorator_list)
+
+        def needs_posix(node: ast.AST) -> bool:
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                return False
+            if node.func.attr == "chmod":  # Windows knows no modes; only our own list is closed there too
+                return not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 0o600)
+            return node.func.attr == "mark"
+
+        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        tests = [
+            (c, f) for c in tree.body if isinstance(c, ast.ClassDef) for f in c.body
+            if isinstance(f, ast.FunctionDef) and any(map(needs_posix, ast.walk(f)))
+        ]
+        self.assertGreater(len(tests), 5)
+        self.assertEqual([f"{c.name}.{f.name}" for c, f in tests if not (marked(c) or marked(f))], [])
+
+
 class TestSettingsGitCannotRead(unittest.TestCase):
     def test_the_message_says_what_git_said(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -379,6 +400,7 @@ class TestSettingsGitCannotRead(unittest.TestCase):
             git_facts.forget()
 
 
+@POSIX
 class TestTrustList(Case):
     def test_the_line_from_the_message_lets_this_folder_with_these_settings_through(self) -> None:
         git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
