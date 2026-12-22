@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from kagkit.domain.code_facts import FileFacts
-from kagkit.domain.route_map import Gap, Link, MapConfig, Route, Unread, Use, join
+from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.route_map import RouteMapReader, SourceTree
@@ -38,6 +38,8 @@ class RouteMap:
     health: list[Health] = field(default_factory=list)
     routes: list[Route] = field(default_factory=list)
     uses: list[Use] = field(default_factory=list)
+    requests: list[Call] = field(default_factory=list)  # every call with a readable path, joined or not
+    prefixes: list[Prefix] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
@@ -97,6 +99,7 @@ def build_route_map(
             calls += read.calls
             routes += read.routes
             result.uses += read.uses
+            result.prefixes += read.prefixes
             lost = {u.file for u in read.unread}
             code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
             result.read_by.setdefault(repo, {})[reader.name] = len(code)
@@ -136,7 +139,7 @@ def build_route_map(
             if counts.get(name) and (repo, language) not in asked:
                 asked.add((repo, language))
                 result.servers.append(ServerUse(repo, language, language, "", "off", "it was not asked"))
-    result.routes = routes
+    result.routes, result.requests = routes, calls
     result.links, call_gaps, result.uncalled = join(calls, routes, config)
     result.gaps = sorted(result.gaps + call_gaps, key=lambda g: (g.side, g.repo, g.file, g.line, g.reason))
     return result

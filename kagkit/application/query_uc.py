@@ -13,7 +13,8 @@ from kagkit.domain.alignment import expand_terms
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
-from kagkit.domain.model import REFUTED, TOOL_CHECKED, Anchor, DriftStatus, Locator, Source
+from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
@@ -147,15 +148,18 @@ def _format_evidence_entry(
     return adapter_name, cite
 
 
-def _badge(conf: str) -> str:
-    return f"[{conf}]" if conf in ("confirmed", TOOL_CHECKED, REFUTED) else "[heuristic:미확인]"
 
 
-def _graded(bundle: dict[str, Any], refuted: Collection[str]) -> dict[str, Any]:
-    """The same results with `refuted` as the grade of what review refuted."""
+def _graded(bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str]) -> dict[str, Any]:
+    """The same results with `refuted` as the grade of what review refuted, and who confirmed the rest."""
+
+    def grade(key: str, item: dict[str, Any]) -> dict[str, Any]:
+        if key in refuted:
+            return dict(item, confidence=REFUTED)
+        return dict(item, confirmed_by=PERSON if key in by_person else MODEL) if item.get("confidence") == "confirmed" else item
 
     def mark(table: str, item: dict[str, Any]) -> dict[str, Any]:
-        return dict(item, confidence=REFUTED) if row_key_for_row(table, item) in refuted else item
+        return grade(row_key_for_row(table, item), item)
 
     marked = {}
     for name, data in bundle.items():
@@ -164,9 +168,11 @@ def _graded(bundle: dict[str, Any], refuted: Collection[str]) -> dict[str, Any]:
             data["items"] = [mark("node", n) for n in data.get("items", [])]
             if "edges" in data:
                 data["edges"] = [mark("edge", e) for e in data["edges"]]
+        elif kind == "edges":
+            data["items"] = [mark("edge", e) for e in data.get("items", [])]
         elif kind == "sources":
             data["items"] = [
-                dict(s, confidence=REFUTED) if s.get("row_key") in refuted else s for s in data.get("items", [])
+                grade(str(s.get("row_key") or ""), s) for s in data.get("items", [])
             ]
         marked[name] = data
     return marked
@@ -203,6 +209,7 @@ def execute_query(
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
     refuted: Collection[str] = (),
+    by_person: Collection[str] = (),
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path."""
     if check_store_fresh:
@@ -639,7 +646,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted) if refuted else mask_tree(bundle)
+    bundle = _graded(mask_tree(bundle), refuted, by_person)
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
         items = vdata.get("items", [])
@@ -652,11 +659,11 @@ def execute_query(
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {_badge(n.get('confidence', 'heuristic'))} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}")
+                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}")
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
-                lines.append(f"  - {_badge(s.get('confidence', 'heuristic'))} {s['citation']} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}")
+                lines.append(f"  - {grade_badge(s)} {s['citation']} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {s['read_error']}>")
                 else:
@@ -686,7 +693,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']}{mark}")
+                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{mark}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 

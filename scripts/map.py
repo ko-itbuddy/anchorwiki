@@ -63,6 +63,7 @@ from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa:
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
@@ -288,6 +289,10 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     gaps = [g for g in gaps if reason in (None, g["reason"])]
     rest = [g for g in gaps if g["id"] > after]
     batch = rest[:limit]
+    for gap in batch:
+        if gap["rel"] == "binding":
+            client = gap["at"].partition(":")[0]
+            gap["prefixes"] = offered_prefixes(ctx.fs, rows, str(ctx.kb_dir), client, gap.get("base", ""))
     more = {"open": len(gaps), "next": batch[-1]["id"] if len(rest) > limit else None, "not_listed": skipped}
     lines = ",\n".join(json.dumps(g, ensure_ascii=False) for g in batch)  # one gap a line: short to read
     print(f'{{"gaps": [\n{lines}\n], {json.dumps(more, ensure_ascii=False)[1:]}')

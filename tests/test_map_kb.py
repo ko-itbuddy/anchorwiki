@@ -30,7 +30,7 @@ from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, 
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
-from scripts import add_source, check, extract, fetch, init, record, review  # noqa: E402
+from scripts import add_source, check, extract, fetch, init, promote, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
@@ -191,11 +191,12 @@ class KbCase(unittest.TestCase):
         named = ["--gap", gap] if gap else []
         return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named)
 
-    def bind(self) -> None:
-        attrs = {"client": "web", "base": "API_URL", "server": "api", "prefix": "/v1"}
+    def bind(self, prefix: str = "/v1", server: str = "api") -> str:
+        attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
         row = {"id": BIND, "type": "binding", "label": "API_URL", "summary": "", "attrs_json": json.dumps(attrs)}
         done = self.record("node", row, self.gaps("base-unbound")[0]["id"])
         self.assertEqual(done[0], 0, done)
+        return done[1]
 
     def c15(self, *args: str) -> str:
         return next(x for x in run(check.main, "--kb", str(self.kb), *args)[1].splitlines() if "C15" in x)
@@ -709,6 +710,55 @@ class TestMapIntoKb(KbCase):
         before = self.bytes()
         self.map()
         self.assertEqual(self.bytes(), before)
+
+    def confirm(self) -> tuple[int, str, str]:
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
+        self.assertEqual(passed[0], 0, passed)
+        return run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
+
+    def test_a_prefix_that_no_call_fits_is_not_confirmed(self) -> None:
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        said = "0 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/api'; " \
+            "nearest prefix that would match: '/v1' (2 of 3)"
+        self.assertIn(f"note record promote.py will refuse this binding: {said}", self.bind("/api"))
+        code, _, err = self.confirm()
+        self.assertEqual((code, said in err), (1, True), err)
+        self.assertEqual(self.rows().get("node", (BIND,))["confidence"], "heuristic")
+        self.map()  # the wrong binding is in use now: the calls it left without a route still count
+        code, _, err = run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
+        self.assertEqual((code, said in err), (1, True), err)
+
+        (self.kb / ".state" / "requests.json").unlink()
+        self.assertIn("not known on this machine", run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[2])
+
+    def test_a_prefix_that_some_calls_fit_is_confirmed(self) -> None:
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.assertNotIn("note record", self.bind())
+        self.assertEqual(self.confirm()[0], 0)
+
+    def test_a_binding_to_a_server_without_an_index_is_not_confirmed(self) -> None:
+        self.allow("")  # shop cannot be read: its language server is missing
+        self.map(code=1)
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.assertIn("server 'shop' is not indexed", self.bind("", "shop"))
+        code, _, err = self.confirm()
+        self.assertEqual((code, "server 'shop' is not indexed" in err), (1, True), err)
+
+    def test_the_settings_of_the_server_offer_the_prefix(self) -> None:
+        folder = self.root / "api"
+        commit(folder, {"src/main/resources/application.properties": "a=b\nserver.servlet.context-path=/v1/\n"})
+        kb = str(self.kb)
+        run(add_source.main, "api", "../api", "--kb", kb, "--kind", "code", "--branch", "main", "--settings", "{}")
+        self.map()
+        gap = next(g for g in json.loads(self.map("--gaps", "--fillable")[0])["gaps"] if g["rel"] == "binding")
+        setting = "api:src/main/resources/application.properties:2 /v1"
+        self.assertEqual(gap["prefixes"][0], {"server": "api", "prefix": "/v1", "matches": 2, "of": 3, "settings": [setting]})
+        self.bind()
+        proof = [json.loads(e["locator_json"]) for e in self.rows().table("evidence") if e["row_key"] == f"node:{BIND}"]
+        self.assertIn(("src/main/resources/application.properties", 2), [(p["path"], p["line"]) for p in proof])
+        self.assertEqual(self.confirm()[0], 0)
 
     def test_parsing_alone_is_stored_only_with_a_reason(self) -> None:
         self.allow("")

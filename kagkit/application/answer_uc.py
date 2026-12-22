@@ -13,7 +13,7 @@ from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.model import REFUTED, Source
+from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.ports.protocols import (
@@ -104,8 +104,10 @@ def produce_answer(
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
     ev_by_key = CitedEvidence(result.store)
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
-        (str(e["src"]), str(e["rel"]), str(e["dst"])): dict(e, confidence=REFUTED) if row_key_for_row("edge", e) in view.refuted else e
-        for e in rows.table("edge")
+        (str(e["src"]), str(e["rel"]), str(e["dst"])): dict(
+            e, confidence=REFUTED if key in view.refuted else e["confidence"], confirmed_by=PERSON if key in view.by_person else MODEL,
+        )
+        for e in rows.table("edge") for key in (row_key_for_row("edge", e),)
     }
     adapter_by_kind = {k: v.adapter for k, v in pack.evidence_kinds.items()}
 

@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
@@ -119,12 +120,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     found: list[Change] = []
+    unproven = ""
     if args.gap:
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        vcs, adapter = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"]
         try:
             found, problem = prepare_call_fill(
-                ctx.fs, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"],
-                make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), args.gap, row_data,
+                ctx.fs, rows, ctx.pack, vcs, adapter, str(ctx.kb_dir), args.gap, row_data,
             )
+            if args.table == "node" and row_data.get("type") == "binding" and not problem:
+                stated = binding_evidence(ctx.fs, rows, vcs, adapter, str(ctx.kb_dir), row_data)
+                ev_list = [*(ev_list or []), *stated] or None
+                unproven = binding_problem(ctx.fs, rows, str(ctx.kb_dir), row_data)
         except (RuntimeError, OSError) as exc:
             problem = str(exc)
         if problem:
@@ -160,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
+    if unproven:
+        print(f"note record promote.py will refuse this binding: {unproven}")
     return 0
 
 

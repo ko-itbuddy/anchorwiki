@@ -22,7 +22,7 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftSt
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
@@ -47,6 +47,7 @@ class View:
     superseded: dict[tuple[str, int], str] = field(default_factory=dict)
     downgraded: list[str] = field(default_factory=list)
     refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
+    by_person: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class CheckedView:
     superseded: dict[tuple[str, int], str]
     downgraded: list[str]
     refuted: frozenset[str] = frozenset()
+    by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
 
 
 @dataclass(frozen=True)
@@ -207,6 +209,7 @@ def open_view(
                 {(item, seq): cite for item, seq, cite in kept["superseded"]},
                 kept["downgraded"],
                 frozenset(kept["refuted"]),
+                frozenset(kept["by_person"]),
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -252,9 +255,10 @@ def open_view(
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
+                "by_person": sorted(view.by_person),
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person), []
 
 
 def build_view(
@@ -284,7 +288,7 @@ def build_view(
         errors.extend(outcome.errors)
 
     sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
-    view = View(rows, refuted=refuted)
+    view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
 
     def inspect(item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
@@ -427,6 +431,7 @@ def query_view(
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
+            by_person=view.by_person,
         )
 
     full = run(view.full)

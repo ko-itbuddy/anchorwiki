@@ -5,11 +5,11 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -48,6 +48,7 @@ class _Context:
     controller_node: Node = None  # its name, for the language server
     namespace: str | None = ""  # put before a handler written as text; None = it cannot be read
     broken: str = ""  # reason code that makes every route in this scope unreadable
+    prefix_line: int = field(default=0, compare=False)  # where this file sets the prefix; 0 = it does not
 
 
 class _Unreadable(Exception):
@@ -303,9 +304,15 @@ class _Walker:
             expression = named(expression)[0]
         target = _file_named(expression, self.file)
         if target is not None:
-            self.mounts.append((target, context))
+            self.mounted(target, context, number)
         elif context.prefix.strip("/") or self.bootstrap and "route" in text(expression).lower():
             self.gap("included_file_prefix", number)
+
+    def mounted(self, target: str, context: _Context, number: int) -> None:
+        self.mounts.append((target, context))
+        prefix = context.prefix.strip("/")
+        if prefix and not context.broken and self.result is not None:
+            self.result.prefixes.append(Prefix(self.repo, f"/{prefix}", self.file, context.prefix_line or number))
 
     def with_routing(self, call: Node, context: _Context) -> None:
         """Laravel 11 `withRouting(web: .., api: .., apiPrefix: ..)`."""
@@ -320,6 +327,7 @@ class _Walker:
             prefix, broken = value or "", broken or ("" if value is not None else "non_literal_path")
         for label, scope in (("web", context), ("api", _Context(prefix, broken=broken))):
             if label in found:
+                scope = replace(scope, prefix_line=line(found.get("apiPrefix", found[label])))
                 items = _array(found[label])
                 for expression in [found[label]] if items is None else [i[-1] for i in items]:
                     self.mount(expression, scope, line(call))
@@ -333,7 +341,7 @@ class _Walker:
             if body is not None and body.type in _BODIES:
                 self.walk(child(body, "body"), context)
             elif body is not None and _file_named(body, self.file):
-                self.mounts.append((_file_named(body, self.file), context))
+                self.mounted(_file_named(body, self.file), context, number)
             else:
                 self.gap("dynamic_registration", number, "Route::group")
             return
@@ -353,7 +361,7 @@ class _Walker:
         try:
             for name, args, _ in chain:
                 if name == "prefix" and args:
-                    context = replace(context, prefix=f"{context.prefix}/{_literal(args[0])}")
+                    context = replace(context, prefix=f"{context.prefix}/{_literal(args[0])}", prefix_line=line(args[0]))
                 elif name == "controller" and args:
                     context = replace(context, controller=_class_name(args[0]),
                                       controller_class=_class_written(args[0]),
@@ -366,7 +374,8 @@ class _Walker:
                         raise _Unreadable("non_literal_path")
                     for item in items:
                         if len(item) == 2 and _string(item[0]) == "prefix":
-                            context = replace(context, prefix=f"{context.prefix}/{_literal(item[1])}")
+                            context = replace(context, prefix=f"{context.prefix}/{_literal(item[1])}",
+                                              prefix_line=line(item[1]))
                         elif len(item) == 2 and _string(item[0]) == "namespace":
                             context = self.namespaced(context, item[1])
                         elif len(item) == 1:  # a spread may override the prefix
@@ -448,7 +457,7 @@ class _Walker:
 
 class LaravelRouteReader:
     name = "laravel-routes"
-    version = f"1+{grammar_version('tree-sitter-php')}"
+    version = f"2+{grammar_version('tree-sitter-php')}"
     side = "route"
     servers: tuple[str, ...] = ("php",)
 
@@ -518,7 +527,7 @@ class LaravelRouteReader:
         def read_file(name: str, context: _Context) -> None:
             walked.add(name)
             found: list[tuple[str, _Context]] = []
-            _Walker(repo, name, result, found, False, root, controllers).walk(trees[name], context)
+            _Walker(repo, name, result, found, False, root, controllers).walk(trees[name], replace(context, prefix_line=0))
             mount([(t, c) for t, c in found if t != name])
 
         while pending:

@@ -128,6 +128,16 @@ class Use:
 
 
 @dataclass(frozen=True)
+class Prefix:
+    """A piece of path that a setting of the server puts before its routes, and where it says so."""
+
+    repo: str
+    path: str
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Unread:
     repo: str
     file: str
@@ -165,6 +175,27 @@ def _could_serve(call: Call, route: Route) -> bool:
         and len(route.path) >= size
         and _path_matches(call.path, route.path[len(route.path) - size:])
     )
+
+
+def _served(path: Path, verb: str, routes: Sequence[Route]) -> bool:
+    return any(r.verb in (verb, ANY_VERB) for r in _matching(path, routes))
+
+
+def fitting(calls: Sequence[Call], routes: Sequence[Route], prefix: str) -> int:
+    """How many of the calls have a route of this server when their base stands for `prefix`."""
+    return sum(_served(split_path(prefix) + c.path, c.verb, routes) for c in calls)
+
+
+def fitting_prefixes(calls: Sequence[Call], routes: Sequence[Route], near: str = "") -> list[tuple[str, int]]:
+    """(prefix, number of calls that have a route with it): most calls first, then most like `near`."""
+    given = set(split_path(near))
+    found = {
+        route.path[: len(route.path) - len(call.path)]
+        for call in calls for route in routes if _could_serve(call, route)
+    }
+    counted = [(p, fitting(calls, routes, show_path(p))) for p in found if PARAM not in p]
+    counted.sort(key=lambda x: (-x[1], -len(given & set(x[0])), len(x[0]), x[0]))
+    return [(show_path(p) if p else "", n) for p, n in counted if n]
 
 
 def join(

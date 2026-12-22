@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.base_uc import binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.review_uc import promote_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
@@ -38,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         for problem in problems:
             print(f"FAIL promote {problem}", file=sys.stderr)
+        return 1
+
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    binding = next((n for n in rows.table("node") if f"node:{n['id']}" == args.row_key), None)
+    if problem := binding_problem(ctx.fs, rows, str(ctx.kb_dir), binding):
+        print(f"FAIL promote {problem}", file=sys.stderr)
         return 1
 
     res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, args.row_key)
