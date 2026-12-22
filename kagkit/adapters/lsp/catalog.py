@@ -83,6 +83,10 @@ def load_catalog(path: Path = CATALOG) -> dict[str, Pinned]:
     return found
 
 
+def pinned_versions() -> dict[str, str]:
+    return {name: server.version for name, server in load_catalog().items()}
+
+
 def missing_programs(server: Pinned) -> list[str]:
     return [program for program in server.needs if shutil.which(program) is None]
 

@@ -8,9 +8,12 @@ Every registered code source is read at the latest commit of its branch; `--sour
 run to these sources and the servers their bindings name. Base URLs are tied to servers by
 `binding` rows (scripts/record.py node --gap <id>). Reader settings live in the source:
   add_source.py --settings '{"map": {"prefix": "/ctx", "file_prefixes": {"routes/api.php": "/api"}}}'
-A source is read by parsing alone only when kb.toml says why:
+The language servers of this machine are asked first (`uv run scripts/anc.py list`); parsing
+answers only what they cannot. A source whose server is missing, fails or is not the pinned
+version is not stored. Parsing in its place needs a reason in kb.toml:
   [fallback_ok]
   web = "<reason>"
+`--servers off` asks no server at all.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -24,8 +27,8 @@ A call is linked only when a binding ties its base URL to a server source (TOML)
   prefix = ""                      # context path; default: read from the source
   file_prefixes = { "routes/api.php" = "/api" }   # default: read from providers/bootstrap
 
-Exit codes: 0 = done, 1 = parsers missing, or a source that was not read (its stored rows stay
-as they were), 2 = bad arguments or config, 4 = origin unreachable.
+Exit codes: 0 = done, 1 = parsers missing, a language server missing or failed, or a source that
+was not read (its stored rows stay as they were), 2 = bad arguments or config, 4 = origin unreachable.
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
+from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
@@ -50,9 +55,11 @@ from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # 
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
-from kagkit.application.map_uc import RouteMap, build_route_map  # noqa: E402
+from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
+from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
+from kagkit.ports.route_map import RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     closes_snapshots,
@@ -63,7 +70,21 @@ from scripts._wiring import (  # noqa: E402
     report_refused,
 )
 
-READERS = (TsCallReader(), SpringRouteReader(), LaravelRouteReader())
+
+def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
+    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader()
+
+
+def make_servers(choice: str) -> Servers | None:
+    """The language servers of this machine; None with `--servers off`."""
+    return LocalServers() if choice == "auto" else None
+
+
+def server_line(use: ServerUse) -> str:
+    """What one language server did for one source."""
+    name = f"{use.server}@{use.version}" if use.version else use.server
+    done = f"answered {use.answered} of {use.asked} questions, {use.seconds:.1f} s" if use.state == "used" else use.reason
+    return f"{use.source}: {name} {use.state}, {done}"
 
 
 def _fact(item: Call | Route) -> dict[str, object]:
@@ -83,6 +104,7 @@ def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
             "scanned": found.scanned,
             "not_read": [asdict(u) for u in found.unread],
             "sites": [{**asdict(h), "status": h.status} for h in found.health],
+            "servers": [asdict(u) for u in found.servers],
         },
     }
 
@@ -125,6 +147,8 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
         for h in found.health:
             if h.repo == repo:
                 lines.append(f"    {h.side} sites: text search {h.sites}, parsed {h.found} ({h.status})")
+    lines.append("language servers")
+    lines += [f"  {server_line(u)}" for u in found.servers]
     return "\n".join(lines)
 
 
@@ -153,7 +177,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:
         return print_status(ctx)
-    return draw_into_kb(ctx, args.source, args.dry_run)
+    return draw_into_kb(ctx, args.source, args.dry_run, args.servers)
 
 
 def _pairs(items: dict[str, object]) -> str:
@@ -172,8 +196,8 @@ def print_status(ctx: KBContext) -> int:
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
             f" | links {s.links} | open gaps {_pairs(s.open_gaps)}"
         )
-        if "parse" in s.methods.values():
-            print(f"  read by parsing only, no language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}")
+        if s.parsed:
+            print(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}")
         if note := s.problem or s.lag:
             print(f"  {note}")
     if not statuses:
@@ -211,14 +235,21 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
     return 0
 
 
-def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool) -> int:
+def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str) -> int:
     vcs = make_vcs_by_kind()["code"]
-    done = draw_map(
-        ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
-        lambda pinned: CommitSourceTree(vcs, pinned), READERS,
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
-        fallback_ok=ctx.cfg.fallback_ok, dry_run=dry_run,
-    )
+    servers = make_servers(choice)
+    try:
+        done = draw_map(
+            ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
+            lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
+            fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(), dry_run=dry_run,
+        )
+    finally:
+        if servers is not None:
+            servers.close()
+    for use in done.found.servers:
+        print(f"language server {server_line(use)}")
     for name, why in done.failed.items():
         print(f"FAIL map {name}: {why}; its stored rows were left as they are", file=sys.stderr)
     for h in done.found.health:
@@ -255,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR]")
     parser.add_argument("--config", help="TOML file binding base URLs to server sources")
     parser.add_argument("--json", action="store_true", help="print JSON (preview and --gaps)")
+    parser.add_argument("--servers", choices=["auto", "off"], default="auto",
+                        help="auto: ask the language servers first; off: parse only (a KB then needs [fallback_ok])")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: report the changes, write nothing")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
@@ -295,12 +328,22 @@ def main(argv: list[str] | None = None) -> int:
             commits[name] = commit
         readable.append((name, path))
 
-    found = build_route_map(readable, LocalSourceTree(), READERS, config)
+    servers = make_servers(args.servers)
+    try:
+        found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers)
+    finally:
+        if servers is not None:
+            servers.close()
     if args.json:
         print(json.dumps(as_data(found, commits), ensure_ascii=False, indent=2))
     else:
         print(as_text(found, commits))
     code = 0
+    pinned = pinned_versions()
+    for use in found.servers if servers is not None else ():
+        if problem := server_problem(use, pinned):
+            code = 1
+            print(f"FAIL map {use.source}: {problem} (--servers off accepts parsing only)", file=sys.stderr)
     for h in found.health:
         if h.status != "ok":
             level = "FAIL" if h.status == "empty" else "WARN"

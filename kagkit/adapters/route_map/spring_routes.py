@@ -308,6 +308,7 @@ class SpringRouteReader:
     name = "spring-routes"
     version = f"1+{grammar_version('tree-sitter-java')}"
     side = "route"
+    servers: tuple[str, ...] = ("java", "spring")
 
     def __init__(self, servers: Servers | None = None) -> None:
         self._servers = servers

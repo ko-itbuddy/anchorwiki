@@ -109,6 +109,7 @@ def run_checks(
     code_vcs: VersionControl | None = None,
     merge_gate: bool = False,
     fallback_ok: Mapping[str, str] | None = None,
+    server_versions: Mapping[str, str] | None = None,  # the pinned language servers
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
 
@@ -405,10 +406,11 @@ def run_checks(
         else:
             statuses = source_status(rows, pack, code_vcs, fs, kb_dir)
             allowed = fallback_ok or {}
-            parsed = [s.source for s in statuses if "parse" in s.methods.values()]
+            parsed = [s.source for s in statuses if s.parsed]
             missing = [s.problem for s in statuses if s.problem]
+            missing += [text for s in statuses for text in s.other_versions(server_versions or {})]
             missing += [
-                f"{name}: read by parsing only, and kb.toml [fallback_ok] gives no reason for it"
+                f"{name}: read by parsing without its language server, and kb.toml [fallback_ok] gives no reason for it"
                 for name in parsed
                 if not allowed.get(name)
             ]
@@ -421,7 +423,7 @@ def run_checks(
                 fix = f"pack {pack.name!r} has no node type {INDEX!r}; copy it from packs/code-repo/types.toml"
             n_gaps = sum(sum(s.open_gaps.values()) for s in statuses)
             found = missing + behind
-            counts = f"open gaps={n_gaps}" + (f", read by parsing only={len(parsed)}" if parsed else "")
+            counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
             detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
             red = bool(missing) or (merge_gate and bool(behind))
             results.append(CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed)))
