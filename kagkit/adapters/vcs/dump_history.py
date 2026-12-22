@@ -8,12 +8,13 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Set
 from pathlib import Path
 
+from kagkit.adapters.vcs.commit_date import from_printed
 from kagkit.adapters.vcs.git_env import stream_git
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source
 from kagkit.ports.record_history import DumpChange, DumpLine
 
-_NAME = re.compile(rb"(?:\+\+\+ b|--- a)/(?:.*/)?([^/]+)\.[a-z]+\s*")
+_NAME = re.compile(rb"(?:\+\+\+ b|--- a)/([^/]+)\.[a-z]+\s*")  # not in a folder below
 _ANCHOR_COMMIT = re.compile(rb'"commit":"[0-9a-f]*"')
 _FIRST_VALUE = re.compile(rb"INSERT INTO \"[a-z_]+\" \([^)]*\) VALUES \('((?:[^']|'')*)'")
 _ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -67,7 +68,7 @@ class GitDumpHistory:
         head, _ = self.head()
         args = ["log", "--reverse", "--topo-order", "--format=%x01%H %cI %P"]
         args += [f"{since}..{head}"] if since else ["--full-history", "--parents", head, "--", "."]
-        return [(commit, at, tuple(parents)) for commit, at, *parents in map(str.split, self._lines(args))]
+        return [(commit, from_printed(at), tuple(parents)) for commit, at, *parents in map(str.split, self._lines(args))]
 
     def now(self, wanted: Mapping[str, Set[str]]) -> Iterator[DumpLine]:
         """See `RecordHistory`."""

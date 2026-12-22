@@ -6,11 +6,11 @@ import io
 import re
 import subprocess
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import IO
 
 from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, unsafe_relpath
@@ -41,10 +41,8 @@ def _blamed_lines(out: bytes) -> dict[int, tuple[int, bool, str]]:
             lines[int(match[2])] = current
     dated: dict[bytes, tuple[int, bool, str]] = {}
     for commit, facts in commits.items():
-        seconds, zone = int(facts[b"committer-time"]), facts[b"committer-tz"].decode("ascii")
-        minutes = int(f"{zone[0]}1") * (int(zone[1:3]) * 60 + int(zone[3:5]))
-        when = datetime.fromtimestamp(seconds, timezone(timedelta(minutes=minutes)))
-        dated[commit] = (seconds, b"boundary" in facts, when.isoformat())
+        seconds = int(facts[b"committer-time"])
+        dated[commit] = (seconds, b"boundary" in facts, from_seconds(seconds, facts[b"committer-tz"].decode("ascii")))
     return {line: dated[commit] for line, commit in lines.items()}
 
 
@@ -361,9 +359,9 @@ class GitVersionControl:
             self.prefetch_all(src, {commit: [rel_path] for commit, _ in part})
             for commit, at in part:
                 try:
-                    yield at, self.show(src, commit, rel_path)
+                    yield from_printed(at), self.show(src, commit, rel_path)
                 except FileNotFoundError:
-                    yield at, None
+                    yield from_printed(at), None
 
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)

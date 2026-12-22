@@ -27,7 +27,7 @@ from kagkit.domain.source_date import IN_FUTURE  # noqa: E402
 from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
-from test_source_dates import git  # noqa: E402
+from test_source_dates import git, rezone  # noqa: E402
 
 
 def node(name: str = "a", summary: str = "one", **more: str) -> dict:
@@ -96,6 +96,20 @@ class RecordDatesTest(unittest.TestCase):
         self.write([node(summary="two")], [proof()], "2022-01-01")
         self.write([node()], [proof()])
         self.assertEqual(self.date(), "not committed yet, first committed 2021-01-01")
+
+    def test_a_time_zone_that_no_clock_has(self) -> None:
+        self.write([node()], [proof()], "2021-01-01")
+        rezone(self.repo, "+5117")
+        self.write([node(summary="two")], [proof()], "2022-01-01")
+        rezone(self.repo, "-7530")
+        self.assertEqual(self.date(), "committed 2022-01-01, first committed 2021-01-01")
+
+    def test_a_copy_in_a_folder_below_is_not_the_dump(self) -> None:
+        self.write([node()], [proof()], "2021-01-01")
+        shutil.copytree(self.kb / "dumps", self.repo / "copy")
+        shutil.move(self.repo / "copy", self.kb / "dumps" / "old")
+        self.commit("2022-01-01")
+        self.assertEqual(self.date(), "committed 2021-01-01")
 
     def test_a_date_in_the_future_is_no_fact(self) -> None:
         self.write([node()], [proof()], "2099-01-01")
