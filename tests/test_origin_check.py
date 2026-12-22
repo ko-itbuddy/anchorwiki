@@ -175,6 +175,66 @@ class OriginCheckTest(unittest.TestCase):
         self.assertFalse([p for p in paths if Path(p).exists()])
         self.assertEqual(len(git(self.clones[0], "worktree", "list").splitlines()), 1)
 
+    # Other commands add and remove worktrees of the same repository. Git itself then stops now and then.
+
+    def failing(self, step: str, times: int, leave: str = "") -> tuple[Counted, list[Path]]:
+        """A snapshotter whose `git worktree <step>` or fetch fails so often, as git does, and the folders it was given."""
+        snap, asked, whole = Counted(), [], Counted._git
+
+        def _git(repo, *args, env=None):
+            if step in args[:2]:
+                asked.append(Path(args[-1] if step == "remove" else args[-2]))
+                if len(asked) <= times:
+                    if leave == "entry":  # it was stopped after it had made its folder below .git
+                        entry = Path(repo) / ".git" / "worktrees" / asked[-1].name
+                        entry.mkdir(parents=True)
+                        (entry / "locked").write_text("initializing", encoding="utf-8")
+                    if leave == "files":
+                        (asked[-1] / "half.py").write_text("x", encoding="utf-8")
+                    return subprocess.CompletedProcess(args, 128, "", "fatal: failed to read .git/commondir")
+            return whole(snap, repo, *args, env=env)
+
+        snap._git = _git
+        return snap, asked
+
+    def left(self) -> list[str]:
+        return [p.name for clone in self.clones for p in (clone / ".git").glob("worktrees/*")]
+
+    def one(self, snap: Counted) -> str:
+        return Path(snap.snapshot("one", str(self.clones[0]), "main", kb_dir=str(self.kb), require_path=True)).name
+
+    def test_a_worktree_that_could_not_be_added_is_tried_again(self) -> None:
+        snap, asked = self.failing("add", 2, "entry")
+        self.assertEqual(self.one(snap), asked[2].name)
+        snap.close()
+        self.assertEqual((len(set(asked)), [t for t in asked if t.exists()], self.left(), snap.warned), (3, [], [], []))
+
+    def test_it_ends_with_the_reason_when_no_try_helps(self) -> None:
+        for leave, tries in (("", 3), ("files", 1)):  # with files in the folder it was not the start that failed
+            with self.subTest(leave):
+                snap, asked = self.failing("add", 9, leave)
+                with self.assertRaisesRegex(SourceUnreachableError, "'one'.*git worktree add failed: fatal: failed to read"):
+                    self.one(snap)
+                snap.close()
+                self.assertEqual((len(asked), [t for t in asked if t.exists()], self.left()), (tries, [], []))
+
+    def test_a_worktree_that_could_not_be_removed_leaves_nothing(self) -> None:
+        for times in (1, 9):
+            with self.subTest(times):
+                snap, asked = self.failing("remove", times)
+                self.one(snap)
+                self.assertEqual(len(self.left()), 1)
+                snap.close()
+                self.assertEqual(([t for t in asked if t.exists()], self.left(), snap.warned), ([], [], []))
+
+    def test_a_fetch_that_another_command_was_faster_with(self) -> None:
+        snap, asked = self.failing("fetch", 1)
+        self.commit(self.root / "one-work", "a.txt", "new")
+        tip = git(self.root / "one-work", "rev-parse", "HEAD")
+        self.one(snap)
+        self.assertEqual((len(asked), snap.commits_read()["one"][0]), (2, tip))
+        snap.close()
+
 
 class AgeTest(unittest.TestCase):
     def test_the_age_of_each_source(self) -> None:
