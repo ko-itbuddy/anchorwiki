@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
 import unicodedata
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
 
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
@@ -35,7 +39,10 @@ from kagkit.domain.chunking import (  # noqa: E402
     chunk_paper_paragraphs,
 )
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json  # noqa: E402
+from hosted import accept_places  # noqa: E402
+from scripts import query  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 
 def _rows(texts: dict[str, tuple[str, str]], nodes: int = 0) -> Rows:
@@ -222,6 +229,47 @@ class ReadOnceTest(_TempCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         return reads
+
+    def test_a_search_reads_the_store_once_over_one_connection(self) -> None:
+        kb, _, _ = _shop_kb_copy(self)
+        accept_places(self, kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
+        said, count = [], collections.Counter()
+        loaded, connected, built = SqliteStore.load_all, SqliteStore._connect, SqliteStore.rebuild
+
+        def counted(name, real):
+            def call(*args, **more):
+                count[name] += 1
+                return real(*args, **more)
+            return call
+
+        with mock.patch.dict(os.environ, KAG_CACHE_DIR=str(kb.parent / "cache")), \
+                mock.patch.object(SqliteStore, "load_all", counted("load_all", loaded)), \
+                mock.patch.object(SqliteStore, "_connect", counted("connect", connected)), \
+                mock.patch.object(SqliteStore, "rebuild", counted("rebuild", built)):
+            for _ in range(2):  # the second one opens the kept view
+                count.clear()
+                out = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                    self.assertEqual(query.main(["환불 기간", "--kb", str(kb)]), 0)
+                said.append(out.getvalue())
+        self.assertEqual(said[0], said[1])
+        self.assertIn("refund", said[1])
+        self.assertEqual(count, {"load_all": 1, "connect": 1})
+
+    def test_reads_in_one_go_see_one_state_and_close_the_file(self) -> None:
+        store = self.store(_rows({"c1": ("root", "환불 안내")}))
+        with store.reading():
+            with store.reading():
+                self.assertEqual(len(store.search_chunks(["환불"])), 1)
+            opened = store._shared
+            self.assertEqual(len(store.load_all().table("chunk")), 1)
+            self.assertIs(store._shared, opened)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            opened.execute("SELECT 1")
+        self.assertEqual(len(store.search_chunks(["환불"])), 1)
+        with self.assertRaises(ZeroDivisionError), store.reading():
+            raise ZeroDivisionError
+        self.assertIsNone(store._shared)
 
     def test_a_build_reads_each_dump_file_once(self) -> None:
         codec, folder = SqlDumpCodec(), str(self.tmp / "tables")

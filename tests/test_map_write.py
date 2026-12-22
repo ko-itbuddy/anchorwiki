@@ -22,6 +22,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
@@ -121,6 +122,7 @@ class MapCase(unittest.TestCase):
             SourceIndex(n, git(self.root / n, "rev-parse", "HEAD"), {"tree": "1"}, {"requests": "full"}) for n in names
         )
 
+    @command_scope()  # as scripts/map.py runs
     def write_found(self, found: CodeMap):
         adapter = make_evidence_adapters(self.kb)["code"]
         return write_map(self.fs, self.codec, PACK, self.vcs, adapter, found, kb_dir=str(self.kb), dump_dir=self.dumps)
@@ -155,6 +157,7 @@ class MapCase(unittest.TestCase):
         done = promote_row(self.codec, self.dumps, PACK, row_key)
         self.assertTrue(done.ok, done.error)
 
+    @command_scope()  # as scripts/check.py runs
     def check(self, name: str, merge_gate: bool = False):
         results = run_checks(
             fs=self.fs, codec=self.codec, store=None, pack=PACK, kb_dir=str(self.kb), dump_dir=self.dumps,

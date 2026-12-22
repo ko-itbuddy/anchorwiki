@@ -1,4 +1,4 @@
-"""Regression test: git is asked once per file in a command, not once per evidence row."""
+"""Regression test: git is asked a fixed number of times in a command, however many files and evidence rows there are."""
 
 from __future__ import annotations
 
@@ -48,15 +48,14 @@ class GitCallCountTest(GitKBCase):
         self.register()
         return self._count(answer.main, "rule_0_1"), self._count(ingest.main)
 
-    def test_calls_grow_with_files_not_with_evidence_rows(self) -> None:
+    def test_calls_grow_neither_with_files_nor_with_evidence_rows(self) -> None:
         few_rows = self._measure(files=2, functions=2)
         many_rows = self._measure(files=2, functions=20)
         many_files = self._measure(files=6, functions=2)
 
         self.assertGreater(min(few_rows), 0, "no call was counted")
         self.assertEqual(few_rows, many_rows)
-        for small, large in zip(few_rows, many_files):
-            self.assertGreater(large, small)
+        self.assertEqual(few_rows, many_files)
 
 
 class PrefetchTest(unittest.TestCase):

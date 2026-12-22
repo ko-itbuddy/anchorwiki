@@ -187,13 +187,9 @@ def chunk_rows(
         except (RuntimeError, OSError) as exc:
             errors.append(f"source {src.name!r}: {exc}")
             continue
-        for rel in rel_files:
-            matched_rule = next(
-                (r for r in rules if any(glob_matches(rel, g) for g in r.globs)),
-                None,
-            )
-            if matched_rule is None:
-                continue
+        chunked = [(rel, rule) for rel in rel_files if (rule := next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None))]
+        vcs.prefetch(src, sha, [rel for rel, _ in chunked])
+        for rel, matched_rule in chunked:
             try:
                 text = vcs.show(src, sha, rel)
             except (RuntimeError, OSError, ValueError) as exc:

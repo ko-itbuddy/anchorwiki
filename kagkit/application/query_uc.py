@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
@@ -268,6 +269,19 @@ class CitedEvidence(dict[str, list[dict[str, Any]]]):
         return self[key]
 
 
+def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., QueryOutcome]:
+    @functools.wraps(search)
+    def run(*, store: KnowledgeStore, **given: Any) -> QueryOutcome:
+        reading = getattr(store, "reading", None)
+        if reading is None:
+            return search(store=store, **given)
+        with reading():
+            return search(store=store, **given)
+
+    return run
+
+
+@_reads_in_one_go
 def execute_query(
     *,
     fs: WorkspaceFS,
@@ -317,14 +331,12 @@ def execute_query(
     cn_rules = [r for r in store.chunk_node_rules() if row_key_for_row("chunk_node", r) not in refuted]
     cn_links = rows.table("chunk_node")
 
-    chunk_to_nodes: dict[str, set[str]] = defaultdict(set)
-    node_to_chunks: dict[str, set[str]] = defaultdict(set)
-    for link in cn_links:
-        chunk_to_nodes[link["chunk_id"]].add(link["node_id"])
-        node_to_chunks[link["node_id"]].add(link["chunk_id"])
-    for link in cn_rules:
-        chunk_to_nodes[link["chunk_id"]].add(link["node_id"])
-        node_to_chunks[link["node_id"]].add(link["chunk_id"])
+    # Dicts and not sets: these are walked, and a set has another order in every run. What is recorded comes before what the text only names.
+    chunk_to_nodes: dict[str, dict[str, None]] = defaultdict(dict)
+    node_to_chunks: dict[str, dict[str, None]] = defaultdict(dict)
+    for link in (*cn_links, *cn_rules):
+        chunk_to_nodes[link["chunk_id"]][link["node_id"]] = None
+        node_to_chunks[link["node_id"]][link["chunk_id"]] = None
 
     # Auto-prune cache if fetch stamp is newer than last prune.
     if cache is not None:
