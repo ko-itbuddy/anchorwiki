@@ -1,7 +1,7 @@
 """A small LSP client over a server's stdin and stdout. Standard library only.
 
 It starts one server process, answers what the server asks of an editor, and stops the
-process together with its children. Every request has a time limit.
+process together with its children. A request waits while the server works (see `patience`).
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ import queue
 import signal
 import subprocess
 import threading
-import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds
 from kagkit.ports.lsp import ServerFailed
 
 _NOT_FOUND = -32601
@@ -29,9 +29,11 @@ class LspClient:
         *,
         env: Mapping[str, str] | None = None,
         settings: Mapping[str, Any] | None = None,
-        timeout: float = 30.0,
+        patience: Patience = Patience(),
     ) -> None:
-        self.timeout = timeout
+        self.patience = patience
+        self.partners: list[LspClient] = []  # servers it asks: their work is part of its own
+        self.heard = 0  # what the server sent without being asked
         self.requests = 0
         self.relay: Callable[[str, Any], Any] | None = None  # answers what this client cannot
         self.notes: list[tuple[str, Any]] = []  # notifications the server sent
@@ -64,6 +66,17 @@ class LspClient:
     def pid(self) -> int:
         return self._process.pid
 
+    @property
+    def dead(self) -> str:
+        return self._dead
+
+    def cpu_seconds(self) -> float | None:
+        return cpu_seconds(self._process)
+
+    def watch(self, missing: str) -> Watch:
+        """For one wait; `missing` says what did not come."""
+        return Watch([self, *self.partners], self.patience, missing)
+
     # ---- messages ----------------------------------------------------------
 
     def request(self, method: str, params: Any, timeout: float | None = None) -> Any:
@@ -81,12 +94,12 @@ class LspClient:
         return number
 
     def wait(self, number: int, method: str, timeout: float | None = None) -> Any:
-        limit = self.timeout if timeout is None else timeout
+        """The answer; `timeout` is a fixed limit for a server that may not take its time."""
         try:
-            answer = self._answers[number].get(timeout=limit)
+            answer = self._patiently(number, method) if timeout is None else self._answers[number].get(timeout=timeout)
         except queue.Empty:
-            self._write({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": number}})
-            raise ServerFailed(f"no answer to {method} in {limit:g} s") from None
+            self._cancel(number)
+            raise ServerFailed(f"no answer to {method} in {timeout:g} s") from None
         finally:
             self._answers.pop(number, None)
         if "dead" in answer:
@@ -95,19 +108,39 @@ class LspClient:
             raise ServerFailed(f"{method} refused with code {error.get('code')}")
         return answer.get("result")
 
+    def _patiently(self, number: int, method: str) -> dict[str, Any]:
+        waiting = self._answers[number]
+        try:
+            return waiting.get(timeout=0.5)  # most answers come at once and need no watch
+        except queue.Empty:
+            watch = self.watch(f"no answer to {method}")
+        while True:
+            try:
+                return waiting.get(timeout=watch.pause())
+            except queue.Empty:
+                try:
+                    watch.look()
+                except ServerFailed:
+                    self._cancel(number)
+                    raise
+
+    def _cancel(self, number: int) -> None:
+        if not self._dead:
+            self._write({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": number}})
+
     def notify(self, method: str, params: Any) -> None:
         self._write({"jsonrpc": "2.0", "method": method, "params": params})
 
-    def wait_note(self, wanted: Callable[[str, Any], bool], timeout: float) -> bool:
+    def wait_note(self, wanted: Callable[[str, Any], bool], missing: str) -> None:
         """Wait until the server has sent a notification that `wanted` accepts."""
-        end = time.monotonic() + timeout
-        with self._changed:
-            while not any(wanted(method, params) for method, params in self.notes):
-                left = end - time.monotonic()
-                if left <= 0 or self._dead:
-                    return False
-                self._changed.wait(left)
-            return True
+        watch = self.watch(missing)
+        while True:
+            with self._changed:
+                if any(wanted(method, params) for method, params in self.notes):
+                    return
+                if not self._dead:
+                    self._changed.wait(watch.pause())
+            watch.look()
 
     def _write(self, message: dict[str, Any]) -> None:
         body = json.dumps(message).encode("utf-8")
@@ -156,6 +189,7 @@ class LspClient:
             if waiting is not None:
                 waiting.put(message)
         elif "id" in message:
+            self.heard += 1
             answer = self._reply(message)
             if answer is None:  # on a thread of its own: the answer may need this reader
                 threading.Thread(target=self._pass_on, args=(message,), daemon=True).start()
@@ -163,6 +197,7 @@ class LspClient:
                 self._write({"jsonrpc": "2.0", "id": message["id"], **answer})
         else:
             with self._changed:
+                self.heard += message["method"] not in ("window/logMessage", "telemetry/event")
                 if message["method"] not in ("textDocument/publishDiagnostics", "window/logMessage"):
                     self.notes.append((message["method"], message.get("params")))
                 self._changed.notify_all()

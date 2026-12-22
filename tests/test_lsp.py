@@ -28,9 +28,11 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.lsp import catalog as catalog_module  # noqa: E402
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.client import LspClient  # noqa: E402
+from kagkit.adapters.lsp.patience import Patience, Watch, _proc_seconds, _ps_seconds, cpu_seconds  # noqa: E402
 from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
+from kagkit.adapters.lsp.spring import CANARY, SpringServer  # noqa: E402
 from kagkit.adapters.lsp.workspace import Workspace, read_jsonc  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
@@ -101,7 +103,7 @@ class FakeServerCase(unittest.TestCase):
 
 class TestClient(FakeServerCase):
     def client(self, mode: str, **more) -> LspClient:
-        client = LspClient(self.command(mode), str(self.folder), timeout=10, **more)
+        client = LspClient(self.command(mode), str(self.folder), patience=Patience(10, 30), **more)
         self.addCleanup(client.close)
         return client
 
@@ -146,6 +148,138 @@ class TestClient(FakeServerCase):
                 return
             time.sleep(0.02)
         self.fail("the child still runs")
+
+
+# Slow in four ways, each longer than the patience of these tests; then it lists what it knows.
+SLOW = r'''
+import json, sys, time
+mode, wait, begun = sys.argv[1], float(sys.argv[2]), time.monotonic()
+def read():
+    size = 0
+    while (line := sys.stdin.buffer.readline()) not in (b"\r\n", b""):
+        if line.lower().startswith(b"content-length"): size = int(line.split(b":")[1])
+    if not size: sys.exit(0)
+    return json.loads(sys.stdin.buffer.read(size))
+def write(data):
+    body = json.dumps(data).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+def work():
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if mode == "notes": write({"method": "$/progress", "params": {"token": 1, "value": {"kind": "report"}}}); time.sleep(0.2)
+        elif mode == "logs": write({"method": "window/logMessage", "params": {"message": "x"}}); time.sleep(0.2)
+        elif mode == "silent": time.sleep(0.2)
+while True:
+    m = read(); method = m.get("method")
+    if method == "initialize": write({"id": m["id"], "result": {"capabilities": {}}})
+    elif method == "initialized":
+        begun = time.monotonic()
+        if mode in ("work", "notes", "logs", "silent"): work()
+        write({"method": "$/progress", "params": {"token": 1, "value": {"kind": "end"}}})
+    elif method == "textDocument/definition": write({"id": m["id"], "result": [{"uri": "file:///A.php"}]})
+    elif method == "workspace/symbol":
+        if mode == "die": sys.exit(3)
+        done = time.monotonic() - begun > wait and mode == "grow"
+        names = ["/r%d" % i for i in range(1 + int((min(time.monotonic() - begun, wait) if mode == "grow" else 0) / 0.5))]
+        spot = {"uri": sys.argv[3], "range": {"start": {"line": 0}, "end": {"line": 0}}}
+        write({"id": m["id"], "result": [
+            {"name": "@" + n + " -- GET", "location": spot} for n in names + ["/anchorwiki-canary"] * done]})
+    elif method == "shutdown": write({"id": m["id"], "result": None})
+    elif method == "exit": sys.exit(0)
+'''
+
+
+class TestPatience(unittest.TestCase):
+    PATIENCE = Patience(2.0, 60.0)
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        (self.folder / "slow.py").write_text(SLOW, encoding="utf-8")
+
+    def ready(self, mode: str, wait: float, name: str = "php") -> Ready:
+        file = (self.folder / "A.java").as_uri()
+        return Ready(pinned(name=name), (sys.executable, str(self.folder / "slow.py"), mode, str(wait), file), "1.0", "")
+
+    def spring(self, mode: str, wait: float, patience: Patience) -> SpringServer:
+        java = LspClient(self.ready("quick", 0).command, str(self.folder))
+        self.addCleanup(java.close)
+        space = mock.Mock(root=self.folder, name_of=lambda uri: "A.java")
+        server = SpringServer(self.ready(mode, wait, "spring"), java, space, self.folder, patience)
+        self.addCleanup(server.client.close)
+        self.java = java
+        return server
+
+    def test_a_slow_server_that_works_is_waited_for(self) -> None:
+        for mode in ("work", "notes"):
+            with self.subTest(mode):
+                begun = time.monotonic()
+                self.assertTrue(check(self.ready(mode, 5.0), self.folder / mode, self.PATIENCE)[0])
+                self.assertGreater(time.monotonic() - begun, 5.0)
+
+    def test_a_silent_one_is_given_up_and_its_log_is_no_progress(self) -> None:
+        for mode in ("silent", "logs"):
+            with self.subTest(mode), self.assertRaisesRegex(
+                    ServerFailed, "did not say that it is ready: nothing moved for 2 s; .*anc doctor"):
+                check(self.ready(mode, 40.0), self.folder / mode, self.PATIENCE)
+
+    def test_the_upper_limit_ends_the_wait_for_a_busy_one(self) -> None:
+        with self.assertRaisesRegex(ServerFailed, "still working after 4 s, the upper limit; .*less busy"):
+            check(self.ready("work", 40.0), self.folder / "most", Patience(3.0, 4.0))
+
+    def test_routes_are_taken_only_with_the_known_one(self) -> None:
+        found = self.spring("grow", 5.0, self.PATIENCE).routes()  # it grows for longer than the patience
+        self.assertEqual({r.path for r in found}, {f"/r{i}" for i in range(11)})
+        self.assertNotIn(CANARY, {r.path for r in found})
+        with self.assertRaisesRegex(ServerFailed, "known to be there: nothing moved for 2 s"):
+            self.spring("stuck", 0.0, self.PATIENCE).routes()  # a list that stays the same, without it
+
+    def test_a_dead_server_or_a_dead_partner_is_noticed_at_once(self) -> None:
+        begun = time.monotonic()
+        with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
+            self.spring("die", 0.0, Patience()).routes()
+        server = self.spring("stuck", 0.0, Patience())
+        self.java.close()
+        with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
+            server.routes()
+        self.assertLess(time.monotonic() - begun, 30.0)  # the patience is 60 s
+
+    def test_what_a_partner_does_counts(self) -> None:
+        class Server:
+            dead, heard, used = "", 0, 0.0
+
+            def cpu_seconds(self) -> float:
+                return self.used
+
+        own, partner, now = Server(), Server(), [0.0]
+        with mock.patch("kagkit.adapters.lsp.patience.time.monotonic", lambda: now[0]):
+            watch = Watch([own, partner], Patience(60, 900), "x")
+            for _ in range(5):  # 10 % of a processor
+                now[0] += 50
+                partner.used += 5
+                watch.look()
+            now[0] += 50
+            partner.used += 0.5  # 1 %: it only waits
+            watch.look()
+            now[0] += 11
+            with self.assertRaisesRegex(ServerFailed, "nothing moved for 60 s"):
+                watch.look()
+
+    def test_processor_time_is_read(self) -> None:
+        code = "import time\nend = time.process_time() + 0.6\nwhile time.process_time() < end: pass\nprint(1, flush=True)\ninput()"
+        more = {} if os.name == "nt" else {"start_new_session": True}
+        with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **more) as process:
+            process.stdout.readline()
+            self.assertGreaterEqual(cpu_seconds(process) or 0, 0.5)
+            process.communicate(b"\n")
+        self.assertAlmostEqual(_ps_seconds("  7 0:01.50\n 7 1-01:00:02\n 8 9:00.00\n", 7), 90003.5)
+        self.assertIsNone(_ps_seconds("", 7))
+        for pid, group in ((1, 7), (2, 7), (3, 8)):
+            (self.folder / str(pid)).mkdir()
+            (self.folder / str(pid) / "stat").write_text(f"{pid} (a) b) S 1 {group} " + "0 " * 8 + "150 50 0\n")
+        self.assertEqual(_proc_seconds(self.folder, 7, 100), 4.0)
 
 
 class TestWorkspace(unittest.TestCase):
@@ -502,7 +636,7 @@ class TestProbe(FakeServerCase):
         for mode, expected in (("empty", "no answer"), ("silent", "no answer"), ("die", "stopped")):
             ready = Ready(pinned(name="php"), self.command(mode), "1.0", "")
             with self.subTest(mode), self.assertRaisesRegex(ServerFailed, expected):
-                check(ready, self.folder / mode, timeout=1.0)
+                check(ready, self.folder / mode, Patience(1.0, 20))
 
 
 if __name__ == "__main__":
