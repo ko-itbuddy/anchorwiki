@@ -15,7 +15,7 @@ A starter repository that turns any set of sources (code repositories, document 
 3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
 4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
 5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
-   `update.py` alone tells a KB that has not come that far from one that lost something: C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. The update ends with 0 when nothing else failed. `check.py` fails for both.
+   `update.py` alone tells a KB that has not come that far from one that lost something: C3, C6, C7 and C8 without any evidence, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. The update ends with 0 when nothing else failed. `check.py` fails for both.
 6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
 7. **Nothing hardcoded that a pack can declare.** Types, relations, fields and evidence kinds are data in the pack; the core and the checks read them.
 8. **Self-contained.** A fresh clone plus `git`, `uv` and one supported agent is enough. Only the per-machine cache lives outside the repo (§8).
@@ -524,7 +524,7 @@ Sources:
 |---|---|---|
 | C1 | Pack valid | `pack.py lint` fails; pack missing |
 | C2 | Migrations | a recorded migration's sha differs, a number gap, or a pending migration, or an old-form code node id that no hand-edited, reviewed or held row needs |
-| C3 | Inputs present | zero sources, zero nodes, zero chunks, zero evidence rows, or zero rule terms |
+| C3 | Inputs present | zero sources; a registered source of text (documents, designs, laws, pages) that gave no chunk; code sources that gave no node at all; nodes without evidence or rule terms; nothing recorded with evidence yet. A KB of code only needs no chunk |
 | C4 | Store fresh | stored fingerprint ≠ dumps + pack fingerprint |
 | C5 | Rows match the pack | unknown type/field/relation, missing required field, wrong field type, endpoint type not allowed |
 | C6 | Referential integrity | any dangling reference (SQLite: `PRAGMA foreign_key_check`; jsonfile: validator) |

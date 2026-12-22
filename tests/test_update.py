@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +22,7 @@ from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from scripts import add_source, build, check, extract, fetch, ingest, refresh, review, update  # noqa: E402
+from scripts import add_source, build, check, extract, fetch, ingest, init, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run_git  # noqa: E402
@@ -386,6 +387,62 @@ class TestUpdate(KbCase):
     def test_a_kb_without_sources(self) -> None:
         SqlDumpCodec().write(self.dumps, SqlDumpCodec().read(self.dumps).empty())
         self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
+
+
+class TestBeginnings(unittest.TestCase):
+    """A KB of documents, of code, and of a folder that gives nothing: the first update of each."""
+
+    def begin(self, name: str, kind: str, files: dict[str, str]) -> tuple[Path, int, str]:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(tmp / "cache"), KAG_CONFIG_DIR=str(tmp / "settings")))
+        source = tmp / name
+        source.mkdir()
+        git(source, "init", "-b", "main")
+        commit(source, files)
+        kb = tmp / "wiki" / "kb"
+        for main, args in ((init.main, ("--pack", "packs/code-repo")), (add_source.main, (name, str(source), "--kind", kind))):
+            done = run(main, *args, "--kb", str(kb))
+            self.assertEqual(done[0], 0, done)
+        return kb, *self.again(kb)
+
+    def again(self, kb: Path) -> tuple[int, str]:
+        code, out, err = run(update.main, "--kb", str(kb), "--no-map")
+        return code, out + err
+
+    def test_documents_only(self) -> None:
+        kb, code, out = self.begin("rules", "doc", {"a.md": "# Rules\n\n## Return\n\nTwo weeks.\n"})
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("FAIL", out)
+        for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable", C9, C10):
+            self.assertIn(f"NOT YET: {name}", out)
+        self.assertEqual(run(check.main, "--kb", str(kb))[0], 1)  # check.py stays as it is
+        git(kb.parent, "init", "-b", "main")
+        (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
+        codec, dumps = SqlDumpCodec(), str(kb / "dumps")
+        new = codec.read(dumps)
+        rows = new.copy()
+        rows.set_table("evidence", [{"row_key": "concept:x", "seq": 1, "kind": "doc", "source": "rules", "locator_json": "{}", "anchor_json": "{}"}])
+        rows.set_table("concept", [*rows.table("concept"), {"key": "x", "phrase": "x", "confidence": "heuristic"}])
+        for state in (rows, new):  # there was evidence once
+            codec.write(dumps, state)
+            commit(kb.parent, {})
+        code, out = self.again(kb)
+        self.assertEqual(code, 1, out)
+        for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable"):
+            self.assertIn(f"FAIL {name} empty input", out)
+
+    def test_code_only(self) -> None:
+        _, code, out = self.begin("app", "code", {"a.py": "def go():\n    return 1\n"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok C3_inputs_present", out)
+
+    def test_a_source_that_gives_nothing_fails(self) -> None:
+        for name, kind, said in (("pictures", "doc", "chunks=0 from pictures"), ("tool", "code", "nodes=0 from tool")):
+            with self.subTest(name):
+                _, code, out = self.begin(name, kind, {"a.bin": "x"})
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, f"FAIL C3_inputs_present .*{said}")
+                self.assertNotIn("ok C6_referential_integrity", out)
 
 
 class TestOrigin(GitKBCase):

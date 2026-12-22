@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.check_uc import C9, C10, CheckResult
+from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
@@ -177,12 +177,16 @@ def _had(records: RecordHistory, table: str, value: str = "") -> bool:
 def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHistory) -> dict[str, str]:
     """Checks that fail only because this KB has not come that far yet -> the next step.
 
-    Each check is judged by itself, whatever else fails. Where there was something once (a review that passed,
-    a relation between concepts), now or in the git history of the KB, nothing to check is a loss
+    Each check is judged by itself, whatever else fails. Where there was something once (evidence, a review that
+    passed, a relation between concepts), now or in the git history of the KB, nothing to check is a loss
     and stays a failure.
     """
     empty = {r.name for r in results if not r.ok and r.empty}
     steps = {}
+    if empty & {C3, C6, C7, C8} and not rows.table("evidence") and not _had(records, "evidence"):
+        for name in (C3, C6, C7, C8):
+            if name in empty:
+                steps[name] = "no fact with evidence was recorded yet: uv run scripts/record.py"
     if C9 in empty and not any(r["verdict"] == "pass" for r in rows.table("review")) and not _had(records, "review", "pass"):
         steps[C9] = "no row was reviewed and confirmed yet: uv run scripts/review.py add, then uv run scripts/promote.py"
     if C10 in empty and not rows.table("concept_rel") and not _had(records, "concept_rel"):
