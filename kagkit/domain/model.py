@@ -190,6 +190,7 @@ class KBConfig:
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
     identity: Identity = Identity()
     identity_problems: tuple[str, ...] = ()
+    missed: bool = False  # keep the questions without an answer in a list on this machine
 
 
 @dataclass(frozen=True)

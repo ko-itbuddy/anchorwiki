@@ -2,4 +2,11 @@ INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('loan', '대출', 
 INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('loan_limit', '대출 권수', 'heuristic');
 INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('loan_period', '대출 기간', 'heuristic');
 INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('overdue', '연체', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.art.개정_2025.제4조', '제4조 대출 기간', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.art.이용규칙.제1조', '제1조 목적', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.art.이용규칙.제3조', '제3조 대출 권수', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.art.이용규칙.제4조', '제4조 대출 기간', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.art.이용규칙.제7조', '제7조 연체 제재', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.reg.개정_2025', '마을 도서관 이용규칙 개정 2025', 'heuristic');
+INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('say.reg.이용규칙', '마을 도서관 이용규칙', 'heuristic');
 INSERT INTO "concept" ("key", "phrase", "confidence") VALUES ('suspension', '대출 정지', 'heuristic');

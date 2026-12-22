@@ -7,6 +7,7 @@ import json
 import re
 from typing import Any
 
+from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import search_text
 from kagkit.domain.pack_schema import Pack
@@ -45,6 +46,21 @@ def tokenize_text(text: str) -> list[str]:
 
 def node_id_tokens(node_id: str) -> str:
     return " ".join(split_identifier(search_text(node_id)))
+
+
+def row_words(rows: Rows, *, reviewed: bool) -> dict[str, str]:
+    """Node -> the everyday words recorded for just this row, either the reviewed ones or the others.
+
+    They are indexed apart: an unreviewed word may help to find a row, and nothing more.
+    """
+    terms: dict[str, list[str]] = {}
+    for term in rows.table("term"):
+        if term["concept"].startswith(OWN_WORDS) and (term["confidence"] == "confirmed") == reviewed:
+            terms.setdefault(term["concept"], []).append(term["term"])
+    return {
+        link["node_id"]: " ".join(terms[link["concept"]])
+        for link in rows.table("node_concept") if link["concept"] in terms
+    }
 
 
 def is_searchable(node: dict[str, Any], pack: Pack) -> bool:
@@ -134,7 +150,7 @@ def chunk_title(chunk: dict[str, Any]) -> str:
 
 
 # Raise when the derived tables change: a database built by other code then reads as stale.
-INDEX_VERSION = 2
+INDEX_VERSION = 4
 
 
 def compute_fingerprint(pack_fingerprint: str, dump_fingerprint: str) -> str:
