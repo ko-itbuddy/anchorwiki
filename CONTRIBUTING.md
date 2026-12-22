@@ -57,6 +57,8 @@ uv run scripts/pack.py lint packs/policy-docs
 uv run scripts/pack.py lint packs/ui-design
 uv run scripts/pack.py lint packs/confluence-wiki
 uv run scripts/pack.py lint packs/jira-tickets
+uv run scripts/build.py --kb examples/shop/kb
+uv run scripts/build.py --kb examples/town-library/kb
 uv run scripts/check.py --kb examples/shop/kb
 uv run scripts/check.py --kb examples/town-library/kb
 uv run scripts/project.py --check
