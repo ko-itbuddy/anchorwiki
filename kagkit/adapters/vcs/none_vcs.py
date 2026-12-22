@@ -59,6 +59,9 @@ class NoneVersionControl:
     def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
         return False
 
+    def last_changes(self, src: Source, sha: str, blobs: dict[str, str]) -> dict[str, str]:
+        return {}
+
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         text = self.show(src, sha, rel_path)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()

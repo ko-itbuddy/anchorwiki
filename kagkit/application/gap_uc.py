@@ -15,11 +15,12 @@ from typing import Any
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.map_write_uc import call_gap_changes
+from kagkit.application.proof_uc import CitedCode, call_problem
 from kagkit.domain.code_map import CodePlace, OpenCall
 from kagkit.domain.model import Change, Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, source_of
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import latest_verdicts, parse_row_key
+from kagkit.domain.row_hash import format_row_key, latest_verdicts, parse_row_key
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -209,9 +210,11 @@ def prepare_none(
 
 def prepare_call_fill(
     fs: WorkspaceFS, rows: Rows, pack: Pack, vcs: VersionControl, adapter: EvidenceAdapter, kb_dir: str,
-    gap_id: str, row: Mapping[str, Any],
+    gap_id: str, row: Mapping[str, Any], evidence: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[list[Change], str]:
     """(tool rows that the relation needs and the KB lacks, why it is refused).
+
+    `evidence` is what the writer cites: it has to show whose method is called.
 
     Only for uncertain calls: any other gap is a row already, and gives ([], "").
     """
@@ -223,6 +226,14 @@ def prepare_call_fill(
         return [], f"{row.get('dst')!r} is not among the {len(call.candidates)} candidates of gap {gap_id!r}"
     call = replace(call, candidates=(target,) if target else ())
     changes = call_gap_changes(src, commit, adapter, pack, gap_id, call)
+    if target is not None and row.get("rel") == "calls" and row.get("origin") == "agent":
+        drawn = {c.row["row_key"]: c.row for c in changes if c.table == "evidence"}
+        key = format_row_key("edge", (str(row.get("src")), "calls", target.node_id))
+        cited = [*evidence, *(e for e in rows.table("evidence") if e["row_key"] == key)]
+        code = CitedCode(fs, rows, pack, adapter, kb_dir)
+        problem = call_problem(call.name, target.node_id, drawn[f"node:{gap_id}"], drawn[f"node:{target.node_id}"], cited, code)
+        if problem:
+            return [], problem
     present = {("node", str(n["id"])) for n in rows.table("node")}
     missing = {f"node:{c.row['id']}" for c in changes if c.table == "node" and ("node", c.row["id"]) not in present}
     return [c for c in changes if (f"node:{c.row['id']}" if c.table == "node" else c.row["row_key"]) in missing], ""

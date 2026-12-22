@@ -3,6 +3,7 @@
   anc install NAME|all [--yes]   language servers (shows the download first)
   anc uninstall NAME|all
   anc list | anc doctor [NAME]
+  anc update --kb DIR            brings a KB up to date with its sources, all steps in one
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...
   anc setup [--remove]           puts the command `anc` into ~/.local/bin, or takes it out
 
@@ -24,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
-_EXTRAS = {"map": "map", "ddl": "ddl"}  # scripts that need parser packages
+_EXTRAS = ("map", "ddl")  # scripts that need the parser packages of both; update.py asks for them itself
 _MARK = "anchorwiki shim, written by scripts/anc.py setup"
 
 
@@ -93,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     script = str(ROOT / "scripts" / f"{verb}.py")
     command = [sys.executable, script]
     if verb in _EXTRAS and (uv := shutil.which("uv")):
-        command = [uv, "run", "--project", str(ROOT), "--extra", _EXTRAS[verb], script]
+        command = [uv, "run", "--project", str(ROOT), *(part for name in _EXTRAS for part in ("--extra", name)), script]
     return subprocess.run([*command, *rest], check=False).returncode
 
 

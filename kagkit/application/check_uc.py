@@ -13,6 +13,7 @@ from kagkit.application.misread import misread_rows
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
+from kagkit.application.proof_uc import CitedCode, rows_without_proof
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.model import (
@@ -45,6 +46,7 @@ class CheckResult:
     ok: bool
     detail: str
     warning: bool = False  # passes, but someone should look
+    stale: int = 0  # evidence whose original changed, is gone or cannot be checked
 
     def format(self) -> str:
         status = "FAIL" if not self.ok else "WARN" if self.warning else "ok"
@@ -268,6 +270,7 @@ def run_checks(
                 prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds}, ev_rows)
             c7_fails: list[str] = []
             c7_warns: int = 0
+            stale = 0
             c8_fails: list[str] = []
 
             for ev in ev_rows:
@@ -296,6 +299,7 @@ def run_checks(
                     pass
                 drift = adapter.is_current(src, loc, anc)
                 if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
+                    stale += 1
                     if conf == "confirmed":
                         c7_fails.append(
                             f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})"
@@ -316,12 +320,12 @@ def run_checks(
                     )
 
             if c7_fails:
-                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5])))
+                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5]), stale=stale))
             else:
                 detail = str(len(ev_rows))
                 if c7_warns:
                     detail += f" (warnings={c7_warns})"
-                results.append(CheckResult("C7_evidence_current", True, detail))
+                results.append(CheckResult("C7_evidence_current", True, detail, stale=stale))
 
             if c8_fails:
                 results.append(CheckResult("C8_evidence_servable", False, "; ".join(c8_fails[:5])))
@@ -446,6 +450,11 @@ def run_checks(
 
     # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
     unpaired, n_hand = unpaired_hand_rows(rows, pack)
-    results.append(CheckResult("C16_hand_relations", not unpaired, "; ".join(unpaired[:5]) or str(n_hand)))
+    adapter = (evidence_adapters or {}).get("code")
+    unproven = [] if adapter is None else rows_without_proof(rows, CitedCode(fs, rows, pack, adapter, kb_dir))
+    detail = "; ".join(unpaired[:5]) or str(n_hand)
+    if unproven:
+        detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
+    results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
 
     return results

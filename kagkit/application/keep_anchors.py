@@ -33,7 +33,9 @@ def keep_stored_anchors(
     """`written` with the stored commit wherever the file has not changed since that commit.
 
     A commit that is known to be outside the history of the source is not kept, nor one at which
-    the path named another file.
+    the path named another file. An anchor with nothing to keep takes the commit that last
+    changed the file: it depends on the file alone, so two people who read the same change at
+    different times write the same line.
     """
     if vcs is None:
         return written
@@ -56,17 +58,37 @@ def keep_stored_anchors(
             return False
         return same_file and not vcs.is_misread(sources[source], commit, path, blob)
 
+    def stays(place: _Place, commit: str, mine: tuple[_Place, str] | None) -> str | None:
+        """The stored commit to use for this anchor, `commit` when it is stored already."""
+        first = [mine[1]] if mine and mine[0] == place else []
+        if commit in (first or known.get(place, ())):
+            return commit
+        return next((c for c in [*first, *sorted(known.get(place, ()))] if holds(place, c, commit)), None)
+
+    chosen: dict[tuple[str, tuple[Any, ...]], str] = {}
+    new: dict[tuple[str, str], dict[str, _Place]] = {}  # (source, commit) -> path -> file without a stored anchor
+    for table in _TABLES:
+        for row in written.table(table):
+            if at := _place(row):
+                key = (table, row_pk_tuple(table, row))
+                if kept := stays(*at, own.get(key)):
+                    chosen[key] = kept
+                elif at[0][0] in sources:
+                    new.setdefault((at[0][0], at[1]), {})[at[0][1]] = at[0]
+    changed_at: dict[tuple[_Place, str], str] = {}
+    for (source, now), places in new.items():
+        for path, commit in vcs.last_changes(sources[source], now, {p: place[2] for p, place in places.items()}).items():
+            if holds(places[path], commit, now):
+                changed_at[places[path], now] = commit
+
     result = written.copy()
     for table in _TABLES:
         rows, changed = [], False
         for row in written.table(table):
-            at = _place(row)
-            mine = own.get((table, row_pk_tuple(table, row)))
-            first = [mine[1]] if at and mine and mine[0] == at[0] else []
-            if at and at[0] in known and at[1] not in (first or known[at[0]]):
-                kept = next((c for c in [*first, *sorted(known[at[0]])] if holds(at[0], c, at[1])), None)
-                if kept:
-                    anchor = {**json.loads(str(row["anchor_json"])), "commit": kept}
+            if at := _place(row):
+                commit = chosen.get((table, row_pk_tuple(table, row))) or changed_at.get(at, at[1])
+                if commit != at[1]:
+                    anchor = {**json.loads(str(row["anchor_json"])), "commit": commit}
                     row, changed = {**row, "anchor_json": canonical_json(anchor)}, True
             rows.append(row)
         if changed:

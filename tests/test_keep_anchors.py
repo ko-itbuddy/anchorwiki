@@ -153,6 +153,106 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(self.kept([self.row("node:a", before, blob, "a.py")], [self.row("node:a", now, blob, "a.py")]), [before])
 
 
+class LastChangeTest(unittest.TestCase):
+    """The commit that last changed a file must hold the content the file has now."""
+
+    def setUp(self) -> None:
+        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        self.vcs, self.src = GitVersionControl(), Source("s", "code", str(self.repo), "main")
+        self.first = self.commit("first", **{"a.py": "a\n", "b.py": "b\n", "app/c d.py": "c\n"})
+
+    def commit(self, message: str, **files: str) -> str:
+        for name, text in files.items():
+            (self.repo / name).parent.mkdir(exist_ok=True)
+            (self.repo / name).write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", message)
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def last(self, *paths: str, src: Source | None = None) -> dict[str, str]:
+        src = src or self.src
+        tip = self.vcs.head(src)
+        blobs = {p: self.vcs.blob_sha(src, tip, p) for p in paths}
+        found = self.vcs.last_changes(src, tip, blobs)
+        for path, commit in found.items():
+            self.assertEqual(self.vcs.blob_sha(src, commit, path), blobs[path])
+        return found
+
+    def test_each_file_has_its_own_commit(self) -> None:
+        second = self.commit("second", **{"a.py": "a2\n", "가.py": "k\n"})
+        self.commit("third", other="x")
+        self.assertEqual(self.last("a.py", "b.py", "app/c d.py", "가.py"),
+                         {"a.py": second, "b.py": self.first, "app/c d.py": self.first, "가.py": second})
+        self.assertEqual(self.last("c d.py", src=Source("s", "code", str(self.repo / "app"), "main")), {"c d.py": self.first})
+
+    def test_merges_name_the_commit_that_holds_the_content(self) -> None:
+        git(self.repo, "checkout", "-q", "-b", "side")
+        self.commit("side", **{"a.py": "side\n", "b.py": "side\n"})
+        git(self.repo, "checkout", "-q", "main")
+        main = self.commit("main", **{"a.py": "main\n"})
+        subprocess.run(["git", "merge", "-q", "side"], cwd=self.repo, capture_output=True, check=False)  # a conflict
+        merged = self.commit("solved", **{"a.py": "both\n"})
+        self.assertEqual(self.last("a.py", "b.py"), {"a.py": merged, "b.py": merged})
+        git(self.repo, "checkout", "-q", "-b", "other", main)
+        self.commit("other", **{"a.py": "other\n"})
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "-s", "ours", "-m", "ours", "other")
+        self.assertEqual(self.last("a.py"), {"a.py": merged})
+
+    def test_settings_of_the_user_do_not_change_it(self) -> None:
+        git(self.repo, "mv", "a.py", "moved.py")
+        moved = self.commit("moved")
+        for name, value in (("log.follow", "true"), ("log.diffMerges", "off"), ("diff.renames", "copies"), ("log.showSignature", "true")):
+            git(self.repo, "config", name, value)
+        self.assertEqual(self.last("moved.py"), {"moved.py": moved})
+
+    def test_files_of_many_commits_are_read_by_two_processes(self) -> None:
+        link = self.repo / "link"
+        link.symlink_to("a.py")
+        commits = [self.commit(str(n), **{"a.py": f"a{n}\r\nsecond\n"}) for n in range(5)]
+        files = {c: ["a.py", "app/c d.py", "link", "not-there", "app"] for c in [*commits, "0" * 40]}
+
+        def seen() -> list:
+            told = []
+            for commit, paths in files.items():
+                for path in paths:
+                    for ask in (self.vcs.exists, self.vcs.show, self.vcs.blob_sha):
+                        try:
+                            told.append(ask(self.src, commit, path))
+                        except (RuntimeError, FileNotFoundError) as exc:
+                            told.append(type(exc))
+            return told
+
+        plain = seen()
+        with command_scope():
+            with mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                self.vcs.prefetch_all(self.src, files)
+            asked = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(sum("cat-file" in a for a in asked), 2, asked)
+            self.assertLessEqual(len(asked), 4)
+            self.assertEqual(seen(), plain)
+
+    def test_a_shallow_clone_tells_nothing(self) -> None:
+        self.commit("second", **{"b.py": "b2\n"})
+        shallow = self.repo.parent / "shallow"
+        git(self.repo, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow))
+        self.assertEqual(self.last("a.py", src=Source("s", "code", str(shallow), "main")), {})
+
+    def test_two_people_write_the_same_line(self) -> None:
+        changed = self.commit("change", **{"a.py": "a2\n"})
+        lines = []
+        for name in ("one", "two"):  # each reads the source at another commit
+            tip = self.commit(name, **{name: "x"})
+            blob = self.vcs.blob_sha(self.src, tip, "a.py")
+            row = RuleTest.row(self, "node:a", tip, blob, "a.py")  # type: ignore[arg-type]
+            rows = keep_stored_anchors(Rows.empty(), Rows({"evidence": [row]}), {"s": self.src}, self.vcs)
+            lines.append(rows.table("evidence")[0]["anchor_json"])
+        self.assertEqual(lines[0], lines[1])
+        self.assertEqual(json.loads(lines[0])["commit"], changed)
+
+
 class FormatTest(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
