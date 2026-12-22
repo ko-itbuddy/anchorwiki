@@ -9,12 +9,13 @@ defaults are only known to exist, and an enum keeps the number of its values.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
 from kagkit.domain.node_id import new_id
 
 TableKey = tuple[str, str, str]  # (database group, schema, table)
+MYSQL, POSTGRES = "mysql", "postgres"
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class Table:
     options: dict[str, str] = field(default_factory=dict)  # engine, charset, collation, comment
     changed_at: list[Place] = field(default_factory=list)
     incomplete: bool = False  # a statement about this table could not be read or applied
+    dialect: str = MYSQL
 
     @property
     def key(self) -> TableKey:
@@ -103,12 +105,15 @@ class Table:
 class TableName:
     schema: str  # empty when the statement does not say it
     name: str
+    folds: bool = field(default=False, compare=False)  # written without quotes: PostgreSQL reads it in lower case
 
 
 @dataclass(frozen=True)
 class AddColumn:
     column: Column
     after: str | None = None  # "" = first, None = last
+    if_missing: bool = False
+    keys: tuple[AddKey | AddForeignKey, ...] = ()  # added only together with the column
 
 
 @dataclass(frozen=True)
@@ -127,6 +132,15 @@ class RenameColumn:
 @dataclass(frozen=True)
 class DropColumn:
     name: str
+    if_exists: bool = False
+
+
+@dataclass(frozen=True)
+class ColumnFacts:
+    """New values for some fields of a column."""
+
+    name: str
+    facts: Mapping[str, object]
 
 
 @dataclass(frozen=True)
@@ -138,6 +152,7 @@ class ColumnDefault:
 @dataclass(frozen=True)
 class AddKey:
     key: Key
+    if_missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,6 +179,31 @@ class DropForeignKey:
 @dataclass(frozen=True)
 class DropConstraint:
     name: str
+    if_exists: bool = False
+
+
+@dataclass(frozen=True)
+class RenameConstraint:
+    old: str
+    new: str
+
+
+@dataclass(frozen=True)
+class CopyColumns:
+    """PostgreSQL `LIKE t INCLUDING ..` among the columns."""
+
+    table: TableName
+    included: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Inherit:
+    """The table takes the columns of another one, now and later; a partition also its keys."""
+
+    table: TableName
+    partition: bool
+    ends: bool = False
+    child: bool = False  # `table` is the child, and the changed table the parent
 
 
 @dataclass(frozen=True)
@@ -198,13 +238,17 @@ Action = (
     | SetOptions
     | ConvertCharset
     | RenameTo
+    | ColumnFacts
+    | RenameConstraint
+    | CopyColumns
+    | Inherit
 )
 
 
 @dataclass(frozen=True)
 class Statement:
     """One change. `action`: create | like | alter | drop | rename | use | create-schema |
-    drop-schema | skipped | unread."""
+    drop-schema | skipped | unread, and for PostgreSQL drop-index | rename-index | view | defines | calls."""
 
     action: str
     place: Place
@@ -216,6 +260,10 @@ class Statement:
     if_exists: bool = False  # IF EXISTS / IF NOT EXISTS
     gaps: tuple[Gap, ...] = ()  # parts of this statement that could not be read
     mentions: frozenset[str] = frozenset()  # words of a statement that builds DDL at run time
+    dialect: str = MYSQL
+    path: tuple[str, ...] = ()  # PostgreSQL search_path of `use`; empty: back to the default
+    only: bool = False  # ALTER TABLE ONLY: not the tables that inherit from it
+    calls: tuple[str, ...] = ()  # functions that `calls` runs, or that `defines` runs inside
 
 
 @dataclass(frozen=True)
@@ -257,6 +305,25 @@ def _free_name(base: str, used: list[str]) -> str:
     return name
 
 
+def postgres_name(table: str, columns: tuple[str, ...], label: str, taken: Collection[str]) -> str:
+    """The name PostgreSQL gives a constraint or an index without one: at most 63 bytes, the longer
+    part cut first, and a number when it is taken."""
+    first, number = table.encode("utf-8"), 0
+    while True:
+        end = f"_{label}{number or ''}"
+        one, two = first, "_".join(columns).encode("utf-8")[:63]
+        room = 63 - len(end) - bool(two)
+        while len(one) + len(two) > room:
+            if len(one) > len(two):
+                one = one[:-1]
+            else:
+                two = two[:-1]
+        name = "_".join(p.decode("utf-8", "ignore") for p in (one, two) if p) + end
+        if name not in taken:
+            return name
+        number += 1
+
+
 class _Refused(Exception):
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(reason)
@@ -269,16 +336,30 @@ class Catalog:
         self.tables: dict[TableKey, Table] = {}
         self.gaps: list[Gap] = []
         self.skipped: dict[str, int] = {}
+        self._path: tuple[str, ...] = ()  # schemas to look in for a name without one
+        self._views: set[TableKey] = set()
+        self._changing: set[tuple[str, str]] = set()  # (group, function that changes tables)
+        self._inherited: list[tuple[Table, Table, bool]] = []  # (child, parent, is a partition)
 
     # replay
 
     def apply(self, ddl: SourceDdl) -> None:
         for _, statements in ddl.statements:
             current = ddl.schema  # a USE lasts until the end of its own file
+            path = (ddl.schema,) if ddl.schema else ("public",)
+            called: dict[str, list[Statement]] = {}
             for statement in statements:
                 self.gaps.extend(statement.gaps)
                 if statement.action == "use":
                     current = statement.name
+                    path = statement.path or ((ddl.schema,) if ddl.schema else ("public",))
+                    continue
+                if statement.dialect == POSTGRES:
+                    current, self._path = path[0], path
+                else:
+                    self._path = ()
+                if statement.action in ("defines", "calls"):
+                    self._function(ddl.group, statement, called)
                     continue
                 if statement.action == "skipped":
                     self.skipped[statement.kind] = self.skipped.get(statement.kind, 0) + 1
@@ -287,12 +368,32 @@ class Catalog:
                     self._apply(ddl.group, current, statement)
                 except _Refused as refused:
                     self._gap(refused.reason, statement, refused.detail)
+            for name, items in called.items():
+                self._gap("dynamic-ddl", items[0], f"{name}: {len(items)} calls")
+
+    def _function(self, group: str, s: Statement, called: dict[str, list[Statement]]) -> None:
+        """A function that changes tables, or a call of one: what it changes is not known."""
+        changing = [c for c in s.calls if (group, c) in self._changing]
+        if s.action == "defines":
+            if changing or not s.calls:
+                self._changing.add((group, s.name.lower()))
+            return
+        for name in changing:
+            called.setdefault(name, []).append(s)
+        if changing:
+            words = s.mentions | {m.lower() for m in s.mentions}
+            for table in self.tables.values():
+                table.incomplete = table.incomplete or (table.group == group and table.name in words)
+        else:
+            self.skipped[s.kind] = self.skipped.get(s.kind, 0) + 1
 
     def _gap(self, reason: str, statement: Statement, detail: str) -> None:
         self.gaps.append(Gap(reason, statement.place, statement.kind, detail))
 
     def _key(self, group: str, current: str, name: TableName) -> TableKey:
         schema = name.schema or current
+        if not name.schema and (group, schema, name.name) not in self.tables:
+            schema = next((p for p in self._path if (group, p, name.name) in self.tables), schema)
         if not schema:
             raise _Refused("schema-unknown", name.name)
         if "/" in schema or "/" in name.name:
@@ -306,15 +407,22 @@ class Catalog:
         if s.action == "drop-schema":
             self.schemas.pop((group, s.name), None)
             for key in [k for k in self.tables if k[:2] == (group, s.name)]:
-                del self.tables[key]
+                self._remove(self.tables[key], s.dialect)
             return
+        if s.action in ("drop-index", "rename-index"):
+            return self._named_index(group, current, s)
         if s.table is None:  # its gap is already recorded
             for table in self.tables.values():
                 if table.group == group and table.name in s.mentions:
                     table.incomplete = True
             return
         key = self._key(group, current, s.table)
+        if s.action in ("create", "view") and not s.table.schema and s.dialect == POSTGRES:
+            key = (group, current, s.table.name)  # made in the first schema, wherever else the name exists
         table = self.tables.get(key)
+        if s.action == "view":
+            self._views.add(key)
+            return
         if s.action in ("create", "like"):
             if table is not None:
                 if not s.if_exists:
@@ -325,7 +433,7 @@ class Catalog:
             if s.action == "like":
                 assert s.target is not None
                 template = self.tables.get(self._key(group, current, s.target))
-            created = Table(*key, s.place, incomplete=bool(s.gaps))
+            created = Table(*key, s.place, incomplete=bool(s.gaps), dialect=s.dialect)
             self.tables[key] = created
             if template is not None:  # CREATE TABLE ... LIKE copies no foreign keys
                 created.columns = [replace(c, place=s.place) for c in template.columns]
@@ -338,14 +446,16 @@ class Catalog:
             self._change(created, s, current)
             return
         if table is None:
-            if s.action == "unread" or s.if_exists:
+            if s.action == "unread" or s.if_exists or key in self._views:
                 return
+            if s.dialect == POSTGRES and s.action == "alter" and not s.changes:
+                return  # e.g. the owner of a sequence
             raise _Refused("unknown-table", s.table.name)
         if s.action == "unread":
             table.incomplete = True
             return
         if s.action == "drop":
-            del self.tables[key]
+            self._remove(table, s.dialect)
             return
         if s.action == "rename":
             assert s.target is not None
@@ -359,19 +469,132 @@ class Catalog:
     def _change(self, table: Table, s: Statement, current: str) -> None:
         for action in s.changes:
             try:
-                self._one(table, action, current)
+                passed_on = self._for_children(table, action) if self._inherited and not s.only else []
+                self._one(table, action, current, s.place)
+                for child, own in passed_on:
+                    self._change(child, replace(s, changes=(own,)), current)
             except _Refused as refused:
                 table.incomplete = True
                 self._gap(refused.reason, s, f"{table.name}: {refused.detail}")
 
+    # PostgreSQL: tables that depend on another one
+
+    def _remove(self, table: Table, dialect: str) -> None:
+        self.tables.pop((table.group, table.schema, table.name), None)
+        if dialect != POSTGRES:
+            return
+        # The server refuses unless what depends on the table goes too.
+        for other, _, foreign in list(self._pointing_at(table)):
+            other.foreign_keys = [f for f in other.foreign_keys if f is not foreign]
+        children = [c for c, parent, _ in self._inherited if parent is table]
+        self._inherited = [i for i in self._inherited if table not in (i[0], i[1])]
+        for child in children:
+            self._remove(child, dialect)
+
+    def _named_index(self, group: str, current: str, s: Statement) -> None:
+        """An index is named by itself, without its table."""
+        assert s.target is not None
+        schemas = (s.target.schema,) if s.target.schema else self._path or (current,)
+        for table in self.tables.values():
+            if table.group != group or table.schema not in schemas:
+                continue
+            found = next((k for k in table.keys if k.name == s.target.name and k.kind != "check"), None)
+            if found is None:
+                continue
+            for child, partition in self._children(table):
+                if partition and s.action == "drop-index":
+                    child.keys = [k for k in child.keys if (k.kind, k.columns, k.implicit) != (found.kind, found.columns, True)]
+            self._drop(table, "keys", found.name, s.name if s.action == "rename-index" else None)
+            table.changed_at.append(s.place)
+            return
+        if not s.if_exists and not any(t.incomplete for t in self.tables.values() if t.group == group) and not self._views:
+            raise _Refused("unknown-key", s.target.name)
+
+    def _children(self, table: Table) -> list[tuple[Table, bool]]:
+        return [(child, partition) for child, parent, partition in self._inherited if parent is table]
+
+    def _for_children(self, table: Table, action: Action) -> list[tuple[Table, Action]]:
+        """The same change for the tables that inherit from this one."""
+        found: list[tuple[Table, Action]] = []
+        for child, partition in self._children(table):
+            match action:
+                case AddColumn(column):
+                    if child.column(column.name) is None and not (action.if_missing and table.column(column.name)):
+                        found.append((child, AddColumn(column)))
+                case RenameColumn(old) | DropColumn(old) | ColumnDefault(old):
+                    if child.column(old) is not None:
+                        found.append((child, action))
+                case ColumnFacts(name, facts):
+                    if child.column(name) is not None and "comment" not in facts:
+                        found.append((child, action))
+                case AddKey(key) if partition and key.kind != "check":
+                    found.append((child, AddKey(replace(key, name="", implicit=True))))
+                case AddForeignKey() if partition:
+                    found.append((child, action))
+                case DropConstraint(name) if partition:
+                    gone = next((k for k in table.keys if k.name == name), None)
+                    own = next((k for k in child.keys if gone and k.implicit and (k.kind, k.columns) == (gone.kind, gone.columns)), None)
+                    found.append((child, DropConstraint(own.name if own is not None else name, True)))
+        return found
+
+    def _inherit(self, table: Table, action: Inherit, current: str, place: Place) -> None:
+        other = self.tables.get(self._key(table.group, current, action.table))
+        if other is None:
+            raise _Refused("unknown-table", action.table.name)
+        child, parent = (other, table) if action.child else (table, other)
+        self._inherited = [i for i in self._inherited if not (i[0] is child and i[1] is parent)]
+        if action.ends:
+            return
+        self._inherited.append((child, parent, action.partition))
+        self._copy(child, parent, place, frozenset({"DEFAULTS"} | ({"INDEXES"} if action.partition else set())))
+        if action.partition:
+            have = [(f.columns, f.ref_table) for f in child.foreign_keys]
+            child.foreign_keys += [replace(f, place=place) for f in parent.foreign_keys if (f.columns, f.ref_table) not in have]
+
+    @staticmethod
+    def _taken(tables: Iterable[Table], schema: str) -> set[str]:
+        found: set[str] = set()
+        for table in tables:
+            if table.schema == schema:
+                found |= {table.name, *(k.name for k in table.keys), *(f.name for f in table.foreign_keys)}
+        return found
+
+    def _copy(self, table: Table, source: Table, place: Place, included: frozenset[str]) -> None:
+        whole = "ALL" in included
+        table.incomplete = table.incomplete or source.incomplete
+        for column in source.columns:
+            if table.column(column.name) is not None:
+                continue
+            table.columns.append(replace(
+                column, place=place,
+                has_default=column.has_default and (whole or "DEFAULTS" in included),
+                auto_increment=column.auto_increment and (whole or "IDENTITY" in included or column.type.endswith("serial")),
+                generated=column.generated and (whole or bool({"GENERATED", "DEFAULTS"} & included)),
+                comment=column.comment if whole or "COMMENTS" in included else ""))
+        if whole or "INDEXES" in included:
+            for key in source.keys:
+                if key.kind != "check" and not any((k.kind, k.columns) == (key.kind, key.columns) for k in table.keys):
+                    self._add_key(table, replace(key, name="", place=place, implicit=True))
+
     # one action
 
-    def _one(self, table: Table, action: Action, current: str) -> None:
+    def _one(self, table: Table, action: Action, current: str, place: Place) -> None:
+        postgres = table.dialect == POSTGRES
         match action:
             case AddColumn(column, after):
                 if table.column(column.name) is not None:
+                    if action.if_missing:
+                        return
+                    known = next((i for i, c in enumerate(table.columns) if c.name == column.name), None)
+                    if known is not None and any(child is table for child, _, _ in self._inherited):
+                        above = table.columns[known]  # its own words for a column it also inherits
+                        table.columns[known] = replace(
+                            column, nullable=bool(column.nullable and above.nullable), has_default=column.has_default or above.has_default)
+                        return
                     raise _Refused("duplicate-column", column.name)
                 self._place(table, column, after, len(table.columns))
+                for more in action.keys:
+                    self._one(table, more, current, place)
             case ChangeColumn(old, column, after):
                 index = self._index(table, old)
                 if index is None:
@@ -389,9 +612,18 @@ class Catalog:
                     table.columns[index] = replace(table.columns[index], name=new)
                 self._renamed_column(table, old, new)
             case DropColumn(name):
+                if action.if_exists and table.column(name) is None:
+                    return
                 index = self._index(table, name)
                 if index is not None:
                     table.columns.pop(index)
+                if postgres:  # whatever uses the column goes with it
+                    table.keys = [k for k in table.keys if name not in k.columns]
+                    table.foreign_keys = [f for f in table.foreign_keys if name not in f.columns]
+                    for other, _, foreign in list(self._pointing_at(table)):
+                        if name in foreign.ref_columns:
+                            other.foreign_keys = [f for f in other.foreign_keys if f is not foreign]
+                    return
                 kept = []
                 for key in table.keys:
                     left = tuple(c for c in key.columns if not _same(c, name))
@@ -402,26 +634,76 @@ class Catalog:
                 index = self._index(table, name)
                 if index is not None:
                     table.columns[index] = replace(table.columns[index], has_default=has_default)
+            case ColumnFacts(name, facts):
+                index = self._index(table, name)
+                if index is not None:
+                    table.columns[index] = replace(table.columns[index], **facts)  # type: ignore[arg-type]
             case AddKey(key):
-                self._add_key(table, key)
+                if not (action.if_missing and key.name and any(k.name == key.name for k in table.keys)):
+                    self._add_key(table, key)
             case DropKey(name):
                 self._drop(table, "keys", name)
             case RenameKey(old, new):
                 self._drop(table, "keys", old, new)
             case AddForeignKey(foreign):
-                self._add_foreign_key(table, foreign)
+                if postgres:
+                    self._add_postgres_reference(table, foreign, current)
+                else:
+                    self._add_foreign_key(table, foreign)
             case DropForeignKey(name):
                 self._drop(table, "foreign_keys", name)
             case DropConstraint(name):
                 where = "foreign_keys" if any(_same(f.name, name) for f in table.foreign_keys) else "keys"
+                if action.if_exists and not any(_same(k.name, name) for k in getattr(table, where)):
+                    return
+                gone = next((k for k in table.keys if k.name == name), None) if postgres and where == "keys" else None
                 self._drop(table, where, name)
+                if gone is not None and gone.kind in ("primary", "unique"):
+                    self._drop_references_to(table, gone)
+            case RenameConstraint(old, new):
+                self._drop(table, "foreign_keys" if any(f.name == old for f in table.foreign_keys) else "keys", old, new)
+            case CopyColumns(name, included):
+                source = self.tables.get(self._key(table.group, current, name))
+                if source is None:
+                    raise _Refused("unknown-table", name.name)
+                self._copy(table, source, place, included)
+            case Inherit():
+                self._inherit(table, action, current, place)
             case SetOptions(options):
                 self._set_options(table, options)
             case ConvertCharset(options):
                 self._set_options(table, options)
                 table.columns = [replace(c, charset="", collation="") for c in table.columns]
             case RenameTo(name):
-                self._rename(table, self._key(table.group, current, name))
+                if postgres:
+                    self._rename(table, (table.group, name.schema or table.schema, name.name or table.name))
+                else:
+                    self._rename(table, self._key(table.group, current, name))
+
+    def _drop_references_to(self, table: Table, gone: Key) -> None:
+        """Foreign keys rest on a unique key; the server refuses to drop it unless they go too."""
+        wanted = set(gone.columns)
+        if any(k.kind in ("primary", "unique") and set(k.columns) == wanted for k in table.keys):
+            return
+        for other, _, foreign in list(self._pointing_at(table)):
+            if set(foreign.ref_columns) == wanted:
+                other.foreign_keys = [f for f in other.foreign_keys if f is not foreign]
+
+    def _add_postgres_reference(self, table: Table, foreign: ForeignKey, current: str) -> None:
+        for name in foreign.columns:
+            self._index(table, name)
+        if foreign.name and any(foreign.name in (k.name for k in items) for items in (table.keys, table.foreign_keys)):
+            raise _Refused("duplicate-key", foreign.name)
+        try:
+            _, schema, target_name = self._key(table.group, current, TableName(foreign.ref_schema, foreign.ref_table))
+        except _Refused:
+            schema, target_name = "", foreign.ref_table  # stays without a target
+        target = self.tables.get((table.group, schema, target_name))
+        columns = foreign.ref_columns
+        if not columns and target is not None:  # it means the primary key
+            columns = next((k.columns for k in target.keys if k.kind == "primary"), ())
+        name = foreign.name or postgres_name(table.name, foreign.columns, "fkey", self._taken(self.tables.values(), table.schema))
+        table.foreign_keys.append(replace(foreign, name=name, ref_schema=schema, ref_columns=columns))
 
     @staticmethod
     def _set_options(table: Table, options: Mapping[str, str]) -> None:
@@ -431,8 +713,28 @@ class Catalog:
 
     # MySQL names unnamed keys by a documented rule, and later statements use those names.
 
+    def _add_key(self, table: Table, key: Key) -> None:
+        if table.dialect == POSTGRES:
+            return self._add_postgres_key(table, key)
+        self._add_mysql_key(table, key)
+
+    def _add_postgres_key(self, table: Table, key: Key) -> None:
+        for name in key.columns:
+            index = self._index(table, name)
+            if key.kind == "primary" and index is not None:
+                table.columns[index] = replace(table.columns[index], nullable=False)
+        if key.name and any(k.name == key.name for k in table.keys):
+            raise _Refused("duplicate-key", key.name)
+        if key.kind == "primary" and any(k.kind == "primary" for k in table.keys):
+            raise _Refused("duplicate-key", "primary key")
+        label = {"primary": "pkey", "unique": "key", "index": "idx", "check": "check"}.get(key.kind, "")
+        if not key.name and label and (key.kind == "check" or not key.has_expression):
+            used = () if key.kind == "primary" or key.kind == "check" and len(key.columns) != 1 else key.columns
+            key = replace(key, name=postgres_name(table.name, used, label, self._taken(self.tables.values(), table.schema)))
+        table.keys.append(key)
+
     @staticmethod
-    def _add_key(table: Table, key: Key) -> None:
+    def _add_mysql_key(table: Table, key: Key) -> None:
         for name in key.columns:
             index = Catalog._index(table, name)
             if key.kind == "primary" and index is not None:
@@ -451,7 +753,7 @@ class Catalog:
             Catalog._index(table, name)
         if not any(_covers(k, foreign.columns) for k in table.keys):
             name = foreign.name or foreign.index_name
-            Catalog._add_key(table, Key("index", name, foreign.columns, foreign.place, implicit=True))
+            Catalog._add_mysql_key(table, Key("index", name, foreign.columns, foreign.place, implicit=True))
         if foreign.name and any(_same(f.name, foreign.name) for f in table.foreign_keys):
             raise _Refused("duplicate-key", foreign.name)
         if not foreign.name:

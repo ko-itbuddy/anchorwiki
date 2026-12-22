@@ -18,10 +18,10 @@ if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
 logging.getLogger("sqlglot").setLevel(logging.CRITICAL)  # its warnings quote the statement
 
-VERSION = f"2+{PINNED}"
+VERSION = f"3+{PINNED}"
 HOLE = "anc_hole_"  # stands for a part of the text that is not a literal
 _LOOKS = re.compile(
-    r"\s*(?:select\b.+\bfrom\b|insert\s+(?:ignore\s+)?into\b|replace\s+into\b|update\b.+\bset\b|delete\s+from\b"
+    r"\s*(?:select\b.+\bfrom\b|insert\s+(?:ignore\s+|or\s+\w+\s+)?into\b|replace\s+into\b|update\b.+\bset\b|delete\s+from\b"
     r"|with\b.+\bas\s*\(|truncate\s+table\b)",
     re.IGNORECASE | re.DOTALL,
 )
@@ -57,7 +57,7 @@ def hole(number: int) -> str:
 
 
 def _name(table: exp.Table) -> TableName:
-    return TableName(table.db, table.name)
+    return TableName(table.db, table.name, folds=not getattr(table.this, "quoted", False))
 
 
 def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Table] | None:
@@ -84,14 +84,22 @@ def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Tab
 
 
 def read_sql(text: str) -> SqlUse:
-    """Every table of the statement, with what is done to it."""
+    """Every table of the statement, with what is done to it. The code does not say which server runs
+    it: what MySQL does not accept (`key` as a column name) is read as PostgreSQL."""
+    found = _read(text, "mysql")
+    if found.unsure == UNREADABLE and (other := _read(text, "postgres")).unsure != UNREADABLE:
+        return other
+    return found
+
+
+def _read(text: str, dialect: str) -> SqlUse:
     given = re.sub(r"^\s*replace\s+into\b", "INSERT INTO", text, flags=re.IGNORECASE)
     tail = re.search(rf"\s+{HOLE}\d*\s*$", given)
     if tail and not holes_are_values(given):  # `"... WHERE a = 1 " + more`: the start can still be read
-        start = read_sql(given[: tail.start()])
+        start = _read(given[: tail.start()], dialect)
         return SqlUse(start.uses, start.unsure or "a part of the statement from a variable")
     try:
-        parsed = [s for s in sqlglot.parse(given, read="mysql") if s is not None]
+        parsed = [s for s in sqlglot.parse(given, read=dialect) if s is not None]
     except (SqlglotError, RecursionError):
         return SqlUse(unsure=UNREADABLE)
     uses: dict[Use, None] = {}
@@ -119,6 +127,9 @@ def read_sql(text: str) -> SqlUse:
         for table in tables:
             if any(table is x for x in listed or ()):
                 continue  # the list of names to delete from; the tables themselves follow
+            if table.name.upper() == "ONLY" and table.alias:
+                unsure = "FROM ONLY"  # PostgreSQL: the alias is the table
+                continue
             if HOLE in table.name or HOLE in table.db:
                 unsure = "table name from a variable"
                 continue

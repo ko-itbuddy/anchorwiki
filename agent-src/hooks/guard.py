@@ -7,6 +7,10 @@ Blocks:
    `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`,
    `.netrc`, `.npmrc`, `.pypirc`, and filenames containing `secret` or `credential`).
 
+Reports, never blocks (see `judge_agent_start`):
+3. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
+   `guard.py --replay <file>` runs the same rule over recorded tool calls and counts its hits.
+
 Fails closed on unparsable input.
 Output contract:
 - claude / codex: print deny JSON on stdout + reason on stderr + exit 2 on block; exit 0 on allow.
@@ -16,8 +20,12 @@ Output contract:
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 _WRITE_TOOLS = frozenset(
@@ -152,6 +160,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         )
         if not cmd:
             return None
+        if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
+            return "--by-person records a person's verdict; ask the user to run it in their own terminal"
         # Allow legitimate gateway invocations as long as they do not chain secret reads or shell redirects to dumps.
         has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
@@ -191,6 +201,145 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     return None
+
+
+# A person's verdict is typed by a person; argparse also accepts the shortened option.
+_PERSON_VERDICT_RE = re.compile(r"\breview(?:\.py)?['\"]?\s+add\b.*\s--by?(?:-[\w-]*)?(?=[\s;&|)]|$)", re.DOTALL)
+
+
+# --- Report-only rule: a knowledge-base agent reads code only for named gaps -----------------
+
+# Claude Code: Agent (older: Task); Codex CLI: spawn_agent; Antigravity: invoke_subagent; Gemini CLI: invoke_agent.
+# Seen reaching this hook in a real run: Claude Code's Agent. The other CLIs are not confirmed.
+_AGENT_TOOLS = frozenset({"Agent", "Task", "spawn_agent", "invoke_subagent", "invoke_agent"})
+_ROLE_KEYS = ("subagent_type", "agent_type", "agent_name", "TypeName", "Role")
+_PROMPT_KEYS = ("prompt", "message", "Prompt")
+_KB_ROLE_RE = re.compile(r"\bkb-(reader|writer|reviewer)\b")
+_KB_WORK_RE = re.compile(r"\bscripts/(?:record|map|review)\.py\b|\bknowledge base\b|지식 ?베이스|위키|지도", re.IGNORECASE)
+_OPEN_SPACE_RE = re.compile(r"\bscripts/collab\.py\b.*\bopen-space\b", re.DOTALL)
+# gap.<source>/<path>(::<function>)#<kind>:<8 hex>(~<8 hex>); path and function may hold spaces.
+GAP_ID_RE = re.compile(r"\bgap\.[^/|\n]+/[^|\n]*?#[\w.-]+:[0-9a-f]{8}(?:~[0-9a-f]{8})?(?![0-9A-Za-z])")
+_ROW_RE = re.compile(r"\brow_key\b|\bedge:[^|\n]+\|[^|\n]+\|\S|\bnode:\w[^\s|]*[./]\S")
+READS_CODE_RE = re.compile(
+    r"\b(?:read|open|inspect|inspecting|reading|browse|scan|grep|search|explore|look (?:at|through|into))\b[^.\n]{0,40}"
+    r"\b(?:code|codebase|source files?|sources|source tree|repository|repositories|repos?|controllers?)\b"
+    r"|(?:코드|소스|저장소)[^.\n]{0,20}(?:읽|열어|훑|뒤져|살펴)",
+    re.IGNORECASE,
+)
+_NOT_BEFORE_RE = re.compile(r"\b(?:not|never|don't|without|no need to)\b[^.\n]{0,30}$", re.IGNORECASE)
+_NOT_AFTER_RE = re.compile(r"^[^.\n]{0,6}(?:지 ?마|지 ?말|지 ?않)")
+
+
+def reads_code(text: str) -> bool:
+    return any(
+        not _NOT_BEFORE_RE.search(text[: m.start()]) and not _NOT_AFTER_RE.match(text[m.end() :])
+        for m in READS_CODE_RE.finditer(text)
+    )
+
+
+def _agent_starts(tool_name: str, tool_input: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """(role, prompt) of every agent a tool call starts."""
+    if tool_name in _SHELL_TOOLS:
+        cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or tool_input.get("cmd") or "")
+        if _OPEN_SPACE_RE.search(cmd):
+            yield cmd, cmd
+    elif tool_name in _AGENT_TOOLS:
+        listed = tool_input.get("Subagents")
+        for spec in listed if isinstance(listed, list) else [tool_input]:
+            if isinstance(spec, dict):
+                yield tuple(  # type: ignore[misc]
+                    " ".join(str(spec[k]) for k in keys if spec.get(k)) for keys in (_ROLE_KEYS, _PROMPT_KEYS)
+                )
+
+
+def judge_agent_start(tool_name: str, tool_input: dict[str, Any]) -> list[tuple[str, str]]:
+    """(role, reason) for each knowledge-base agent started; an empty reason means the rule has no objection."""
+    verdicts = []
+    for role_text, prompt in _agent_starts(tool_name, tool_input):
+        named = _KB_ROLE_RE.search(role_text)
+        role = named.group(0) if named else "other"
+        if not named and not (_KB_WORK_RE.search(prompt) and reads_code(prompt)):
+            continue  # ordinary development work is none of this rule's business
+        reason = ""
+        if role == "kb-reviewer":
+            if not _ROW_RE.search(prompt):
+                reason = "reviewer started without a row to review"
+        elif reads_code(prompt) and not GAP_ID_RE.search(prompt):
+            reason = "told to read code without a gap id"
+        verdicts.append((role, reason))
+    return verdicts
+
+
+def _report_path() -> Path:
+    base = os.environ.get("KAG_CACHE_DIR") or str(Path.home() / ".cache" / "kag-harness")
+    return Path(base) / "guard-report.jsonl"
+
+
+def _report(agent: str, tool_name: str, tool_input: dict[str, Any]) -> None:
+    """Note what the rule would say. Holds no prompt text; whatever fails here changes no decision."""
+    try:
+        verdicts = judge_agent_start(tool_name, tool_input)
+        if not verdicts:
+            return
+        path = _report_path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as out:
+            for role, reason in verdicts:
+                line = {"at": int(time.time()), "cli": agent, "role": role, "would_block": reason}
+                out.write(json.dumps(line) + "\n")
+    except Exception:  # noqa: BLE001
+        return
+
+
+def _recorded_calls(entry: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Tool calls in one line of a record: a hook input, or a transcript message with tool_use blocks."""
+    if not isinstance(entry, dict):
+        raise ValueError("not a JSON object")
+    call = entry.get("toolCall")
+    if isinstance(call, dict):
+        found = [(call.get("name"), call.get("args"))]
+    elif "tool_name" in entry:
+        found = [(entry["tool_name"], entry.get("tool_input"))]
+    else:
+        message = entry.get("message")
+        blocks = message.get("content") if isinstance(message, dict) else None
+        found = [
+            (b.get("name"), b.get("input"))
+            for b in (blocks if isinstance(blocks, list) else [])
+            if isinstance(b, dict) and b.get("type") == "tool_use"
+        ]
+    for name, args in found:
+        if isinstance(name, str) and isinstance(args, dict):
+            yield name, args
+
+
+def replay(path: str) -> int:
+    """Run the report-only rule over a JSON Lines record. Prints line numbers and reasons, never the text."""
+    judged = hits = unread = 0
+    try:
+        with open(path, encoding="utf-8") as lines:
+            for number, line in enumerate(lines, 1):
+                if not line.strip():
+                    continue
+                try:
+                    calls = list(_recorded_calls(json.loads(line)))
+                except ValueError:
+                    unread += 1
+                    continue
+                for name, args in calls:
+                    for role, reason in judge_agent_start(name, args):
+                        judged += 1
+                        if reason:
+                            hits += 1
+                            print(f"line {number}: would block {role}: {reason}")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"FAIL replay {type(exc).__name__}", file=sys.stderr)
+        return 2
+    print(f"knowledge-base agents started {judged}, would block {hits}, unreadable lines {unread}")
+    if not judged:
+        print("FAIL replay empty input: no knowledge-base agent was started in this record", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _normalize_input(agent: str, data: Any) -> tuple[str, dict[str, Any]]:
@@ -252,7 +401,13 @@ def _parse_agent(argv: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    agent = _parse_agent(sys.argv[1:] if argv is None else argv)
+    args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ["--replay"]:
+        if len(args) != 2:
+            print("usage: guard.py --replay <file.jsonl>", file=sys.stderr)
+            return 2
+        return replay(args[1])
+    agent = _parse_agent(args)
     try:
         raw = sys.stdin.buffer.read().decode("utf-8")
         if not raw.strip():
@@ -262,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         deny_reason = _evaluate(tool_name, tool_input)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
+        _report(agent, tool_name, tool_input)
         return _emit(agent, "allow")
     except BaseException as exc:  # noqa: BLE001
         return _emit(agent, "deny", f"guard hook error (fail-closed): {exc}")

@@ -7,10 +7,16 @@ in by method name when it does not know a type.
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from kagkit.adapters.call_graph.receivers import Receivers
+from kagkit.adapters.call_graph.receivers_java import JavaReceivers
+from kagkit.adapters.call_graph.receivers_php import PhpReceivers
+from kagkit.adapters.call_graph.receivers_python import PythonReceivers
+from kagkit.adapters.call_graph.receivers_ts import TsReceivers
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
@@ -29,6 +35,7 @@ NOT_HERE = "no such name in this source"  # a library's, or one a build generate
 NO_ANSWER = "definition not certain"
 SEVERAL = "more than one definition"
 NOT_A_FUNCTION = "not a function of this source"  # a parameter, a field, a value
+NOT_SHOWN = "its class shows no such member"  # generated, or inherited from outside
 
 
 @dataclass
@@ -62,9 +69,9 @@ def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[T
 
 def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback,
+    real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
 ) -> RefFact | None:
-    found = _look_up(read, file, site, server, shown, real, fallback)
+    found = _look_up(read, file, site, server, shown, real, fallback, receivers)
     if found is None or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
@@ -72,7 +79,7 @@ def _resolve(
 
 def _look_up(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback,
+    real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
 ) -> RefFact | None:
     """The call as a reference; None for a call that certainly leaves this source."""
     # A name nobody here defines or renames cannot be a call to this source.
@@ -97,6 +104,12 @@ def _look_up(
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)
+    if target is None and site.name in read.names and receivers is not None:
+        verdict = receivers.judge(file, site)
+        if verdict is not None:
+            if verdict.external:
+                return None
+            return _call(site, None, NO_ANSWER if verdict.among else NOT_SHOWN, verdict.among)
     return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
 
 
@@ -182,22 +195,26 @@ class _Reader:
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         raise NotImplementedError
 
+    def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers | None:
+        """What tells a library's call from an uncertain one, where the text can."""
+        return None
+
     def _answer(
         self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> list[FileFacts]:
         real = {there: here for here, there in shown.items()}
-        fallback = self._fallback(read, files)
+        fallback, receivers = self._fallback(read, files), self._receivers(read, files)
         refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
         for file, code in read.codes.items():
             made: Iterable[RefFact | None] = (
-                _resolve(read, file, s, server, shown, real, fallback) for s in code.sites)
+                _resolve(read, file, s, server, shown, real, fallback, receivers) for s in code.sites)
             refs.setdefault(file, []).extend(r for r in made if r is not None)
         return _facts(read, files, refs)
 
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"1+{grammar_version('tree-sitter-java')}"
+    version = f"2+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_implementations = True
 
@@ -207,10 +224,13 @@ class JavaCallReader(_Reader):
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         return lambda file, site: read.own_member(file, site) if site.form in ("bare", "self") else None
 
+    def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
+        return JavaReceivers(read.codes, lambda name: parse("java", files[name]))
+
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"1+{grammar_version('tree-sitter-php')}"
+    version = f"2+{grammar_version('tree-sitter-php')}"
     server = "php"
 
     def language(self, rel_path: str) -> str | None:
@@ -219,10 +239,13 @@ class PhpCallReader(_Reader):
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         return lambda file, site: read.own_member(file, site) if site.form == "self" else None
 
+    def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
+        return PhpReceivers(read.codes, lambda name: parse("php", files[name]))
+
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"2+{grammar_version('tree-sitter-typescript')}"
+    version = f"3+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 
@@ -243,13 +266,21 @@ class TsFunctionCallReader(_Reader):
             script, grammar = ts_calls.script_of(source)
             code.sites += vue_sites(source, parse(grammar, script), code)
 
-    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+    def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
         project = ts_calls.Project()
         for name in read.codes:
             source, grammar = files[name], self._grammar(name)
             if name.endswith(".vue"):
                 source, grammar = ts_calls.script_of(source)
             project.load(name, parse(grammar, source))
+        return project
+
+    def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
+        project = self._project(read, files)
+        return TsReceivers(read.codes, lambda name: project.modules[name].root.node, files, project)
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        project = self._project(read, files)
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":
@@ -274,7 +305,7 @@ class TsFunctionCallReader(_Reader):
 
 class PythonCallReader(_Reader):
     name = "python-calls"
-    version = "1"
+    version = "2"
     server = "python"
 
     def language(self, rel_path: str) -> str | None:
@@ -302,6 +333,9 @@ class PythonCallReader(_Reader):
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
+
+    def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
+        return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files)
 
 
 class _Given:

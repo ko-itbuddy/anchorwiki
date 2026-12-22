@@ -252,6 +252,7 @@ class TestSpringQueues(unittest.TestCase):
 }
 """, application__properties="two=x\n", application_prod__properties="two=y\n")
         self.assertEqual(read.uses, [])
+        self.assertEqual([g.rel for g in sorted(read.gaps, key=lambda g: g.line)], ["publishes"] * 5 + ["consumes"] * 4)
         first = RABBIT.count("\n")
         self.assertEqual([(line - first, why) for line, why in reasons(read)], [
             (6, "default_destination"), (7, "name_not_literal"), (8, "exchange_not_certain"), (9, "name_not_literal"),
@@ -482,6 +483,16 @@ class TestStored(KbCase):
             "id": new_id("binding", client, base), "type": "binding", "label": base, "summary": "",
             "attrs_json": json.dumps(attrs)}, gap)
         self.assertEqual(done[0], 0, done)
+
+    def test_an_unknown_queue_is_a_gap_of_messages(self) -> None:
+        sender = SENDER.replace('"mail"', "name()")
+        (self.root / "sender").mkdir()
+        git(self.root / "sender", "init", "-b", "main")
+        commit(self.root / "sender", {"src/main/java/shop/Sender.java": IMPORTS + RABBIT.partition("\n")[2] + sender})
+        run(add_source.main, "sender", "../sender", "--kb", str(self.kb), "--kind", "code", "--branch", "main")
+        self.map()
+        self.assertEqual([(g["kind"], g["rel"]) for g in self.gaps("queue-dynamic")], [("message", "publishes")])
+        self.assertEqual(self.edges("publishes"), {})
 
     def test_servers_meet_only_through_bindings(self) -> None:
         listener = 'class Listener {\n  @RabbitListener(queues = "mail") void on(String m) {}\n}\n'

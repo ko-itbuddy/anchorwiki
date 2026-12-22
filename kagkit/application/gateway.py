@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
@@ -20,9 +21,9 @@ from kagkit.domain.model import (
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.validator import validate_touched
-from kagkit.domain.writer_rules import FILLED, attrs_of, hand_write_problem
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
 
 
@@ -171,6 +172,76 @@ def init_kb(
         raise ValueError("; ".join(r.format() for r in refused))
 
 
+def _with_gap_evidence(
+    rows: Rows, row_key: str, row: dict[str, Any], gap_id: str, given: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The gap's statement and the definition of the target, before what the writer gave."""
+    first: dict[str, dict[str, Any]] = {}
+    known = set()
+    for item in rows.table("evidence"):
+        if int(item["seq"]) == 1 and item["row_key"] in (f"node:{gap_id}", f"node:{row['dst']}"):
+            first[item["row_key"]] = {k: item[k] for k in ("kind", "source", "locator_json", "anchor_json")}
+        if item["row_key"] == row_key:
+            known.add((item["source"], item["locator_json"]))
+    own = [first[k] for k in (f"node:{gap_id}", f"node:{row['dst']}") if k in first]
+    known |= {(e["source"], canonical_json(e["locator_json"]) if isinstance(e["locator_json"], dict) else e["locator_json"]) for e in given}
+    own = [e for e in own if (e["source"], e["locator_json"]) not in known]
+    # A given item may have a number of its own; the added ones must not take it.
+    return own + [{k: v for k, v in e.items() if k != "seq"} for e in given] if own else given
+
+
+def _refuted_as_is(rows: Rows, table: str, row: dict[str, Any], written: list[dict[str, Any]]) -> bool:
+    """Its latest review refuted exactly this row with this evidence."""
+    key = row_key_for_row(table, row)
+    last = max((r for r in rows.table("review") if r["row_key"] == key), key=lambda r: int(r["round"]), default=None)
+    if last is None or last["verdict"] != "refuted":
+        return False
+    evidence = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
+    evidence.update({int(e["seq"]): e for e in written})
+    return compute_row_sha256(table, row, list(evidence.values())) == last["row_sha256"]
+
+
+def open_again(gap: dict[str, Any]) -> dict[str, Any]:
+    """The gap as a tool draws it, after an answer "none of the candidates" no longer holds."""
+    attrs = {k: v for k, v in attrs_of(gap).items() if k != "candidates"}
+    return {**gap, "origin": "extract", "confidence": TOOL_CHECKED, "attrs_json": canonical_json({**attrs, "state": OPEN})}
+
+
+@locks_dumps
+def record_none(
+    codec: DumpCodec, dump_dir: str, pack: Pack, gap_id: str, candidates: Sequence[str], found: Sequence[Change]
+) -> ApplyResult:
+    """Store that an uncertain call means none of its candidates. Review checks it like any row.
+
+    `found` are the gap and the caller as a tool draws them. The row lists the candidates that
+    were looked at: the next map opens the gap again when there is another one.
+    """
+    rows = codec.read(dump_dir)
+    known = rows.get("node", (gap_id,))
+    if known is not None and attrs_of(known)["state"] != OPEN:
+        return ApplyResult(ok=False, error=f"gap {gap_id!r} is {attrs_of(known)['state']}, not open")
+    changes: list[Change] = []
+    for ch in found:
+        if ch.table == "node" and ch.row["id"] == gap_id:
+            attrs = {**attrs_of(ch.row), "state": NONE, "candidates": canonical_json(sorted(candidates))}
+            row = {**ch.row, "origin": "agent", "confidence": "heuristic", "attrs_json": canonical_json(attrs)}
+            written = [c.row for c in found if c.table == "evidence" and c.row["row_key"] == f"node:{gap_id}"]
+            if _refuted_as_is(rows, "node", row, written):
+                return ApplyResult(ok=False, error=f"review found that one of the candidates of gap {gap_id!r} fits; fill it instead")
+            changes.append(Change("upsert", "node", row))
+        elif ch.table == "node" and rows.get("node", (ch.row["id"],)) is not None:
+            continue
+        elif ch.table == "evidence" and ch.row["row_key"] != f"node:{gap_id}" and rows.get("node", (ch.row["row_key"].partition(":")[2],)) is not None:
+            continue
+        else:
+            changes.append(ch)
+    updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
+    if not result.ok:
+        return result
+    refused = codec.write(dump_dir, updated)
+    return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
+
+
 @locks_dumps
 def record_row(
     codec: DumpCodec,
@@ -182,14 +253,25 @@ def record_row(
     *,
     allow_confirmed: bool = False,
     gap_id: str = "",
+    found: Sequence[Change] = (),
 ) -> ApplyResult:
-    """Write one row. `gap_id` names the open gap that a hand-written code relation fills."""
+    """Write one row. `gap_id` names the open gap that a hand-written code relation fills.
+
+    `found` are tool rows that go in with it: a gap that was no row yet, and the definitions it
+    names. A relation that fills a gap cites the gap's statement and its target by itself.
+    """
     rows = codec.read(dump_dir)
+    if found:
+        rows, added = apply_gateway_changes(rows, list(found), pack, by_tool=True)
+        if not added.ok:
+            return added
     try:
         norm_row = normalize_row(table, row_data)
         if table == "term":
             norm_row["term"] = norm_row["term"].lower()
         changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
+        if table == "edge" and gap_id:
+            evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
         if evidence_list:
             rk = row_key_for_row(table, norm_row)
             existing_seqs = [
@@ -218,12 +300,26 @@ def record_row(
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
             return ApplyResult(ok=False, error=problem)
+        if gap_id and _refuted_as_is(rows, table, norm_row, written):
+            return ApplyResult(ok=False, error=f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")
     elif gap_id:
         return ApplyResult(ok=False, error="--gap is only for relations and node types that tools write")
 
     updated, result = apply_gateway_changes(
         rows, changes, pack, allow_confirmed=allow_confirmed
     )
+    if result.ok and table == "review" and norm_row["verdict"] == "refuted":
+        reopened = [
+            Change(op="upsert", table="node", row={**n, "attrs_json": canonical_json({**attrs, "state": OPEN})})
+            for n in rows.table("node")
+            if n["type"] == GAP and (attrs := attrs_of(n)).get("filled_by") == norm_row["row_key"] and attrs["state"] == FILLED
+        ]
+        answered = next((n for n in rows.table("node") if row_key_for_row("node", n) == norm_row["row_key"]), None)
+        if answered is not None and answered["type"] == GAP and attrs_of(answered)["state"] == NONE:
+            reopened.append(Change(op="upsert", table="node", row=open_again(answered)))
+        updated, done = apply_gateway_changes(updated, reopened, pack, by_tool=True)
+        if not done.ok:
+            return done
     if result.ok and gap_id:
         gap = rows.get("node", (gap_id,)) or {}
         attrs = {**attrs_of(gap), "state": FILLED, "filled_by": row_key_for_row(table, norm_row)}

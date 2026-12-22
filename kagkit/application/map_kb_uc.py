@@ -12,13 +12,18 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.code_rows import resolve_source
+from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex
+from kagkit.domain.code_map import (
+    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
+)
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.call_graph import CallReader
@@ -32,6 +37,9 @@ _MAX_CANDIDATES = 20
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 _CALLS = "calls"
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
+# No definition can be offered for these: a parameter or a field was found, or the class of the
+# receiver is known and shows no such member.
+_NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 _NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
@@ -59,6 +67,7 @@ class CallCount:
     certain: int = 0
     uncertain: int = 0  # the name exists here, but which one is meant was not decided
     outside: int = 0  # names this source does not define
+    choice: int = 0  # of the uncertain ones, those with candidates a model may choose from
     repeated: int = 0  # certain, but the function calls itself; no relation is stored
 
 
@@ -113,7 +122,7 @@ def plan_map(
 
     bindings: dict[str, dict[str, Binding]] = {}
     reviewed: set[tuple[str, str]] = set()
-    for node in rows.table("node"):
+    for node in without_refuted(rows).table("node"):
         if node["type"] != "binding":
             continue
         attrs = attrs_of(node)
@@ -158,6 +167,7 @@ class _Translator:
         self.callers, self.inputs = callers, inputs or {}
         self.inside: dict[str, CallCount] = {}
         self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
+        self.open_calls: dict[str, list[OpenCall]] = {}
         self.failed = dict(plan.failed)
         self.coverage: dict[str, dict[str, str]] = {}
         self.methods: dict[str, dict[str, str]] = {}
@@ -248,6 +258,10 @@ class _Translator:
             for s in item.symbols:  # a name defined twice (overloads) is one place: the first
                 places.setdefault((item.path, s.qualname), CodePlace(name, item.path, s.qualname, s.line, s.line_end, s.kind))
 
+        named: dict[str, list[CodePlace]] = {}
+        for (_, qualname), place in sorted(places.items()):
+            named.setdefault(qualname.rpartition(".")[2], []).append(place)
+
         def around(path: str, qualname: str) -> CodePlace:
             """The definition a statement is in; an anonymous class or an object has no place of its own."""
             while qualname and (path, qualname) not in places:
@@ -256,7 +270,8 @@ class _Translator:
 
         calls: list[MapCall] = []
         unsure: list[tuple[str, int, int]] = []
-        for item in facts:
+        choices: dict[tuple[CodePlace, int, int, str], list[OpenCall]] = {}
+        for reader, item in [(r, f) for r in self.callers for f in self.found.facts[name].get(r.name, ()) if not f.error]:
             for ref in item.refs:
                 target = places.get(ref.target) if ref.target else None
                 if target is None:
@@ -265,13 +280,25 @@ class _Translator:
                     else:
                         count.uncertain += 1
                         unsure.append((item.path, ref.line, ref.line_end))
+                        if ref.reason not in _NOTHING_TO_OFFER:
+                            at = around(item.path, ref.from_qualname)
+                            among = [places[t] for t in ref.among if t in places] if ref.among else [
+                                p for p in named.get(ref.name, ()) if reader.language(p.path) is not None]
+                            if not is_test_file(item.path):
+                                among = [p for p in among if not is_test_file(p.path)]
+                            choices.setdefault((at, ref.line, ref.line_end, ref.name), []).append(OpenCall(
+                                at, ref.line, ref.line_end, ref.name, tuple(p for p in among if p != at),
+                                tool=f"{reader.name}@{reader.version}"))
                     continue
                 source = around(item.path, ref.from_qualname)
                 count.certain += ref.rel == _CALLS
                 if source == target:
                     count.repeated += 1
                     continue
-                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end))
+                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
+        # Two calls of one name in one statement cannot be told apart later: nobody is asked about them.
+        self.open_calls[name] = [c[0] for c in choices.values() if len(c) == 1 and c[0].candidates]
+        count.choice = len(self.open_calls[name])
         gaps = []
         if unsure:
             path, line, line_end = min(unsure)
@@ -303,9 +330,9 @@ class _Translator:
             at=self._place(gap.repo, gap.file, gap.function, gap.function_lines),
             line=gap.line,
             line_end=max(gap.line, gap.line_end),
-            kind="http",
+            kind="message" if gap.rel else "http",
             reason=reason,
-            rel="requests",
+            rel=gap.rel or "requests",
             key=CallKey(gap.verb, gap.path, gap.base),
             raw=raw,
             candidates=self._stored(gap.candidates),
@@ -341,6 +368,8 @@ class _Translator:
                 continue
             if gap.reason == "unbound_base":
                 unbound.setdefault((gap.repo, gap.base), []).append(gap)
+            elif gap.rel:
+                gaps.append(self._call_gap(gap, "queue-dynamic", gap.detail))
             elif gap.reason in ("no_route", "verb_mismatch"):
                 server = gap.detail
                 known = server not in self.failed and self.coverage.get(server, {}).get("routes") == "full"
@@ -388,21 +417,12 @@ class _Translator:
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,
                     rel="routes", route=f"{verb} {template}",
                 ))
-        clients: dict[str, list[Gap]] = {}
         for gap in self.found.gaps:
             if gap.side != "route" or gap.repo in self.failed:
-                continue
-            if gap.reason == "client_interface_not_read":
-                clients.setdefault(gap.repo, []).append(gap)
                 continue
             reason = _ROUTE_REASONS.get(gap.reason, "path-not-literal")
             key = CallKey(gap.verb, gap.path)
             gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail))
-        for repo, items in clients.items():
-            gaps.append(self._route_gap(
-                repo, items[0].file, items[0].line, "no-analyzer", kind="http-client", rel="requests",
-                waits=len(items), per_source=True,
-            ))
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
@@ -482,16 +502,17 @@ class _Translator:
             )
             for name in read
         )
+        open_calls = tuple(c for name, found in self.open_calls.items() if name not in self.failed for c in found)
         uses = tuple(
             MapUse(u.rel, self._place(u.repo, u.file, u.function, u.function_lines), u.line, max(u.line, u.line_end),
                    u.type, u.owner, u.name, u.attrs)
             for u in self.found.uses if u.repo not in self.failed
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
-        accounted = len(links) + sum(g.waits for g in gaps if g.kind == "http")
+        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses), self.failed, calls, accounted, self.inside
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls), self.failed, calls, accounted, self.inside
         )
 
 
@@ -578,4 +599,14 @@ def draw_map(
     written = write_map(
         fs, codec, pack, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
+    if written.ok and not written.refused and not dry_run:
+        by_source: dict[str, dict[str, OpenCall]] = {n: {} for n in found.facts if n not in drawn.failed}
+        for key, call in written.open_calls.items():
+            by_source[call.at.source][key] = call
+        lists = {n: OpenCalls(plan.sources[n][1], trees[n], inputs[n][_CALLS], calls) for n, calls in by_source.items()}
+        registered = [str(s["name"]) for s in rows.table("source")]
+        save_open_calls(fs, kb_dir, lists, registered)
+        save_requests(fs, kb_dir, {n: Requests(
+            trees[n], tuple(c for c in found.requests if c.repo == n), tuple(p for p in found.prefixes if p.repo == n),
+        ) for n in plan.sources if n not in drawn.failed}, registered)
     return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)))

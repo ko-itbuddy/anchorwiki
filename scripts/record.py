@@ -1,4 +1,5 @@
-"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--gap ID] [--kb DIR]"""
+"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--gap ID] [--kb DIR]
+     uv run scripts/record.py none --gap ID [--kb DIR]   (the call means none of the listed candidates)"""
 
 from __future__ import annotations
 
@@ -12,10 +13,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, normalize_row  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
+from kagkit.application.gateway import record_none, record_row  # noqa: E402
+from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def _chunk_kind(ctx, source: str) -> str:
@@ -23,11 +26,30 @@ def _chunk_kind(ctx, source: str) -> str:
     return next((str(r["kind"]) for r in rows if r["name"] == source), "")
 
 
+def _none_fits(gap_id: str, kb: str) -> int:
+    try:
+        ctx = load_kb_context(kb, sources="read")
+        among, found, problem = prepare_none(
+            ctx.fs, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"],
+            make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), gap_id,
+        )
+        if not problem:
+            done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, gap_id, among, found)
+            problem = "" if done.ok else done.error
+    except Exception as exc:  # noqa: BLE001
+        problem = str(exc)
+    if problem:
+        print(f"FAIL record {problem}", file=sys.stderr)
+        return 1
+    print(f"ok record none of {len(among)} candidate(s) for {gap_id}")
+    return 0
+
+
 @closes_snapshots("record")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write a validated row through the gateway.")
-    parser.add_argument("table", help="Target table name")
-    parser.add_argument("--json", dest="row_json", required=True, help="Row data as JSON object")
+    parser.add_argument("table", help="Target table name, or `none`: the call of --gap means none of its candidates")
+    parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument(
         "--evidence",
         dest="ev_json",
@@ -40,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 
+    if args.table == "none":
+        if not args.gap or args.row_json or args.ev_json:
+            parser.error("none takes --gap and no row")
+        return _none_fits(args.gap, args.kb)
+    if args.row_json is None:
+        parser.error("--json is required")
     if args.table not in TABLE_SPECS:
         print(f"FAIL record unknown table: {args.table}", file=sys.stderr)
         return 2
@@ -86,10 +114,29 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     try:
-        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.table == "chunk" else "skip")
+        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.gap or args.table == "chunk" else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
+
+    found: list[Change] = []
+    unproven = ""
+    if args.gap:
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        vcs, adapter = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"]
+        try:
+            found, problem = prepare_call_fill(
+                ctx.fs, rows, ctx.pack, vcs, adapter, str(ctx.kb_dir), args.gap, row_data,
+            )
+            if args.table == "node" and row_data.get("type") == "binding" and not problem:
+                stated = binding_evidence(ctx.fs, rows, vcs, adapter, str(ctx.kb_dir), row_data)
+                ev_list = [*(ev_list or []), *stated] or None
+                unproven = binding_problem(ctx.fs, rows, str(ctx.kb_dir), row_data)
+        except (RuntimeError, OSError) as exc:
+            problem = str(exc)
+        if problem:
+            print(f"FAIL record {problem}", file=sys.stderr)
+            return 1
 
     claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
     if claims:
@@ -114,11 +161,14 @@ def main(argv: list[str] | None = None) -> int:
         row_data,
         ev_list,
         gap_id=args.gap,
+        found=found,
     )
     if not res.ok:
         print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
+    if unproven:
+        print(f"note record promote.py will refuse this binding: {unproven}")
     return 0
 
 

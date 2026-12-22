@@ -13,9 +13,9 @@ from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.model import Source
+from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -73,6 +73,7 @@ def produce_answer(
     history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
     include_stale: bool = False,
+    include_refuted: bool = False,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
@@ -84,6 +85,7 @@ def produce_answer(
     view, view_errors = open_view(
         fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
+        include_refuted=include_refuted,
         stores=stores, cache=view_cache,
     )
     if view is None:
@@ -102,7 +104,10 @@ def produce_answer(
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
     ev_by_key = CitedEvidence(result.store)
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
-        (str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in rows.table("edge")
+        (str(e["src"]), str(e["rel"]), str(e["dst"])): dict(
+            e, confidence=REFUTED if key in view.refuted else e["confidence"], confirmed_by=PERSON if key in view.by_person else MODEL,
+        )
+        for e in rows.table("edge") for key in (row_key_for_row("edge", e),)
     }
     adapter_by_kind = {k: v.adapter for k, v in pack.evidence_kinds.items()}
 

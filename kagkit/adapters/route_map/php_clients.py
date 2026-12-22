@@ -28,7 +28,7 @@ _SITE = re.compile(r"\bHttp::(?!fake|assert|response|preventStray|macro)\w+\s*\(
 
 class PhpClientReader:
     name = "php-clients"
-    version = f"1+{grammar_version('tree-sitter-php')}"
+    version = f"2+{grammar_version('tree-sitter-php')}"
     side = "call"
     servers: tuple[str, ...] = ("php",)
 
