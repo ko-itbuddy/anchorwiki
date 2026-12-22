@@ -429,6 +429,8 @@ Sources:
 | C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 
+A refused value never stops the accepted items: the command writes them, prints `refused <source>:<file>:<line>` on stdout and exits 1 (a stale fetch still exits 4). `migrate` alone is all or nothing: one refused row and nothing is written or recorded as applied; library callers must check `outcome.refused` (ingest, extract, refresh, migrate, sync, unit save), since `ok` alone does not say so.
+
 Each prints `ok <name> <count>` or `FAIL <name> <reason>`; any `FAIL` → exit 1. An empty input set prints `FAIL <name> empty input`.
 
 ## 12. Example data — two invented packs

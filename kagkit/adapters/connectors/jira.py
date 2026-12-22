@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
-from kagkit.domain.cache_policy import has_secret_content
+from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
     ALLOWED_IMAGE_EXTS,
     MAX_UNIT_DIMENSION_PX,
@@ -137,8 +137,9 @@ class JiraConnector:
         uid = unit_id.strip() or sanitize_unit_slug(f"jira-{key.lower()}")
 
         desc_md = jira_adf_to_markdown(fields.get("description"))
-        if has_secret_content(f"{summary}\n{desc_md}"):
-            raise ValueError("refused_secret in jira ticket description")
+        refusal = refusal_for(source_name, uid, uid, f"{summary}\n{desc_md}")
+        if refusal:
+            raise RefusedContent(refusal)
 
         linked_refs: list[str] = []
         for lk in fields.get("issuelinks") or []:

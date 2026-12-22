@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import json
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,9 +23,15 @@ from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
+from kagkit.application.migrate_uc import MigrationStatus, apply_pending_migrations  # noqa: E402
+from kagkit.application.sync_uc import sync_kb  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import MASK, find_values, mask_tree, mask_values  # noqa: E402
+from kagkit.domain.redaction import MASK, RefusedContent, Refusal, find_values, mask_tree, mask_values  # noqa: E402
+from scripts import connect as connect_cli  # noqa: E402
+from scripts import extract as extract_cli  # noqa: E402
+from scripts import migrate as migrate_cli  # noqa: E402
+from scripts import refresh as refresh_cli  # noqa: E402
+from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 # Built at run time so this file holds nothing a scanner would flag.
 VALUE = "Zq7" + "mtR4vKp2"
@@ -119,8 +130,9 @@ class TestWritePaths(unittest.TestCase):
         (self.src / "a.md").write_text(f"# Ok\n\nfine text\n\n# Bad\n\n{ASSIGN}\n", encoding="utf-8")
         self._init("doc")
         done = _run("ingest.py", "--kb", str(self.kb))
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self._assert_refused(done, "source=s1 at a.md:7")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self._assert_refused(done, "refused s1:a.md:7")
+        self.assertIn("refused s1:a.md:7", done.stdout)
         self.assertIn("fine text", self._dumps())
 
     def test_code_ingest_and_extract(self) -> None:
@@ -130,6 +142,7 @@ class TestWritePaths(unittest.TestCase):
         self._init("code")
         done = _run("ingest.py", "--kb", str(self.kb))
         self._assert_refused(done, "m.py:6")
+        self.assertEqual(done.returncode, 1)
         done = _run("extract.py", "--kb", str(self.kb))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn(VALUE, self._dumps())
@@ -196,7 +209,60 @@ class TestWritePaths(unittest.TestCase):
         (self.src / "a.md").write_text(f"# Ok\n\nfine\n\n# New\n\n{ASSIGN}\n", encoding="utf-8")
         _git(self.src, "commit", "-qam", "change")
         done = _run("ingest.py", "--kb", str(self.kb))
-        self._assert_refused(done, "a.md:7")
+        self._assert_refused(done, "refused s1:a.md:7")
+        self.assertEqual(done.returncode, 1)
+
+    def test_each_cli_prints_the_place_on_stdout_and_exits_1(self) -> None:
+        (self.src / "m.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+        self._init("code")
+        entry = Refusal("node", "node:x", "s1", "m.py:5", "assignment")
+        real = SqlDumpCodec.write
+
+        def write(codec, dump_dir, rows):
+            real(codec, dump_dir, rows)
+            return (entry,)
+
+        def run(main, *args: str) -> None:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main([*args, "--kb", str(self.kb)]), 1)
+            self.assertIn("refused s1:m.py:5", out.getvalue())
+
+        status = MigrationStatus(ok=False, applied=[], errors=[], refused=(entry,))
+        with mock.patch.object(migrate_cli, "apply_pending_migrations", return_value=status):
+            run(migrate_cli.main)
+        with mock.patch.object(connect_cli, "sync_remote_unit", side_effect=RefusedContent(entry)):
+            run(connect_cli.main, "jira", "sync", "https://example.atlassian.net/browse/ABC-1", "--source", "s1")
+        with mock.patch.object(SqlDumpCodec, "write", write):
+            run(extract_cli.main)
+            run(refresh_cli.main)
+            (self.src / "m.py").write_text("def ok():\n    return 2\n", encoding="utf-8")
+            _git(self.src, "commit", "-qam", "change")
+            ctx = load_kb_context(str(self.kb))
+            result = sync_kb(
+                ctx.fs, ctx.codec, ctx.store, ctx.clock, ctx.pack, make_vcs_by_kind(),
+                make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
+                mode="always", latest_sources=frozenset({"s1"}),
+            )
+        self.assertEqual((result.exit_code, result.ok), (1, False))
+        self.assertIn(entry, result.refused)
+
+    def test_unit_import_keeps_accepted_items(self) -> None:
+        export = self.base / "export"
+        for name, body in (("good", "fine text"), ("bad", ASSIGN)):
+            (export / name).mkdir(parents=True)
+            (export / name / "doc.md").write_text(f"# {name}\n\n{body}\n", encoding="utf-8")
+        units = self.base / "units"
+        units.mkdir()
+        for args in (
+            ("init.py", "--pack", "packs/ui-design", "--kb", str(self.kb)),
+            ("add_source.py", "s1", str(units), "--kind", "design", "--kb", str(self.kb)),
+        ):
+            self.assertEqual(_run(*args).returncode, 0)
+        done = _run("design_unit.py", "import-dir", str(export), "--source", "s1", "--kb", str(self.kb))
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("imported=1 refused=1", done.stdout)
+        self.assertIn("refused s1:bad:", done.stdout)
+        self.assertNotIn(VALUE, done.stdout + done.stderr)
 
     def test_migration_and_check_of_stored_values(self) -> None:
         codec = SqlDumpCodec()
@@ -215,9 +281,23 @@ class TestWritePaths(unittest.TestCase):
         pack = SimpleNamespace(
             name="p", migrations=[SimpleNamespace(version="1", slug="m", sha256="x", steps=[step])]
         )
+        rows.upsert("node", dict(node, id="n2", attrs_json='{"mode": "b"}'))
+        codec.write(str(dump), rows)
+        step.params["mapping"]["b"] = "c"
+        before = self._dumps()
         status = apply_pending_migrations(codec, SystemClock(), str(dump), pack)
-        self.assertFalse(status.ok)
-        self.assertNotIn(VALUE, " ".join(status.errors) + self._dumps())
+        self.assertEqual((status.ok, status.applied, self._dumps()), (False, [], before))
+        self.assertEqual([r.table for r in status.refused], ["node"])
+        self.assertNotIn(VALUE, status.refused[0].format() + self._dumps())
+
+        step.params["mapping"]["a"] = "d"
+        status = apply_pending_migrations(codec, SystemClock(), str(dump), pack)
+        self.assertEqual((status.ok, status.applied, status.refused), (True, ["1_m"], ()))
+        migrated = codec.read(str(dump))
+        self.assertEqual(
+            [n["attrs_json"] for n in migrated.table("node")], ['{"mode":"d"}', '{"mode":"c"}']
+        )
+        rows = migrated
 
         # A value stored before this rule stays on disk, is reported by place, never printed.
         rows.upsert("node", dict(node, summary=ASSIGN))

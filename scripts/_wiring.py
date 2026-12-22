@@ -7,7 +7,7 @@ import functools
 import signal
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -74,6 +74,15 @@ def close_snapshots() -> None:
 
 
 atexit.register(close_snapshots)
+
+
+def report_refused(refused: Iterable[Any]) -> int:
+    """Print every refused item on stdout; the exit code is 1 when there is any."""
+    code = 0
+    for entry in refused:
+        print(entry.format())
+        code = 1
+    return code
 
 
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:

@@ -22,7 +22,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
     parse_unit_markdown,
     sanitize_unit_slug,
 )
-from scripts._wiring import closes_snapshots, load_kb_context, make_asset_cache  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
 
 
 def _sha256_file(path: Path) -> str:
@@ -154,6 +154,7 @@ def _cmd_save(args: argparse.Namespace) -> int:
         cfg=cfg,
     )
     if not res.ok:
+        report_refused(res.refused)
         print(f"FAIL design_unit save {res.message}", file=sys.stderr)
         return res.exit_code
     print(f"ok design_unit save {res.message}")
@@ -199,6 +200,7 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
 
     cache = make_asset_cache()
     imported = 0
+    refused: list[Any] = []
 
     for bdir in bundle_dirs:
         meta: dict[str, Any] = {}
@@ -252,6 +254,9 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
             max_px=args.max_px,
             cfg=cfg,
         )
+        if res.refused:
+            refused.extend(res.refused)
+            continue
         if not res.ok:
             print(f"FAIL design_unit import-dir {bdir.name}: {res.message}", file=sys.stderr)
             return res.exit_code
@@ -291,13 +296,17 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
             max_px=args.max_px,
             cfg=cfg,
         )
+        if res.refused:
+            refused.extend(res.refused)
+            continue
         if not res.ok:
             print(f"FAIL design_unit import-dir {stem}: {res.message}", file=sys.stderr)
             return res.exit_code
         imported += 1
 
-    print(f"ok design_unit import-dir imported={imported}")
-    return 0
+    status = "FAIL" if refused else "ok"
+    print(f"{status} design_unit import-dir imported={imported} refused={len(refused)}")
+    return report_refused(refused)
 
 
 def _cmd_export_bundle(args: argparse.Namespace) -> int:

@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, report_refused  # noqa: E402
 
 
 @closes_snapshots("refresh")
@@ -40,15 +40,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL refresh {err}", file=sys.stderr)
         return res.exit_code
     print(
-        f"ok refresh moved={res.moved} downgraded={len(res.downgraded)} "
+        f"{'FAIL' if res.refused else 'ok'} refresh moved={res.moved} downgraded={len(res.downgraded)} "
         f"superseded={len(res.superseded)} skipped_docs={len(res.skipped_docs or [])} "
-        f"refetched_docs={len(res.refetched_docs or [])}"
+        f"refetched_docs={len(res.refetched_docs or [])} refused={len(res.refused)}"
     )
     for item in res.downgraded:
         print(f"  review_needed {item}")
     for item in res.superseded:
         print(f"  superseded {item}")
-    return 0
+    return report_refused(res.refused)
 
 
 if __name__ == "__main__":

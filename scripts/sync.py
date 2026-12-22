@@ -66,6 +66,7 @@ def _run_once(args: argparse.Namespace) -> int:
         "store_fingerprint": res.store_fingerprint,
         "synced_at": res.synced_at,
         "errors": res.errors,
+        "refused": [r.format() for r in res.refused],
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code

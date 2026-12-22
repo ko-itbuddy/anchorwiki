@@ -24,3 +24,5 @@ description: Sync Confluence pages, labels, and images into `.unit.md` bundles.
    uv run scripts/reader.py summarize --file <source_dir>/<unit_id>.unit.md [--backend ollama]
    ```
 5. Index and verify: `fetch.py -> ingest.py -> extract.py -> build.py -> check.py`. Always cite `confluence:<page_id>` with its `origin_url`.
+
+A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `connect.py sync`, `design_unit.py save` and every step above.

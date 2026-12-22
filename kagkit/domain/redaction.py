@@ -91,7 +91,23 @@ class Refusal:
     kind: str
 
     def format(self) -> str:
-        return f"refused sensitive value ({self.kind}) source={self.source} at {self.where} item={self.item}"
+        return f"refused {self.source}:{self.where} ({self.kind}) item={self.item}"
+
+
+class RefusedContent(ValueError):
+    """One remote or imported item was left out; carries where, never what."""
+
+    def __init__(self, refusal: Refusal) -> None:
+        super().__init__(refusal.format())
+        self.refusal = refusal
+
+
+def refusal_for(source: str, item: str, where: str, text: str) -> Refusal | None:
+    """The refusal for one whole item, citing the first offending line of `text`."""
+    found = find_values(text)
+    if not found:
+        return None
+    return Refusal("unit", item, source, f"{where}:{found[0].line}", found[0].kind)
 
 
 def is_code_path(path: str) -> bool:

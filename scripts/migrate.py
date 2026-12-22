@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import load_kb_context, report_refused  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     res = apply_pending_migrations(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    if res.refused:
+        print(f"FAIL migrate applied=0 refused={len(res.refused)} (nothing written; fix the source and rerun)")
+        return report_refused(res.refused)
     if not res.ok:
         for err in res.errors:
             print(f"FAIL migrate {err}", file=sys.stderr)

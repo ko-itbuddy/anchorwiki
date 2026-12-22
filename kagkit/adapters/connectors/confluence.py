@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
-from kagkit.domain.cache_policy import has_secret_content
+from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
@@ -193,8 +193,9 @@ class ConfluenceConnector:
 
         xhtml = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
         raw_body, attached_names = confluence_storage_to_markdown(xhtml)
-        if has_secret_content(f"{title}\n{raw_body}"):
-            raise ValueError("refused_secret in confluence page body")
+        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
+        if refusal:
+            raise RefusedContent(refusal)
         body = ensure_structured_unit_body(
             "confluence",
             raw_body,

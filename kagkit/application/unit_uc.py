@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.cache_policy import has_secret_content
+from kagkit.domain.redaction import Refusal, refusal_for
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     VALID_UNIT_KINDS,
@@ -27,6 +27,7 @@ class UnitOpOutcome:
     exit_code: int
     message: str = ""
     data: dict[str, Any] | None = None
+    refused: tuple[Refusal, ...] = ()
 
 
 def resolve_source_dir(
@@ -82,8 +83,9 @@ def save_unit(
     except ValueError as exc:
         return UnitOpOutcome(False, 2, str(exc))
 
-    if has_secret_content(f"{title}\n{body}"):
-        return UnitOpOutcome(False, 1, "refused_secret")
+    refusal = refusal_for(source_name, unit_id, unit_id, f"{title}\n{body}")
+    if refusal:
+        return UnitOpOutcome(False, 1, "refused_secret", refused=(refusal,))
 
     cached_rel = ""
     img_sha = ""

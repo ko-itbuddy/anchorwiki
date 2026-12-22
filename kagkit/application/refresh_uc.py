@@ -14,6 +14,7 @@ from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, WorkspaceFS
 
@@ -28,6 +29,7 @@ class RefreshOutcome:
     errors: list[str]
     skipped_docs: list[str] | None = None
     refetched_docs: list[str] | None = None
+    refused: tuple[Refusal, ...] = ()
 
 
 def _sha256_text(text: str) -> str:
@@ -198,7 +200,8 @@ def refresh_evidence(
         moved=moved,
         downgraded=sorted(set(downgraded)),
         superseded=superseded,
-        errors=[r.format() for r in refused],
+        errors=[],
+        refused=refused,
         skipped_docs=skipped_docs,
         refetched_docs=refetched_docs,
     )

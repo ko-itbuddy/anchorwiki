@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows, canonical_json
 from kagkit.domain.pack_schema import MigrationSpec, Pack
+from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec
 
@@ -18,6 +19,7 @@ class MigrationStatus:
     ok: bool
     applied: list[str]
     errors: list[str]
+    refused: tuple[Refusal, ...] = ()
 
 
 def check_migrations(rows: Rows, pack: Pack) -> list[str]:
@@ -204,7 +206,9 @@ def apply_pending_migrations(
     rows = codec.read(dump_dir)
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
-        refused = codec.write(dump_dir, working)
+        # All or nothing: a half-applied migration recorded as applied could never be rerun.
+        _, refused = refuse_rows(working, rows)
         if refused:
-            return replace(status, ok=False, errors=[r.format() for r in refused])
+            return MigrationStatus(ok=False, applied=[], errors=[], refused=refused)
+        codec.write(dump_dir, working)
     return status

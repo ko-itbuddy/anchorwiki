@@ -13,8 +13,9 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.connect_uc import check_remote_unit_status, sync_remote_unit  # noqa: E402
 from kagkit.application.unit_uc import resolve_source_dir  # noqa: E402
+from kagkit.domain.redaction import RefusedContent  # noqa: E402
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_connector  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_connector, report_refused  # noqa: E402
 
 
 @closes_snapshots("connect")
@@ -82,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"ok connect {args.connector} sync {res.message}")
             return res.exit_code
+    except RefusedContent as exc:
+        return report_refused([exc.refusal])
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL connect {args.connector} {args.cmd} {exc}", file=sys.stderr)
         return 1

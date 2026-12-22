@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._http import safe_get_bytes, safe_get_json
-from kagkit.domain.cache_policy import has_secret_content
+from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
@@ -206,8 +206,9 @@ class FigmaConnector:
             snippets.append(desc)
         _collect_text_snippets(doc, snippets)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
-        if has_secret_content(f"{title}\n{raw_body}"):
-            raise ValueError("refused_secret in figma node text")
+        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
+        if refusal:
+            raise RefusedContent(refusal)
         body = ensure_structured_unit_body(
             "figma",
             raw_body,

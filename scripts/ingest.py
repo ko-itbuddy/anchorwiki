@@ -16,6 +16,7 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_evidence_adapters,
     make_vcs_by_kind,
+    report_refused,
 )
 
 
@@ -42,14 +43,13 @@ def main(argv: list[str] | None = None) -> int:
         dump_dir=str(ctx.dump_dir),
         source_filter=args.source,
     )
-    for entry in res.refused:
-        print(f"WARN ingest {entry.format()}", file=sys.stderr)
     if not res.ok:
+        report_refused(res.refused)
         for err in res.errors:
             print(f"FAIL ingest {err}", file=sys.stderr)
         return 1
-    print(f"ok ingest chunks={res.chunks_written} refused={len(res.refused)}")
-    return 0
+    print(f"{'FAIL' if res.refused else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
+    return report_refused(res.refused)
 
 
 if __name__ == "__main__":
