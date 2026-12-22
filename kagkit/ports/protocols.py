@@ -118,10 +118,11 @@ class OpenOnce(Protocol):
 class WordHolders(Protocol):
     """Optional for a store that can tell how common a word is; without it no minimum applies."""
 
-    def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+    def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do)).
 
-        With `said`, a row also holds its unreviewed everyday words.
+        With `said`, a row also holds its unreviewed everyday words. With `whole`, a Korean word
+        of one syllable is held only where it is a word of its own, not a part of another.
         """
         ...
 
