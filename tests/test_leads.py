@@ -54,8 +54,16 @@ def said(rows: Rows, node: str, word: str, confidence: str = "heuristic") -> Non
 
 
 def undecided(rows: Rows, node: str) -> None:
-    rows.upsert("concept", {"key": "undecided", "phrase": "미정", "confidence": "heuristic"})
-    rows.upsert("node_concept", {"node_id": node, "concept": "undecided", "evidence": "", "confidence": "heuristic"})
+    """The row becomes an open decision; what it was related to, it is to decide."""
+    attrs = {"state": "open", "question": "How long?", "owner": "finance lead", "default": "none"}
+    rows.upsert("node", {**rows.get("node", (node,)), "type": "decision", "attrs_json": json.dumps(attrs)})
+    for edge in [e for e in rows.table("edge") if node in (e["src"], e["dst"])]:
+        rows.delete("edge", (edge["src"], edge["rel"], edge["dst"]))
+        for item in [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", edge)]:
+            rows.delete("evidence", (item["row_key"], item["seq"]))
+        other = edge["dst"] if edge["src"] == node else edge["src"]
+        rel = "same_subject" if rows.get("node", (other,))["type"] == "decision" else "decides"
+        rows.upsert("edge", {**edge, "src": node, "rel": rel, "dst": other, "origin": "agent", "confidence": "heuristic"})
 
 
 def small_kb(nodes: list[tuple[str, str, str]], edges: list[tuple[str, str]] = [], filler: int = 0) -> Rows:
@@ -239,7 +247,7 @@ class LeadsTest(unittest.TestCase):
         done, packet, table = self.ask(self.index(rows, "kb"), "gizmo")
         self.assertRegex(done.rendered_text, r"c \[undecided: rule\.a\]: some passage")
         self.assertEqual([e.get("undecided") for e in packet["edges"]], [["rule.a"]])
-        self.assertIn("--`calls`--> `rule.b` **[undecided: rule.a]**", table)
+        self.assertIn("--`decides`--> `rule.b` **[undecided: rule.a]**", table)
         path = (PlanStep("Path", {"a": "rule.a", "b": "rule.b"}, "p"), PlanStep("Output", {"vars": ["p"]}, "out"))
         self.assertRegex(self.ask(self.index(rows, "kb"), "gizmo", path)[0].rendered_text, r"--> rule\.b .*\[undecided: rule\.a\]")
 

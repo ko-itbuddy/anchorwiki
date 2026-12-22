@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
+from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -248,6 +249,23 @@ def record_none(
     return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
+def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
+    """A row keeps a type that its relations and its evidence allow; else no command could read the KB any more."""
+    stored = rows.get("node", (row["id"],))
+    if stored is None or stored["type"] == row["type"]:
+        return ""
+    for edge in rows.table("edge"):
+        rel = pack.rels.get(edge["rel"])
+        for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
+            if edge[end] == row["id"] and row["type"] not in allowed:
+                return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
+    for item in rows.table("evidence"):
+        kind = pack.evidence_kinds.get(item["kind"])
+        if kind and item["row_key"] == row_key_for_row("node", row) and kind.node_types and not {"*", row["type"]} & set(kind.node_types):
+            return f"{row['id']!r} cannot become {row['type']!r}: its evidence of the kind {item['kind']!r} does not go with that"
+    return ""
+
+
 @locks_dumps
 def record_row(
     codec: DumpCodec,
@@ -308,6 +326,11 @@ def record_row(
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
+            return ApplyResult(ok=False, error=problem)
+        if table == "node" and (problem := _type_problem(rows, pack, norm_row)):
+            return ApplyResult(ok=False, error=problem)
+        quoted = bool(written) or any(e["row_key"] == row_key_for_row(table, norm_row) for e in rows.table("evidence"))
+        if problem := decision_problem(rows, pack, table, norm_row, quoted):
             return ApplyResult(ok=False, error=problem)
         if gap_id and _refuted_as_is(rows, table, norm_row, written):
             return ApplyResult(ok=False, error=f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")

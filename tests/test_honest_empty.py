@@ -33,7 +33,7 @@ from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-SHIP = "rule.cancel_before_ship"
+SHIP, GIFT = "rule.cancel_before_ship", "decision.gift_wrap"
 
 
 class JudgeTest(unittest.TestCase):
@@ -153,22 +153,22 @@ class HonestEmptyTest(unittest.TestCase):
     def test_an_undecided_row_says_so(self) -> None:
         codec, folder = SqlDumpCodec(), str(self.kb / "dumps")
         rows, done = apply_gateway_changes(codec.read(folder), [
-            Change("upsert", "concept", {"key": "undecided", "phrase": "미정", "confidence": "heuristic"}),
-            Change("upsert", "node_concept", {"node_id": SHIP, "concept": "undecided", "evidence": "", "confidence": "heuristic"}),
+            Change("upsert", "node", {
+                "id": GIFT, "type": "decision", "label": "선물 포장비 미정", "summary": "", "origin": "agent", "confidence": "heuristic",
+                "attrs_json": json.dumps({"state": "open", "question": "포장비는 누가 내나?", "owner": "재무 담당", "default": "none"}),
+            }),
         ], PACK)
         self.assertTrue(done.ok, done.error)
         codec.write(folder, rows)
-        shown = self.ask(query, "미정인 것은?")
+        shown = self.ask(query, "선물 포장비는?")
         self.assertIn("RESULT undecided", shown)
-        self.assertRegex(shown, rf"{SHIP} .*\[undecided\]")
-        self.assertIn("정해지지 않은", self.ask(answer, "미정인 것은?"))
-        packet = json.loads(self.ask(answer, "미정인 것은?", "--format", "json"))
-        self.assertEqual((packet["result"], packet["undecided"]), ("undecided", [SHIP]))
+        self.assertRegex(shown, rf"{GIFT} .*\[undecided\]")
+        self.assertIn("정해지지 않은", self.ask(answer, "선물 포장비는?"))
+        self.assertEqual(json.loads(self.ask(answer, "선물 포장비는?", "--format", "json"))["result"], "undecided")
         # Also when another row comes first, and each row for itself.
-        packet = json.loads(self.ask(answer, "부분 환불하고 출고 전 주문 취소", "--format", "json"))
-        self.assertEqual(packet["undecided"], [SHIP])
-        self.assertEqual({f["id"] for f in packet["facts"] if f["decision"] == {"state": "open"}}, {SHIP})
-        self.assertRegex(self.ask(answer, "부분 환불하고 출고 전 주문 취소"), rf"{SHIP}.*\*\*\[undecided")
+        packet = json.loads(self.ask(answer, "부분 환불하고 선물 포장비", "--format", "json"))
+        self.assertEqual(packet["undecided"], [GIFT])
+        self.assertEqual({f["id"] for f in packet["facts"] if (f["decision"] or {}).get("state") == "open"}, {GIFT})
 
 
 class MissedListTest(unittest.TestCase):

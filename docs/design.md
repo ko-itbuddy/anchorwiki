@@ -15,6 +15,7 @@ A starter repository that turns any set of sources (code repositories, document 
 3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
 4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
 5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
+   `update.py` alone tells a KB that has not come that far from one that lost something: when nothing else failed, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok, and the update ends with 0. `check.py` fails for both.
 6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
 7. **Nothing hardcoded that a pack can declare.** Types, relations, fields and evidence kinds are data in the pack; the core and the checks read them.
 8. **Self-contained.** A fresh clone plus `git`, `uv` and one supported agent is enough. Only the per-machine cache lives outside the repo (§8).
@@ -199,6 +200,16 @@ src = ["regulation"]
 dst = ["regulation"]
 ```
 
+### 3.2b Decisions
+
+`domain/decision.py` holds the rules. They follow marks in the pack, not names: `role = "decision"` on a node type, `role = "replaces"` or `"same-subject"` on a relation between such types, `authority = <number>` on an evidence kind. `pack.py lint` checks the marks and the six fields.
+
+- **Stored**: only `open` or `valid`. `open` needs `question`, `owner`, `default` (`none`: nothing is in use until then). `valid` needs `decided_on`, `decided_by` and evidence. `owner` and `decided_by` are roles; an e-mail address is a warning. The gateway refuses anything else; C17 finds it among stored rows. A row without a state, from before, stays readable as `[state not recorded]` and is a warning.
+- **Worked out**: `replaced`, from `replaces` relations that go out from a valid decision, are in no circle and are not refuted themselves. A chain gives the newest decision and the way to it. Where the ways part, the decision with the latest date is taken as the newest, and the ends of all ways are shown as a conflict, also when one of them has a problem. The members of a circle count as valid and conflicting.
+- **A problem with the newest** or with a step on the way to it (`newest_problem`: `refuted`, `quote changed`, `not checked`; `problem_at` names it) is said beside the old decision, which stays `replaced`. It is worked out in `build_view` from all rows, because the views leave refuted and changed rows out.
+- **Order of reading**: what holds, then open ones, then replaced ones, then refuted ones (only with `--include-refuted`). A successor or the other side of a conflict that the search did not find is added. Of two that conflict the higher `authority` is first; neither replaces the other by itself. A conflict is known only where somebody linked the two, or decisions they replaced. `Filter`, `Sort` and `Count` on `state` use what was worked out, and a relation of a decision that is not in force says so.
+- **Packet**: each fact has `decision` (null for other rows); `undecided` lists the open ones, which the text shows in section 2b. `answer.py --validate-file --against` refuses a reply that cites an open or replaced decision without saying so.
+
 ### 3.3 Versioned migrations
 
 - A pack carries `migrations/NNNN_<slug>.toml`. Each holds declarative steps: `add_type`, `add_field` (with default), `rename_field`, `rename_type`, `add_rel`, `retire_type` (rows must be zero or re-typed in the same migration), `map_values`.
@@ -324,7 +335,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
      - *Unreviewed*, a word changes nothing of an answer. Rows, order, marks and result are worked out without it, and are equal to those of the same KB without such words (`tests/test_leads.py` checks this on random KBs). The words are indexed apart (`said_fts`). A row that passes the minimum only with them is named behind the answer as a *lead*, at most 3, with the words that led to it: the part `[leads]` of `query.py`, section 6 of the table, `leads` and `leads_left_out` in the packet. A lead brings no neighbours or passages into the answer, and does not change `nothing` or `weak`. One that stands in the answer anyway, beside another row, says so (`in_answer`); replaced rows come last. A plan with a `Filter` gets none.
      - *Reviewed*: `words.py --review` prints a row with its words and the rows beside it for an independent reviewer (is this what people call THIS thing, and does it not fit another row better?), `--judge` records the verdicts. A word that passes counts like a term; a refuted one leads nowhere, also when it is written with other spaces or signs.
      - `words.py` refuses a word that is a term or a word of another row, unless `--reason` says why both have it.
-   - **Four results**, also as `result` in the packet: `found`; `weak` (only weak rows); `nothing`, with the known words that look alike; `undecided` when the best row is linked to the concept `undecided`: it is recorded that this is still open. Every such row carries its own mark, also when it is not the first (`decision` of the fact, `undecided` of the packet), and so do its excerpts, the passages it brings in and the relations that go to it. Widened words are listed (`searched "X" as Y`).
+   - **Four results**, also as `result` in the packet: `found`; `weak` (only weak rows); `nothing`, with the known words that look alike; `undecided` when the best row in force, by rank, is an open decision (§3.2b) and not a weak row. Every open decision carries its own mark, also when it is not the first (`decision` of the fact, `undecided` of the packet), and so do its excerpts, the passages it brings in and the relations that go to it. The order of §3.2b holds among the answers and among the weak rows, never across the two; a decision that is added counts like the row that led to it (`weak`). Widened words are listed (`searched "X" as Y`).
    - **Missed questions.** Off by default, because the list holds what people asked. With `missed = "on"` in `kb.toml` a question with the result `nothing` is kept in `kb/.state/missed/questions.json`, at most 500, and the output says where. Only this user can read the file (0600 in a 0700 folder), git ignores it, and it is sent nowhere. AWS and GitHub keys and passwords in web addresses are masked; a password typed as a plain word is not recognized.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
 
@@ -367,6 +378,30 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
   - documents: the file and `.revisions.json` have the same content hash.
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
 - Tests: `tests/test_view_reuse.py`; `tests/test_first_search_*.py` compare the whole view with a full check after each kind of change.
+
+**Dates.** `query.py` and `answer.py` say when the information was made. All dates are read while answering, for the shown items only; nothing about them is stored in the KB. Every date from git is the date of the *commit*, not the one its author wrote it: an amended or cherry-picked old patch would otherwise look older than it is here. A rebase therefore makes dates younger. A commit dated in the future gives no date.
+
+*When the original last changed*, next to each citation (`application/source_dates_uc.py`, optional adapter method `source_dates`):
+
+- Code: the newest date that `git blame` gives for the cited lines, asked at the tip of the branch the source reads, where the text stands now. A text that was changed and put back has the date when it was put back. Documents in git: the same for the lines of the cited block at `HEAD`.
+- A citation that no longer holds (changed, superseded, not checked) has no date, only the reason.
+- `date_precision` is `exact`, `or_earlier` or `unknown`. Lines that came with the first commit, or with the last commit a shallow clone has, are `or_earlier`. The date means "in this repository"; copied code may be older too.
+- `date_meaning` says what `source_date` is the date of: `lines_changed` (the commit that last changed the cited lines), `in_force_from` (law) or `ticket_updated` (Jira: any part of the ticket, so `or_earlier`).
+- `date_unknown_reason`: not in git, the commit is not on the branch this source reads, shallow clone, not committed yet, the original has changed since or could not be checked, a date in the future, the service's date is not stored (Figma, Confluence), a saved page or a paper has no date, git's setting `blame.ignoreRevsFile` names a file that is missing or outside the repository, or git could not tell. A failure to read a date never fails the answer. A repository that was not accepted (`trusted-folders.txt`) is no such failure: the command ends with 4.
+- A web anchor has `retrieved_at` only when the source settings give one.
+
+*When it was written down*, for each node and relation (`application/record_dates_uc.py`, port `RecordHistory`), from the git history of the KB's own dumps:
+
+- `recorded_at`: the start of the present unbroken stretch in which the row and all its evidence say what they say now, in the sense of the review hash. A changed summary or cited text and an added or removed piece of evidence begin a new stretch, and so does a row that was deleted and added again or changed and put back. Promotion, re-anchoring and renumbered evidence do not. `first_recorded_at`: the oldest commit, by its date, that brought the row on whatever branch; a merge does not bring what one of its branches had. Each has a precision. `query.py` shows both for nodes, `answer.py` for nodes and relations, with or without evidence.
+- What the row says now is read from the dump files, never from the rows of an answer. When the latest commit says something else, the row is `not committed yet`.
+- The history is followed commit by commit against the first parent. A row that a merge takes over from a side branch has the date it was committed there, which may be long before the merge; one that is written while merging, or put together from both sides, has the date of the merge.
+- Git is started for all of this by `adapters/vcs/git_env.py` only. `tests/test_date_options.py` takes away each option and setting in turn: a date has to change, or the table there says why it cannot.
+- A row is `or_earlier` when its dump file, or its id (`id-migration-*.json`), begins with that commit: an imported or renamed KB folder, a shallow clone.
+- What was read is kept in `~/.cache/kag-harness/records/` for the latest commit; the next question reads only newer commits. Everything is read again when that commit left the history, when a branch is merged that began before it and the dumps had changed in between, or when one of the files changed that read the history (`RECORD_READERS` in `scripts/_wiring.py`). Nothing is kept for a shallow clone or with `cache = "null"`.
+
+*Since when it is outdated*: `outdated_since` of a changed item is the date of the commit since which the cited text is nowhere in the file (method `outdated_since` of the code and document adapters). It is empty when nobody can tell, and when that commit is dated before the last one that has the text.
+
+The answer packet (`schema_version` 3) has these fields and `answered_at`; `leads` have them like facts. `kbs` lists the KBs an answer is from as `name`, `id` and `visibility`, the one that answers first. Each fact, lead, relation, changed original, count and drift, and each piece of evidence, has the name of its KB in `kb`. Until a KB can state who it is, the list and the names are empty. The top-level `kb` stays the text given to `--kb`.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 
@@ -500,6 +535,7 @@ Sources:
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 | C15 | Sources indexed | a code source has no `source_index` row, its latest commit cannot be read, it was read by a language server in another version than the pinned one, or parsing stood in for a server and `[fallback_ok]` gives no reason. Files changed after the index or the map was made, or a map without the calls inside the source: a warning, and a failure with `check.py --gate merge`. A commit that changed none of its files does not count. No code source is not a failure |
 | C16 | Hand relations | a relation or node the pack leaves to tools was written by hand, but no gap names it in `filled_by` and no document evidence backs an `owner` row. None is not a failure. Warning: a filled call or a confirmed base address does not cite the line it rests on (§3.4) |
+| C17 | Decisions | an open decision without question, owner or default, a valid one without date, role or evidence, a `replaces` relation from one that is not valid, or a circle. None is not a failure. Warning: no state recorded; an e-mail address where a role belongs |
 
 A refused value never stops the accepted items: the command writes them, prints `refused <source>:<file>:<line>` on stdout and exits 1 (a stale fetch still exits 4). `migrate` alone is all or nothing: one refused row and nothing is written or recorded as applied; library callers must check `outcome.refused` (ingest, extract, refresh, migrate, sync, unit save), since `ok` alone does not say so.
 

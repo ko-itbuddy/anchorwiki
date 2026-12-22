@@ -1,7 +1,7 @@
 name = "code-repo"
 version = "0.1.0"
 description_ko = "코드 저장소와 설계·정책 문서를 함께 다루는 기본 도메인 팩"
-checklist_version = "1"
+checklist_version = "2"
 
 [budget]
 max_steps = 12

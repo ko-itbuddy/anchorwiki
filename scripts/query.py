@@ -23,6 +23,7 @@ from scripts._wiring import (  # noqa: E402
     make_cache,
     make_evidence_adapters,
     make_history,
+    make_records,
     make_vcs_by_kind,
     make_view,
 )
@@ -97,7 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True,
+            **make_records(ctx.cfg, ctx.kb_dir, ctx.dump_dir),
         ).outcome
     if not res.ok:
         for err in res.errors:

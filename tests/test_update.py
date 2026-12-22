@@ -16,8 +16,12 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from scripts import add_source, build, extract, fetch, ingest, refresh, update  # noqa: E402
+from kagkit.application.update_uc import not_begun  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from scripts import add_source, build, check, extract, fetch, ingest, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run_git  # noqa: E402
@@ -44,8 +48,8 @@ class TestUpdate(KbCase):
             done = run(add_source.main, name, f"../{name}", "--kb", str(self.kb), *more)
             self.assertEqual(done[0], 0, done)
 
-    def update(self, *args: str, stop: str = "", code: int = 1) -> tuple[str, str]:
-        """An invented KB has checks that no new KB passes: the run is complete when `check` is its last step."""
+    def update(self, *args: str, stop: str = "", code: int = 0) -> tuple[str, str]:
+        """The run is complete when `check` is its last step; an invented KB has nothing yet for two of the checks."""
         ended, out, err = run(update.main, "--kb", str(self.kb), *args)
         done = [line[1:line.index("]")] for line in out.splitlines() if line.startswith("[") and not line.startswith("[load")]
         self.assertEqual(done, list(STEPS[: STEPS.index(stop or "check") + 1]), (out, err))
@@ -80,6 +84,72 @@ class TestUpdate(KbCase):
         self.assertIn("to read again: none", self.step(out, "fetch"))
         self.assertEqual({p: p.stat().st_mtime_ns for p in files}, files)
         self.assertFalse([s for s in self.started[started:] if s.account])  # no language server was started
+
+    def begun(self, name: str) -> tuple[str, str]:
+        """The line of one check, when it is called alone and in an update."""
+        alone = next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if name in x)
+        return alone, next(x for x in run(update.main, "--kb", str(self.kb))[1].splitlines() if name in x)
+
+    def test_what_has_not_begun_is_not_yet_and_never_ok(self) -> None:
+        out, _ = self.update()
+        self.assertRegex(self.step(out, "check"), r"^\[check\] NOT YET, .*2 check\(s\) had nothing to check")
+        for name, step in ((C9, "promote.py"), (C10, "record.py concept_rel")):
+            alone, here = self.begun(name)
+            self.assertTrue(alone.startswith(f"FAIL {name} empty input"), alone)
+            self.assertTrue(here.startswith(f"NOT YET: {name}, nothing was checked here; "), here)
+            self.assertIn(step, here)
+        self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 1)
+
+    def records(self) -> GitDumpHistory:
+        return GitDumpHistory(Path(self.dumps))
+
+    def test_what_the_history_of_the_kb_had_is_lost_and_not_new(self) -> None:
+        self.update()
+        git(self.kb, "init", "-b", "main")
+        (self.kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
+        commit(self.kb, {})
+        self.assertIn("NOT YET", self.update()[0])
+        codec = SqlDumpCodec()
+        new = codec.read(self.dumps)
+        relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
+        review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
+                      "reviewer_checklist_version": "2", "reviewed_at": "2026-01-05T00:00:00+00:00"}
+        for name, tables in (("relations", {"concept_rel": [relation]}), ("reviews", {"review": [review_row]})):
+            with self.subTest(name):
+                rows = new.copy()
+                for table, held in tables.items():
+                    rows.set_table(table, held)
+                codec.write(self.dumps, rows)
+                commit(self.kb, {})
+                codec.write(self.dumps, new)
+                commit(self.kb, {})
+                out, _ = self.update(code=1)
+                self.assertNotIn("NOT YET", out)
+                git(self.kb, "reset", "-q", "--hard", "HEAD~2")
+        self.assertIn("NOT YET", self.update()[0])
+
+    def test_what_was_lost_is_a_failure(self) -> None:
+        self.update()
+        codec = SqlDumpCodec()
+        kept = codec.read(self.dumps)
+        empty = {name: CheckResult(name, False, "empty input", empty=True) for name in (C9, C10)}
+        key = row_key_for_row("node", next(n for n in kept.table("node") if n["type"] == "function"))
+        for verdict, waits in (("unresolved", {C9, C10}), ("pass", set())):
+            with self.subTest(verdict):
+                codec.write(self.dumps, kept)
+                done = run(review.main, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
+                self.assertEqual(done[0], 0, done)
+                self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
+                out, _ = self.update(code=0 if waits else 1)
+                self.assertEqual("NOT YET" in out, bool(waits))
+        self.assertIn(f"FAIL {C10} empty input", out)  # it is shown as ever beside another failure
+        rows = kept.copy()
+        rows.set_table("concept_rel", [{"src": "a", "rel": "synonym", "dst": "b", "evidence": "", "confidence": "heuristic"}])
+        self.assertEqual(not_begun(rows, empty.values(), self.records()), {})  # relations, but no isA among them
+        self.assertEqual(set(not_begun(rows, [empty[C9]], self.records())), {C9})
+        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()), {})
+        self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")], self.records()), {})
+        self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)], self.records()), {})
 
     def test_each_kind_of_change(self) -> None:
         self.update()
@@ -151,7 +221,7 @@ class TestUpdate(KbCase):
         commit(self.root / "web", {"src/orders.ts": "// moved\n" + WEB})
         commit(self.root / "tool", {"rates.py": TOOL + "# x\n\n\ndef late():\n    return 1\n"})
         self.states["java"] = "missing"
-        out, _ = self.update()
+        out, _ = self.update(code=1)
         self.assertIn("FAILED", self.step(out, "map"))
         failed = self.failed(out)
         self.assertEqual(set(failed), {"api (map)", "web (map)"})
@@ -191,7 +261,7 @@ class TestUpdate(KbCase):
         guide.write_text(GUIDE + f"\n# Key\n\nUse {token} here.\n\n# More\n\nNew text.\n", encoding="utf-8")
         commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
         for _ in range(2):  # it is not taken for read the second time
-            out, err = self.update()
+            out, err = self.update(code=1)
             self.assertEqual(set(self.failed(out)), {"docs (ingest)"})
             self.assertIn("guide.md:", self.failed(out)["docs (ingest)"])
             self.assertNotIn(token, out + err + str(self.stored(self.kb)))
@@ -211,7 +281,7 @@ class TestUpdate(KbCase):
         guide.chmod(0)
         self.addCleanup(guide.chmod, 0o600)
         more.write_text("# More\n\nTwo.\n", encoding="utf-8")
-        out, _ = self.update()
+        out, _ = self.update(code=1)
         self.assertIn("guide.md cannot be read", self.failed(out)["docs (ingest)"])
         texts = {c["text"] for c in self.rows().table("chunk") if c["source"] == "docs"}
         self.assertEqual(texts, {"The window is thirty days.", "Two."})
@@ -245,11 +315,11 @@ class TestUpdate(KbCase):
         before = self.stored(self.kb)
         commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
         with mock.patch.object(SqlDumpCodec, "write", side_effect=ValueError("row does not survive a dump round trip")):
-            out, err = self.update(stop="evidence")
+            out, err = self.update(stop="evidence", code=1)
         self.assertIn("STOPPED at evidence: the KB itself is not sound. Stored: fetch. Not run: ingest, map", err)
         self.assertEqual(self.stored(self.kb), before)
         with mock.patch.object(update, "build_kb", side_effect=OSError("disk full")):
-            self.assertIn("STOPPED at build", self.update(stop="build")[1])
+            self.assertIn("STOPPED at build", self.update(stop="build", code=1)[1])
         self.assertIn("tool", self.step(self.update()[0], "fetch"))  # nothing was taken for done
 
     def test_a_kb_cannot_bring_its_own_word_that_nothing_changed(self) -> None:
@@ -311,7 +381,7 @@ class TestUpdate(KbCase):
 
     def test_a_kb_without_sources(self) -> None:
         SqlDumpCodec().write(self.dumps, SqlDumpCodec().read(self.dumps).empty())
-        self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch")[1])
+        self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
 
 
 class TestOrigin(GitKBCase):

@@ -55,42 +55,46 @@ def parse_row_key(row_key: str) -> tuple[str, tuple[str, ...]]:
     return table, parts
 
 
+def _said_by_row(row: dict[str, Any]) -> dict[str, Any]:
+    """What a row says: not who wrote it, nor how sure it is."""
+    return {
+        k: json.loads(canonical_json(v)) if k in JSON_COLUMNS and v is not None else v
+        for k, v in row.items() if k not in OMITTED_HASH_FIELDS
+    }
+
+
+def _said_by_evidence(ev: dict[str, Any]) -> dict[str, Any]:
+    """What a piece of evidence says: not where the same text stands by now."""
+    loc_obj = json.loads(canonical_json(ev["locator_json"]))
+    anc_obj = json.loads(canonical_json(ev["anchor_json"]))
+    if isinstance(anc_obj, dict) and anc_obj.get("sha256"):
+        anc_obj = {k: v for k, v in anc_obj.items() if k not in _VOLATILE_ANCHOR_KEYS}
+        if isinstance(loc_obj, dict):
+            loc_obj = {k: v for k, v in loc_obj.items() if k not in _VOLATILE_LOCATOR_KEYS}
+    return {
+        "row_key": ev["row_key"],
+        "seq": int(ev["seq"]),
+        "kind": ev["kind"],
+        "source": ev["source"],
+        "locator_json": loc_obj,
+        "anchor_json": anc_obj,
+    }
+
+
+def content_key(table: str, row: dict[str, Any]) -> str:
+    """The same for two versions of one row that say the same to a reviewer."""
+    said = _said_by_row(row) if table != "evidence" else {k: v for k, v in _said_by_evidence(row).items() if k != "seq"}
+    return f"{table}:{canonical_json(said)}"
+
+
 def compute_row_sha256(
     table: str,
     row: dict[str, Any],
     evidence_rows: list[dict[str, Any]],
 ) -> str:
     """SHA-256 of compact sorted JSON of row (minus confidence/origin) + evidence + '\\n'."""
-    filtered_row: dict[str, Any] = {}
-    for k, v in row.items():
-        if k in OMITTED_HASH_FIELDS:
-            continue
-        if k in JSON_COLUMNS and v is not None:
-            filtered_row[k] = json.loads(canonical_json(v))
-        else:
-            filtered_row[k] = v
-
     sorted_ev = sorted(evidence_rows, key=lambda r: int(r["seq"]))
-    normalized_ev: list[dict[str, Any]] = []
-    for ev in sorted_ev:
-        loc_obj = json.loads(canonical_json(ev["locator_json"]))
-        anc_obj = json.loads(canonical_json(ev["anchor_json"]))
-        if isinstance(anc_obj, dict) and anc_obj.get("sha256"):
-            anc_obj = {k: v for k, v in anc_obj.items() if k not in _VOLATILE_ANCHOR_KEYS}
-            if isinstance(loc_obj, dict):
-                loc_obj = {k: v for k, v in loc_obj.items() if k not in _VOLATILE_LOCATOR_KEYS}
-        normalized_ev.append(
-            {
-                "row_key": ev["row_key"],
-                "seq": int(ev["seq"]),
-                "kind": ev["kind"],
-                "source": ev["source"],
-                "locator_json": loc_obj,
-                "anchor_json": anc_obj,
-            }
-        )
-
-    payload = {"table": table, "row": filtered_row, "evidence": normalized_ev}
+    payload = {"table": table, "row": _said_by_row(row), "evidence": [_said_by_evidence(e) for e in sorted_ev]}
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 

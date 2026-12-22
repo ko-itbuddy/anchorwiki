@@ -75,6 +75,7 @@ class TomlPackLoader:
                 label_ko=str(raw.get("label_ko", "")),
                 fields=fields,
                 writer=str(raw.get("writer", "")),
+                role=str(raw.get("role", "")),
             )
 
         rels: dict[str, RelSpec] = {}
@@ -85,6 +86,7 @@ class TomlPackLoader:
                 src=tuple(str(x) for x in raw.get("src", [])),
                 dst=tuple(str(x) for x in raw.get("dst", [])),
                 writer=str(raw.get("writer", "")),
+                role=str(raw.get("role", "")),
             )
 
         concept_rels = tuple(str(x) for x in types_toml.get("concept_rels", []))
@@ -99,6 +101,7 @@ class TomlPackLoader:
                     str(k): str(v) for k, v in raw.get("locator_schema", {}).items()
                 },
                 settings=dict(raw.get("settings", {})),
+                authority=int(raw.get("authority", 0)),
             )
 
         chunkers = tuple(

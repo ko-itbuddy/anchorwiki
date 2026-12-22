@@ -20,6 +20,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Anchor, CachePolicy, Drift, DriftStatus, Locator, Source
+from kagkit.domain.source_date import NOT_STORED, OR_EARLIER, TICKET, SourceDate, day_of, unknown
 
 __all__ = ["DesignEvidenceAdapter", "DesignImageCache"]
 
@@ -313,6 +314,15 @@ class DesignEvidenceAdapter:
         if spec.image_sha256 != expected_img:
             return Drift(status=DriftStatus.CHANGED, detail="image changed")
         return Drift(status=DriftStatus.CHANGED, detail="spec text changed")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """Only Jira's version is a date: when anything in the ticket last changed."""
+        found = []
+        for loc, anc in cited:
+            version = str(anc.data.get("version") or "")
+            is_date = loc.data.get("connector") == "jira" and "T" in version and day_of(version)
+            found.append(SourceDate(version, OR_EARLIER, meaning=TICKET) if is_date else unknown(NOT_STORED))
+        return found
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

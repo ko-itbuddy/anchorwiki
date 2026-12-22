@@ -1,4 +1,4 @@
-"""Verification checks C1-C16. Every check fails on empty input; C15 and C16 may have nothing to check."""
+"""Verification checks C1-C17. Every check fails on empty input; C15 to C17 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, rows_without_proof
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
+from kagkit.domain.decision import stored_problems
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Anchor,
@@ -41,6 +42,9 @@ from kagkit.ports.protocols import (
 )
 
 
+C9, C10 = "C9_confirmed_reviewed", "C10_no_isa_cycles"
+
+
 @dataclass(frozen=True)
 class CheckResult:
     name: str
@@ -48,6 +52,7 @@ class CheckResult:
     detail: str
     warning: bool = False  # passes, but someone should look
     stale: int = 0  # evidence whose original changed, is gone or cannot be checked
+    empty: bool = False  # fails because there was nothing to check
 
     def format(self) -> str:
         status = "FAIL" if not self.ok else "WARN" if self.warning else "ok"
@@ -354,33 +359,35 @@ def run_checks(
         if not confirmed_items:
             results.append(
                 CheckResult(
-                    "C9_confirmed_reviewed",
+                    C9,
                     False,
                     "empty input (expected on a new KB until a row is reviewed and promoted via review.py add + promote.py)",
+                    empty=True,
                 )
             )
         else:
             c9_fails = [f"{key}: {why}" for key, why in confirmed_problems(rows).items()]
             if c9_fails:
-                results.append(CheckResult("C9_confirmed_reviewed", False, "; ".join(c9_fails[:5])))
+                results.append(CheckResult(C9, False, "; ".join(c9_fails[:5])))
             else:
-                results.append(CheckResult("C9_confirmed_reviewed", True, str(len(confirmed_items))))
+                results.append(CheckResult(C9, True, str(len(confirmed_items))))
 
         isa_rels = [r for r in rows.table("concept_rel") if r["rel"] == "isA"]
         if not isa_rels:
             results.append(
                 CheckResult(
-                    "C10_no_isa_cycles",
+                    C10,
                     False,
                     "empty input (expected on a new KB until an isA relation is recorded via record.py concept_rel)",
+                    empty=True,
                 )
             )
         else:
             cyc = _has_isa_cycle(isa_rels)
             if cyc:
-                results.append(CheckResult("C10_no_isa_cycles", False, f"cycle: {cyc}"))
+                results.append(CheckResult(C10, False, f"cycle: {cyc}"))
             else:
-                results.append(CheckResult("C10_no_isa_cycles", True, str(len(isa_rels))))
+                results.append(CheckResult(C10, True, str(len(isa_rels))))
 
     # C11: Projection current (uses identical check as scripts/project.py --check)
     if enable_projection_check:
@@ -468,5 +475,10 @@ def run_checks(
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
+
+    # C17: decisions say what a reader needs, and replace each other in no circle
+    wrong, unclear, n_decisions = stored_problems(rows, pack)
+    detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
+    results.append(CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear)))
 
     return results

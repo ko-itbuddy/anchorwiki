@@ -27,6 +27,10 @@ VALID_WRITERS: frozenset[str] = frozenset({"", "tool", "tool-only"})
 # Who may close a gap with this reason: `tool` means indexing or an analyzer has to change.
 VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
+DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
+_DECISION_FIELDS = {
+    "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
+}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -52,6 +56,7 @@ class NodeTypeSpec:
     label_ko: str
     fields: dict[str, FieldSpec] = field(default_factory=dict)
     writer: str = ""
+    role: str = ""  # DECISION: rows with a state, see domain/decision.py
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,7 @@ class RelSpec:
     src: tuple[str, ...]
     dst: tuple[str, ...]
     writer: str = ""
+    role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,7 @@ class EvidenceKindSpec:
     node_types: tuple[str, ...] = ()
     locator_schema: dict[str, str] = field(default_factory=dict)
     settings: dict[str, Any] = field(default_factory=dict)
+    authority: int = 0  # of two decisions that conflict, the one with the higher number is shown first
 
 
 @dataclass(frozen=True)
@@ -152,6 +159,25 @@ def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[st
         errors.append(f"{label} references unknown node type {key!r}")
 
 
+def _role_errors(pack: Pack) -> list[str]:
+    errors: list[str] = []
+    decisions = {key for key, spec in pack.node_types.items() if spec.role == DECISION}
+    for key, spec in sorted(pack.node_types.items()):
+        if spec.role not in ("", DECISION):
+            errors.append(f"node type {key!r} has invalid role {spec.role!r}")
+        if spec.role == DECISION:
+            for name, wanted in _DECISION_FIELDS.items():
+                given = spec.fields.get(name)
+                if given is None or given.field_type != wanted or given.required:
+                    errors.append(f"node type {key!r} with role {DECISION!r} needs the field {name} = \"{wanted}?\"")
+    for key, rel in sorted(pack.rels.items()):
+        if rel.role not in ("", REPLACES, SAME_SUBJECT):
+            errors.append(f"relation {key!r} has invalid role {rel.role!r}")
+        elif rel.role and not {*rel.src, *rel.dst} <= decisions:
+            errors.append(f"relation {key!r} with role {rel.role!r} may only join types with role {DECISION!r}")
+    return errors
+
+
 def lint_pack(pack: Pack) -> list[str]:
     """Validate a domain pack and return a list of human-readable errors."""
     errors: list[str] = []
@@ -191,6 +217,8 @@ def lint_pack(pack: Pack) -> list[str]:
             _check_type_ref(f"relation {rkey!r} src", st, known_types, errors)
         for dt in rspec.dst:
             _check_type_ref(f"relation {rkey!r} dst", dt, known_types, errors)
+
+    errors.extend(_role_errors(pack))
 
     for reason, closer in sorted(pack.gap_reasons.items()):
         if closer not in VALID_GAP_CLOSERS:

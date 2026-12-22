@@ -77,7 +77,6 @@ _ASKING = frozenset(
     "the a an is are do does how what where when who why which can to of in for".split()
 )
 ENOUGH = 1.5  # what a row must hold of the question, see `fitting`
-UNDECIDED = "undecided"  # the concept that marks a row as recorded, with the decision still open
 OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
 RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
