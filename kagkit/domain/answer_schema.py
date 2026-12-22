@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.domain.addresses import address_note
-from kagkit.domain.decision import OPEN, REPLACED
+from kagkit.domain.decision import OPEN, REPLACED, is_open, place, stands_beside
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
@@ -65,7 +65,7 @@ class CitedFact:
 
     @property
     def is_open(self) -> bool:
-        return self.decision is not None and self.decision["state"] == OPEN
+        return is_open(self.decision)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -310,6 +310,8 @@ def build_answer_packet(
             info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
         if erow.get("rests_on"):
             info["rests_on"] = list(erow["rests_on"])
+        if beside := stands_beside(info, decisions or {}):
+            info["decisions"] = beside.strip()
         evs = ev_by_key.get(rk, [])
         if evs:
             ev0 = evs[0]
@@ -423,8 +425,7 @@ def build_answer_packet(
                     )
                 )
 
-    last = {OPEN: 1, REPLACED: 2}
-    facts.sort(key=lambda f: last.get(f.decision["state"], 0) if f.decision else 0)
+    facts.sort(key=lambda f: place(f.decision))
     return AnswerPacket(
         question=question,
         kb=kb,
@@ -552,7 +553,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
             extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{address_note(e)}{mark}")
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
@@ -573,7 +574,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         for ev in f.evidence:
             if ev.excerpt and ev.drift_status not in _NOT_CURRENT:
                 shown_excerpts += 1
-                lines.append(f"- **`{ev.locator}`** (`{ev.version}`):")
+                lines.append(f"- **`{ev.locator}`** (`{ev.version}`){_cell_mark(f)}:")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
             elif ev.read_error and ev.drift_status not in _NOT_CURRENT:

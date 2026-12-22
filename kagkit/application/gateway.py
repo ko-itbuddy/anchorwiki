@@ -243,6 +243,19 @@ def record_none(
     return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
+def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
+    """A row that relations lead to keeps a type they allow; else no command could read the KB any more."""
+    stored = rows.get("node", (row["id"],))
+    if stored is None or stored["type"] == row["type"]:
+        return ""
+    for edge in rows.table("edge"):
+        rel = pack.rels.get(edge["rel"])
+        for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
+            if edge[end] == row["id"] and row["type"] not in allowed:
+                return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
+    return ""
+
+
 @locks_dumps
 def record_row(
     codec: DumpCodec,
@@ -303,6 +316,8 @@ def record_row(
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
+            return ApplyResult(ok=False, error=problem)
+        if table == "node" and (problem := _type_problem(rows, pack, norm_row)):
             return ApplyResult(ok=False, error=problem)
         quoted = bool(written) or any(e["row_key"] == row_key_for_row(table, norm_row) for e in rows.table("evidence"))
         if problem := decision_problem(rows, pack, table, norm_row, quoted):

@@ -89,7 +89,7 @@ def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], qu
         if problem := _state_problem(attrs, quoted):
             return f"decision {row['id']!r}: {problem}"
         replaces = _links(rows, pack, refuted_directly(rows)).get(str(row["id"]))
-        if attrs["state"] == OPEN and replaces:
+        if _text(attrs, "state") == OPEN and replaces:
             return f"decision {row['id']!r} replaces {sorted(replaces)[0]!r}; an open decision replaces nothing"
     elif table == "edge" and row["rel"] in _rels(pack, REPLACES):
         new, old = str(row["src"]), str(row["dst"])
@@ -137,14 +137,48 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
 # ---- what a reader is told ----------------------------------------------------------------------
 
 
+def _trimmed(nodes: Collection[str], onward: Mapping[str, Collection[str]]) -> tuple[list[str], set[str]]:
+    """(`nodes` in an order in which everything `onward` of one comes before it, the ones this never ends for)."""
+    back: dict[str, set[str]] = defaultdict(set)
+    waits = {one: len(onward.get(one, ())) for one in nodes}
+    for one in nodes:
+        for other in onward.get(one, ()):
+            back[other].add(one)
+    order = sorted(one for one in nodes if not waits[one])
+    for one in order:  # it grows while it is read
+        for before in sorted(back[one]):
+            waits[before] -= 1
+            if not waits[before]:
+                order.append(before)
+    return order, set(nodes) - set(order)
+
+
+def _successors(rows: Rows, pack: Pack, valid: Collection[str], known: Collection[str], refuted: Collection[str]) -> tuple[dict[str, set[str]], set[str]]:
+    """(decision -> the ones that replace it directly, decisions that replace each other in a circle)."""
+    after: dict[str, set[str]] = {one: set() for one in known}
+    before: dict[str, set[str]] = {one: set() for one in known}
+    for new, olds in _links(rows, pack, refuted).items():
+        for old in olds:
+            if new in valid and old in after:
+                after[old].add(new)
+                before[new].add(old)
+    circle = _trimmed(known, after)[1]
+    if circle:
+        circle = _trimmed(circle, {one: before[one] & circle for one in circle})[1]
+        for one in circle:
+            after[one] -= circle
+    return after, circle
+
+
 def standing(
     rows: Rows, pack: Pack, *, refuted: Collection[str] = (), changed: Mapping[str, str] | None = None
 ) -> dict[str, Standing]:
     """Decision id -> how it stands now.
 
     `rows` still hold what review refuted. `refuted` are the keys that review refuted themselves,
-    `changed` gives QUOTE_CHANGED or NOT_CHECKED for a key whose original is not as it was. A successor that has a problem stays the
-    successor and says so: the old decision does not silently come back.
+    `changed` gives QUOTE_CHANGED or NOT_CHECKED for a key whose original is not as it was. A
+    successor that has a problem stays the successor and says so: neither the old decision nor an
+    earlier successor silently takes its place.
     """
     changed = changed or {}
     types = decision_types(pack)
@@ -152,25 +186,25 @@ def standing(
     if not nodes:
         return {}
     attrs = {i: attrs_of(n) for i, n in nodes.items()}
-    links = _links(rows, pack, refuted)
-    after: dict[str, set[str]] = defaultdict(set)
-    for new, olds in links.items():
-        for old in olds:
-            if new in nodes and old in nodes and _text(attrs[new], "state") == VALID and not _reaches(links, old, new):
-                after[old].add(new)
+    after, circle = _successors(rows, pack, {i for i in nodes if _text(attrs[i], "state") == VALID}, nodes, refuted)
+    own = {i: REFUTED if f"node:{i}" in refuted else changed.get(f"node:{i}", "") for i in nodes}
     rels = _rels(pack, REPLACES)
     unsure = {
         (str(e["src"]), str(e["dst"])): changed[key] for e in rows.table("edge")
         if e["rel"] in rels and (key := row_key_for_row("edge", e)) in changed
     }
 
-    def problem(new: str, old: str) -> str:
-        if f"node:{new}" in refuted:
-            return REFUTED
-        return changed.get(f"node:{new}") or unsure.get((new, old), "")
+    def age(one: str) -> tuple[str, str]:
+        return _text(attrs[one], "decided_on"), one
 
-    def successor(old: str) -> str:
-        return max(after[old], key=lambda new: (not problem(new, old), _text(attrs[new], "decided_on"), new))
+    # The decisions at the end of every way onward, and the step towards the newest of them.
+    ends: dict[str, frozenset[str]] = {}
+    step: dict[str, str] = {}
+    for one in _trimmed(nodes, after)[0]:
+        ends[one] = frozenset().union(*(ends[new] for new in after[one])) if after[one] else frozenset((one,))
+        if after[one]:
+            newest = max(ends[one], key=age)
+            step[one] = max((new for new in after[one] if newest in ends[new]), key=age)
 
     ranks = {key: spec.authority for key, spec in pack.evidence_kinds.items()}
     authority: dict[str, int] = defaultdict(int)
@@ -180,115 +214,159 @@ def standing(
 
     found: dict[str, Standing] = {}
     for one in nodes:
-        way = []
-        last, trouble = one, ""
-        while last in after:
-            new = successor(last)
-            trouble = problem(new, last)
+        way: list[str] = []
+        at, trouble, last = "", "", one
+        while last in step:
+            new = step[last]
+            if problem := own[new] or unsure.get((new, last), ""):
+                at, trouble = new, problem  # the last one on the way, the newest itself before all others
             way.append(new)
             last = new
         state = REPLACED if way else _text(attrs[one], "state")
         found[one] = {
             "state": state if state in (OPEN, VALID, REPLACED) else NOT_RECORDED,
             **{name: _text(attrs[one], name) for name in ("question", "owner", "default", "decided_on", "decided_by")},
-            "replaced_by": last if way else "", "way": way, "newest_problem": trouble,
+            "problem": own[one],
+            "replaced_by": last if way else "", "way": way, "newest_problem": trouble, "problem_at": at,
             "conflicts_with": [], "authority": authority[one],
         }
         if found[one]["default"].casefold() == NOTHING_IN_USE:
             found[one]["default"] = ""
 
-    def in_force(one: str) -> bool:
-        return one in found and found[one]["state"] == VALID and not {f"node:{one}"} & {*refuted, *changed}
-
+    against: dict[str, set[str]] = defaultdict(set)
+    for one, last in ends.items():
+        if len(last) > 1:  # several say that they replaced it, also when one of them has a problem
+            against[one] |= last - {found[one]["replaced_by"]}
+            for end in last:
+                against[end] |= last - {end}
+    for one in circle:
+        against[one] |= circle - {one}
     same = _rels(pack, SAME_SUBJECT)
-    pairs = {(str(e["src"]), str(e["dst"])) for e in rows.table("edge") if e["rel"] in same and row_key_for_row("edge", e) not in refuted}
-    pairs |= {(a, b) for news in after.values() for a in news for b in news if a < b}  # both say that they replaced one
-    for a, b in pairs:
-        if a != b and in_force(a) and in_force(b):
-            for one, other in ((a, b), (b, a)):
-                if other not in found[one]["conflicts_with"]:
-                    found[one]["conflicts_with"].append(other)
-    for item in found.values():
-        item["conflicts_with"].sort(key=lambda other: _weight(found, other))
+    for edge in rows.table("edge"):
+        a, b = str(edge["src"]), str(edge["dst"])
+        if edge["rel"] not in same or a not in nodes or b not in nodes or row_key_for_row("edge", edge) in refuted:
+            continue
+        for x in ends[a]:
+            for y in ends[b] - {x}:
+                if all(found[i]["state"] == VALID and own[i] != REFUTED for i in (x, y)):
+                    against[x].add(y)
+                    against[y].add(x)
+    for one, others in against.items():
+        found[one]["conflicts_with"] = sorted(others, key=lambda other: _weight(found, other))
     return found
 
 
-def _weight(found: Mapping[str, Standing], one: str) -> tuple[int, str]:
-    return -int(found[one]["authority"]), one
+def _weight(found: Mapping[str, Standing], one: str) -> tuple[bool, int, str]:
+    return found[one]["problem"] == REFUTED, -int(found[one]["authority"]), one
+
+
+def is_open(item: Mapping[str, Any] | None) -> bool:
+    return item is not None and item["state"] == OPEN and item["problem"] != REFUTED
+
+
+def not_in_force(item: Mapping[str, Any] | None) -> str:
+    """Why this decision is no basis for a statement about what holds; "" when it is one, or is no decision."""
+    if item is None:
+        return ""
+    if item["state"] in (OPEN, REPLACED):
+        return REFUTED if item["problem"] == REFUTED else str(item["state"])
+    return str(item["problem"])
+
+
+def place(item: Mapping[str, Any] | None) -> int:
+    """Order of reading: 0 what holds, 1 what is open, 2 what was replaced, 3 what review refuted."""
+    if item is None:
+        return 0
+    if item["problem"] == REFUTED:
+        return 3
+    return {OPEN: 1, REPLACED: 2}.get(item["state"], 0)
 
 
 def open_decisions(rows: Rows, pack: Pack) -> frozenset[str]:
     """Ids of the decisions that are not taken yet."""
-    return frozenset(i for i, item in standing(rows, pack, refuted=refuted_directly(rows)).items() if item["state"] == OPEN)
-
-
-def is_undecided(first: str, known: Mapping[str, Standing]) -> bool:
-    """Whether the best row that was found says that this is not decided yet."""
-    return first in known and known[first]["state"] == OPEN
+    return frozenset(i for i, item in standing(rows, pack, refuted=refuted_directly(rows)).items() if is_open(item))
 
 
 def arranged(ids: Iterable[str], known: Mapping[str, Standing], available: Collection[str]) -> list[str]:
-    """`ids` in the order of reading: what holds, then what is open, then what was replaced.
+    """`ids` in the order of reading, see `place`.
 
-    The newest successor of a replaced decision and the other side of a conflict are added where
+    The newest successor of a replaced decision and the other sides of a conflict are added where
     they are `available`; of two that conflict the one with the higher authority comes first.
     """
-    holds: list[str] = []
-    is_open: list[str] = []
-    replaced: list[str] = []
+    groups: tuple[list[str], ...] = ([], [], [], [])
+    seen: set[str] = set()
 
     def put(one: str) -> None:
-        item = known.get(one)
-        if one in holds or one in is_open or one in replaced:
+        if one in seen:
             return
+        item = known.get(one)
         if item is None:
-            holds.append(one)
-        elif item["state"] == REPLACED:
+            seen.add(one)
+            groups[0].append(one)
+            return
+        sides = [i for i in item["conflicts_with"] if i in available and i not in seen]
+        if item["state"] == REPLACED:
+            seen.add(one)
             if item["replaced_by"] in available:
                 put(item["replaced_by"])
-            replaced.append(one)
-        elif item["state"] == OPEN:
-            is_open.append(one)
-        else:
-            sides = [one, *(o for o in item["conflicts_with"] if o in available and o not in holds)]
-            holds.extend(sorted(sides, key=lambda side: _weight(known, side)))
+            for side in sides:
+                put(side)
+            groups[place(item)].append(one)
+            return
+        for side in sorted([one, *sides], key=lambda i: _weight(known, i)):
+            seen.add(side)
+            groups[place(known[side])].append(side)
 
     for one in ids:
         put(one)
-    return holds + is_open + replaced
+    return [one for group in groups for one in group]
+
+
+def stands_beside(edge: Mapping[str, Any], known: Mapping[str, Standing]) -> str:
+    """What is shown beside a relation of a decision that is not in force."""
+    said = [(end, why) for end in (str(edge["src"]), str(edge["dst"])) if (why := not_in_force(known.get(end)))]
+    return "".join(f" [{end}: {why}]" for end, why in said)
+
+
+_TROUBLE = {REFUTED: "review refuted {it}", QUOTE_CHANGED: "the quote of {it} has changed", NOT_CHECKED: "the quote of {it} could not be checked"}
 
 
 def describe(item: Mapping[str, Any] | None) -> str:
     """What is shown beside a decision; "" for a row that is none."""
     if not item:
         return ""
+    if item["problem"] == REFUTED:
+        return " [refuted, not in force]"
+    doubt = f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
+    against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
     if item["state"] == OPEN:
         until = f"until then {item['default']}" if item["default"] else "nothing is in use until then"
-        return f" [open: {item['owner'] or 'nobody named'} decides, {until}]"
+        return f" [open: {item['owner'] or 'nobody named'} decides, {until}]{doubt}"
     if item["state"] == VALID:
-        against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
-        return f" [valid since {item['decided_on'] or 'an unknown date'}]{against}"
+        return f" [valid since {item['decided_on'] or 'an unknown date'}]{against}{doubt}"
     if item["state"] == REPLACED:
         by_way = f" by way of {', '.join(item['way'][:-1])}" if len(item["way"]) > 1 else ""
-        trouble = {REFUTED: "; review refuted that one, so what holds now is not certain",
-                   QUOTE_CHANGED: "; the quote of that one has changed, so what holds now is not certain",
-                   NOT_CHECKED: "; the quote of that one could not be checked"}
-        return f" [replaced by {item['replaced_by']}{by_way}{trouble.get(item['newest_problem'], '')}]"
-    return " [state not recorded]"
+        which = "that one" if item["problem_at"] == item["replaced_by"] else item["problem_at"]
+        trouble = f"; {_TROUBLE[item['newest_problem']].format(it=which)}, so what holds now is not certain" if item["newest_problem"] else ""
+        also = f" [also replaced by {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
+        return f" [replaced by {item['replaced_by']}{by_way}{trouble}]{also}"
+    return f" [state not recorded]{doubt}"
 
 
 def doubts(shown: Iterable[str], known: Mapping[str, Standing]) -> list[str]:
     """Warnings about the decisions among `shown`."""
+    why = {REFUTED: "검토에서 반박됐습니다", QUOTE_CHANGED: "근거 원문이 바뀌었습니다", NOT_CHECKED: "근거 원문을 확인하지 못했습니다"}
     said = []
     for one in shown:
         item = known.get(one)
-        if item is None:
+        if item is None or item["problem"] == REFUTED:
             continue
         if item["newest_problem"]:
-            why = {REFUTED: "검토에서 반박됐습니다", QUOTE_CHANGED: "근거 원문이 바뀌었습니다"}.get(
-                item["newest_problem"], "근거 원문을 확인하지 못했습니다")
-            said.append(f"`{one}` 은(는) `{item['replaced_by']}` (으)로 대체됐는데, 새 결정은 {why}. 옛 결정이 다시 유효하다고 보지 마세요.")
-        if item["conflicts_with"]:
+            said.append(
+                f"`{one}` 은(는) `{item['replaced_by']}` (으)로 대체됐는데, `{item['problem_at']}` 의 결정은 {why[item['newest_problem']]}. "
+                "옛 결정이 다시 유효하다고 보지 마세요.")
+        if item["conflicts_with"] and item["state"] == VALID:
             sides = sorted([one, *item["conflicts_with"]], key=lambda side: _weight(known, side))
-            said.append(f"유효한 결정끼리 어긋납니다 (근거 순위가 높은 순): {', '.join(f'`{side}`' for side in sides)}. 어느 쪽이 맞는지 정해지지 않았습니다.")
+            named = [f"`{side}`" + (f" ({why[known[side]['problem']]})" if known[side]["problem"] else "") for side in sides]
+            said.append(f"결정끼리 어긋납니다 (근거 순위가 높은 순): {', '.join(named)}. 어느 쪽이 맞는지 정해지지 않았습니다.")
     return list(dict.fromkeys(said))

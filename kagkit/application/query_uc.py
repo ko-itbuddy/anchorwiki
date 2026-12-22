@@ -24,8 +24,8 @@ from kagkit.domain.alignment import (
 )
 from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
-from kagkit.domain.decision import OPEN, Standing, arranged, is_undecided, refuted_directly, standing
-from kagkit.domain.decision import describe as describe_decision
+from kagkit.domain.decision import Standing, arranged, is_open, not_in_force, refuted_directly, standing
+from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
@@ -331,6 +331,11 @@ def execute_query(
     known = mask_tree(standing(rows, pack, refuted=refuted_directly(rows))) if decisions is None else decisions
     best: list[str] = []  # the best row in force of each search
 
+    def value(row: dict[str, Any], name: str) -> Any:
+        """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
+        item = known.get(str(row.get("id")))
+        return (not_in_force(item) or item["state"]) if item and name == "state" else _node_attr_value(row, name)
+
     def in_order(items: list[dict[str, Any]], types: list[str] | None = None) -> list[dict[str, Any]]:
         """What holds first, then what is open, then what was replaced; with the successors the store has."""
         if not any(n["id"] in known for n in items):
@@ -522,7 +527,7 @@ def execute_query(
             filtered = [
                 r
                 for r in var_data.get("items", [])
-                if _compare(_node_attr_value(r, field_name), cmp_op, target)
+                if _compare(value(r, field_name), cmp_op, target)
             ]
             env[step.out] = {"kind": var_data.get("kind", "items"), "items": filtered[:row_budget]}
 
@@ -533,8 +538,8 @@ def execute_query(
             items = sorted(
                 var_data.get("items", []),
                 key=lambda r: (
-                    _node_attr_value(r, field_name) is None,
-                    str(_node_attr_value(r, field_name) or ""),
+                    value(r, field_name) is None,
+                    str(value(r, field_name) or ""),
                 ),
                 reverse=reverse,
             )
@@ -547,7 +552,7 @@ def execute_query(
             if by:
                 counts: dict[str, int] = defaultdict(int)
                 for r in items:
-                    counts[str(_node_attr_value(r, str(by)))] += 1
+                    counts[str(value(r, str(by)))] += 1
                 env[step.out] = {"kind": "counts", "items": [{"group": k, "count": v} for k, v in sorted(counts.items())]}
             else:
                 env[step.out] = {"kind": "counts", "items": [{"count": len(items)}]}
@@ -726,7 +731,7 @@ def execute_query(
         lines.append("RESULT nothing: no recorded row or passage fits this question")
         lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
                      else "  no known word looks alike")
-    elif any(is_undecided(one, known) for one in best):
+    elif any(is_open(known.get(one)) for one in best):
         result = UNDECIDED
         lines.append("RESULT undecided: this is recorded, and what it asks is not decided yet")
     widened = _widened(named_words, rows)
@@ -734,7 +739,7 @@ def execute_query(
     marks = dict(item_labels or {})
     for one, item in known.items():
         key = format_row_key("node", (one,))
-        marks[key] = f"{' [undecided]' if item['state'] == OPEN else ''}{describe_decision(item)}{marks.get(key, '')}"
+        marks[key] = f"{' [undecided]' if is_open(item) else ''}{describe_decision(item)}{marks.get(key, '')}"
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
@@ -771,7 +776,7 @@ def execute_query(
         if kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
             shown_nodes = items[:20]
-            waiting = [n for n in shown_nodes if known.get(n["id"], {}).get("state") == OPEN]
+            waiting = [n for n in shown_nodes if is_open(known.get(n["id"]))]
             for n in [n for n in shown_nodes if n not in waiting] + waiting:
                 if waiting and n is waiting[0]:
                     lines.append(f"  not decided yet: {len(waiting)}, no basis for a statement of fact")
@@ -815,7 +820,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{mark}")
+                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 

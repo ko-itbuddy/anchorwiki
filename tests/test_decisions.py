@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,10 +20,10 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import open_decisions, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
-from scripts import add_source, answer, build, check, ingest, init, query, record, review  # noqa: E402
+from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -83,7 +84,8 @@ class StandingTest(unittest.TestCase):
 
     def test_a_circle_or_an_open_successor_replaces_nothing(self) -> None:
         circle = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), edges=(link(NEW, OLD), link(OLD, NEW)))
-        self.assertEqual({k["state"] for k in standing(circle, PACK).values()}, {"valid"})
+        known = standing(circle, PACK)
+        self.assertEqual([(known[i]["state"], known[i]["conflicts_with"]) for i in (OLD, NEW)], [("valid", [NEW]), ("valid", [OLD])])
         self.assertEqual(sum("circle" in p for p in stored_problems(circle, PACK)[0]), 2)
         waits = decision(NEW, state="open", question="q", owner="lead", default="none")
         early = self.rows(valid(OLD, "2026-01-05"), waits, edges=(link(NEW, OLD),))
@@ -91,13 +93,44 @@ class StandingTest(unittest.TestCase):
         self.assertEqual(open_decisions(early, PACK), {NEW})
         self.assertTrue(any("only a valid decision" in p for p in stored_problems(early, PACK)[0]))
 
-    def test_two_successors_conflict_and_a_refuted_one_does_not(self) -> None:
-        rows = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), valid(OTHER, "2026-02-01"),
-                         edges=(link(NEW, OLD), link(OTHER, OLD)))
+    def test_where_the_ways_part_every_end_is_named(self) -> None:
+        nodes = (valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-01-15"), valid(NEWEST, "2026-04-01"))
+        rows = self.rows(*nodes, edges=(link(NEW, OLD), link(OTHER, OLD), link(NEWEST, OTHER)))
         known = standing(rows, PACK)
-        self.assertEqual((known[OLD]["replaced_by"], known[NEW]["conflicts_with"], known[OTHER]["conflicts_with"]), (NEW, [OTHER], [NEW]))
-        known = standing(rows, PACK, refuted={f"node:{NEW}"})
-        self.assertEqual((known[OLD]["replaced_by"], known[OLD]["newest_problem"], known[OTHER]["conflicts_with"]), (OTHER, "", []))
+        self.assertEqual((known[OLD]["replaced_by"], known[OLD]["way"], known[OLD]["conflicts_with"]), (NEWEST, [OTHER, NEWEST], [NEW]))
+        self.assertEqual((known[NEW]["conflicts_with"], known[NEWEST]["conflicts_with"], known[OTHER]["conflicts_with"]), ([NEWEST], [NEW], []))
+
+    def test_an_earlier_successor_does_not_silently_take_the_place(self) -> None:
+        rows = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-03-01"), edges=(link(NEW, OLD), link(OTHER, OLD)))
+        for given, said in (({"refuted": {f"node:{OTHER}"}}, "refuted"), ({"changed": {f"node:{OTHER}": "quote changed"}}, "quote changed")):
+            with self.subTest(said):
+                known = standing(rows, PACK, **given)
+                self.assertEqual((known[OLD]["replaced_by"], known[OLD]["newest_problem"]), (OTHER, said))
+                self.assertEqual((known[NEW]["state"], known[NEW]["conflicts_with"]), ("valid", [OTHER]))
+                self.assertTrue(any(NEW in w and OTHER in w for w in doubts([NEW], known)))
+
+    def test_trouble_on_the_way_is_named(self) -> None:
+        known = standing(self.chain(), PACK, changed={f"edge:{NEW}|replaces|{OLD}": "quote changed"})
+        self.assertEqual((known[OLD]["replaced_by"], known[OLD]["newest_problem"], known[OLD]["problem_at"]), (NEWEST, "quote changed", NEW))
+        self.assertEqual(known[NEW]["newest_problem"], "")
+        self.assertIn(f"the quote of {NEW} has changed", describe(known[OLD]))
+
+    def test_the_same_subject_goes_on_with_the_successor(self) -> None:
+        nodes = (valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-01-15"))
+        known = standing(self.rows(*nodes, edges=(link(OTHER, OLD, "same_subject"), link(NEW, OLD))), PACK)
+        self.assertEqual((known[NEW]["conflicts_with"], known[OTHER]["conflicts_with"]), ([OTHER], [NEW]))
+        settled = standing(self.rows(*nodes, edges=(link(OTHER, OLD, "same_subject"), link(NEW, OLD), link(NEW, OTHER))), PACK)
+        self.assertEqual([k["conflicts_with"] for k in settled.values()], [[], [], []])
+
+    def test_a_long_chain_is_quick(self) -> None:
+        names = [f"decision.n{i:04}" for i in range(1500)]
+        rows = Rows.empty()
+        rows.set_table("node", [valid(n, "2026-01-05") for n in names])
+        rows.set_table("edge", [link(b, a) for a, b in zip(names, names[1:])])
+        begun = time.process_time()
+        known = standing(rows, PACK)
+        self.assertEqual((known[names[0]]["replaced_by"], len(known[names[0]]["way"])), (names[-1], 1499))
+        self.assertLess(time.process_time() - begun, 3.0)
 
     def test_rows_from_before_have_no_state(self) -> None:
         rows = self.rows(decision(OLD))
@@ -143,6 +176,7 @@ class DecisionKbTest(unittest.TestCase):
             for file, text in texts[name].items():
                 (self.home / name / file).write_text(text, encoding="utf-8")
             self.ok(add_source, name, str(self.home / name), "--kind", kind)
+        self.ok(fetch)
         self.ok(ingest)
 
     def ok(self, script, *args: str) -> str:
@@ -233,6 +267,41 @@ class DecisionKbTest(unittest.TestCase):
         self.ok(review, "add", "--row-key", f"node:{NEW}", "--verdict", "refuted", "--reason", "read it")
         old = next(f for f in self.packet("seven")["facts"] if f["id"] == OLD)
         self.assertEqual((old["decision"]["replaced_by"], old["decision"]["newest_problem"]), (NEW, "refuted"))
+
+    def test_a_refuted_one_that_is_asked_for_does_not_look_valid(self) -> None:
+        self.replaced()
+        self.ok(review, "add", "--row-key", f"node:{NEW}", "--verdict", "refuted", "--reason", "read it")
+        shown = self.ok(query, "fourteen", "--include-refuted")
+        self.assertIn("[refuted, not in force]", shown)
+        self.assertNotIn("[valid since 2026-02-05]", shown)
+        self.assertEqual([f["id"] for f in self.packet("refund window", "--include-refuted")["facts"] if f["type"] == "decision"], [OLD, NEW])
+
+    def test_plans_relations_and_quotes_know_the_state_too(self) -> None:
+        self.replaced()
+        rule = {"id": "rule.refund", "type": "policy_rule", "label": "refund rule", "summary": "", "origin": "agent",
+                "confidence": "heuristic", "attrs_json": json.dumps({"doc_id": "seven.md"})}
+        self.add(rule)
+        self.add(link(OLD, "rule.refund", "decides"), table="edge")
+        plan = self.home / "plan.json"
+        plan.write_text(json.dumps({"question": "q", "steps": [
+            {"op": "Seed", "args": {"text": "refund window", "types": ["decision"]}, "out": "s"},
+            {"op": "Filter", "args": {"var": "s", "field": "state", "op": "==", "value": "valid"}, "out": "f"},
+            {"op": "Count", "args": {"var": "s", "by": "state"}, "out": "c"},
+            {"op": "Expand", "args": {"var": "s"}, "out": "g"},
+            {"op": "Output", "args": {"vars": ["f", "c", "g"]}, "out": "o"}]}), encoding="utf-8")
+        shown = self.ok(query, "--plan", str(plan))
+        self.assertIn("[f] 1 node(s)", shown)
+        self.assertIn("{'group': 'replaced', 'count': 1}", shown)
+        text = self.ok(answer, "refund window")
+        self.assertIn(f"`{OLD}` --`decides`--> `rule.refund` [{OLD}: replaced]", text)
+        quotes = text.partition("## 4.")[2].partition("## 5.")[0].splitlines()
+        self.assertTrue(any("seven" in q and f"[replaced by {NEW}]" in q for q in quotes), quotes)
+
+    def test_a_row_that_relations_lead_to_keeps_a_fitting_type(self) -> None:
+        self.replaced()
+        row = {**valid(NEW, "2026-02-05"), "type": "option", "attrs_json": "{}"}
+        self.refused("cannot become 'option'", row, quote="fourteen")
+        self.refused("an open decision replaces nothing", decision(NEW, state="open ", question="q", owner="o", default="none"))
 
     def test_an_open_one_is_no_fact(self) -> None:
         self.waits()
