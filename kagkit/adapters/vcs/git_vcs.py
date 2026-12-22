@@ -312,14 +312,14 @@ class GitVersionControl:
                 git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:
-        """Mode, type and content id of every path below the source at one commit."""
+        """Repository path -> mode, type and content id of every file of the source at one commit."""
         repo_root, prefix = self._repo_and_prefix(src)
         found: dict[str, str] = {}
         for entry in self._listing(repo_root, sha, prefix).split(b"\0"):
             meta, tab, raw = entry.partition(b"\t")
             path = raw.decode("utf-8", "replace")
-            if tab and "\ufffd" not in path and (not prefix or path.startswith(prefix + "/")):
-                found[path[len(prefix) + 1 :] if prefix else path] = meta.decode("ascii")
+            if tab and "\ufffd" not in path:
+                found[path] = meta.decode("ascii")
         return found
 
     def _listing(self, repo_root: Path, ref: str, prefix: str) -> bytes:
