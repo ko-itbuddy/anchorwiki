@@ -284,7 +284,8 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `check.py` | §11 | Any FAIL → 1 |
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
 | `cache.py stats\|prune\|purge` | §8 | — |
-| `eval.py` | Pack `eval.json` with and without term expansion; prints hit rate | Empty eval → 1 |
+| `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB with and without word groups: expected row first, in the first 5 and 20, right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words) and have a `floor` | Below a floor, empty set, or an expected row that is gone → 1 |
+| `words.py` | Everyday words of single rows: `--row ID --add "a; b"`, `--file`, `--missing` | Unknown row or empty word → 1, nothing written |
 | `project.py [--check]` | Generates agent projections (§10) | Drift → 1 |
 | `pack.py new NAME` / `pack.py lint PATH` | Scaffolds a pack; validates one (types, rels, evidence kinds, migrations, reviewer checklist, example present) | Lint error → 1 |
 
@@ -311,7 +312,12 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 1. **Rule terms (derived, never committed).** Pack `terms.toml` declares rule kinds — `identifier_split` (camelCase/snake_case pieces of code names), `title_words` (article or section titles), `field_value` (e.g. an obligation's name). Rebuilt each build, so renames need no term edit.
 2. **Seed terms** from the pack (`terms.toml [seed]`) enter as `owner` rows.
 3. **Agent-proposed terms** (`build-terms` skill): `term → concept`, and `synonym`/`isA`/`partOf`/`causes` between concepts, as `heuristic` until reviewed.
-4. **Online use — expansion, not re-ranking.** Question words (lowercased; trailing Korean particles stripped from a fixed list) → exact term match → concept → its terms, synonyms and isA children → OR-ed into the search query; BM25 ranks as usual. No term hit → identical to plain search.
+4. **Matching a question.** Terms of several words are matched whole, longest first, whatever the spacing, particles or Korean endings (`부분환불은` names `부분 환불`); a word names only the longest term it is part of. A named concept adds its terms, its synonyms and its isA children, and lifts the rows that `node_concept` links to it.
+   - **Score.** Words of the question count 1.0, added words 0.7, a named row 0.4, each measured against its best hit. Letter pairs shared with the question (rare ones more, by BM25 over the pairs in the index) order the rows that were found and add none. A confirmed row wins only among rows that fit about as well. Superseded and refuted rows stay last.
+   - **Minimum.** A row that no concept names must hold about one rare word of the question, two common ones, or every word it has. Words of asking (`어디서`, `how`) do not count. Otherwise it is not offered.
+   - **Everyday words of one row** (`words.py`): a concept `say.<node id>` whose terms are what people call this row. They are indexed with the row, reviewed like other terms, and never shown or cited.
+   - **Three results.** Found; `RESULT nothing` with the known words that look alike; `RESULT undecided` when the best row is linked to the concept `undecided`: it is recorded that this is still open. Widened words are listed (`searched "X" as Y`).
+   - **Missed questions** are kept in `kb/.state/missed/questions.json` on this machine, at most 500, ignored by git, never sent anywhere. `missed = "off"` in `kb.toml` keeps none.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
 
 ## 8. Source cache
@@ -330,7 +336,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 **Git sources with an `origin` remote in a repository other than the KB's** (every kind except `web`):
 
-- `load_kb_context` is the single choke point. Each command fetches `origin <source branch>` (the remote default branch when the source names none), adds a detached worktree of the fetched commit in a fresh temporary directory, redirects the source path there, and removes it when the command ends. There is no TTL and no `manual` bypass. `build.py`, `migrate.py`, `add_source.py` and `record.py` without evidence open no source and skip this.
+- `load_kb_context` is the single choke point. Each command asks every `origin` for its tips and fetches `<source branch>` (the remote default branch when the source names none) if the tip is not the commit already here, adds a detached worktree of the fetched commit in a fresh temporary directory, redirects the source path there, and removes it when the command ends. There is no TTL and no `manual` bypass. All remotes are asked at the same time (at most 6), once per repository, and `query.py` and `answer.py` print which commit of each source was read and how old it is. `build.py`, `migrate.py`, `add_source.py` and `record.py` without evidence open no source and skip this.
 - In the snapshot, the source branch name means the fetched commit, not the user's local branch. A recorded commit that is no longer an ancestor of it (force push) is `changed`.
 - Fetch, branch or path failure → exit 4 before anything is refreshed or written. No fallback to local content.
 - `record.py` with evidence or a chunk, `review.py add --verdict pass` and `promote.py` refuse evidence that is `changed`, `gone` or could not be checked, and chunk text that is not the text at its locator.
