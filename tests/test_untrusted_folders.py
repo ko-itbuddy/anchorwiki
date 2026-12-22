@@ -452,6 +452,63 @@ class TestOtherPlaces(Case):
                 else:
                     real.unlink()
 
+    def test_folders_that_other_commands_remove_meanwhile(self) -> None:
+        """Every command adds a worktree of its own to the same repository and takes it out again."""
+        git_dir = (self.user / ".git").resolve()
+        real, gone = os.scandir, []
+
+        def scandir(folder: Path) -> object:
+            found = real(folder)
+            if folder == git_dir / "worktrees":
+                found = list(found)
+                for entry in found:  # listed, and gone before anyone looks into it
+                    shutil.rmtree(entry.path)
+                    gone.append(entry.name)
+            return found
+
+        for name in ("kag-snapshot-a", "kag-snapshot-b"):
+            (git_dir / "worktrees" / name / "logs").mkdir(parents=True)
+        with mock.patch.object(git_env.os, "scandir", scandir):
+            self.assertEqual(git_env._links_out(git_dir), [])
+        self.assertEqual(len(gone), 2)
+        self.assertEqual(self.use(), "")
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads everything")
+    def test_a_folder_that_cannot_be_read_is_refused(self) -> None:
+        closed = self.user / ".git" / "worktrees" / "closed"
+        closed.mkdir(parents=True)
+        self.addCleanup(closed.chmod, 0o700)
+        closed.chmod(0)
+        with self.assertRaises(PermissionError):
+            git_env._links_out((self.user / ".git").resolve())
+        snapshotter = GitWorktreeSnapshotter(lambda message: None)
+        self.addCleanup(snapshotter.close)
+        with self.assertRaisesRegex(SourceUnreachableError, "cannot open the repository"):
+            snapshotter.snapshot("app", str(self.user / "code"), "main", kb_dir="", require_path=True)
+
+    def test_a_folder_that_is_denied_while_it_is_deleted(self) -> None:
+        git_dir = (self.user / ".git").resolve()
+        going = git_dir / "worktrees" / "going"
+        going.mkdir(parents=True)
+        for answers in ([PermissionError, PermissionError, FileNotFoundError], [PermissionError] * 11):
+            real, left = os.scandir, list(answers)
+
+            def scandir(folder: Path) -> object:
+                if folder == going:
+                    raise left.pop(0)("deleted just now")  # noqa: B023
+                return real(folder)  # noqa: B023
+
+            with self.subTest(len(answers)), mock.patch.object(git_env.os, "scandir", scandir), \
+                    mock.patch.object(git_env.time, "sleep") as slept:
+                if answers[-1] is FileNotFoundError:
+                    self.assertEqual(git_env._links_out(git_dir), [])
+                else:
+                    with self.assertRaises(PermissionError):
+                        git_env._links_out(git_dir)
+                self.assertEqual(left, [])
+                self.assertEqual(slept.call_count, len(answers) - 1)
+                self.assertLessEqual(sum(call.args[0] for call in slept.call_args_list), 0.51)
+
     def test_a_pushed_link_in_the_place_of_the_source_folder(self) -> None:
         own = self.tmp / "own"
         own.mkdir()
