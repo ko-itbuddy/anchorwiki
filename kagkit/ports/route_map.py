@@ -19,8 +19,14 @@ class ReadResult:
 class RouteMapReader(Protocol):
     """Reads facts from the files of one repository; `files` maps relative path to text."""
 
+    side: str  # "call" or "route": which facts this reader finds
+
     def language(self, rel_path: str) -> str | None:
         """Language name when this reader wants the file, else None."""
+        ...
+
+    def count_sites(self, files: dict[str, str]) -> int:
+        """Places that look like a call or route in a plain text search, parser-free."""
         ...
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult: ...

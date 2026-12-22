@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from kagkit.domain.route_map import BaseUrl, MapConfig, SourceConfig
+from kagkit.domain.route_map import Binding, MapConfig, SourceConfig
 
 
 def _table(value: Any, where: str, keys: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -24,31 +24,31 @@ def _text(value: Any, where: str) -> str:
     return value
 
 
-def _base_urls(value: Any, where: str) -> dict[str, BaseUrl]:
+def _bindings(value: Any, where: str) -> dict[str, Binding]:
     found = {}
-    for key, entry in _table(value, where).items():
-        if isinstance(entry, str):
-            found[key] = BaseUrl(prefix=entry)
-            continue
-        entry = _table(entry, f"{where}.{key}", ("prefix", "source"))
-        found[key] = BaseUrl(
-            _text(entry.get("prefix", ""), f"{where}.{key}.prefix"),
-            _text(entry.get("source", ""), f"{where}.{key}.source"),
+    for base, entry in _table(value, where).items():
+        entry = _table(entry, f"{where}.{base}", ("server", "prefix"))
+        if not entry.get("server"):
+            raise ValueError(f"{where}.{base} needs a server")
+        found[base] = Binding(
+            _text(entry["server"], f"{where}.{base}.server"),
+            _text(entry.get("prefix", ""), f"{where}.{base}.prefix"),
         )
     return found
 
 
 def load_config(path: str) -> MapConfig:
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    _table(data, "config", ("base_urls", "sources"))
+    _table(data, "config", ("bindings", "sources"))
     sources = {}
     for name, entry in _table(data.get("sources", {}), "sources").items():
         where = f"sources.{name}"
-        entry = _table(entry, where, ("base_urls", "prefix", "file_prefixes"))
+        entry = _table(entry, where, ("bindings", "prefix", "file_prefixes", "branch"))
         files = _table(entry.get("file_prefixes", {}), f"{where}.file_prefixes")
         sources[name] = SourceConfig(
-            _base_urls(entry.get("base_urls", {}), f"{where}.base_urls"),
-            _text(entry.get("prefix", ""), f"{where}.prefix"),
+            _bindings(entry.get("bindings", {}), f"{where}.bindings"),
+            _text(entry["prefix"], f"{where}.prefix") if "prefix" in entry else None,
             {k: _text(v, f"{where}.file_prefixes.{k}") for k, v in files.items()},
+            _text(entry.get("branch", ""), f"{where}.branch"),
         )
-    return MapConfig(_base_urls(data.get("base_urls", {}), "base_urls"), sources)
+    return MapConfig(_bindings(data.get("bindings", {}), "bindings"), sources)

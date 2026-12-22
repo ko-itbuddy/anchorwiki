@@ -1,8 +1,11 @@
-"""The route map on three tiny invented repositories: exact links and reason codes."""
+"""The route map on small invented repositories: exact links and reason codes."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,161 +17,325 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
-from kagkit.adapters.route_map.lexer import LexError, tokenize  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.domain.route_map import BaseUrl, MapConfig, show_path  # noqa: E402
+from kagkit.domain.route_map import (  # noqa: E402
+    Binding,
+    Call,
+    MapConfig,
+    Route,
+    SourceConfig,
+    join,
+    show_path,
+)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "route_map"
+HAS_PARSERS = importlib.util.find_spec("tree_sitter_typescript") is not None
+NEEDS_PARSERS = unittest.skipUnless(HAS_PARSERS, "parsers missing: uv run --extra map")
 
 
-def run_map(*extra: str) -> subprocess.CompletedProcess[str]:
-    sources = [f"--source={name}={FIXTURES / name}" for name in ("web", "orders", "catalog")]
+def calls_of(files: dict[str, str]) -> tuple[set[tuple[str, str, str]], set[str]]:
+    """({(base, verb, path)}, gap reasons) of invented client files."""
+    read = TsCallReader().read("web", files, MapConfig())
+    return {(c.base, c.verb, show_path(c.path)) for c in read.calls}, {g.reason for g in read.gaps}
+
+
+def routes_of(reader, files: dict[str, str]) -> tuple[set[str], set[str]]:
+    read = reader.read("api", files, MapConfig())
+    return {f"{r.verb} {show_path(r.path)} {r.handler}" for r in read.routes}, {g.reason for g in read.gaps}
+
+
+def write(folder: Path, files: dict[str, str]) -> Path:
+    for name, content in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content, encoding="utf-8")
+    return folder
+
+
+def run_map(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "map.py"), *sources, *extra],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
+        [sys.executable, str(ROOT / "scripts" / "map.py"), *args],
+        capture_output=True, text=True, encoding="utf-8", check=False,
     )
 
 
+class TestJoin(unittest.TestCase):
+    ROUTES = [
+        Route("shop", "r.php", 1, "GET", ("api", "items", "feed"), "Feed.index", ordered=True),
+        Route("shop", "r.php", 2, "GET", ("api", "items", "{}"), "Item.show", ordered=True),
+        Route("other", "o.java", 3, "GET", ("items", "{}"), "Other.show"),
+    ]
+
+    def joined(self, call: Call, config: MapConfig) -> tuple[list[str], list[str]]:
+        links, gaps, _ = join([call], self.ROUTES, config)
+        return [x.route.handler for x in links], [g.reason for g in gaps]
+
+    def test_never_links_without_a_binding(self) -> None:
+        call = Call("web", "a.ts", 1, "GET", ("items", "{}"), "API_URL")
+        links, gaps, _ = join([call], self.ROUTES, MapConfig())
+        self.assertEqual((links, gaps[0].reason), ([], "unbound_base"))
+        self.assertIn('"API_URL"', gaps[0].detail)
+        self.assertEqual(gaps[0].candidates, ("shop:r.php:2", "other:o.java:3"))
+
+    def test_bound_server_and_exact_path(self) -> None:
+        config = MapConfig(sources={"web": SourceConfig({"API_URL": Binding("shop", "/api")})})
+        feed = Call("web", "a.ts", 1, "GET", ("items", "feed"), "API_URL")
+        self.assertEqual(self.joined(feed, config), (["Feed.index"], []))
+        one = Call("web", "a.ts", 2, "GET", ("items", "{}"), "API_URL")
+        self.assertEqual(self.joined(one, config), (["Item.show"], []))
+
+    def test_parameter_route_declared_first_is_ambiguous(self) -> None:
+        routes = [
+            Route("shop", "r.php", 1, "GET", ("items", "{}"), "Item.show", ordered=True),
+            Route("shop", "r.php", 2, "GET", ("items", "feed"), "Feed.index", ordered=True),
+        ]
+        config = MapConfig({"/": Binding("shop")})
+        links, gaps, _ = join([Call("web", "a.ts", 1, "GET", ("items", "feed"))], routes, config)
+        self.assertEqual((links, gaps[0].reason), ([], "ambiguous_route"))
+
+
+@NEEDS_PARSERS
 class TestFixtureMap(unittest.TestCase):
     data: dict
 
     @classmethod
     def setUpClass(cls) -> None:
-        done = run_map(f"--config={FIXTURES / 'map.toml'}", "--json")
+        # A copy: inside this repository the fixtures would be read from origin.
+        cls.folder = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.folder, True)
+        shutil.copytree(FIXTURES, cls.folder, dirs_exist_ok=True)
+        sources = [f"--source={name}={cls.folder / name}" for name in ("web", "orders", "catalog")]
+        done = run_map(*sources, f"--config={cls.folder / 'map.toml'}", "--json")
         assert done.returncode == 0, done.stderr
         cls.data = json.loads(done.stdout)
 
     def test_links_are_exactly_these(self) -> None:
         links = {
-            (
-                f"{c['file']}:{c['line']}",
-                c["verb"],
-                c["path"],
-                f"{r['repo']}:{r['file'].rsplit('/', 1)[-1]}:{r['line']}",
-                r["handler"],
-            )
+            (c["line"], c["verb"], r["handler"])
             for c, r in ((x["call"], x["route"]) for x in self.data["links"])
         }
-        o, a = "orders:OrderController.java", "catalog:api.php"
         self.assertEqual(
             links,
             {
-                ("src/orders.ts:8", "GET", "/shop/orders", f"{o}:13", "OrderController.list"),
-                ("src/orders.ts:9", "GET", "/shop/orders/{}", f"{o}:16", "OrderController.show"),
-                ("src/orders.ts:10", "POST", "/shop/orders", f"{o}:19", "OrderController.create"),
-                ("src/orders.ts:11", "DELETE", "/shop/orders/{}", f"{o}:22", "OrderController.cancel"),
-                ("src/orders.ts:16", "POST", "/shop/orders/search", f"{o}:25", "OrderController.search"),
-                ("src/pages/Catalog.tsx:4", "GET", "/api/items", f"{a}:11", "ItemController.index"),
-                ("src/pages/Catalog.tsx:8", "PATCH", "/api/items/{}", f"{a}:13", "ItemController.update"),
-                ("src/pages/Catalog.tsx:9", "POST", "/api/items/{}/tags", f"{a}:14", "TagController.store"),
-                ("src/pages/Catalog.tsx:12", "GET", "/api/reviews/{}", f"{a}:17", "ReviewController.show"),
+                (4, "GET", "ItemController.index"), (8, "PATCH", "ItemController.update"),
+                (9, "POST", "TagController.store"), (12, "GET", "ReviewController.show"),
+                (8, "GET", "OrderController.list"), (9, "GET", "OrderController.show"),
+                (10, "POST", "OrderController.create"), (11, "DELETE", "OrderController.cancel"),
+                (16, "POST", "OrderController.search"), (18, "GET", "HealthController.health"),
             },
         )
 
     def test_gaps_carry_reason_codes(self) -> None:
-        gaps = {(g["side"], g["file"].rsplit("/", 1)[-1], g["line"], g["reason"]) for g in self.data["gaps"]}
+        gaps = {(g["side"], g["line"], g["reason"]) for g in self.data["gaps"]}
         self.assertEqual(
             gaps,
             {
-                ("call", "orders.ts", 12, "partial_segment"),
-                ("call", "orders.ts", 13, "constant_reference"),
-                ("call", "orders.ts", 14, "non_literal_path"),
-                ("call", "orders.ts", 15, "unmapped_base_url"),
-                ("call", "orders.ts", 17, "dynamic_verb"),
-                ("call", "orders.ts", 18, "ambiguous_route"),
-                ("call", "orders.ts", 19, "no_route"),
-                ("call", "orders.ts", 20, "verb_mismatch"),
-                ("route", "OrderController.java", 28, "constant_reference"),
-                ("route", "api.php", 21, "dynamic_registration"),
-                ("route", "api.php", 24, "non_literal_path"),
+                ("call", 12, "partial_segment"), ("call", 13, "non_literal_path"),
+                ("call", 14, "non_literal_path"), ("call", 15, "unbound_base"),
+                ("call", 17, "dynamic_verb"), ("call", 19, "no_route"),
+                ("call", 20, "verb_mismatch"), ("route", 28, "constant_reference"),
+                ("route", 21, "dynamic_registration"), ("route", 24, "non_literal_path"),
             },
         )
 
-    def test_uncalled_routes_and_coverage(self) -> None:
-        uncalled = {(r["verb"], r["path"]) for r in self.data["uncalled_routes"]}
-        self.assertEqual(uncalled, {("PUT", "/api/items/{}"), ("DELETE", "/api/reviews/{}")})
+    def test_coverage(self) -> None:
+        coverage = self.data["coverage"]
         self.assertEqual(
-            self.data["coverage"]["scanned"],
+            coverage["scanned"],
             {"web": {"typescript": 3}, "orders": {"java": 2}, "catalog": {"php": 2}},
         )
-        self.assertIn(
-            {"repo": "catalog", "file": "app/helpers.php", "reason": "no_reader"},
-            self.data["coverage"]["not_read"],
+        self.assertIn({"repo": "catalog", "file": "app/helpers.php", "reason": "no_reader"}, coverage["not_read"])
+        self.assertEqual({s["status"] for s in coverage["sites"]}, {"ok"})
+
+
+@NEEDS_PARSERS
+class TestClientReaders(unittest.TestCase):
+    def test_angular_service_with_interceptor_and_fields(self) -> None:
+        files = {
+            "src/app.config.ts": "import { prefix } from './prefix';\n"
+                                 "export const c = [withInterceptors([prefix])];",
+            "src/prefix.ts": "export const prefix: HttpInterceptorFn = (req, next) =>\n"
+                             "  next(req.clone({ url: `${environment.api}${req.url}` }));",
+            "src/bells.service.ts": """
+                import { HttpClient } from '@angular/common/http';
+                export class Bells {
+                  private url = '/bells';
+                  constructor(private http: HttpClient) {}
+                  one(id) { return this.http.get<Bell>(this.url + '/' + id); }
+                  async ring(id) { await this.http.post<Bell>(`/bells/${id}/ring`, {}).toPromise(); }
+                  find(name) { let u = this.url; if (name) { u += '?q=' + name; } return this.http.get(u); }
+                  feed(mine) { return this.http.get('/bells' + (mine ? '/mine' : '')); }
+                }""",
+        }
+        calls, gaps = calls_of(files)
+        base = "environment.api"
+        self.assertEqual(calls, {(base, "GET", "/bells/{}"), (base, "POST", "/bells/{}/ring"), (base, "GET", "/bells")})
+        self.assertEqual(gaps, {"url_dynamic"})
+
+    def test_react_axios_instance_wrapper_hooks_and_swr(self) -> None:
+        files = {
+            "src/api/client.js": """
+                import axios from 'axios';
+                const http = axios.create({ baseURL: process.env.REACT_APP_API });
+                export function request(path, options) { return http.request({ url: path, ...options }); }
+                export const lanterns = {
+                  list: () => request('/lanterns'),
+                  light: id => request(`/lanterns/${id}/light`, { method: 'post' }),
+                };""",
+            "src/hooks/useLantern.tsx": """
+                import useSWR from 'swr';
+                import { request } from '@/api/client';
+                const load = url => fetch(url).then(r => r.json());
+                export function useLantern(id: string) {
+                  useQuery({ queryFn: () => request(`/lanterns/${id}`, { method: 'delete' }) });
+                  return useSWR('/session', load);
+                }""",
+        }
+        calls, gaps = calls_of(files)
+        base = "process.env.REACT_APP_API"
+        self.assertEqual(gaps, set())
+        self.assertEqual(
+            calls,
+            {
+                (base, "GET", "/lanterns"), (base, "POST", "/lanterns/{}/light"),
+                (base, "DELETE", "/lanterns/{}"), ("/", "GET", "/session"),
+            },
         )
 
-    def test_without_config_nothing_is_assumed(self) -> None:
-        done = run_map("--json")
+    def test_vue_fetch_wrapper_and_module_level_call(self) -> None:
+        files = {
+            "src/config.js": "export const HOST = import.meta.env.VITE_HOST || 'https://api.example.test';",
+            "src/send.js": """
+                import { HOST } from '@/config';
+                function send(method, path) { return fetch(`${HOST}/${path}`, { method }); }
+                export default {
+                  get(resource, id = '') { return send('GET', id ? `${resource}/${id}` : resource); },
+                };""",
+            "src/views/Kites.vue": """<template><a>fetch('/no')</a></template>
+                <script setup>
+                import api from '../send';
+                import gone from './missing';
+                fetch('/ping');
+                const fly = id => { api.get('kites'); api.get('kites', `${id}/tail`); api.get('kites', id); };
+                </script>""",
+        }
+        read = TsCallReader().read("web", files, MapConfig())
+        base = "import.meta.env.VITE_HOST"
+        self.assertEqual(
+            {(c.base, show_path(c.path), c.line, c.function) for c in read.calls},
+            {(base, "/kites", 6, "fly"), (base, "/kites/{}/tail", 6, "fly"), ("/", "/ping", 5, "")},
+        )
+        self.assertEqual(
+            {(g.side, g.reason, g.line) for g in read.gaps},
+            {("call", "url_dynamic", 6), ("import", "unresolved_import", 4)},
+        )
+
+    def test_superagent_object_and_literal_base(self) -> None:
+        files = {"agent.js": """
+            import make from 'superagent-promise';
+            import raw from 'superagent';
+            const agent = make(raw, Promise);
+            const ROOT = 'https://api.example.test/v2';
+            const send = { del: url => agent.del(`${ROOT}${url}`) };
+            export const Drums = { drop: id => send.del(`/drums/${id}`) };"""}
+        self.assertEqual(calls_of(files), ({("https://api.example.test/v2", "DELETE", "/drums/{}")}, set()))
+
+    def test_what_stays_a_gap(self) -> None:
+        text = (
+            "http.get('/unknown/client'); fetch(url); fetch(`${API}/${kind}`); fetch('/a/' + pick());\n"
+            "fetch('relative'); fetch('/b', options); const s = \"fetch('/in/a/string')\";\n"
+        )
+        calls, gaps = calls_of({"a.js": text})
+        self.assertEqual(calls, set())
+        self.assertEqual(
+            gaps, {"unknown_client", "non_literal_path", "relative_path", "dynamic_verb"})
+
+
+@NEEDS_PARSERS
+class TestServerReaders(unittest.TestCase):
+    def test_laravel_prefix_from_provider_and_bootstrap(self) -> None:
+        provider = """<?php
+            class RouteServiceProvider { function map() {
+                Route::prefix('api/v2')->middleware('api')->group(base_path('routes/api.php'));
+            } }"""
+        api = "<?php Route::get('kites/{kite?}', 'KiteController@show'); Artisan::command('x')->describe('y');"
+        found = routes_of(LaravelRouteReader(), {"app/Providers/RouteServiceProvider.php": provider,
+                                                 "routes/api.php": api})
+        self.assertEqual(found, ({"GET /api/v2/kites KiteController.show",
+                                  "GET /api/v2/kites/{} KiteController.show"}, set()))
+        bootstrap = """<?php return Application::configure()->withRouting(
+            api: __DIR__.'/../routes/api.php', apiPrefix: 'svc')->create();"""
+        found = routes_of(LaravelRouteReader(), {"bootstrap/app.php": bootstrap, "routes/api.php": api})
+        self.assertIn("GET /svc/kites KiteController.show", found[0])
+        found = routes_of(LaravelRouteReader(), {"routes/api.php": api})
+        self.assertEqual(found, (set(), {"unmapped_route_prefix"}))
+
+    def test_spring_generated_interface_and_context_path(self) -> None:
+        files = {
+            "pom.xml": "<plugin><artifactId>openapi-generator-maven-plugin</artifactId><configuration>"
+                       "<inputSpec>${project.basedir}/src/main/resources/openapi.yml</inputSpec>"
+                       "<generatorName>spring</generatorName><useTags>true</useTags></configuration></plugin>",
+            "src/main/resources/application.properties": "server.servlet.context-path=/tower\n",
+            "src/main/resources/openapi.yml": "openapi: 3.0.1\npaths:\n  /bells/{id}:\n    get:\n"
+                                              "      tags:\n        - bells\n      operationId: getBell\n"
+                                              "  /gongs:\n    get:\n      tags: [bells]\n"
+                                              "      operationId: listGongs\n",
+            "src/main/java/demo/BellController.java": """
+                @RestController
+                @RequestMapping("api")
+                class BellController implements BellsApi {
+                  @Override public Bell getBell(Integer id) { return null; }
+                }""",
+        }
+        self.assertEqual(
+            routes_of(SpringRouteReader(), files),
+            ({"GET /tower/api/bells/{} BellController.getBell"}, {"handler_unresolved"}),
+        )
+
+
+@NEEDS_PARSERS
+class TestCommand(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def git(self, cwd: Path, *args: str) -> None:
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.test",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.test")
+        subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+
+    def test_source_with_origin_is_read_from_the_pushed_state(self) -> None:
+        origin, work = self.folder / "origin.git", self.folder / "work"
+        self.git(self.folder, "init", "--quiet", "--bare", "-b", "main", str(origin))
+        self.git(self.folder, "clone", "--quiet", str(origin), str(work))
+        write(work, {"a.ts": "fetch('/pushed');"})
+        self.git(work, "add", ".")
+        self.git(work, "commit", "--quiet", "-m", "one")
+        self.git(work, "push", "--quiet", "origin", "HEAD:main")
+        write(work, {"a.ts": "fetch('/only/local');"})
+        done = run_map(f"--source=web={work}", "--json")
         self.assertEqual(done.returncode, 0, done.stderr)
         data = json.loads(done.stdout)
-        self.assertFalse([x for x in data["links"] if "api.php" in x["route"]["file"]])
-        reasons = {g["reason"] for g in data["gaps"]}
-        self.assertLessEqual({"unmapped_route_prefix", "unmapped_base_url"}, reasons)
+        self.assertEqual([g["path"] for g in data["gaps"]], ["/pushed"])
+        self.assertIn("web", data["coverage"]["read_at_origin_commit"])
+        shutil.rmtree(origin)
+        self.assertEqual(run_map(f"--source=web={work}").returncode, 4)
 
-    def test_text_output_and_bad_arguments(self) -> None:
-        done = run_map()
-        self.assertIn("uncalled routes", done.stdout)
-        self.assertNotIn("orders.get(", done.stdout)
+    def test_sites_without_any_fact_fail(self) -> None:
+        write(self.folder, {"a.ts": "// api.get(1)\n"})
+        done = run_map(f"--source=web={self.folder}")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FAIL map web", done.stderr)
+
+    def test_bad_arguments_and_nothing_written(self) -> None:
+        write(self.folder, {"a.ts": "fetch('/a');"})
+        config = self.folder.parent / f"{self.folder.name}.toml"
+        config.write_text('[bindings]\n"/" = { server = "nobody" }\n', encoding="utf-8")
+        self.addCleanup(config.unlink)
+        self.assertEqual(run_map(f"--source=web={self.folder}", f"--config={config}").returncode, 2)
         self.assertEqual(run_map("--source=web=/nonexistent-dir").returncode, 2)
-
-
-class TestReaders(unittest.TestCase):
-    def calls(self, text: str, config: MapConfig | None = None) -> tuple[list[str], list[str]]:
-        read = TsCallReader().read("r", {"a.ts": text}, config or MapConfig())
-        return [f"{c.verb} {show_path(c.path)}" for c in read.calls], [g.reason for g in read.gaps]
-
-    def test_client_forms(self) -> None:
-        text = (
-            'axios({ method: "put", url: "/a" }); axios("/b"); axios.request({ url: "/c" });\n'
-            'window.fetch("/d/" + id); this.fetch("/no"); http.get("/e"); cache.get("key");\n'
-            "fetch(`/f/${API_VERSION}`); fetch('g'); const re = /fetch('x')/;\n"
-        )
-        calls, gaps = self.calls(text)
-        self.assertEqual(calls, ["PUT /a", "GET /b", "GET /c", "GET /d/{}"])
-        self.assertEqual(gaps, ["unknown_client", "constant_reference", "relative_path"])
-
-    def test_origin_needs_a_mapping(self) -> None:
-        text = 'fetch("https://api.example.test/v1/a");'
-        self.assertEqual(self.calls(text), ([], ["unmapped_base_url"]))
-        config = MapConfig(base_urls={"https://api.example.test": BaseUrl()})
-        self.assertEqual(self.calls(text, config), (["GET /v1/a"], []))
-
-    def test_default_base_url(self) -> None:
-        text = 'axios.defaults.baseURL = settings.API; axios.get("/a");'
-        self.assertEqual(self.calls(text), ([], ["unmapped_base_url"]))
-
-    def test_spring_skips_non_controllers(self) -> None:
-        text = '@FeignClient("x") interface A { @GetMapping("/a") String a(); }'
-        read = SpringRouteReader().read("r", {"A.java": text}, MapConfig())
-        self.assertEqual((read.routes, [g.reason for g in read.gaps]), ([], ["client_interface_not_read"]))
-
-    def test_laravel_resource_and_optional_parameter(self) -> None:
-        text = "<?php Route::resource('a.b', C::class)->except(['create','edit','update']); Route::get('x/{y?}', C::class);"
-        read = LaravelRouteReader().read("r", {"routes/web.php": text}, MapConfig())
-        self.assertEqual(
-            [f"{r.verb} {show_path(r.path)}" for r in read.routes],
-            ["GET /a/{}/b", "POST /a/{}/b", "GET /a/{}/b/{}", "DELETE /a/{}/b/{}", "GET /x", "GET /x/{}"],
-        )
-
-    def test_unreadable_source_is_reported_not_guessed(self) -> None:
-        with self.assertRaises(LexError):
-            tokenize("/* open", "js")
-        read = TsCallReader().read("r", {"a.ts": "const a = 'open\nfetch('/x')"}, MapConfig())
-        self.assertEqual(([u.file for u in read.unread], read.calls), (["a.ts"], []))
-
-    def test_nothing_is_written(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "a.ts").write_text("fetch('/a');", encoding="utf-8")
-            done = subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "map.py"), f"--source=a={folder}"],
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(done.returncode, 0)
-            self.assertEqual([p.name for p in Path(folder).iterdir()], ["a.ts"])
+        self.assertEqual(run_map(f"--source=web={self.folder}").returncode, 0)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["a.ts"])
 
 
 if __name__ == "__main__":

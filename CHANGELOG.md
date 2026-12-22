@@ -23,7 +23,11 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 0.1.0에서 만든 행이 git 병합으로 노드 없이 들어오면 `check.py`가 알려 주고 `migrate.py --ids`가 옮김 표를 보고 새 id로 옮깁니다. 표에 없으면 해당 행을 알려 주고 멈춥니다.
 - 현재 Python이 읽지 못하는 파일의 행은 옮기지 않고 그대로 둡니다.
 - `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다.
-- `scripts/map.py`(읽기 전용 미리 보기)를 더했습니다. TypeScript의 HTTP 호출을 Spring·Laravel 라우트와 잇고, 잇지 못한 것은 목록으로 보여 줍니다.
+- 화면의 HTTP 호출을 Spring·Laravel 서버 라우트에 잇는 읽기 전용 `scripts/map.py`를 더했습니다. 못 이은 호출은 이유와 함께 목록으로 냅니다.
+- `scripts/map.py`는 `uv run --extra map`으로 실행합니다. TypeScript·JavaScript(Vue 포함)·Java·PHP를 버전을 고정한 tree-sitter 파서로 읽습니다.
+- 화면 쪽 호출은 설정에 적은 바인딩(기준 주소 → 서버 소스)이 있을 때만 서버 라우트와 잇습니다. 없으면 필요한 바인딩과 후보를 알려 줍니다.
+- `origin`이 있는 소스는 로컬 폴더가 아니라 원격에 올라간 상태를 읽습니다.
+- 글자 검색으로는 호출·라우트가 보이는데 하나도 읽지 못한 소스가 있으면 종료코드 1입니다.
 
 ## 0.1.0
 
