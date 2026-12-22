@@ -70,6 +70,9 @@ class NoneVersionControl:
         text = self.show(src, sha, rel_path)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
+    def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
+        """Files on this machine are read where they are needed."""
+
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         base = self._base(src)
         if base.is_file():
