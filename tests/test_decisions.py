@@ -283,6 +283,35 @@ class DecisionKbTest(unittest.TestCase):
             with self.subTest(strong=strong, weak=weak):
                 self.assertEqual(self.judged(ask, strong, weak), (said, listed))
 
+    def test_the_text_lists_an_open_answer_before_weak_rows(self) -> None:
+        self.replaced()
+        self.waits()
+        with mock.patch.object(query_uc, "judge", return_value=({WAITS: 1.0}, {NEW: ["refund"]})):
+            shown = self.ok(query, "gift card fee refund window")
+        at = [shown.index(f"{i} (decision)") for i in (WAITS, NEW, OLD)]
+        self.assertEqual(at, sorted(at), shown)
+        self.assertIn("not decided yet: 1", shown[:at[0]])
+
+    def test_a_later_step_does_not_make_an_answer_weaker(self) -> None:
+        self.replaced()
+        def ask(*texts: str) -> dict:
+            steps = [{"op": "Seed", "args": {"text": text}, "out": f"s{i}"} for i, text in enumerate(texts)]
+            steps.append({"op": "Output", "args": {"vars": [s["out"] for s in steps]}, "out": "o"})
+            (self.home / "plan.json").write_text(json.dumps({"question": "refund", "steps": steps}), encoding="utf-8")
+            return json.loads(self.ok(answer, "--plan", str(self.home / "plan.json"), "--format", "json"))
+
+        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset()) -> tuple[dict, dict]:
+            return ({NEW: 1.0}, {}) if "fourteen" in words_ else ({}, {OLD: ["seven"]})
+
+        with mock.patch.object(query_uc, "judge", side_effect=found):
+            packet = ask("fourteen", "seven")
+        self.assertEqual(packet["result"], "found")
+        self.assertEqual({f["id"]: f["weak"] for f in packet["facts"]}, {NEW: False, OLD: True})
+        self.ok(words, "--row", OLD, "--add", "moneyback span")
+        self.ok(build)
+        packet = ask("fourteen", "moneyback span")
+        self.assertEqual({f["id"]: f["found_by"] for f in packet["facts"]}, {NEW: [], OLD: ["moneyback span"]})
+
     def test_a_successor_says_that_only_everyday_words_led_there(self) -> None:
         self.replaced()
         self.ok(words, "--row", OLD, "--add", "moneyback span")

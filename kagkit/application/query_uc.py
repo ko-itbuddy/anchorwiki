@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -347,6 +347,8 @@ def execute_query(
     best: list[str] = []  # the best row in force of each search
     found_by: dict[str, list[str]] = {}  # row -> the unreviewed everyday words that led to it
     weak: dict[str, list[str]] = {}  # row or chunk that holds too little to be an answer -> the words it holds
+    answers: set[str] = set()  # what some search of this plan found to hold enough of its question
+    by_itself: set[str] = set()  # of those, the ones that no unreviewed word was needed for
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that hold too little of the question
 
@@ -362,7 +364,8 @@ def execute_query(
         """What holds first, then what is open, then what was replaced; with the successors the store has.
 
         A weak row never comes before one that is an answer. A decision that is added counts like the
-        row that led to it: a better row may lead to one that is weak by itself.
+        row that led to it: a better row may lead to one that is weak by itself. What a search found
+        out about a row is never made worse here.
         """
         if not any(n["id"] in known for n in items):
             return items
@@ -379,13 +382,15 @@ def execute_query(
                     if new in listed and new not in reached:
                         reached.append(new)
                         leaders = [i for i in reached if i in known and new in (known[i]["replaced_by"], *known[i]["conflicts_with"])]
-                        found_by.pop(new, None)
-                        if all(i in found_by for i in leaders):
-                            found_by[new] = [f"beside {one}"]
-                        if faint:
-                            weak.setdefault(new, [])
-                        else:
+                        if any(i not in found_by for i in leaders):
+                            found_by.pop(new, None)
+                        elif new not in by_itself:
+                            found_by.setdefault(new, [f"beside {one}"])
+                        if not faint:
+                            answers.add(new)
                             weak.pop(new, None)
+                        elif new not in answers:
+                            weak.setdefault(new, [])
             out += listed
         left_out.difference_update(out)
         return [given.get(i) or dict(node_by_id[i], score=0.0) for i in out]
@@ -500,8 +505,14 @@ def execute_query(
                     if nid in led and nid not in strong:  # they neither raise nor mark a row that is an answer without them
                         scored[nid] = SAID * min(score, TYPED + ALIKE) * led[nid] / most
                         found_by[nid] = said_words(subject, words_of_row(nid)) or words.said.get(nid, [])
+            by_itself.update(strong)
             strong = {**led, **strong}
-            weak.update({key: held for key, held in faint.items() if key not in strong})
+            answers.update(strong)
+            weak.update(faint)
+            for key in answers:  # one search of the plan is enough
+                weak.pop(key, None)
+            for key in by_itself:
+                found_by.pop(key, None)
             order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in strong, -scored[nid], nid))
             shown = [nid for nid in order if nid in strong]
             shown += [nid for nid in order if nid not in strong][: max(0, WEAK_ROWS - len(shown))]
@@ -886,10 +897,14 @@ def execute_query(
         if kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
             shown_nodes = items[:20]
-            waiting = [n for n in shown_nodes if is_open(known.get(n["id"]))]
-            for n in [n for n in shown_nodes if n not in waiting] + waiting:
-                if waiting and n is waiting[0]:
-                    lines.append(f"  not decided yet: {len(waiting)}, no basis for a statement of fact")
+            # The open ones last, but among the answers and among the weak rows each.
+            parts = Counter((bool(n.get("weak")), is_open(known.get(n["id"]))) for n in shown_nodes)
+            before = None
+            for n in sorted(shown_nodes, key=lambda n: (bool(n.get("weak")), is_open(known.get(n["id"])))):
+                part = (bool(n.get("weak")), is_open(known.get(n["id"])))
+                if part[1] and part != before:
+                    lines.append(f"  not decided yet: {parts[part]}, no basis for a statement of fact")
+                before = part
                 rk = format_row_key("node", (n["id"],))
                 ev_cites = [
                     _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"]))
