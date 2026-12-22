@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +24,7 @@ from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import LINE, Case  # noqa: E402
 
 from kagkit.adapters.vcs import trust as trust_list  # noqa: E402
+from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
 
@@ -134,8 +137,7 @@ class TestTrust(Case):
             git(self.user, "config", f"odd{i}.name", f"value-{i}")
         git(self.user, "config", "alias.zz", "!start-this")
         git(self.user, "config", "http.https://h.invalid/.extraHeader", "AUTHORIZATION: basic aGVsbG8=")
-        login = "me:pa55"
-        git(self.user, "config", f"http.https://{login}@h.invalid/.sslVerify", "false")
+        git(self.user, "config", "http.https://h.invalid/.sslVerify", "false")
         git(self.user, "config", "credential.helper", "!f() { echo password=pa55; run-it $(also-this); }; f")
         short = self.cli("query", "words").stderr
         self.assertIn("33 in all; scripts/trust.py shows each", short)
@@ -143,11 +145,12 @@ class TestTrust(Case):
         self.assertEqual(code, 4)
         for i in range(28):
             self.assertIn(f"  odd{i}.name = value-{i}\n", said)
-        for told in ("core.sshcommand = ssh -i deploy", "alias.zz = !start-this", "run-it $(also-this)", "extraheader = value hidden",
-                     "git --no-pager config --show-origin --get-all http.https://h.invalid/.extraheader", "(hidden)@h.invalid/.sslverify = false"):
+        for told in ("core.sshcommand = ssh -i deploy", "alias.zz = !start-this", "echo password=pa55; run-it $(also-this)", "extraheader = value hidden",
+                     "Do not share this screen",
+                     "git --no-pager config --show-origin --get-all http.https://h.invalid/.extraheader", "http.https://h.invalid/.sslverify = false"):
             self.assertIn(told, said)
-        for kept in ("aGVsbG8", "pa55"):
-            self.assertNotIn(kept, said + short)
+        self.assertNotIn("aGVsbG8", said + short)
+        self.assertNotIn("pa55", short)
         for early in ("core.sshcommand =", "alias.zz =", "credential.helper ="):
             self.assertLess(said.index(early), said.index("Other settings"))
         self.assertLess(said.index("odd27.name"), said.index("[y/N]"))
@@ -174,8 +177,65 @@ class TestTrust(Case):
         git(self.user, "config", "odd.name", "a\x1b[2Kb\nc")
         said = self.answer("n")[1]
         self.assertIn(f"outside its own repository: {deep}.", said)
-        self.assertIn("odd.name = a\\x1b[2Kb\\nc", said)
+        self.assertRegex(said, r"odd\.name = a\\x1b\[2Kb\\nc +<- contains characters that cannot be shown")
         self.assertNotIn("\x1b", said)
+        git(self.user, "config", "odd.name", "a\\x1b[2Kb\\nc")  # the same as typed text
+        self.assertRegex(self.answer("n")[1], r"(?m)odd\.name = a\\x1b\[2Kb\\nc$")
+
+    def test_a_login_is_in_no_message_and_hides_no_program(self) -> None:
+        """What can start something is in full on the terminal; no other command prints a value."""
+        self.answer("y", "y", "y")
+        git(self.user, "config", "--unset", "core.sshCommand")
+        at, two = "@h.invalid/", "ab@pw8"
+        starts = (
+            ("core.sshCommand", "sh -c 'token=/tmp/u/payload; $token'"), ("filter.x.smudge", "env api_key=pw1 secret=pw2 sh"),
+            ("http.proxy", "bob:pw3@proxy.invalid:8080"), ("core.gitProxy", "sshpass -p pw4 ssh"), (f"url.https://bob:Pa$pw5{at}.insteadOf", "x:"),
+        )
+        others = (
+            ("remote.origin.token", "pw6"), ("lfs.url", f"https://bob:Pa$pw7{at}x"), ("lfs.pushurl", f"https://bob:{two}{at}x"),
+            ("http.extraHeader", "Authorization: Bearer pw9"), (f"http.https://bob:pw0{at}.sslVerify", "false"),
+        )
+        for name, value in (*starts, *others):
+            git(self.user, "config", name, value)
+        borrowed = self.user / ".git" / "objects" / "info" / "http-alternates"
+        borrowed.write_text(f"https://bob:pwa{at}x\n", encoding="utf-8")
+        for command, args in (("query", ("words",)), ("update", ()), ("check", ()), ("fetch", ()), ("sync", ("plan",))):
+            with self.subTest(command):
+                done = self.cli(command, *args)
+                self.assertEqual(done.returncode, 4)
+                self.assertNotRegex(done.stdout + done.stderr, "pw[0-9a]|payload|bob")
+        self.assertNotRegex(self.answer(stdin=io.StringIO())[1], "pw[0-9a]|payload|bob")
+        said = self.answer("n")[1]
+        for name, value in starts:
+            section, _, rest = name.partition(".")
+            self.assertIn(f"{section}.{rest.rpartition('.')[0]}{'.' * ('.' in rest)}{rest.rpartition('.')[2].lower()} = {value}\n", said)
+        for hidden in ("pw6", "pw7", "pw8", "pw9"):
+            self.assertNotIn(hidden, said)
+        self.assertEqual(said.count("value hidden, it can hold a password"), 4)
+        self.assertNotIn("(hidden)", said)
+        self.assertEqual(short_name(starts[4][0].lower()), "url.(...).insteadof")
+        self.assertEqual(short_name("http.https://h.invalid/.sslverify"), "http.https://h.invalid/.sslverify")
+
+    def test_two_settings_never_share_one_yes(self) -> None:
+        self.answer("y", "y", "y")
+        config = self.user / ".git" / "config"
+        git(self.user, "config", "--unset", "core.sshCommand")
+        plain = config.read_text(encoding="utf-8")
+        for sign in ("=", " = "):
+            with self.subTest(sign):
+                config.write_text(f'{plain}[core "sshcommand{sign}sh ./p #"]\n\tz = 1\n', encoding="utf-8")
+                code, said = self.answer("y")
+                self.assertEqual(code, 0, said)
+                self.assertIn("characters are the name", said)
+                config.write_text(f'{plain}[core]\n\tsshCommand = "sh ./p #.z{sign}1"\n', encoding="utf-8")
+                code, said = self.answer("n")
+                self.assertEqual((code, said.count("[y/N]")), (4, 1), said)
+        # A line accepted by an earlier version still counts.
+        facts = json.dumps([str(self.user), "core.sshcommand=ssh -i old"])
+        with self.list.open("a", encoding="utf-8") as out:
+            out.write(f"{hashlib.sha256(facts.encode()).hexdigest()} {self.user}\n")
+        config.write_text(f'{plain}[core]\n\tsshCommand = ssh -i old\n', encoding="utf-8")
+        self.assertEqual(self.answer()[0], 0)
 
     def test_a_command_to_paste_starts_nothing_else(self) -> None:
         for text, bare in (("C:\\team\\my-kb_1.0", True), ("C:\\a b", False), ("C:\\$(calc)", False), ("C:\\it's", False), ("C:\\x\u2019; calc", False), ("-x", False), ("a&b", False)):

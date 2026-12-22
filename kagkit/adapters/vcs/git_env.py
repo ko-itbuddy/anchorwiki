@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.all_settings import everything, without_login
+from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.trust import Question, how_to_trust, is_trusted, settings_dir, shown, spelled
 from kagkit.domain.model import UntrustedRepositoryError
 
@@ -356,7 +356,7 @@ def _examine(cwd: Path) -> _Repository | None:
     top, git_dir = Path(lines[0]).resolve(), Path(lines[1])
     common = (cwd / lines[2]).resolve()
     folder = top if git_dir.resolve() == common else common.parent if common.name == ".git" else common
-    odd = {}
+    odd: dict[str, tuple[str, str]] = {}  # as it is remembered -> name and value
     local = set()  # remotes that are a folder on this computer
     for key, value in own:
         if key.lower() == "core.worktree" and _is_checkout_of((common / value).resolve(), common):
@@ -364,20 +364,23 @@ def _examine(cwd: Path) -> _Repository | None:
         elif key.lower() in _INSIDE and _is_in_repository(value, top, common):
             continue
         elif not any(k.fullmatch(key) and v.fullmatch(value) for k, v in _HARMLESS_RE):
-            odd[f"{key}={value}"] = key
+            odd[_as_fact(key, value)] = (key, value)
             if (m := _REMOTE_KEY.fullmatch(key)) and m.group(2).lower() == "url" and _LOCAL_ADDRESS.fullmatch(value):
                 local.add(key)
-    odd.update({fact: fact for fact in _odd_places(top, git_dir, common)})
-    trusted = bool(odd) and is_trusted(folder, odd)
-    if odd and not trusted:
-        settings, start = set(odd.values()) - local, f"git was not started in {spelled(folder)}: "
-        pairs = [(key, fact[len(key) + 1 :]) for fact, key in odd.items() if fact != key]
-        whole, too_much = everything(pairs, [fact for fact, key in odd.items() if fact == key])
+    places = list(dict.fromkeys(_odd_places(top, git_dir, common)))
+    facts = (*odd, *places)
+    trusted = bool(facts) and is_trusted(folder, facts)
+    if facts and not trusted:
+        settings = [*(short_name(key) for key in sorted({key for key, _ in odd.values()} - local)), *map(short_place, places)]
+        start = f"git was not started in {spelled(folder)}: "
+        whole, too_much = everything(list(odd.values()), places)
         if too_much:
             too_much += f". Look at {spelled(common / 'config')} yourself, and at the files it names"
         raise NotAccepted(Question(
-            folder, tuple(odd), start + _why(settings, local),
-            whole=f"{start}{_why(settings, local, 'listed below')}\nA yes accepts all of this:\n{whole}", too_much=too_much,
+            folder, facts, start + _why(settings, local), whole=(
+                f"{start}{_why(settings, local, 'listed below')}\nA yes accepts all of this. "
+                f"This can contain passwords from your own git settings. Do not share this screen.\n{whole}"
+            ), too_much=too_much,
         ))
     found = [(m, value) for key, value in own if (m := _REMOTE_KEY.fullmatch(key))]
     return _Repository(
@@ -392,12 +395,18 @@ def _examine(cwd: Path) -> _Repository | None:
     )
 
 
-def _why(settings: set[str], local: set[str], instead: str = "") -> str:
+def _as_fact(key: str, value: str) -> str:
+    """No two settings may give the same text. A name rarely holds a "=", and all others keep the form
+    of the lines that were accepted before; none of them can begin with a number and a colon."""
+    return f"{len(key)}:{key}={value}" if "=" in key else f"{key}={value}"
+
+
+def _why(settings: list[str], local: set[str], instead: str = "") -> str:
     """What was found and what to do about it, for someone who does not know these settings."""
     said = []
     if local:
         said.append(
-            f"its address ({instead or _names(local)}) is a folder on this computer, not on a server, and git would open that folder "
+            f"its address ({instead or _names([short_name(key) for key in sorted(local)])}) is a folder on this computer, not on a server, and git would open that folder "
             "too. If the project lies on a server, run `git remote set-url <remote> <address on the server>` in this "
             "folder. If you cloned from a folder of your own on purpose, accept it."
         )
@@ -411,10 +420,9 @@ def _why(settings: set[str], local: set[str], instead: str = "") -> str:
     return " Also, ".join(said)
 
 
-def _names(keys: set[str]) -> str:
-    names = sorted(keys)
+def _names(names: list[str]) -> str:
     more = f" and {len(names) - 5} more, {len(names)} in all; scripts/trust.py shows each with its value" if len(names) > 5 else ""
-    return ", ".join(shown(without_login(name)) for name in names[:5]) + more
+    return ", ".join(names[:5]) + more
 
 
 def is_address(value: str) -> bool:

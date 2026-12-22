@@ -1,7 +1,8 @@
-"""Every setting that a yes accepts, spelled out for the person who is asked.
+"""Every setting that a yes accepts, spelled out for the person who is asked, on their own terminal.
 
-A value that can hold a password is not printed. What is hidden is never more than plain characters
-of a login: a program that starts there would still be seen.
+What can start a program is shown in full, also when a password stands in it: whoever hides a part of
+such a line can hide the program too. Any other value is shown in full or hidden whole. Messages that
+an agent reads or that land in a log hold no value at all (`short_name`).
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 
-from kagkit.adapters.vcs.trust import quoted, spelled
+from kagkit.adapters.vcs.trust import quoted, shown, spelled
 
 MOST, LONGEST, ALTOGETHER = 100, 1000, 20_000  # settings; characters of one; characters of all
 
@@ -24,37 +25,51 @@ _HELPER_ADDRESS = re.compile(r"[A-Za-z0-9+.-]+::")  # git starts a program of th
 _HOLDS_LOGIN = re.compile(
     r"(?!alias\.).*(?:extraheader|cookie|passw(?:or)?d|passphrase|smtppass|token|secret|api-?key)", re.IGNORECASE | re.DOTALL
 )
-_LOGIN = re.compile(r"(?i)(https?://)[\w.~%:+-]+@|(://[\w.~%+-]*:)[\w.~%:+-]+@")
-_NAMED_LOGIN = re.compile(r"(?i)\b((?:password|passwd|token|secret|api-?key)=)[\w.~%:+/=-]+")
-_HIDDEN = "(hidden)"
+_CODES = "   <- contains characters that cannot be shown, written as codes; \\\\ is a real backslash"
 
 
 def starts_something(key: str, value: str) -> bool:
     return value.lstrip().startswith("!") or bool(_HELPER_ADDRESS.match(value) or _STARTS.fullmatch(key))
 
 
-def without_login(text: str) -> str:
-    text = _LOGIN.sub(lambda m: f"{m.group(1) or m.group(2)}{_HIDDEN}@", text)
-    return _NAMED_LOGIN.sub(lambda m: m.group(1) + _HIDDEN, text)
+def short_name(name: str) -> str:
+    """For messages that others may read: the name of a setting can hold an address with a login."""
+    if name.isprintable() and not re.search(r"[@=?%$\s]", name):
+        return shown(name)
+    return f"{shown(name.partition('.')[0])}.(...).{shown(name.rpartition('.')[2])}" if name.count(".") > 1 else "(...)"
+
+
+def short_place(place: str) -> str:
+    """The same for a pointer or link of the git folder: borrowed objects can lie at an address."""
+    what, leads, where = place.partition(" leads to ")
+    return shown(what + leads + ("(...)" if "@" in where else where))
+
+
+def _line(text: str) -> str:
+    return f"  {text}" if text.isprintable() else f"  {spelled(text)}{_CODES}"
+
+
+def _odd_name(key: str) -> str:
+    return f"   <- the first {len(spelled(key))} characters are the name" if "=" in key else ""
 
 
 def _one(key: str, value: str) -> list[str]:
-    name, text = without_login(key), without_login(value)
-    if value and _HOLDS_LOGIN.fullmatch(key) and not starts_something(key, value):
-        text = "value hidden"
-    lines = [f"  {spelled(name)} = {spelled(text)}"]
-    if name != key or text != value:
-        ask = "--list" if name != key or not key.isprintable() else f"--get-all {quoted(key)}"
+    hidden = not starts_something(key, value) and bool(value and _HOLDS_LOGIN.fullmatch(key) or re.search(r".@", value, re.DOTALL))
+    if not hidden:
+        return [_line(f"{key} = {value}") + _odd_name(key)]
+    ask = f"--get-all {quoted(key)}" if key.isprintable() else "--list"
+    return [
+        _line(f"{key} = value hidden, it can hold a password") + _odd_name(key),
         # Without --no-pager git would start the pager that this folder names.
-        lines.append(f"    It can hold a password. To see it, run in that folder: git --no-pager config --show-origin {ask}")
-    return lines
+        f"    To see it, run in that folder: git --no-pager config --show-origin {ask}",
+    ]
 
 
 def everything(settings: Sequence[tuple[str, str]], places: Iterable[str]) -> tuple[str, str]:
     """The text, and why it is too much to be accepted on a screen, or ""."""
     first = [pair for pair in settings if starts_something(*pair)]
     others = [pair for pair in settings if not starts_something(*pair)]
-    places = [f"  {spelled(place)}" for place in places]
+    places = [_line(place) for place in places]
     count = len(settings) + len(places)
     if count > MOST:
         return "", f"there are {count} of them, more than can be judged on a screen"

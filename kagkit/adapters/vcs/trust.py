@@ -34,8 +34,11 @@ def shown(text: object, limit: int = 120) -> str:
 
 
 def spelled(text: object) -> str:
-    """All of it, on one line: what cannot be shown is written as its code."""
-    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
+    """All of it, on one line. When something cannot be shown it is written as its code, and a real backslash as two."""
+    said = str(text)
+    if said.isprintable():
+        return said
+    return "".join(c if c.isprintable() and c != "\\" else c.encode("unicode_escape").decode("ascii") for c in said)
 
 
 def _line(folder: Path, facts: Iterable[str]) -> str:
