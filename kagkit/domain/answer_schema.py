@@ -56,6 +56,7 @@ class CitedFact:
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it, or `beside <such a row>`
     weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # {"state": "open"} for one that is not decided yet
+    in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +69,7 @@ class CitedFact:
             "found_by": list(self.found_by),
             "weak": self.weak,
             "decision": dict(self.decision) if self.decision else None,
+            **({"in_answer": True} if self.in_answer else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
 
@@ -354,6 +356,7 @@ def build_answer_packet(
             found_by=tuple(n.get("found_by") or ()),
             weak=bool(n.get("weak")),
             decision=n.get("decision"),
+            in_answer=bool(n.get("in_answer")),
         )
 
     for vdata in bundle.values():
@@ -449,6 +452,8 @@ def _notes(fact: CitedFact) -> str:
         out += " **[undecided: 아직 정해지지 않음]**"
     if fact.found_by:
         out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
+    if fact.in_answer:
+        out += " **[위의 표에도 있음: 다른 행의 이웃으로]**"
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 
@@ -593,7 +598,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     if packet.leads:
         total = len(packet.leads) + packet.leads_left_out
         lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
-                      "- 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
+                      "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
         for f in packet.leads:
             pins = ", ".join(f"`{_cell(ev.locator)}` (`{_cell(ev.version)}`)" for ev in f.evidence) or packet.unverified_badge
             lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pins}{_notes(f)}")
