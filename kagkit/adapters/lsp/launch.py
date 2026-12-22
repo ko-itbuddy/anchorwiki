@@ -9,6 +9,7 @@ from typing import Any
 
 from kagkit.adapters.lsp.catalog import Ready
 from kagkit.adapters.lsp.client import LspClient
+from kagkit.adapters.lsp.patience import Patience
 from kagkit.ports.lsp import ServerFailed
 
 # No build import: Gradle and Maven would run code of the analyzed repository.
@@ -70,12 +71,13 @@ def _options(ready: Ready, data: Path) -> dict[str, Any]:
 
 
 def start(
-    ready: Ready, root: Path, data: Path, timeout: float = 60.0, *, bundles: Sequence[str] = (),
-    relay: Callable[[str, Any], Any] | None = None, started: list[LspClient] | None = None,
+    ready: Ready, root: Path, data: Path, patience: Patience = Patience(), *, bundles: Sequence[str] = (),
+    relay: Callable[[str, Any], Any] | None = None, partners: Sequence[LspClient] = (),
+    started: list[LspClient] | None = None,
 ) -> tuple[LspClient, dict[str, Any]]:
     """(client, what the server says it can do); the caller closes the client.
 
-    `bundles` are extensions JDT LS loads. A client with a `relay` may be asked before it is
+    `bundles` are extensions JDT LS loads, `partners` the servers this one asks. A client with a `relay` may be asked before it is
     initialized, so it is put into `started` at once.
     """
     settings = _SETTINGS.get(ready.server.name, {})
@@ -83,8 +85,9 @@ def start(
     if bundles:
         options["bundles"] = list(bundles)
     command = [part.replace("{data}", str(data)) for part in ready.command]
-    client = LspClient(command, str(root), settings=settings, timeout=timeout)
+    client = LspClient(command, str(root), settings=settings, patience=patience)
     client.relay = relay
+    client.partners = list(partners)
     if started is not None:
         started.append(client)
     try:
@@ -97,8 +100,8 @@ def start(
         client.notify("initialized", {})
         client.notify("workspace/didChangeConfiguration", {"settings": settings})
         said = _READY.get(ready.server.name)
-        if said is not None and not client.wait_note(said, timeout):
-            raise ServerFailed(f"not ready in {timeout:g} s")
+        if said is not None:
+            client.wait_note(said, "it did not say that it is ready")
     except ServerFailed:
         client.close()
         raise

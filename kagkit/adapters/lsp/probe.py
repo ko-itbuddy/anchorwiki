@@ -12,6 +12,7 @@ from pathlib import Path
 
 from kagkit.adapters.lsp.catalog import Ready
 from kagkit.adapters.lsp.launch import start
+from kagkit.adapters.lsp.patience import Patience
 from kagkit.ports.lsp import ServerFailed
 
 
@@ -59,7 +60,7 @@ def _answers(result: object) -> list[str]:
     return [str(i.get("targetUri") or i.get("uri")) for i in items if isinstance(i, dict)]
 
 
-def check(ready: Ready, folder: Path, timeout: float = 60.0) -> tuple[bool, dict[str, object]]:
+def check(ready: Ready, folder: Path, patience: Patience = Patience()) -> tuple[bool, dict[str, object]]:
     """(a known question was answered, capabilities); ServerFailed when the answer was wrong or missing."""
     root, data = folder / "project", folder / "data"
     data.mkdir(parents=True)
@@ -69,7 +70,7 @@ def check(ready: Ready, folder: Path, timeout: float = 60.0) -> tuple[bool, dict
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="")
-    client, can = start(ready, root, data, timeout)
+    client, can = start(ready, root, data, patience)
     try:
         if probe is None:
             return False, can
@@ -79,14 +80,15 @@ def check(ready: Ready, folder: Path, timeout: float = 60.0) -> tuple[bool, dict
                     "uri": (root / name).as_uri(), "languageId": probe.language, "version": 1, "text": content}})
         before = probe.files[probe.ask][: probe.files[probe.ask].index(probe.word)]
         position = {"line": before.count("\n"), "character": len(before) - before.rfind("\n") - 1}
-        end = time.monotonic() + timeout
+        watch = client.watch("the known question got no answer")
         while True:  # some servers answer "nothing" until their index is ready
             found = _answers(client.request("textDocument/definition", {
-                "textDocument": {"uri": (root / probe.ask).as_uri()}, "position": position}, timeout))
+                "textDocument": {"uri": (root / probe.ask).as_uri()}, "position": position}))
             if any(uri.endswith("/" + probe.target) for uri in found):
                 return True, can
-            if found or time.monotonic() > end:
-                raise ServerFailed("the known question got " + ("a wrong answer" if found else "no answer"))
-            time.sleep(0.2)
+            if found:
+                raise ServerFailed("the known question got a wrong answer")
+            watch.look()
+            time.sleep(max(0.2, watch.pause()))
     finally:
         client.close()

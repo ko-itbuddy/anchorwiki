@@ -14,6 +14,7 @@ from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
 from kagkit.adapters.lsp.launch import start
+from kagkit.adapters.lsp.patience import Patience
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
 from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse
@@ -164,11 +165,12 @@ class LocalServers:
     """
 
     def __init__(
-        self, catalog: dict[str, Pinned] | None = None, installer: Installer | None = None, timeout: float = 60.0
+        self, catalog: dict[str, Pinned] | None = None, installer: Installer | None = None,
+        patience: Patience = Patience(),
     ) -> None:
         self._catalog = catalog if catalog is not None else load_catalog()
         self._installer = installer or Installer()
-        self._timeout = timeout
+        self._patience = patience
         self._running: list[tuple[int, ServerSession, Path, float]] = []
         self._uses: list[ServerUse] = []
         self._idle: list[tuple[str, str, dict[str, str], ServerSession]] = []
@@ -202,7 +204,7 @@ class LocalServers:
             space = Workspace(folder / "source", language, {**wanted, **canary}, libraries(framework) if framework else ())
             (folder / "data").mkdir()
             client, _ = start(
-                ready, space.root, folder / "data", self._timeout, bundles=bundles(framework) if framework else ())
+                ready, space.root, folder / "data", self._patience, bundles=bundles(framework) if framework else ())
             session = ServerSession(client, space, language)
             for row, column, target in answers:
                 places = session.definition(asks, row, column)
@@ -244,7 +246,7 @@ class LocalServers:
         spring = None
         (folder / "spring").mkdir()
         try:
-            spring = SpringServer(ready, session.client, session.space, folder / "spring", self._timeout)
+            spring = SpringServer(ready, session.client, session.space, folder / "spring", self._patience)
             routes = spring.routes()
             self._uses.append(replace(use, answered=1, seconds=time.monotonic() - begun))
             return routes
