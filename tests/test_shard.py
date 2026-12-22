@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import sys
 import tempfile
@@ -28,6 +29,18 @@ class ShardCase(unittest.TestCase):
             self.assertEqual(len(parts), total)
             self.assertEqual(sorted(n for part in parts for n in part), every, total)
             self.assertEqual(parts, shard.split(total))
+
+    def test_files_are_dealt_by_the_seconds_they_took(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, size in (("slow", 1), ("b", 9000), ("c", 9000), ("new", 30 * shard.BYTES_PER_SECOND)):
+                (Path(tmp) / f"test_{name}.py").write_text("#" * size, encoding="utf-8")
+            (Path(tmp) / shard.SECONDS).write_text('{"test_slow": 60, "test_b": 20, "test_c": 5, "test_gone": 900}', encoding="utf-8")
+            self.assertEqual(shard.split(2, Path(tmp)), [["test_slow"], ["test_b", "test_c", "test_new"]])
+
+    def test_no_part_has_much_more_to_do_than_another(self):
+        measured = json.loads((TESTS / shard.SECONDS).read_text(encoding="utf-8"))
+        loads = [sum(shard.weight(TESTS / f"{n}.py", measured) for n in part) for part in shard.split(4)]
+        self.assertLess(max(loads) / min(loads), 1.2, loads)
 
     def test_no_test_file_below_the_top_folder(self):
         deeper = [p for p in TESTS.glob("*/**/test_*.py") if (p.parent / "__init__.py").exists()]
