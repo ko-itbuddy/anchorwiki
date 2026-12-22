@@ -7,6 +7,7 @@ one when a paragraph of a registered document says so. Everything else is refuse
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from kagkit.domain.model import Rows
@@ -47,6 +48,29 @@ def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
     return (
         current is not None and current["origin"] == "agent" and bool(writer_of(pack, "edge", current))
         and row_key_for_row("edge", current) not in {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP})
+
+
+def _place(item: dict[str, Any]) -> tuple[str, str, int, int, str]:
+    where, anchor = (v if isinstance(v, dict) else json.loads(v or "{}") for v in (item["locator_json"], item.get("anchor_json")))
+    first = int(where.get("line") or 0)
+    return str(item["source"]), str(where.get("path")), first, int(where.get("line_end") or first), str(anchor.get("sha256") or "")
+
+
+def gap_of_call(rows: Rows, row: dict[str, Any], evidence: list[dict[str, Any]]) -> str:
+    """The stored gap whose statement a relation without a gap cites: that call is answered there, or not at all."""
+    gaps = {
+        f"node:{n['id']}": n["id"] for n in rows.table("node")
+        if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and gap["rel"] == row["rel"] and gap["state"] != VOID
+        and (row["rel"] != "calls" or gap.get("raw") in re.split(r"[.:/]+", str(row["dst"])))}
+    if not gaps:
+        return ""
+    cited = [_place(e) for e in evidence]
+    for item in rows.table("evidence"):
+        if item["row_key"] in gaps and int(item["seq"]) == 1:
+            source, path, first, last, sha = _place(item)
+            if any(c[:2] == (source, path) and (c[2] <= last and first <= c[3] or sha and c[4] == sha) for c in cited):
+                return gaps[item["row_key"]]
+    return ""
 
 
 def _binding_problem(rows: Rows, row: dict[str, Any]) -> str:
@@ -113,6 +137,9 @@ def hand_write_problem(
             f"an owner's {name!r} needs evidence from a registered document that quotes what they said"
         )
     if not gap_id and table == "edge" and fills_no_gap(rows, pack, row):
+        key = row_key_for_row(table, row)
+        if gap := gap_of_call(rows, row, [*evidence, *(e for e in rows.table("evidence") if e["row_key"] == key)]):
+            return f"this call is the gap {gap!r}: it is answered with --gap only, and only while the gap is open"
         return "" if _cites_caller(pack, row, evidence) else (
             f"{row_key_for_row(table, row)} was written without a gap; to keep it, cite the line of the call with --evidence")
     if not gap_id:
@@ -147,7 +174,9 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
                 continue
             elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
-                continue  # from before 0.2.0, kept with the line it rests on and a review
+                # From before 0.2.0, kept with the line it rests on and a review.
+                if gap := gap_of_call(rows, row, evidence.get(key, [])):
+                    problems.append(f"{key}: a second answer to the gap {gap!r}; review the wrong one as refuted")
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
                 problems.append(f"{key}: {FILLS_NO_GAP}")
     return problems, count

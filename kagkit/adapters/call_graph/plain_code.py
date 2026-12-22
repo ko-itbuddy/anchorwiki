@@ -9,7 +9,9 @@ from __future__ import annotations
 import io
 import re
 import tokenize
+from bisect import bisect_left
 from collections.abc import Iterator
+from itertools import accumulate
 
 from kagkit.adapters.route_map.syntax import MissingParsers, Node, ParseFailed, parse, walk
 from kagkit.adapters.route_map.ts_calls import script_of
@@ -26,7 +28,11 @@ _STRINGS = frozenset({
 })
 _PIECES = re.compile(r"string_|escape_sequence|heredoc_(?:start|end)|nowdoc_|regex_|multiline_string")  # of a string, not code in it
 _PLAINLY = re.compile(r"\s*(?:#|//|/\*|\*|--|<!--|;)")
-_IMPORTS = frozenset({"import_statement", "export_statement", "import_require_clause"})
+_IMPORTS = frozenset({
+    "import_statement", "export_statement", "import_require_clause",
+    "include_expression", "include_once_expression", "require_expression", "require_once_expression",
+})
+_AROUND = frozenset({"parenthesized_expression", "binary_expression"})  # `require (__DIR__ . '/mail.php')`
 Range = tuple[int, int]
 
 
@@ -41,7 +47,7 @@ def without_comments(path: str, text: str, *, strings: bool = False) -> str:
             return _blank(text, _python(text, strings))
         if suffix == ".vue":
             script, grammar = script_of(text)
-            return _plainly(_blank(text, _parsed(parse(grammar, script), strings)))
+            return _plainly(_blank(text, _moved(_parsed(parse(grammar, script), strings), script, text)))
         if suffix in _GRAMMARS and not path.endswith(".blade.php"):
             return _blank(text, _parsed(parse(_GRAMMARS[suffix], text), strings))
     except (MissingParsers, ParseFailed, SyntaxError, tokenize.TokenError):
@@ -59,6 +65,12 @@ def _blank(text: str, ranges: list[Range]) -> str:
     for start, end in ranges:
         raw[start:end] = bytes(b if b in b"\r\n" else 32 for b in raw[start:end])
     return raw.decode("utf-8")
+
+
+def _moved(ranges: list[Range], script: str, text: str) -> list[Range]:
+    """The same characters in `text`: `script` has one space for each character outside the script, however long that was."""
+    here, there = ([0, *accumulate(len(c.encode("utf-8")) for c in s)] for s in (script, text))
+    return [(there[bisect_left(here, start)], there[bisect_left(here, end)]) for start, end in ranges]
 
 
 def _parsed(root: Node, strings: bool) -> list[Range]:
@@ -82,8 +94,10 @@ def _said(node: Node) -> Iterator[Range]:
 
 
 def _names_a_file(node: Node) -> bool:
-    """`from './mail'`, `require('./mail')`, `import('./mail')`"""
+    """`from './mail'`, `require('./mail')`, `import('./mail')`, `require_once 'mail.php'`"""
     above = node.parent
+    while above is not None and above.type in _AROUND:
+        above = above.parent
     if above is None or above.type in _IMPORTS:
         return above is not None
     call = above.parent if above.type == "arguments" else None
@@ -106,6 +120,34 @@ def _python(text: str, strings: bool) -> list[Range]:
     said = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
     found = []
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
-        if token.type == tokenize.COMMENT or token.type in said and not strings:
+        if token.type == tokenize.COMMENT:
             found.append((at(token.start), at(token.end)))
+        elif token.type in said and not strings:
+            start = at(token.start)
+            found += [(start + a, start + b) for a, b in _python_string(token.string)] if token.type == tokenize.STRING else [(start, at(token.end))]
     return found
+
+
+def _python_string(literal: str) -> Iterator[Range]:
+    """The bytes of a string that are no code. Before Python 3.12 an f-string comes as one piece."""
+    size = [0, *accumulate(len(c.encode("utf-8")) for c in literal)]
+    if "f" not in re.match(r"\w*", literal)[0].lower():  # type: ignore[index]
+        yield 0, size[-1]
+        return
+    done = at = 0
+    while at < len(literal):
+        if literal[at] != "{" or literal[at : at + 2] == "{{":
+            at += 2 if literal[at] == "{" else 1
+            continue
+        yield size[done], size[at]
+        depth = 0
+        while at < len(literal):
+            depth += {"{": 1, "}": -1}.get(literal[at], 0)
+            if literal[at] in "'\"" and (end := literal.find(literal[at], at + 1)) > 0:
+                yield size[at], size[end + 1]  # a string inside the code
+                at = end
+            at += 1
+            if depth == 0:
+                break
+        done = at
+    yield size[done], size[-1]

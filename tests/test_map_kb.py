@@ -519,6 +519,99 @@ class TestFillingUncertainCalls(KbCase):
         self.assertEqual(done[0], 0, done)
         self.assertIn("ok C16", self.c16())
 
+    def old_call(self, src: str, dst: str, evidence: list[dict], confidence: str = "heuristic") -> dict:
+        row = {"src": src, "rel": "calls", "dst": dst, "origin": "agent", "confidence": confidence}
+        rows = self.rows()
+        rows.upsert("edge", row)
+        for n, item in enumerate(evidence, 1):
+            rows.upsert("evidence", {"row_key": f"edge:{src}|calls|{dst}", "seq": n, **item})
+        SqlDumpCodec().write(self.dumps, rows)
+        return {**row, "confidence": "heuristic"}
+
+    def test_which_line_keeps_a_call_from_before_gaps(self) -> None:
+        text = """package p;
+import q.Fax as Wire;
+class Mail { Mail() {}
+  void send() {} }
+class Fax { void send() {} }
+class Job {
+  static Job make() { return new Job(); }
+  int fact(int n) {
+    return fact(n - 1); }
+  void run() {
+    new Mail();
+    x.send(); Wire(); }
+}
+"""
+        commit(self.root / "api", {"src/Jobs.java": text})
+        rows = self.rows()
+        base = "function.api/src/Jobs.java::"
+        spans = {"Mail": (3, 4), "Mail.constructor": (3, 3), "Mail.send": (4, 4), "Fax": (5, 5), "Job": (6, 13), "Job.make": (7, 7),
+                 "Job.run": (10, 12)}
+        for name, (first, last) in spans.items():
+            rows.upsert("node", {"id": base + name, "type": "function", "label": name, "summary": "", "attrs_json": "{}",
+                                 "origin": "extract", "confidence": "tool-checked"})
+            rows.upsert("evidence", {"row_key": f"node:{base}{name}", "seq": 1, **self.cite(first, last)[0]})
+        SqlDumpCodec().write(self.dumps, rows)
+        for src, dst, places, right in (
+            ("Job.run", "Mail.send", ["12"], True), ("Job.run", "Mail.send", ["./12"], True),
+            ("Job.run", "Mail.send", ["5"], False), ("Job.run", "Mail.send", ["4"], False), ("Job.run", "Mail.send", ["1-13"], False),
+            ("Job.run", "Mail.send", ["11"], False), ("Job.make", "Job", ["7"], True),
+            ("Job.run", "Mail.constructor", ["11"], True), ("Job.run", "Fax", ["12"], False), ("Job.run", "Fax", ["12", "2"], True),
+        ):
+            with self.subTest(src=src, dst=dst, places=places):
+                row = self.old_call(base + src, base + dst, [])
+                cite = [x for p in places for x in ("--evidence", f"api:{'./' * p.startswith('./')}src/Jobs.java:{p.removeprefix('./')}")]
+                code, _, err = run(record.main, "edge", "--kb", str(self.kb), "--json", json.dumps(row), *cite)
+                self.assertEqual((code == 0, "cite the line of the call" in err), (right, not right), err)
+                left = self.rows()
+                key = f"edge:{base}{src}|calls|{base}{dst}"
+                self.assertNotIn("./", "".join(e["locator_json"] for e in left.table("evidence")))
+                for item in [e for e in left.table("evidence") if e["row_key"] == key]:
+                    left.delete("evidence", (key, item["seq"]))
+                left.delete("edge", (base + src, "calls", base + dst))
+                SqlDumpCodec().write(self.dumps, left)
+
+    def test_a_review_alone_does_not_keep_a_call_that_no_line_shows(self) -> None:
+        rows = self.rows()
+        for one in (self.RUN, self.MAIL):
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+                                 "origin": "extract", "confidence": "tool-checked"})
+        SqlDumpCodec().write(self.dumps, rows)
+        key = f"edge:{self.RUN}|calls|{self.MAIL}"
+        self.old_call(self.RUN, self.MAIL, self.cite(1))
+        self.judge(key, "pass")
+        done = run(promote.main, key, "--kb", str(self.kb))
+        self.assertEqual((done[0], "cite the line of the call" in done[2]), (1, True), done)
+        self.old_call(self.RUN, self.MAIL, [], "confirmed")  # promoted by an earlier version
+        self.assertRegex(self.c16(), "FAIL C16.*cite the line of the call")
+
+    def test_the_call_of_a_gap_has_no_second_answer(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.POST)
+        self.review("refuted")
+        self.assertEqual(self.fill(self.send_gap(), self.MAIL)[0], 0)
+        row = {**gap["fill"]["row"], "dst": self.POST}
+        before = self.bytes()
+        self.assertIn(f"this call is the gap '{gap['id']}'", self.record("edge", row, "", "--evidence", "api:src/Jobs.java:5")[2])
+        self.assertEqual(self.bytes(), before)
+        rows = self.rows()  # as if an earlier version had let it in
+        rows.upsert("edge", {**row, "confidence": "confirmed"})
+        for review_row in [r for r in rows.table("review") if r["row_key"].endswith(self.POST)]:
+            rows.delete("review", (review_row["row_key"], review_row["round"]))
+        SqlDumpCodec().write(self.dumps, rows)
+        self.assertRegex(self.c16(), "FAIL C16.*a second answer to the gap")
+
+    def test_another_spelling_of_the_path_is_the_same_line(self) -> None:
+        gap = self.send_gap()
+        row = json.dumps({**gap["fill"]["row"], "dst": self.MAIL})
+        for path in ("src/Jobs.java", "./src/Jobs.java", "src//Jobs.java", "src\\Jobs.java", "src/x/../Jobs.java"):
+            stored = json.dumps([{**self.cite(5)[0], "locator_json": json.dumps({"path": path, "line": 5, "line_end": 5})}])
+            for value in (f"api:{path}:5", stored):
+                with self.subTest(value):
+                    done = run(record.main, "edge", "--kb", str(self.kb), "--gap", gap["id"], "--json", row, "--evidence", value)
+                    self.assertEqual((done[0], "no cited line shows" in done[2]), (1, True), done)
+
     def test_filled_reviewed_and_kept_by_the_next_run(self) -> None:
         gap = self.send_gap()
         self.assertEqual(self.fill(gap, self.MAIL), (0, "ok record edge applied=4\n", ""))
@@ -644,6 +737,8 @@ class TestFillingUncertainCalls(KbCase):
         rows.delete("evidence", (f"node:{gap['id']}", 2))
         SqlDumpCodec().write(self.dumps, rows)
         self.assertRegex(self.c16(), "WARN C16.*add --evidence")  # stored by an earlier version
+        self.none(gap)
+        self.assertIn("ok C16", self.c16())
 
     def test_a_comment_or_a_string_decides_nothing(self) -> None:
         text = GAPS.replace("class Job<", "// the mail of the Job\n/* mail\n mail */ class Job<").replace(
@@ -710,6 +805,9 @@ class TestFillingUncertainCalls(KbCase):
         again = self.send_gap()
         self.assertTrue(again["none_refuted"])
         self.assertIn("fill it instead", self.none(again, 1)[2])
+        more = ("--evidence", "api:src/Jobs.java:4", "--evidence", "api:src/Jobs.java:1")
+        done = run(record.main, "none", "--gap", gap["id"], "--kb", str(self.kb), *more)
+        self.assertEqual((done[0], "fill it instead" in done[2]), (1, True), done)
         before = self.bytes()
         self.full()
         self.assertEqual(self.bytes(), before)

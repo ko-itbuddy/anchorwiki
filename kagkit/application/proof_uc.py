@@ -11,7 +11,18 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.proof import Lines, host_of, missing_none_line, missing_receiver, names_host, receivers_of
+from kagkit.domain.proof import (
+    Lines,
+    called_as,
+    first_naming,
+    gives_other_name,
+    host_of,
+    missing_none_line,
+    missing_receiver,
+    names_host,
+    plain_path,
+    times_named,
+)
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap
@@ -42,7 +53,7 @@ class CitedCode:
             try:
                 where, anchor = (v if isinstance(v, dict) else json.loads(v) for v in (item["locator_json"], item["anchor_json"]))
                 first = int(where["line"])
-                lines = Lines(src.name, str(where["path"]), first, int(where.get("line_end", first)))
+                lines = Lines(src.name, plain_path(str(where["path"])), first, int(where.get("line_end", first)))
                 at = src, Locator("code", where), Anchor("code", anchor)
                 found.append((lines, self.adapter.read_code(*at, strings=part == "settings") if part else self.adapter.read(*at)))
             except (RuntimeError, OSError, ValueError, KeyError, TypeError):
@@ -91,30 +102,48 @@ def rows_without_proof(rows: Rows, code: CitedCode, leave: Collection[str] = ())
         problem = call_problem(str(gap.get("raw") or ""), dst, at, target, proofs.get(filled, []), code)
         if problem:
             found.append(f"{filled}: {problem}")
+    return found
+
+
+def kept_without_call(rows: Rows, code: CitedCode, leave: Collection[str] = ()) -> list[str]:
+    """Confirmed calls of a model that fill no gap and do not cite the line of the call (`leave`: as above)."""
+    rows = without_refuted(rows)
+    proofs, by_person = evidence_by_key(rows), checked_by_person(rows)
+    found = []
     for edge in rows.table("edge"):
         key = row_key_for_row("edge", edge)
-        if edge["rel"] == "calls" and edge["confidence"] == "confirmed" and key not in by_person | unread and fills_no_gap(rows, code.pack, edge):
-            if problem := kept_call_problem(edge, proofs.get(key, []), proofs.get(f"node:{edge['dst']}", []), code):
+        if edge["rel"] != "calls" or edge["confidence"] != "confirmed" or key in by_person or not fills_no_gap(rows, code.pack, edge):
+            continue
+        if not any(item["source"] in leave for item in proofs.get(key, [])):
+            if problem := kept_call_problem(edge, proofs.get(key, []), proofs, code):
                 found.append(f"{key}: {problem}")
     return found
 
 
 def kept_call_problem(
-    row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], target: Iterable[Mapping[str, Any]], code: CitedCode
+    row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], proofs: Mapping[str, Iterable[Mapping[str, Any]]], code: CitedCode
 ) -> str:
-    """Why nothing cited shows the call of a relation that fills no gap: a line of the caller's file has to name it.
+    """Why nothing cited shows the call of a relation that fills no gap: a line inside the caller has to name it.
 
-    `target`: the evidence of what is called; its own lines name it too, and call nothing.
+    `proofs`: the evidence of the caller and of what is called, by row key; the line that defines a name calls nothing.
     """
-    defined = [lines for lines, _ in code.read(target)]
-    source, _, path = str(row["src"]).partition(".")[2].partition("/")
-    path, name = path.partition("::")[0], str(row["dst"]).rpartition("::")[2].rpartition(".")[2]
+    caller, target = str(row["src"]), str(row["dst"])
+    source, _, path = caller.partition(".")[2].partition("/")
+    path, _, inside = path.partition("::")
+    own = [lines for lines, _ in code.read(proofs.get(f"node:{caller}", []))] if inside else []
+    words = called_as(target)
+    heads = [(lines.source, lines.path, lines.first + n) for lines, text in code.read(proofs.get(f"node:{target}", []), "code")
+             if (n := first_naming(words, text)) is not None]
+    cited = [(lines, text) for lines, text in code.read(evidence, "code") if (lines.source, lines.path) == (source, path)]
+    calls = [(lines, text) for lines, text in cited if not own or any(map(lines.within, own))]
     if any(
-        (lines.source, lines.path) == (source, path) and receivers_of(name, text) is not None and not any(map(lines.within, defined))
-        for lines, text in code.read(evidence, "code")
-    ):
+        times_named(words, text) > sum((lines.source, lines.path) == head[:2] and lines.first <= head[2] <= lines.last for head in heads)
+        for lines, text in calls
+    ) or any(gives_other_name(words, text, call) for _, text in cited for _, call in calls):
         return ""
-    return f"no cited line of {source}/{path} calls {name!r} (comments and strings do not count); cite the line of the call"
+    return (
+        f"no cited line inside {inside or path} of {source} calls {words[0]!r} (comments and strings do not count); cite the line of the call,"
+        " and if it is called by another name there, also the line that gives it this name")
 
 
 def none_problem(name: str, at: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], code: CitedCode) -> str:

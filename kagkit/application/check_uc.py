@@ -13,7 +13,7 @@ from kagkit.application.misread import misread_rows
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
-from kagkit.application.proof_uc import CitedCode, rows_without_proof
+from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
@@ -470,9 +470,12 @@ def run_checks(
     # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
     unpaired, n_hand = unpaired_hand_rows(rows, pack)
     adapter = (evidence_adapters or {}).get("code")
-    unproven = [] if adapter is None else rows_without_proof(rows, CitedCode(fs, rows, pack, adapter, kb_dir), unreached)
+    code = None if adapter is None else CitedCode(fs, rows, pack, adapter, kb_dir)
+    unproven = [] if code is None else rows_without_proof(rows, code, unreached)
+    kept = [] if code is None else kept_without_call(rows, code, unreached)
+    unpaired += kept
     detail = "; ".join(unpaired[:5]) or str(n_hand)
-    if any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
+    if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
         detail += (
             ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
             " then review.py add --verdict pass and promote.py. Is it wrong: review.py add --verdict refuted")

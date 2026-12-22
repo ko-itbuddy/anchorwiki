@@ -10,6 +10,7 @@ from typing import Any
 from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import Locator, Rows
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.proof import plain_path
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
 _LINES = re.compile(r"(\d+)(?:-(\d+))?")
@@ -33,8 +34,17 @@ def evidence_at(
                 raise ValueError("each evidence item must be a JSON object")
             if missing := {"source", "locator_json"} - item.keys():
                 raise ValueError(f"evidence missing column {min(missing)}")
+            item = _one_spelling(item)
             found.append(item if {"kind", "anchor_json"} <= item.keys() else _anchored(item, rows, pack, fs, kb_dir, adapters))
     return found
+
+
+def _one_spelling(item: dict[str, Any]) -> dict[str, Any]:
+    where = item["locator_json"]
+    where = where if isinstance(where, dict) else json.loads(where)
+    if not isinstance(where, dict) or "path" not in where or (path := plain_path(str(where["path"]))) == where["path"]:
+        return item
+    return {**item, "locator_json": Locator("code", {**where, "path": path}).to_json()}
 
 
 def _source(name: str, rows: Rows) -> dict[str, Any]:
@@ -70,11 +80,14 @@ def _place(value: str, rows: Rows, pack: Pack) -> dict[str, Any]:
 
 def _paragraph(source: str, doc: str, heading: str, rows: Rows) -> dict[str, Any]:
     """A heading may be given without those above it, when the document has only one of that name."""
-    number = re.search(r"#(\d+)$", heading)
-    heading = heading[: number.start()] if number else heading
     known = {
         str(where["section"]) for c in rows.table("chunk")
         if c["source"] == source and (where := json.loads(c["locator_json"])).get("doc_id") == doc and "section" in where}
+    heading, number = heading.strip(), re.search(r"\s*#(\d+)\s*$", heading)
+    if number and not any(s == heading or s.endswith(f" > {heading}") for s in known):  # else the heading itself ends like that
+        heading = heading[: number.start()].strip()
+    else:
+        number = None
     fits = [s for s in sorted(known) if s.endswith(f" > {heading}")]
     if heading not in known and len(fits) > 1:
         raise ValueError(f"{doc} has more than one {heading!r}: {'; '.join(fits)}")

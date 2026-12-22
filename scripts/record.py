@@ -29,6 +29,7 @@ from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -158,8 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = ctx.codec.read(str(ctx.dump_dir))
         if fills_no_gap(rows, ctx.pack, normalize_row("edge", row_data)):
             code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
-            target = [e for e in rows.table("evidence") if e["row_key"] == f"node:{row_data['dst']}"]
-            if problem := kept_call_problem(row_data, ev_list, target, code):
+            if problem := kept_call_problem(row_data, ev_list, evidence_by_key(rows), code):
                 print(f"FAIL record {problem}", file=sys.stderr)
                 return 1
 

@@ -70,6 +70,26 @@ class PlainCodeTest(unittest.TestCase):
     def test_with_the_parser_of_the_language(self) -> None:
         self.judge(FILES)
 
+    def test_the_code_in_a_python_f_string_stays(self) -> None:
+        for text in ('x = f"Drop {KEEP(x)} Drop"', "x = rf'한 {{Drop}} {KEEP:>{KEEP}} Drop'", """x = f"{KEEP['Drop']}Drop" """, "x = f'Drop'"):
+            with self.subTest(text):
+                code = without_comments("a.py", text)
+                self.assertEqual(("Drop" in code, code.count("KEEP")), (False, text.count("KEEP")), code)
+
+    @unittest.skipUnless(HAS_PARSERS, "parsers missing")
+    def test_text_of_any_length_outside_the_script_moves_nothing(self) -> None:
+        for n in (0, 1, 3, 8, 17, 20, 33):
+            with self.subTest(n):
+                text = f"<template><b>{'한' * n}</b></template>\n<script>\n// Drop 한\nKEEP.send('Drop 글'); KEEP.go();\n</script>\n"
+                code = without_comments("a.vue", text)
+                self.assertRegex(code, r"\n *\nKEEP\.send\( +\); KEEP\.go\(\);\n</script>\n$")
+
+    @unittest.skipUnless(HAS_PARSERS, "parsers missing")
+    def test_the_path_of_an_included_file_stays(self) -> None:
+        for line in ("require_once 'KEEP.php';", "include('KEEP.php');", "require __DIR__ . '/KEEP.php';"):
+            with self.subTest(line):
+                self.assertIn("KEEP.php", without_comments("a.php", f"<?php\n{line}\n"))
+
     @unittest.skipUnless(HAS_PARSERS, "parsers missing")
     def test_a_file_with_an_error_loses_only_what_is_plainly_a_comment(self) -> None:
         self.assertEqual(without_comments("a.ts", "const = ;\n  // Drop\nconst m = 'KEEP';"), "const = ;\n\nconst m = 'KEEP';")

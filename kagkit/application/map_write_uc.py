@@ -290,6 +290,8 @@ class _Merge:
             old = attrs_of(self.stored[key][1]) if key in self.stored else {}
             if old.get("state") == NONE and self.choices.get(row["id"], set()) <= set(json.loads(old["candidates"])):
                 continue  # nothing new to choose from: the answer stands as it was written
+            if old.get("state") == OPEN and (told := old.get("candidates")) and set(json.loads(told)) == self.choices.get(row["id"]):
+                row = {**row, "attrs_json": canonical_json({**attrs_of(row), "candidates": told})}  # refuted as "none of these"
             by = old.get("filled_by", "")
             if by in self.stored and by not in taken:
                 state = {"state": FILLED, "filled_by": by}

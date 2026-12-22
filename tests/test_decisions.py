@@ -258,6 +258,8 @@ class DecisionKbTest(unittest.TestCase):
         own, = (e for e in rows.table("evidence") if e["row_key"] == f"node:{OLD}")
         chunk = next(c for c in rows.table("chunk") if "seven" in c["text"])
         self.assertEqual((own["kind"], own["locator_json"], own["anchor_json"]), ("minutes", chunk["locator_json"], chunk["anchor_json"]))
+        for heading in ("Refunds#1", "Refunds #1", " Refunds "):
+            self.ok(record, "node", "--json", row, "--evidence", f"minutes:seven.md:{heading}")
         done = run(record.main, "node", "--json", row, "--evidence", "minutes:seven.md:Nothing", "--kb", str(self.kb))
         self.assertEqual((done[0], "cannot cite minutes:seven.md" in done[2]), (2, True), done)
 

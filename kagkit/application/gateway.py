@@ -207,9 +207,12 @@ def _refuted_as_is(rows: Rows, table: str, row: dict[str, Any], written: list[di
     return compute_row_sha256(table, row, list(evidence.values())) == last["row_sha256"]
 
 
-def open_again(gap: dict[str, Any]) -> dict[str, Any]:
-    """The gap as a tool draws it, after an answer "none of the candidates" no longer holds."""
-    attrs = {k: v for k, v in attrs_of(gap).items() if k != "candidates"}
+def open_again(gap: dict[str, Any], *, refuted: bool = False) -> dict[str, Any]:
+    """The gap as a tool draws it, after an answer "none of the candidates" no longer holds.
+
+    `refuted`: one of these candidates fits, so they stay in the row and the same answer is not taken twice.
+    """
+    attrs = {k: v for k, v in attrs_of(gap).items() if k != "candidates" or refuted}
     return {**gap, "origin": "extract", "confidence": TOOL_CHECKED, "attrs_json": canonical_json({**attrs, "state": OPEN})}
 
 
@@ -224,7 +227,9 @@ def record_none(
     """
     rows = codec.read(dump_dir)
     known = rows.get("node", (gap_id,))
-    if known is not None and attrs_of(known)["state"] != OPEN:
+    lines = sum(e["row_key"] == f"node:{gap_id}" for e in rows.table("evidence"))
+    without_line = known is not None and attrs_of(known)["state"] == NONE and lines < 2  # from before it needed one
+    if known is not None and attrs_of(known)["state"] != OPEN and not without_line:
         return ApplyResult(ok=False, error=f"gap {gap_id!r} is {attrs_of(known)['state']}, not open")
     changes: list[Change] = []
     for ch in found:
@@ -232,7 +237,8 @@ def record_none(
             attrs = {**attrs_of(ch.row), "state": NONE, "candidates": canonical_json(sorted(candidates))}
             row = {**ch.row, "origin": "agent", "confidence": "heuristic", "attrs_json": canonical_json(attrs)}
             written = [c.row for c in found if c.table == "evidence" and c.row["row_key"] == f"node:{gap_id}"]
-            if _refuted_as_is(rows, "node", row, written):
+            told = known is not None and attrs_of(known)["state"] == OPEN and attrs_of(known).get("candidates") == attrs["candidates"]
+            if told or _refuted_as_is(rows, "node", row, written):
                 return ApplyResult(ok=False, error=f"review found that one of the candidates of gap {gap_id!r} fits; fill it instead")
             changes.append(Change("upsert", "node", row))
         elif ch.table == "node" and rows.get("node", (ch.row["id"],)) is not None:
@@ -347,7 +353,7 @@ def record_row(
         ]
         answered = next((n for n in rows.table("node") if row_key_for_row("node", n) == norm_row["row_key"]), None)
         if answered is not None and answered["type"] == GAP and attrs_of(answered)["state"] == NONE:
-            reopened.append(Change(op="upsert", table="node", row=open_again(answered)))
+            reopened.append(Change(op="upsert", table="node", row=open_again(answered, refuted=True)))
             # The lines that were to show it are no part of the open gap.
             reopened += [
                 Change(op="delete", table="evidence", row=e) for e in rows.table("evidence")
@@ -358,6 +364,8 @@ def record_row(
     if result.ok and gap_id:
         gap = rows.get("node", (gap_id,)) or {}
         attrs = {**attrs_of(gap), "state": FILLED, "filled_by": row_key_for_row(table, norm_row)}
+        if attrs["reason"] == "call-ambiguous":
+            attrs.pop("candidates", None)  # of an answer "none of these" that was refuted
         fill = Change(op="upsert", table="node", row={**gap, "attrs_json": canonical_json(attrs)})
         updated, filled = apply_gateway_changes(updated, [fill], pack, by_tool=True)
         if not filled.ok:

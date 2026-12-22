@@ -6,6 +6,7 @@ on is cited, so that the reviewer reads it and the row goes stale when it change
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ _USUAL_PORT = {"http": "80", "https": "443"}
 _COMMENT = re.compile(r"\s*(?:#|//|/\*|\*|--|<!--|;)")
 _IDENTIFIER = r"[A-Za-z_$][\w$]*"
 _ACCESS = r"(?:\?\.|(?<!\.)\.|\?->|->|::)"
+_ACCESS_BEFORE = re.compile(rf"{_ACCESS}\s*\Z")
 _OWN = frozenset({"this", "self", "static", "super", "parent", "cls"})
 
 
@@ -63,22 +65,41 @@ def receivers_of(name: str, statement: str) -> list[str] | None:
     found, seen = [], False
     for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(?![\w$])", statement):
         seen = True
-        before = statement[: match.start()].rstrip()
+        before = statement[max(0, match.start() - 2000) : match.start()].rstrip()  # a long literal before it costs no time
         if re.search(rf"(?:{_ACCESS}|\[['\"])$", before):
             word = re.search(rf"({_IDENTIFIER})\s*(?:\([^()]*\))?\s*(?:{_ACCESS}|\[['\"])$", before)
             found.append(word[1] if word else "")
     return found if seen else None
 
 
+def _before_brackets(text: str, at: int) -> int:
+    """Where the name ends that `(...)` and `[...]` before `at` belong to: they hold arguments or an index."""
+    while True:
+        while at and (text[at - 1].isspace() or text[at - 1] == "!"):
+            at -= 1
+        if not at or text[at - 1] not in ")]":
+            return at
+        depth = 0
+        while at:
+            at -= 1
+            depth += (text[at] in ")]") - (text[at] in "([")
+            if not depth:
+                break
+
+
 def chain_of(name: str, statement: str) -> set[str]:
     """Every name in what the called name hangs on: `a.b(x).c()` -> a and b for `c`. Not `this` and the like."""
     found: set[str] = set()
     for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(?![\w$])", statement):
-        before, flat = statement[: match.start()], ""
-        while flat != before:  # what stands in brackets is an argument or an index
-            flat, before = before, re.sub(r"\([^()\[\]]*\)|\[[^()\[\]]*\]", "", before)
-        chain = re.search(rf"(?:{_IDENTIFIER}\s*(?:{_ACCESS})\s*)+$", flat)
-        found |= set(re.findall(_IDENTIFIER, chain[0])) if chain else set()
+        at = match.start()
+        while access := _ACCESS_BEFORE.search(statement, max(0, at - 40), at):
+            at = _before_brackets(statement, access.start())
+            end = at
+            while at and (statement[at - 1].isalnum() or statement[at - 1] in "_$"):
+                at -= 1
+            if at == end:
+                break
+            found.add(statement[at:end])
     return {w for w in found if w.lstrip("$") not in _OWN}
 
 
@@ -105,7 +126,7 @@ def missing_receiver(
     if not receivers:
         words.add(name)
     for lines, text in cited:
-        if lines == at or lines.within(target):
+        if lines.within(at) or lines.within(target):
             continue  # the call and its target are always cited, and do not say how they belong together
         if any(re.search(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text, re.IGNORECASE) for w in words):
             return ""
@@ -135,3 +156,35 @@ def missing_none_line(name: str, statement: str, at: Lines, cited: Iterable[tupl
         f" no comment or string (the declaration, assignment, parameter or import that names {' or '.join(repr(w) for w in sorted(words))}),"
         " or leave the gap open"
     )
+
+
+_CONSTRUCTORS = frozenset({"constructor", "__init__", "__construct", "<init>"})
+
+
+def plain_path(path: str) -> str:
+    """One spelling for a path inside a source: `./a//b.ts` and `a\\b.ts` are `a/b.ts`."""
+    return posixpath.normpath(path.replace("\\", "/"))
+
+
+def called_as(target: str) -> list[str]:
+    """What a call of this node says; a constructor is called by the name of its class."""
+    names = target.rpartition("::")[2].rpartition("/")[2].split(".")
+    if names[-1] in _CONSTRUCTORS:
+        return [*names[-2:-1], names[-1], "super", "parent", "self", "static"]
+    return names[-1:]
+
+
+def times_named(words: Iterable[str], text: str) -> int:
+    return sum(len(re.findall(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text)) for w in words)
+
+
+def first_naming(words: Iterable[str], text: str) -> int | None:
+    words = list(words)
+    return next((n for n, line in enumerate(text.split("\n")) if times_named(words, line)), None)
+
+
+def gives_other_name(words: Iterable[str], line: str, call: str) -> bool:
+    """`import {send as deliver}` for `deliver()`: the line names both, and does not call or define `deliver` itself."""
+    words = set(words)
+    called = set(re.findall(rf"({_IDENTIFIER})\s*\(", call)) - words
+    return bool(times_named(words, line)) and any(re.search(rf"(?<![\w$]){re.escape(c)}(?![\w$]|\s*\()", line) for c in called)
