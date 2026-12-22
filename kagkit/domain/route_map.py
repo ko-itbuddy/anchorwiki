@@ -177,25 +177,48 @@ def _could_serve(call: Call, route: Route) -> bool:
     )
 
 
-def _served(path: Path, verb: str, routes: Sequence[Route]) -> bool:
-    return any(r.verb in (verb, ANY_VERB) for r in _matching(path, routes))
+@dataclass(frozen=True)
+class Fit:
+    """How well a server and a prefix explain the calls to one base address."""
+
+    prefix: str
+    calls: int  # that have a route
+    exact: int  # of these, without a word of the call standing for a route parameter
 
 
-def fitting(calls: Sequence[Call], routes: Sequence[Route], prefix: str) -> int:
+def _fit(calls: Sequence[Call], routes: Sequence[Route], prefix: Path) -> Fit:
+    by_size: dict[int, list[Route]] = {}
+    for route in routes:
+        by_size.setdefault(len(route.path), []).append(route)
+    found = exact = 0
+    for call in calls:
+        path = prefix + call.path
+        there = [r for r in by_size.get(len(path), ()) if r.verb in (call.verb, ANY_VERB) and _path_matches(path, r.path)]
+        found += bool(there)
+        exact += any(r.path == path for r in there)
+    return Fit(show_path(prefix) if prefix else "", found, exact)
+
+
+def fit_of(calls: Sequence[Call], routes: Sequence[Route], prefix: str) -> Fit:
     """How many of the calls have a route of this server when their base stands for `prefix`."""
-    return sum(_served(split_path(prefix) + c.path, c.verb, routes) for c in calls)
+    return _fit(calls, routes, split_path(prefix))
 
 
-def fitting_prefixes(calls: Sequence[Call], routes: Sequence[Route], near: str = "") -> list[tuple[str, int]]:
-    """(prefix, number of calls that have a route with it): most calls first, then most like `near`."""
-    given = set(split_path(near))
-    found = {
-        route.path[: len(route.path) - len(call.path)]
-        for call in calls for route in routes if _could_serve(call, route)
-    }
-    counted = [(p, fitting(calls, routes, show_path(p))) for p in found if PARAM not in p]
-    counted.sort(key=lambda x: (-x[1], -len(given & set(x[0])), len(x[0]), x[0]))
-    return [(show_path(p) if p else "", n) for p, n in counted if n]
+def fitting_prefixes(calls: Sequence[Call], routes: Sequence[Route], limit: int = 20) -> list[Fit]:
+    """The prefixes with which most calls have a route, the best first.
+
+    Calls times routes gives the counts; only the best are then counted in full, with the routes
+    that have a parameter inside the prefix.
+    """
+    seen: dict[Path, set[int]] = {}
+    for number, call in enumerate(calls):
+        for route in routes:
+            if _could_serve(call, route):
+                prefix = route.path[: len(route.path) - len(call.path)]
+                if PARAM not in prefix:
+                    seen.setdefault(prefix, set()).add(number)
+    likely = sorted(seen, key=lambda p: (-len(seen[p]), len(p), p))[:limit]
+    return sorted((_fit(calls, routes, p) for p in likely), key=lambda f: (-f.calls, -f.exact, len(f.prefix), f.prefix))
 
 
 def join(

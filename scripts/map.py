@@ -78,6 +78,7 @@ from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
+    make_readings,
     make_vcs_by_kind,
     read_at_origin,
     report_refused,
@@ -309,11 +310,14 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
+            readings=make_readings(ctx.cfg, ctx.kb_dir),
         )
     finally:
         if servers is not None:
             servers.close()
     for use in done.found.servers:
+        if (use.source, use.language) in done.found.not_started:
+            continue  # it was not started: its earlier answers still hold
         print(f"language server {server_line(use)}")
     for name, why in done.failed.items():
         print(f"FAIL map {name}: {why}; its stored rows were left as they are", file=sys.stderr)
@@ -325,6 +329,8 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
     if done.unchanged:
         what = "nothing was read" if not done.found.read_by else "their calls were not read again"
         print(f"unchanged since the last run, {what}: {', '.join(done.unchanged)}")
+    for name, readers in done.found.reused.items():
+        print(f"same files and tools as last time in {name}, not read again: {' '.join(readers)}")
     written = done.written
     for error in written.errors:
         print(f"FAIL map {error}", file=sys.stderr)

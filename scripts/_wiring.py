@@ -19,6 +19,7 @@ for _stream in (sys.stdout, sys.stderr):
 from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
@@ -49,6 +50,7 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
+    grouper: Any = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
 
@@ -153,6 +155,11 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
     return stores, None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
 
 
+def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
+    """What the readers of the map found last time; a KB with `cache = "null"` keeps nothing."""
+    return None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "readings", Path(kb_dir))
+
+
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:
     if name == "null":
         from kagkit.adapters.cache.null_cache import NullCache
@@ -166,6 +173,14 @@ def make_cache(name: str, cap_bytes: int | None = None) -> Any:
             cap_bytes=cap_bytes if cap_bytes is not None else DEFAULT_CACHE_CAP_BYTES
         )
     raise ValueError(f"unknown cache adapter: {name!r}")
+
+
+def make_grouper(name: str) -> Any:
+    if name == "none":
+        from kagkit.adapters.grouper.none import NoGrouper
+
+        return NoGrouper()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -291,6 +306,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     pack = loader.load(str(pack_path))
     codec = make_codec(cfg.codec)
     store = make_store(cfg.store, kb_dir)
+    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     if sources != "skip":
@@ -322,4 +338,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
         clock=clock,
         codec=codec,
         store=store,
+        grouper=grouper,
     )
