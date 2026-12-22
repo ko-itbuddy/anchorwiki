@@ -26,6 +26,7 @@ def told(reader, files: dict[str, str], file: str) -> dict[str, object]:
     """Marker at the end of a line -> what became of the call there: nothing (a library's), linked, or candidates."""
     facts = {f.path: f for f in reader.read("s", files)}
     assert not facts[file].error, facts[file].error
+    assert not any(f.unaccounted for f in facts.values()), "a call was read and is nowhere"
     found: dict[str, object] = {}
     for number, text in enumerate(files[file].split("\n"), 1):
         _, mark, name = text.rpartition("//" if not file.endswith(".py") else "#")
@@ -245,6 +246,14 @@ class Use:
             "library_result": None, "given_a_class": OPEN, "optional": ["Big.get", "Cart.get"], "text": None,
             "list_element": OPEN, "loop": OPEN, "own_module": OPEN, "assigned_twice": OPEN,
         })
+
+    def test_a_call_that_leaves_the_source_is_counted(self) -> None:
+        facts, = PhpCallReader().read("s", {"Seeds.php": (
+            "<?php\nclass Seeds {\n  public function create() {}\n"
+            "  public function run() {\n    factory(User::class)->times(2)->create();\n    $x->create();\n  }\n}\n")})
+        self.assertEqual((facts.outside_by_receiver, facts.outside_by_server, facts.unaccounted), (1, 0, 0))
+        self.assertEqual(facts.calls_read, len(facts.refs) + 1)
+        self.assertEqual([r.line for r in facts.refs if r.name == "create"], [6])
 
     def test_files_of_tests_and_stubs(self) -> None:
         for path in ("src/test/java/p/ATest.java", "src/testing/router-stubs.ts", "a.spec.ts", "web/__mocks__/api.js", "test_a.py",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -42,12 +43,14 @@ def index_row(
     coverage: Mapping[str, str],
     methods: Mapping[str, str] | None = None,
     inputs: Mapping[str, str] | None = None,
+    unaccounted: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """The `source_index` row of a source read at `commit`.
 
     Two commands may read the same content with different analyzers: then both stay listed.
     Once the content differs, what the other one read is `stale` until it runs again.
     An analyzer with the version "" did not read it this time and is taken off the list.
+    Files with calls that are nowhere stay named until the calls are counted again without one.
     """
     tree = vcs.blob_sha(src, commit, "")
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
@@ -73,6 +76,11 @@ def index_row(
         attrs["methods"] = " ".join(f"{k}={v}" for k, v in sorted(methods.items()))
     if inputs:
         attrs["inputs"] = " ".join(f"{k}={v}" for k, v in sorted(inputs.items()))
+    lost = canonical_json(dict(unaccounted)) if unaccounted else ""
+    if unaccounted is None:
+        lost = old.get("unaccounted", "")
+    if lost:
+        attrs["unaccounted"] = lost
     if current and {**old, "commit": commit} == attrs:
         return current  # nothing new was read: a commit that did not touch the source changes no row
     return {
@@ -90,6 +98,15 @@ def indexed_tree(rows: Rows, source: str) -> str:
     """The content of the source when it was last read, "" when it never was."""
     current = rows.get("node", (new_id(INDEX, source, ""),))
     return str(attrs_of(current).get("tree", "")) if current else ""
+
+
+def unaccounted_calls(rows: Rows) -> list[str]:
+    """What the map lost by a miscount of its own, one entry for each file."""
+    return [
+        f"{attrs['source']}: {path}: {count} calls read but not accounted for"
+        for node in rows.table("node") if node["type"] == INDEX and (attrs := attrs_of(node)).get("unaccounted")
+        for path, count in sorted(json.loads(attrs["unaccounted"]).items())
+    ]
 
 
 def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) -> bool:
@@ -116,7 +133,7 @@ def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], ne
     old = attrs_of(current) if current else {}
     if old.get("tree") != tree or not inputs.items() <= _pairs(old.get("inputs", ""), "=").items():
         return False
-    if nested and mixed_up(old, MAP_KINDS):
+    if nested and mixed_up(old, MAP_KINDS) or old.get("unaccounted"):
         return False
     coverage, methods = _pairs(old["coverage"], "="), _pairs(old.get("methods", ""), "=")
     return not any(coverage.get(k) == STALE or methods.get(k) in ("parse", "mixed") for k in MAP_KINDS)

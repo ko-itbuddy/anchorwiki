@@ -20,6 +20,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+from kagkit.adapters.call_graph import reader  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
@@ -252,6 +253,21 @@ class TestCallsInsideASource(KbCase):
     def opened(self) -> set[tuple[str, str]]:
         return {(u.source, u.language) for s in self.started for u in s.account}
 
+    def test_a_miscount_is_named_and_does_not_lose_the_map(self) -> None:
+        def c16() -> str:
+            return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
+
+        real = reader._look_up
+        with mock.patch.object(reader, "_look_up", lambda *a: None if a[2].name == "save" else real(*a)):
+            err = self.map()[1]
+        said = r"src/Store\.java: \d+ calls read but not accounted for"
+        self.assertRegex(err, rf"WARN map api: {said}")
+        self.assertIn((self.RUN, self.DONE), self.edges("calls"))
+        self.assertRegex(c16(), rf"FAIL C16_hand_relations api: {said}")
+        self.assertEqual(self.map()[1].count("not accounted for"), 0)  # read again although nothing changed
+        self.assertIn("ok C16", c16())
+        self.assertNotIn("unaccounted", self.index("api"))
+
     def test_certain_calls_and_implementations_are_stored(self) -> None:
         out, _ = self.map()
         sure = "tool-checked"
@@ -459,6 +475,49 @@ class TestFillingUncertainCalls(KbCase):
         attrs = {**json.loads(row["attrs_json"]), "server": "api", "prefix": "/v1"}
         self.assertEqual(self.record("node", {**row, "attrs_json": json.dumps(attrs)}, gap["id"])[0], 0)
         self.assertEqual(self.fillable("--reason", "base-unbound")["gaps"], [])
+
+    def judge(self, key: str, verdict: str) -> None:
+        kb = ("--kb", str(self.kb))
+        item = json.loads(run(review.main, "next", "--row-key", key, *kb)[1])
+        done = run(review.main, "add", *kb, "--row-key", key, "--verdict", verdict, "--reason", "read it", "--sha256", item["row_sha256"])
+        self.assertEqual(done[0], 0, done)
+
+    def c16(self) -> str:
+        return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
+
+    def test_a_call_from_before_gaps_is_refuted_or_kept_with_its_line(self) -> None:
+        old = {"src": self.RUN, "rel": "calls", "dst": self.MAIL, "origin": "agent", "confidence": "heuristic"}
+        key = f"edge:{self.RUN}|calls|{self.MAIL}"
+        self.assertIn("name the open gap", self.record("edge", old)[2])  # nobody writes a new one like that
+        rows = self.rows()
+        for one in (self.RUN, self.MAIL):
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+                                 "origin": "extract", "confidence": "tool-checked"})
+        rows.upsert("evidence", {"row_key": f"node:{self.MAIL}", "seq": 1, **self.cite(2)[0]})
+        rows.upsert("edge", old)
+        SqlDumpCodec().write(self.dumps, rows)
+        before = self.bytes()
+        self.assertIn(f"FAIL C16_hand_relations {key}: no gap was filled by it", self.c16())
+        self.assertIn("review.py add --verdict refuted", self.c16())
+
+        self.judge(key, "refuted")
+        self.assertIn("ok C16", self.c16())
+        for name, data in before.items():
+            (Path(self.dumps) / name).write_bytes(data)
+        for name in set(self.bytes()) - set(before):
+            (Path(self.dumps) / name).unlink()
+
+        self.judge(key, "pass")  # without its line a review is not enough
+        self.assertIn("FAIL C16", self.c16())
+        self.assertIn("cite the line of the call", self.record("edge", old)[2])
+        for wrong in (2, 6):  # the definition; another call
+            self.assertIn("calls 'send'", self.record("edge", old, "", "--evidence", json.dumps(self.cite(wrong)))[2])
+        self.assertEqual(self.record("edge", old, "", "--evidence", json.dumps(self.cite(5)))[0], 0)
+        self.assertIn("FAIL C16", self.c16())  # the line is new to the reviewer
+        self.judge(key, "pass")
+        done = run(promote.main, key, "--kb", str(self.kb))
+        self.assertEqual(done[0], 0, done)
+        self.assertIn("ok C16", self.c16())
 
     def test_filled_reviewed_and_kept_by_the_next_run(self) -> None:
         gap = self.send_gap()

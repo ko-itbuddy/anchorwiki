@@ -334,7 +334,10 @@ def draw_into_kb(
         if h.status == "low":
             print(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}", file=sys.stderr)
     for name, c in done.inside.items():
-        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define")
+        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
+              f"{c.by_server + c.by_receiver} to a library ({c.by_server} by the language server, {c.by_receiver} by the type they are called on)")
+        for path, lost in sorted(c.unaccounted.items()):
+            print(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program", file=sys.stderr)
     if done.unchanged:
         what = "nothing was read" if not done.found.read_by else "their calls were not read again"
         print(f"unchanged since the last run, {what}: {', '.join(done.unchanged)}")

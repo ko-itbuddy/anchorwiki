@@ -12,10 +12,11 @@ from typing import Any
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, source_of
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 
 GAP = "gap"
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
+FILLS_NO_GAP = "no gap was filled by it"
 NONE = "none"  # a model read the call: it means none of the candidates that are listed in the row
 
 
@@ -31,6 +32,21 @@ def writer_of(pack: Pack, table: str, row: dict[str, Any]) -> str:
 
 def _said_by_a_document(pack: Pack, evidence: list[dict[str, Any]]) -> bool:
     return any((k := pack.evidence_kinds.get(str(e["kind"]))) is not None and k.adapter == "doc" for e in evidence)
+
+
+def _cites_caller(pack: Pack, row: dict[str, Any], evidence: list[dict[str, Any]]) -> bool:
+    """A line of the code that the relation starts in is cited."""
+    return any(
+        e["source"] == source_of(str(row["src"])) and (k := pack.evidence_kinds.get(str(e["kind"]))) is not None and k.adapter == "code"
+        for e in evidence)
+
+
+def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
+    """A relation that tools draw, stored by a model without a gap: versions before 0.2.0 let it."""
+    current = rows.get("edge", (row["src"], row["rel"], row["dst"]))
+    return (
+        current is not None and current["origin"] == "agent" and bool(writer_of(pack, "edge", current))
+        and row_key_for_row("edge", current) not in {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP})
 
 
 def _binding_problem(rows: Rows, row: dict[str, Any]) -> str:
@@ -96,6 +112,9 @@ def hand_write_problem(
         return "" if _said_by_a_document(pack, known) else (
             f"an owner's {name!r} needs evidence from a registered document that quotes what they said"
         )
+    if not gap_id and table == "edge" and fills_no_gap(rows, pack, row):
+        return "" if _cites_caller(pack, row, evidence) else (
+            f"{row_key_for_row(table, row)} was written without a gap; to keep it, cite the line of the call with --evidence")
     if not gap_id:
         return f"{name!r} is drawn by tools; to fill what they could not, name the open gap with --gap <id>"
     return ""
@@ -112,6 +131,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
     for item in rows.table("evidence"):
         evidence.setdefault(str(item["row_key"]), []).append(item)
     problems: list[str] = []
+    refuted = {key for key, review in latest_verdicts(rows).items() if review["verdict"] == "refuted"}
     count = 0
     for table in ("node", "edge"):
         for row in rows.table(table):
@@ -124,8 +144,10 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
                 continue  # written by `record_none` only, in place of the row a tool would draw
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
-            elif table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
+            elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
                 continue
+            elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
+                continue  # from before 0.2.0, kept with the line it rests on and a review
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
-                problems.append(f"{key}: no gap was filled by it")
+                problems.append(f"{key}: {FILLS_NO_GAP}")
     return problems, count

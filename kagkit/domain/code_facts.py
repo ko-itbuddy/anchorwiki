@@ -43,3 +43,12 @@ class FileFacts:
     error: str = ""  # the file could not be read or parsed; keep what is already recorded
     doc: str = ""  # first line of the module's own docstring
     line_count: int = 0
+    # Of the calls that were read, every one is among `refs` or in one of the two counts below it:
+    calls_read: int = 0
+    outside_by_server: int = 0  # the language server found the definition outside this source
+    outside_by_receiver: int = 0  # the type it is called on belongs to a library
+
+    @property
+    def unaccounted(self) -> int:
+        """Calls that were read and are nowhere: a mistake of the reader, never of the source."""
+        return self.calls_read - sum(r.rel == "calls" for r in self.refs) - self.outside_by_server - self.outside_by_receiver

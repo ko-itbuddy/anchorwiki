@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from enum import Enum
 
 from kagkit.adapters.call_graph.receivers import Receivers
 from kagkit.adapters.call_graph.receivers_java import JavaReceivers
@@ -36,6 +38,13 @@ NO_ANSWER = "definition not certain"
 SEVERAL = "more than one definition"
 NOT_A_FUNCTION = "not a function of this source"  # a parameter, a field, a value
 NOT_SHOWN = "its class shows no such member"  # generated, or inherited from outside
+
+
+class Outside(Enum):
+    """A call that certainly leaves this source, and who says so. No reference is made of it, but it is counted."""
+
+    BY_SERVER = "server"
+    BY_RECEIVER = "receiver"
 
 
 @dataclass
@@ -70,9 +79,9 @@ def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[T
 def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
     real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
-) -> RefFact | None:
+) -> RefFact | Outside:
     found = _look_up(read, file, site, server, shown, real, fallback, receivers)
-    if found is None or not site.unsure:
+    if isinstance(found, Outside) or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
 
@@ -80,13 +89,13 @@ def _resolve(
 def _look_up(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
     real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
-) -> RefFact | None:
-    """The call as a reference; None for a call that certainly leaves this source."""
+) -> RefFact | Outside:
+    """The call as a reference, or that it certainly leaves this source."""
     # A name nobody here defines or renames cannot be a call to this source.
     if server is not None and (site.name in read.names or site.name in read.codes[file].aliases):
         places = server.definition(shown.get(file, file), site.row, site.column)
         if places and not any(p.file for p in places):
-            return None
+            return Outside.BY_SERVER
         if places:
             found: set[Target] = set()
             unknown = False
@@ -108,7 +117,7 @@ def _look_up(
         verdict = receivers.judge(file, site)
         if verdict is not None:
             if verdict.external:
-                return None
+                return Outside.BY_RECEIVER
             return _call(site, None, NO_ANSWER if verdict.among else NOT_SHOWN, verdict.among)
     return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
 
@@ -130,12 +139,15 @@ def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str],
     return found
 
 
-def _facts(read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]]) -> list[FileFacts]:
+def _facts(
+    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[Outside]]
+) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
         result.append(FileFacts(
             name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
-            line_count=files[name].count("\n") + 1))
+            line_count=files[name].count("\n") + 1, calls_read=len(code.sites),
+            outside_by_server=left[name][Outside.BY_SERVER], outside_by_receiver=left[name][Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
 
 
@@ -205,11 +217,12 @@ class _Reader:
         real = {there: here for here, there in shown.items()}
         fallback, receivers = self._fallback(read, files), self._receivers(read, files)
         refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
+        left: dict[str, Counter[Outside]] = {}
         for file, code in read.codes.items():
-            made: Iterable[RefFact | None] = (
-                _resolve(read, file, s, server, shown, real, fallback, receivers) for s in code.sites)
-            refs.setdefault(file, []).extend(r for r in made if r is not None)
-        return _facts(read, files, refs)
+            made = [_resolve(read, file, s, server, shown, real, fallback, receivers) for s in code.sites]
+            refs.setdefault(file, []).extend(r for r in made if isinstance(r, RefFact))
+            left[file] = Counter(r for r in made if isinstance(r, Outside))
+        return _facts(read, files, refs, left)
 
 
 class JavaCallReader(_Reader):
@@ -425,7 +438,7 @@ class AngularTemplateReader(_Reader):
         self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> list[FileFacts]:
         facts = super()._answer(read, files, server, shown)
-        return [FileFacts(f.path, refs=f.refs, line_count=f.line_count) for f in facts if f.refs]
+        return [replace(f, symbols=()) for f in facts if f.refs or f.calls_read]
 
 
 READERS = (JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader)

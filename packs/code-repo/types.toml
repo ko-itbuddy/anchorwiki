@@ -50,7 +50,7 @@ writer = "tool-only"
 
 [types.source_index]
 label_ko = "소스 색인"
-fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?", inputs = "text?" }
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?", inputs = "text?", unaccounted = "text?" }
 writer = "tool-only"
 
 # Database structure read from definition files or a catalog export; never data values.

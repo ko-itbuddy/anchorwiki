@@ -11,10 +11,10 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.proof import Lines, host_of, missing_receiver, names_host
+from kagkit.domain.proof import Lines, host_of, missing_receiver, names_host, receivers_of
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.row_hash import checked_by_person, format_row_key
-from kagkit.domain.writer_rules import FILLED, GAP, attrs_of
+from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
+from kagkit.domain.writer_rules import FILLED, GAP, attrs_of, fills_no_gap
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
 
@@ -23,6 +23,7 @@ class CitedCode:
 
     def __init__(self, fs: WorkspaceFS, rows: Rows, pack: Pack, adapter: EvidenceAdapter, kb_dir: str) -> None:
         self.adapter = adapter
+        self.pack = pack
         self.sources = {
             str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
             if (kind := pack.evidence_kinds.get(str(raw["kind"]))) is not None and kind.adapter == "code"
@@ -83,7 +84,30 @@ def rows_without_proof(rows: Rows, code: CitedCode, leave: Collection[str] = ())
         problem = call_problem(str(gap.get("raw") or ""), dst, at, target, proofs.get(filled, []), code)
         if problem:
             found.append(f"{filled}: {problem}")
+    for edge in rows.table("edge"):
+        key = row_key_for_row("edge", edge)
+        if edge["rel"] == "calls" and edge["confidence"] == "confirmed" and key not in by_person | unread and fills_no_gap(rows, code.pack, edge):
+            if problem := kept_call_problem(edge, proofs.get(key, []), proofs.get(f"node:{edge['dst']}", []), code):
+                found.append(f"{key}: {problem}")
     return found
+
+
+def kept_call_problem(
+    row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], target: Iterable[Mapping[str, Any]], code: CitedCode
+) -> str:
+    """Why nothing cited shows the call of a relation that fills no gap: a line of the caller's file has to name it.
+
+    `target`: the evidence of what is called; its own lines name it too, and call nothing.
+    """
+    defined = [lines for lines, _ in code.read(target)]
+    source, _, path = str(row["src"]).partition(".")[2].partition("/")
+    path, name = path.partition("::")[0], str(row["dst"]).rpartition("::")[2].rpartition(".")[2]
+    if any(
+        (lines.source, lines.path) == (source, path) and receivers_of(name, text) is not None and not any(map(lines.within, defined))
+        for lines, text in code.read(evidence)
+    ):
+        return ""
+    return f"no cited line of {source}/{path} calls {name!r}; cite the line of the call"
 
 
 def call_problem(

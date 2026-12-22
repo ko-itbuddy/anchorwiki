@@ -156,6 +156,8 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 글자 검색으로는 호출·라우트가 보이는데 하나도 읽지 못한 소스가 있으면 종료코드 1입니다.
 - 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
 - 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
+- 지도를 그릴 때 라이브러리로 나가는 호출도 셉니다(`N to a library`). 전 버전은 언어 서버나 부르는 대상의 타입으로 라이브러리 호출임을 알아낸 경우, 그 호출을 어느 숫자에도 넣지 않았습니다. 이제 읽은 호출은 이은 것, 불확실한 것, 밖으로 나간 것 중 하나로 세고, 합이 맞지 않으면 파일 이름과 함께 `N calls read but not accounted for`라고 알려 줍니다. 지도는 그대로 저장하고, 맞게 다시 그릴 때까지 `check.py`의 C16이 실패합니다.
+- 0.1.0에서 에이전트가 빈 곳 없이 적은 호출 관계 때문에 C16이 계속 실패하던 문제를 고쳤습니다. 틀린 관계는 `review.py add --verdict refuted`로 판정하면 통과합니다. 맞는 관계는 같은 행에 호출하는 줄을 `--evidence`로 붙여 `record.py edge`로 다시 적고, 검토를 통과시켜 `promote.py`로 확정하면 남습니다. 새 관계는 전처럼 `--gap` 없이 적을 수 없습니다.
 - 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없으면 `check.py`의 C15가 실패합니다. 색인한 뒤 파일이 바뀐 것은 경고이고, `check.py --gate merge`에서만 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
 - `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다.
 - `scripts/ddl.py --kb <dir>`이 MySQL·PostgreSQL 정의 파일(`.sql`)과 Laravel 마이그레이션의 스키마·테이블·열·외래 키와, 코드의 어느 함수가 어느 테이블을 읽고 쓰는지를 저장합니다. MyBatis, JPA, Eloquent, SQLAlchemy, Django, Prisma, TypeORM, 코드 속 SQL(Java·PHP·Python·TypeScript)을 읽습니다. DB에는 접속하지 않습니다. 소스 설정에 `ddl`이 있어야 읽고, 그때는 `map.py`도 끝에 함께 실행하므로 `--extra map --extra ddl`이 필요합니다. 이름만 같다고 잇지 않습니다. 코드에 테이블 이름이 없으면 Spring Boot와 Laravel이 정한 기본 이름을 쓰되, 소스에 다른 이름 규칙이 있거나 그런 테이블이 없으면 잇지 않습니다. 어느 DB를 쓰는지 바인딩으로 알려 주기 전까지, 그리고 테이블 이름이 변수일 때는 빈 곳(`gap`)으로 남깁니다.

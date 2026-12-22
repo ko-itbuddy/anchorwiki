@@ -486,7 +486,7 @@ def write_map(
                         drawer.place(target, True)
         choices = {key: {p.node_id for p in c.candidates} for key, c in open_calls.items()}
         indexes = [
-            index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs)
+            index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs, i.unaccounted)
             for i in found.indexes
         ]
     except (_MapError, RuntimeError, OSError) as exc:
