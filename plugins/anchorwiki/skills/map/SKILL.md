@@ -17,7 +17,11 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```bash
      uv run --extra map scripts/map.py --source web=<dir> --source api=<dir> [--config <map.toml>] [--json]
      ```
-   Exit 1: parsers missing, or a source where nothing was recognised; report it, that map is not complete. Exit 4: `origin` unreachable; fetch and rerun.
+   Exit 1: the map is not complete; tell the user which source and why. Causes:
+   - A language server it needs is missing, failed, or is not the pinned version. That source is not stored. `uv run scripts/anc.py doctor` shows which server does not answer. `uv run scripts/anc.py install <name>` shows source, size and license; show that to the user and add `--yes` once they agree, then rerun. Do not switch to `--servers off` or add `[fallback_ok]` to `kb.toml` to get past this: parsing alone in its place is the user's decision.
+   - The parsers are missing (the command needs `--extra map`), or a source could not be read or nothing in it was recognised.
+
+   Exit 4: `origin` unreachable; fetch and rerun.
 2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist".
 3. Close base-address gaps before anything else (`base-unbound`; `unbound_base` in the preview), then rerun step 1: one binding can close many rows. Take the server from a setting you can cite as `file:line`, or ask the user. The printed candidates are not proof.
    - Knowledge base: record a `binding` node with `--gap` as in step 5.
