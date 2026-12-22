@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT), str(ROOT / "tests")):
@@ -122,6 +124,33 @@ class RuleTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, shallow, ignore_errors=True)
         src = Source("s", "code", str(shallow), "main")
         self.assertEqual([self.vcs.ancestry(src, c) for c in self.commits], [None, None, True])
+
+
+    def test_one_process_answers_for_all_commits(self) -> None:
+        with command_scope(), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+            for commit in [*self.commits, "0" * 40]:
+                self.vcs.ancestry(self.src, commit)
+            asked = [" ".join(call.args[0]) for call in run.call_args_list]
+        self.assertEqual(sum("rev-list" in a for a in asked), 1, asked)
+        self.assertFalse([a for a in asked if "merge-base" in a])
+
+    def test_a_path_that_named_another_file_then_is_not_kept(self) -> None:
+        (self.repo / "app").mkdir()
+        (self.repo / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "outer only")
+        before = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "app" / "app").mkdir()
+        (self.repo / "app" / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "the same path in the source")
+        now = git(self.repo, "rev-parse", "HEAD")
+        self.src = Source("s", "code", str(self.repo / "app"), "main")
+        blob = self.vcs.blob_sha(self.src, now, "app/a.py")
+        self.assertEqual(self.vcs.blob_sha(self.src, before, "app/a.py"), blob)  # same content, another file
+        row = lambda commit: self.row("node:a", commit, blob, "app/a.py")  # noqa: E731
+        self.assertEqual(self.kept([row(before)], [row(now)]), [now])
+        self.assertEqual(self.kept([self.row("node:a", before, blob, "a.py")], [self.row("node:a", now, blob, "a.py")]), [before])
 
 
 class FormatTest(unittest.TestCase):

@@ -13,6 +13,9 @@ from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
 from kagkit.domain.model import Source, unsafe_relpath
 
 
+_FULL_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
 class GitVersionControl:
     name = "git"
 
@@ -192,8 +195,32 @@ class GitVersionControl:
         except RuntimeError:
             return False
         ref = self._ref(repo_root, src, branch)
+        if (history := self._history(repo_root, src, ref)) is not None and _FULL_ID.fullmatch(sha):
+            return sha in history
         cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
         return cp.returncode == 0
+
+    def _history(self, repo_root: Path, src: Source, ref: str) -> frozenset[str] | None:
+        """Every commit in the history of the source's branch, from one process per command.
+
+        None for another ref, and outside a command, where nothing would be remembered.
+        """
+        if not git_facts.active():
+            return None
+        tip, asked = (
+            self._run(repo_root, ["rev-parse", "--verify", f"{name}^{{commit}}"]) for name in (self._ref(repo_root, src), ref)
+        )
+        if tip.returncode != 0 or asked.stdout != tip.stdout:
+            return None
+        commit = tip.stdout.strip()
+
+        def read() -> frozenset[str] | None:
+            try:
+                return frozenset(self._bytes(repo_root, ["rev-list", commit, "--"]).decode("ascii").split())
+            except (RuntimeError, OSError):
+                return None
+
+        return git_facts.once(("history", str(repo_root), commit), read)
 
     def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
         """True/False when git can decide, None when it cannot (shallow clone, git error)."""
@@ -202,10 +229,16 @@ class GitVersionControl:
         except RuntimeError:
             return None
         ref = self._ref(repo_root, src, branch)
+        history = self._history(repo_root, src, ref) if _FULL_ID.fullmatch(sha) else None
+        if history is not None and sha in history:
+            return True
+        complete = self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "false"
+        if history is not None:
+            return False if complete else None
         cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
         if cp.returncode == 0:
             return True
-        if self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() != "false":
+        if not complete:
             return None
         unknown_commit = "Not a valid" in cp.stderr or "bad object" in cp.stderr
         return False if cp.returncode == 1 or unknown_commit else None
