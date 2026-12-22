@@ -31,7 +31,7 @@ from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.refuted import refuted_rows  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
-from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
+from kagkit.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -572,6 +572,31 @@ class Job {
                 left.delete("edge", (base + src, "calls", base + dst))
                 SqlDumpCodec().write(self.dumps, left)
 
+    def test_a_kept_call_leaves_its_stale_lines_behind(self) -> None:
+        rows = self.rows()
+        for one in (self.RUN, self.MAIL):
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+                                 "origin": "extract", "confidence": "tool-checked"})
+        SqlDumpCodec().write(self.dumps, rows)
+        row = self.old_call(self.RUN, self.MAIL, self.cite(6))
+        commit(self.root / "api", {"src/Jobs.java": GAPS.replace("next(mail.stop());", "next(0);")})
+        key = f"edge:{self.RUN}|calls|{self.MAIL}"
+        self.assertEqual(self.record("edge", row, "", "--evidence", "api:src/Jobs.java:5")[0], 0)
+        left = [json.loads(e["locator_json"])["line"] for e in self.rows().table("evidence") if e["row_key"] == key]
+        self.assertEqual(left, [5])
+        self.judge(key, "pass")
+        done = run(promote.main, key, "--kb", str(self.kb))
+        self.assertEqual(done[0], 0, done)
+
+    def test_the_other_call_of_a_wide_old_row_can_be_kept(self) -> None:
+        gap = self.send_gap()
+        self.assertEqual(self.fill(gap, self.MAIL)[0], 0)
+        rows = self.rows()
+        row = {**gap["fill"]["row"], "dst": self.POST, "origin": "agent", "confidence": "confirmed"}
+        self.assertEqual(gap_of_call(rows, row, self.cite(5)), gap["id"])
+        self.assertEqual(gap_of_call(rows, row, self.cite(9)), "")
+        self.assertEqual(gap_of_call(rows, {**row, "dst": "function.api/src/send/x.java::go"}, self.cite(5)), "")
+
     def test_a_review_alone_does_not_keep_a_call_that_no_line_shows(self) -> None:
         rows = self.rows()
         for one in (self.RUN, self.MAIL):
@@ -703,6 +728,8 @@ class Job {
         self.assertIn("ok review next none", run(review.main, "next", "--filled", "--kb", str(self.kb))[1])
         again = self.send_gap()
         self.assertEqual(([c["id"] for c in again["candidates"]], again["refuted"]), ([self.MAIL], [self.POST]))
+        for place in ("5", "4"):  # lines that it cited already are no new evidence
+            self.assertIn("was refuted by review", self.fill(gap, self.POST, "--evidence", f"api:src/Jobs.java:{place}")[2])
         self.assertIn("was refuted by review", self.fill(gap, self.POST)[2])
         before = self.bytes()
         self.full()

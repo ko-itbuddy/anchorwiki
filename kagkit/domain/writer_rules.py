@@ -61,7 +61,7 @@ def gap_of_call(rows: Rows, row: dict[str, Any], evidence: list[dict[str, Any]])
     gaps = {
         f"node:{n['id']}": n["id"] for n in rows.table("node")
         if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and gap["rel"] == row["rel"] and gap["state"] != VOID
-        and (row["rel"] != "calls" or gap.get("raw") in re.split(r"[.:/]+", str(row["dst"])))}
+        and (row["rel"] != "calls" or gap.get("raw") in str(row["dst"]).rpartition("::")[2].split("."))}
     if not gaps:
         return ""
     cited = [_place(e) for e in evidence]
@@ -138,7 +138,7 @@ def hand_write_problem(
         )
     if not gap_id and table == "edge" and fills_no_gap(rows, pack, row):
         key = row_key_for_row(table, row)
-        if gap := gap_of_call(rows, row, [*evidence, *(e for e in rows.table("evidence") if e["row_key"] == key)]):
+        if gap := gap_of_call(rows, row, evidence or [e for e in rows.table("evidence") if e["row_key"] == key]):
             return f"this call is the gap {gap!r}: it is answered with --gap only, and only while the gap is open"
         return "" if _cites_caller(pack, row, evidence) else (
             f"{row_key_for_row(table, row)} was written without a gap; to keep it, cite the line of the call with --evidence")
@@ -174,9 +174,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
                 continue
             elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
-                # From before 0.2.0, kept with the line it rests on and a review.
-                if gap := gap_of_call(rows, row, evidence.get(key, [])):
-                    problems.append(f"{key}: a second answer to the gap {gap!r}; review the wrong one as refuted")
+                continue  # from before 0.2.0, kept with the line it rests on and a review; `kept_without_call` reads the line
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
                 problems.append(f"{key}: {FILLS_NO_GAP}")
     return problems, count

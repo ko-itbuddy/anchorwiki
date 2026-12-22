@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 _URL = re.compile(r"[A-Za-z][\w+.-]*://(?:[^/@\s]*@)?(\[[^\]]*\]|[^:/?#\s]*)(?::(\d+))?")
 _THIS_MACHINE = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1", "host.docker.internal"})
@@ -113,6 +113,14 @@ class Lines:
         return (self.source, self.path) == (other.source, other.path) and other.first <= self.first and self.last <= other.last
 
 
+def _without(lines: Lines, text: str, *others: Lines) -> str:
+    """The cited text without the lines that belong to `others`: a wider range must not bring them back in."""
+    kept = [
+        line for n, line in enumerate(text.split("\n"), lines.first)
+        if not any(replace(lines, first=n, last=n).within(other) for other in others)]
+    return "\n".join(kept)
+
+
 def missing_receiver(
     name: str, statement: str, at: Lines, target: Lines, target_name: str, cited: Iterable[tuple[Lines, str]]
 ) -> str:
@@ -125,8 +133,7 @@ def missing_receiver(
     if not receivers:
         words.add(name)
     for lines, text in cited:
-        if lines.within(at) or lines.within(target):
-            continue  # the call and its target are always cited, and do not say how they belong together
+        text = _without(lines, text, at, target)  # both are always cited, and do not say how they belong together
         if any(re.search(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text, re.IGNORECASE) for w in words):
             return ""
     called = f"{next((w for w in receivers or () if w), 'something')}.{name}" if receivers else name
@@ -141,14 +148,14 @@ def missing_none_line(name: str, statement: str, at: Lines, cited: Iterable[tupl
     """Why the cited lines do not show that the call means none of the candidates; "" when one does.
 
     `rest`: the other code lines of the file. When none of them names what the call hangs on, as for a
-    global of the language, the call itself says all there is and may be cited.
+    global of the language, the call itself says all there is, and it is cited anyway.
     """
     words = chain_of(name, statement) or {name, "extends", "use"}  # called alone or on the object itself: imported or inherited
 
     def names_one(text: str) -> bool:
         return any(re.search(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text) for w in words)
 
-    if any(names_one(text) if not lines.within(at) else not names_one(rest) for lines, text in cited):
+    if not names_one(rest) or any(names_one(_without(lines, text, at)) for lines, text in cited):
         return ""
     return (
         f"no cited line shows what {name!r} at {at.path}:{at.first} belongs to; add --evidence with the line of code that decides it,"
@@ -174,13 +181,33 @@ def plain_path(path: str) -> str:
 def called_as(target: str) -> list[str]:
     """What a call of this node says; a constructor is called by the name of its class."""
     names = target.rpartition("::")[2].rpartition("/")[2].split(".")
-    if names[-1] in _CONSTRUCTORS:
-        return [*names[-2:-1], names[-1], "super", "parent", "self", "static"]
-    return names[-1:]
+    return [*names[-2:-1], names[-1]] if names[-1] in _CONSTRUCTORS else names[-1:]
 
 
 def times_named(words: Iterable[str], text: str) -> int:
     return sum(len(re.findall(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text)) for w in words)
+
+
+def calls_constructor(target: str, text: str) -> bool:
+    """`super(x)`, `new self`: a constructor that is called without its name."""
+    names = target.rpartition("::")[2].split(".")
+    built = names[-1] in _CONSTRUCTORS or len(names) > 1 and names[-1] == names[-2]
+    return built and re.search(r"(?<![\w$.])(?:super\s*\(|new\s+(?:self|static)(?![\w$]))", text) is not None
+
+
+def body_of(name: str, line: str) -> str:
+    """What stands behind the head of a definition on its own line: `run(self): go()` -> ` go()`."""
+    found = re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", line)
+    if found is None:
+        return line
+    at = found.end()
+    if (opened := re.compile(r"[^({]*\(").match(line, at)) and "=>" not in opened[0]:
+        at, depth = opened.end(), 1
+        while at < len(line) and depth:
+            depth += (line[at] == "(") - (line[at] == ")")
+            at += 1
+    start = re.compile(r"\{|=>").search(line, at) or re.compile(r":(?!:)").search(line, at)
+    return line[start.end():] if start else ""
 
 
 def first_naming(words: Iterable[str], text: str) -> int | None:

@@ -34,6 +34,8 @@ _IMPORTS = frozenset({
     "include_expression", "include_once_expression", "require_expression", "require_once_expression",
 })
 _AROUND = frozenset({"parenthesized_expression", "binary_expression"})  # `require (__DIR__ . '/mail.php')`
+_MARKUP_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+_SAYS_TEXT = re.compile(r"""(?<=\s)(?!v-)[A-Za-z][\w-]*=("[^"]*"|'[^']*')""")
 Range = tuple[int, int]
 
 
@@ -48,12 +50,26 @@ def without_comments(path: str, text: str, *, strings: bool = False) -> str:
             return _blank(text, _python(text, strings))
         if suffix == ".vue":
             script, grammar = script_of(text)
-            return _plainly(_blank(text, _moved(_parsed(parse(grammar, script), strings), script, text)))
+            return _markup(_blank(text, _moved(_parsed(parse(grammar, script), strings), script, text)), script, strings)
+        if suffix in (".html", ".htm"):
+            return _markup(text, "", strings)
         if suffix in _GRAMMARS and not path.endswith(".blade.php"):
             return _blank(text, _parsed(parse(_GRAMMARS[suffix], text), strings))
     except (MissingParsers, ParseFailed, SyntaxError, tokenize.TokenError):
         pass
     return _plainly(text)
+
+
+def _markup(text: str, script: str, strings: bool) -> str:
+    """Comments outside the script, and what an attribute says as text; `@click`, `:to`, `(click)` and `{{ }}` hold code."""
+    found = [m.span() for m in _MARKUP_COMMENT.finditer(text)]
+    if not strings:
+        found += [m.span(1) for m in _SAYS_TEXT.finditer(text) if "{{" not in m[1]]
+    chars = list(text)
+    for start, end in found:
+        if not script[start:end].strip():
+            chars[start:end] = [c if c in "\r\n" else " " for c in chars[start:end]]
+    return "".join(chars)
 
 
 def _plainly(text: str) -> str:
@@ -97,6 +113,8 @@ def _said(node: Node) -> Iterator[Range]:
 def _names_a_file(node: Node) -> bool:
     """`from './mail'`, `require('./mail')`, `import('./mail')`, `require_once 'mail.php'`"""
     above = node.parent
+    if above is not None and above.type == "pair" and above.child_by_field_name("key").text == b"template":
+        return True  # the markup of an Angular component: its calls stand in there
     while above is not None and above.type in _AROUND:
         above = above.parent
     if above is None or above.type in _IMPORTS:

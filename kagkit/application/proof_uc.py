@@ -13,7 +13,9 @@ from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import (
     Lines,
+    body_of,
     called_as,
+    calls_constructor,
     first_naming,
     gives_other_name,
     host_of,
@@ -25,7 +27,7 @@ from kagkit.domain.proof import (
 )
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
-from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap, gap_of_call
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
 
@@ -114,9 +116,12 @@ def kept_without_call(rows: Rows, code: CitedCode, leave: Collection[str] = ()) 
         key = row_key_for_row("edge", edge)
         if edge["rel"] != "calls" or edge["confidence"] != "confirmed" or key in by_person or not fills_no_gap(rows, code.pack, edge):
             continue
-        if not any(item["source"] in leave for item in proofs.get(key, [])):
-            if problem := kept_call_problem(edge, proofs.get(key, []), proofs, code):
-                found.append(f"{key}: {problem}")
+        if any(item["source"] in leave for item in proofs.get(key, [])):
+            continue
+        gaps = [gap_of_call(rows, edge, [item]) for item in proofs.get(key, [])]
+        if problem := kept_call_problem(edge, [e for e, gap in zip(proofs.get(key, []), gaps, strict=True) if not gap], proofs, code):
+            gap = next(filter(None, gaps), "")
+            found.append(f"{key}: " + (f"a second answer to the gap {gap!r}; {problem}" if gap else problem))
     return found
 
 
@@ -130,14 +135,21 @@ def kept_call_problem(
     caller, target = str(row["src"]), str(row["dst"])
     source, _, path = caller.partition(".")[2].partition("/")
     path, _, inside = path.partition("::")
-    own = [lines for lines, _ in code.read(proofs.get(f"node:{caller}", []))] if inside else []
-    words = called_as(target)
+    own = code.read(proofs.get(f"node:{caller}", []), "code") if inside else []
+    words, itself = called_as(target), called_as(caller)
     heads = [(lines.source, lines.path, lines.first + n) for lines, text in code.read(proofs.get(f"node:{target}", []), "code")
              if (n := first_naming(words, text)) is not None]
+    starts = {lines.first + n for lines, text in own if (n := first_naming(itself, text)) is not None}
+
+    def called_in(lines: Lines, text: str) -> str:
+        """The text without the head of the caller: its name, parameters and types call nothing."""
+        return "\n".join(body_of(itself[0], line) if n in starts else line for n, line in enumerate(text.split("\n"), lines.first))
+
     cited = [(lines, text) for lines, text in code.read(evidence, "code") if (lines.source, lines.path) == (source, path)]
-    calls = [(lines, text) for lines, text in cited if not own or any(map(lines.within, own))]
+    calls = [(lines, called_in(lines, text)) for lines, text in cited if not own or any(lines.within(o) for o, _ in own)]
     if any(
         times_named(words, text) > sum((lines.source, lines.path) == head[:2] and lines.first <= head[2] <= lines.last for head in heads)
+        or calls_constructor(target, text)
         for lines, text in calls
     ) or any(gives_other_name(words, text, call) for _, text in cited for _, call in calls):
         return ""

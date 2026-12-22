@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.map_write_uc import call_gap_changes
+from kagkit.application.gateway import same_place
 from kagkit.application.proof_uc import CitedCode, call_problem, none_problem
 from kagkit.domain.code_map import CodePlace, OpenCall
 from kagkit.domain.model import Change, Rows, Source, canonical_json
@@ -213,7 +214,7 @@ def prepare_none(
     own = [c.row for c in changes if c.table == "evidence" and c.row["row_key"] == key]
     if problem := none_problem(call.name, own[0], evidence, CitedCode(fs, rows, pack, adapter, kb_dir)):
         return [], [], problem
-    more = [e for e in evidence if (e["source"], e["locator_json"]) not in {(o["source"], o["locator_json"]) for o in own}]
+    more = [e for e in evidence if same_place(e) not in {same_place(o) for o in own}]
     changes += [
         Change("upsert", "evidence", {"row_key": key, "seq": seq, **{k: e[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
         for seq, e in enumerate(more, len(own) + 1)]

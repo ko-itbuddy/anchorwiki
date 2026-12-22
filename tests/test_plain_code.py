@@ -87,6 +87,31 @@ class PlainCodeTest(unittest.TestCase):
                 self.assertRegex(code, r"\n *\nKEEP\.send\( +\); KEEP\.go\(\);\n</script>\n$")
 
     @unittest.skipUnless(HAS_PARSERS, "parsers missing")
+    def test_markup_says_text_and_calls_code(self) -> None:
+        text = """<template>
+  <!--
+  Drop.send()
+  -->
+  <List title="Drop.send()" :to="KEEP" @click="KEEP()" v-if="KEEP" label="{{ KEEP }}"
+    #item="{ KEEP }"
+  />
+</template>
+<script setup>
+class A {
+  #KEEP = '<!-- Drop -->'; x = a<!KEEP;
+}
+</script>
+"""
+        self.judge({"a.vue": text, "a.component.ts": """@Component({
+  template: `
+    <button (click)="KEEP()">x</button>
+  `, selector: 'Drop'
+})
+class C {}
+"""})
+        self.judge({"a.html": "<!-- Drop\nDrop --><b (click)='KEEP()' title='Drop'>{{ KEEP() }}</b>\n"})
+
+    @unittest.skipUnless(HAS_PARSERS, "parsers missing")
     def test_the_path_of_an_included_file_stays(self) -> None:
         for line in ("require_once 'KEEP.php';", "include('KEEP.php');", "require __DIR__ . '/KEEP.php';"):
             with self.subTest(line):

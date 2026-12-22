@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
@@ -179,6 +179,13 @@ def init_kb(
         raise ValueError("; ".join(r.format() for r in refused))
 
 
+def same_place(item: Mapping[str, Any]) -> tuple[str, str]:
+    """The cited place, whoever wrote it: a tool also names the symbol there."""
+    where = item["locator_json"]
+    where = where if isinstance(where, dict) else json.loads(where)
+    return str(item["source"]), canonical_json({k: v for k, v in where.items() if k != "symbol"})
+
+
 def _with_gap_evidence(
     rows: Rows, row_key: str, row: dict[str, Any], gap_id: str, given: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -189,10 +196,10 @@ def _with_gap_evidence(
         if int(item["seq"]) == 1 and item["row_key"] in (f"node:{gap_id}", f"node:{row['dst']}"):
             first[item["row_key"]] = {k: item[k] for k in ("kind", "source", "locator_json", "anchor_json")}
         if item["row_key"] == row_key:
-            known.add((item["source"], item["locator_json"]))
+            known.add(same_place(item))
     own = [first[k] for k in (f"node:{gap_id}", f"node:{row['dst']}") if k in first]
-    known |= {(e["source"], canonical_json(e["locator_json"]) if isinstance(e["locator_json"], dict) else e["locator_json"]) for e in given}
-    own = [e for e in own if (e["source"], e["locator_json"]) not in known]
+    given = [e for e in given if same_place(e) not in {same_place(o) for o in own}]
+    own = [e for e in own if same_place(e) not in known]
     # A given item may have a number of its own; the added ones must not take it.
     return own + [{k: v for k, v in e.items() if k != "seq"} for e in given] if own else given
 
@@ -229,7 +236,8 @@ def record_none(
     rows = codec.read(dump_dir)
     known = rows.get("node", (gap_id,))
     lines = sum(e["row_key"] == f"node:{gap_id}" for e in rows.table("evidence"))
-    without_line = known is not None and attrs_of(known)["state"] == NONE and lines < 2  # from before it needed one
+    given = sum(c.table == "evidence" and c.row["row_key"] == f"node:{gap_id}" for c in found)
+    without_line = known is not None and attrs_of(known)["state"] == NONE and lines < 2 <= given  # from before it needed one
     if known is not None and attrs_of(known)["state"] != OPEN and not without_line:
         return ApplyResult(ok=False, error=f"gap {gap_id!r} is {attrs_of(known)['state']}, not open")
     changes: list[Change] = []
@@ -305,8 +313,8 @@ def record_row(
         if evidence_list:
             rk = row_key_for_row(table, norm_row)
             # The same lines cited again keep their number: they are no new evidence.
-            stored = {(e["kind"], e["source"], e["locator_json"]): int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk}
-            next_seq = max(stored.values(), default=0) + 1
+            stored = {(e["kind"], *same_place(e)): e for e in rows.table("evidence") if e["row_key"] == rk}
+            next_seq = max((int(e["seq"]) for e in stored.values()), default=0) + 1
             for ev in evidence_list:
                 ev_row = normalize_row(
                     "evidence",
@@ -319,9 +327,11 @@ def record_row(
                         "anchor_json": ev["anchor_json"],
                     },
                 )
-                again = stored.get((ev_row["kind"], ev_row["source"], ev_row["locator_json"]))
+                again = stored.get((ev_row["kind"], *same_place(ev_row)))
                 if again is not None and "seq" not in ev:
-                    ev_row["seq"] = again
+                    if json.loads(again["anchor_json"]).get("sha256") == json.loads(ev_row["anchor_json"]).get("sha256", ""):
+                        ev_row = dict(again)
+                    ev_row = {**ev_row, "seq": int(again["seq"]), "locator_json": again["locator_json"]}
                 else:
                     next_seq = max(next_seq + 1, ev_row["seq"] + 1)
                 changes.append(Change(op="upsert", table="evidence", row=ev_row))

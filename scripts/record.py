@@ -30,6 +30,7 @@ from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_probl
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -162,6 +163,10 @@ def main(argv: list[str] | None = None) -> int:
             if problem := kept_call_problem(row_data, ev_list, evidence_by_key(rows), code):
                 print(f"FAIL record {problem}", file=sys.stderr)
                 return 1
+            # What it cited before may have changed since: a review could never pass it.
+            old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row_data)]
+            found = [Change("delete", "evidence", e) for e in old if stale_evidence(
+                ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), [e], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))]
 
     claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
     if claims:
