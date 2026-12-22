@@ -16,6 +16,9 @@ match = [
 say = ["낡은 것 같아", "최신으로 맞춰", "looks outdated"]
 match = [
   "낡은", "낡았", "옛날 내용", "예전 내용", "최신으로", "최신 맞아", "최신이 아니", "바뀐 것 반영", "바뀐 거 반영",
+  # Not a bare "오래된": sorting by age or deleting old files is not about stale knowledge.
+  "오래된 것 같", "오래된 거 같", "오래된 거 아니", "오래된 거 아냐", "오래된 듯", "오래된 내용", "오래된 정보",
+  "이거 오래됐", "내용 오래됐", "문서 오래됐", "정보 오래됐", "답 오래됐",
   "outdated", "out of date", "stale", "bring up to date", "refresh sources", "refresh kb",
 ]
 
