@@ -8,9 +8,9 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
-from kagkit.application.record_dates_uc import Said, date_records
+from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.view_uc import open_view, query_view, refresh_stamp
+from kagkit.application.view_uc import drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
@@ -180,22 +180,19 @@ def produce_answer(
         edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
 
-    node_by_id = {str(n["id"]): n for n in rows.table("node")}
-    said: list[Said] = []
+    said: list[str] = []
     for vdata in qres.bundle.values():
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
-            said += [("node", node_by_id[i], ev_by_key.get(f"node:{i}", [])) for n in items if (i := str(n.get("id"))) in node_by_id]
-        for e in items if vdata.get("kind") == "edges" else vdata.get("edges", []):
-            ends = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
-            if ends in edge_by_key:
-                stored = {k: v for k, v in edge_by_key[ends].items() if k != "confirmed_by"}
-                said.append(("edge", stored, ev_by_key.get("edge:" + "|".join(ends), [])))
+            said += [format_row_key("node", (n["id"],)) for n in items]
+        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
+        said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
+    now = clock.now()
 
     packet = build_answer_packet(
-        record_by_key=date_records(said, codec, records, kept_records),
-        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters),
-        answered_at=clock.now().isoformat(),
+        record_by_key=date_records(said, codec, records, now, kept_records),
+        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
+        answered_at=now.isoformat(),
         decisions=view.decisions,
         question=qres.question,
         kb=kb_label,

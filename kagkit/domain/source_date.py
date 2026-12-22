@@ -11,7 +11,10 @@ EXACT, OR_EARLIER, UNKNOWN = "exact", "or_earlier", "unknown"
 CHANGED, IN_FORCE, TICKET = "lines_changed", "in_force_from", "ticket_updated"
 # Why there is no date.
 NO_GIT = "not in git"
-COMMIT_GONE = "commit left the history"
+NOT_ON_BRANCH = "its commit is not on the branch this source reads"
+CHANGED_SINCE = "the original has changed since"
+NOT_CHECKED = "the original could not be checked"
+IN_FUTURE = "the commit is dated in the future"
 SHALLOW = "shallow clone"
 NOT_COMMITTED = "not committed yet"
 NOT_STORED = "the service's date is not stored"
@@ -20,9 +23,12 @@ IGNORE_LIST = "git's setting blame.ignoreRevsFile names a missing file"
 NO_PAGE_DATE = "a saved page does not say when it changed"
 NO_PAPER_DATE = "a paper is cited by version, without a date"
 
-_KOREAN = {
+KOREAN_REASONS = {
     NO_GIT: "git 에 없음",
-    COMMIT_GONE: "커밋이 이력에서 빠짐",
+    NOT_ON_BRANCH: "이 소스가 읽는 브랜치에 없는 커밋",
+    CHANGED_SINCE: "그 뒤로 원본이 바뀜",
+    NOT_CHECKED: "원본을 확인하지 못함",
+    IN_FUTURE: "커밋 날짜가 미래임",
     SHALLOW: "얕은 복제",
     NOT_COMMITTED: "아직 커밋 안 됨",
     NOT_STORED: "서비스의 날짜가 저장되지 않음",
@@ -54,11 +60,15 @@ def unknown(reason: str = "") -> SourceDate:
 
 
 def since_missing(versions: Iterable[tuple[str, str | None]], has_it: Callable[[str], bool]) -> str:
-    """`versions` newest first: the date since when none has the text; "" when that cannot be told."""
+    """`versions` newest first: the date since when none has the text; "" when that cannot be told.
+
+    A date before that of the last version with the text is no answer: clocks were wrong.
+    """
     since = ""
     for at, text in versions:
         if text is not None and has_it(text):
-            return since
+            then, last = _moment(since), _moment(at)
+            return since if then and last and then >= last else ""
         since = at
     return ""  # no version had it: the text came from somewhere else
 
@@ -72,9 +82,14 @@ def _moment(at: str) -> datetime | None:
 
 
 def day_of(at: str) -> str:
-    """The calendar day as the author's clock showed it, "" when `at` is no date."""
+    """The calendar day as the committer's clock showed it, "" when `at` is no date."""
     found = _moment(at)
     return found.date().isoformat() if found else ""
+
+
+def in_future(at: str, now: datetime) -> bool:
+    found = _moment(at)
+    return found is not None and found > now
 
 
 def _elapsed(at: str, now: datetime) -> tuple[int, int, int] | None:
@@ -104,14 +119,14 @@ def describe(when: SourceDate, now: datetime) -> str:
     if when.precision == OR_EARLIER:
         return f"in this repository since {day} or earlier"
     age = _age(when.at, now, (" y", " m", " d"), "today")
-    words = "in force from" if when.meaning == IN_FORCE else "lines changed"
+    words = "in force from" if when.meaning == IN_FORCE else "committed"
     return f"{words} {day}" + (f" ({age})" if age else "")
 
 
 def describe_korean(when: SourceDate, now: datetime) -> str:
     day = day_of(when.at)
     if when.precision == UNKNOWN or not day:
-        reason = _KOREAN.get(when.reason, when.reason)
+        reason = KOREAN_REASONS.get(when.reason, when.reason)
         return "원본 날짜 알 수 없음" + (f" ({reason})" if reason else "")
     if when.meaning == TICKET:
         return f"티켓 수정일 {day}, 이 글은 그날 또는 그 이전"
@@ -119,4 +134,4 @@ def describe_korean(when: SourceDate, now: datetime) -> str:
         return f"{day} 또는 그 이전부터 이 저장소에 있음"
     age = _age(when.at, now, ("년", "개월", "일"), "")
     tail = f" ({age} 전)" if age else " (오늘)" if _elapsed(when.at, now) else ""
-    return f"{day} {'시행' if when.meaning == IN_FORCE else '변경'}{tail}"
+    return f"{day} {'시행' if when.meaning == IN_FORCE else '커밋'}{tail}"

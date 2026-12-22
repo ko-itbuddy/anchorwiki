@@ -21,7 +21,7 @@ _BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
 
 
 def _blamed_lines(out: bytes) -> dict[int, tuple[int, bool, str]]:
-    """Line number -> (author time, whether the history starts there, the date with its time zone).
+    """Line number -> (commit time, whether the history starts there, the date with its time zone).
 
     git marks a commit without a readable parent as `boundary`: the first commit of a
     repository, and the last one that a shallow clone has. The lines may be older than it.
@@ -41,7 +41,7 @@ def _blamed_lines(out: bytes) -> dict[int, tuple[int, bool, str]]:
             lines[int(match[2])] = current
     dated: dict[bytes, tuple[int, bool, str]] = {}
     for commit, facts in commits.items():
-        seconds, zone = int(facts[b"author-time"]), facts[b"author-tz"].decode("ascii")
+        seconds, zone = int(facts[b"committer-time"]), facts[b"committer-tz"].decode("ascii")
         minutes = int(f"{zone[0]}1") * (int(zone[1:3]) * 60 + int(zone[3:5]))
         when = datetime.fromtimestamp(seconds, timezone(timedelta(minutes=minutes)))
         dated[commit] = (seconds, b"boundary" in facts, when.isoformat())
@@ -326,13 +326,13 @@ class GitVersionControl:
         return found
 
     def dated_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[tuple[str, str | None]]:
-        """(author date, text) of each version of a file on the way to `sha`, the newest first.
+        """(commit date, text) of each version of a file on the way to `sha`, the newest first.
 
         The text is None where the file was gone. They are read some at a time: most callers stop early.
         """
         repo_root, _ = self._repo_and_prefix(src)
         full = self._path_at(src, sha, rel_path)
-        args = ["-c", "log.follow=false", "log", "--first-parent", "-m", "--no-renames", "--no-show-signature", "--format=%H %aI"]
+        args = ["-c", "log.follow=false", "log", "--first-parent", "-m", "--no-renames", "--no-show-signature", "--format=%H %cI"]
         commits = [line.split(" ", 1) for line in self._read(repo_root, [*args, sha, "--", full]).splitlines() if line]
         for start in range(0, len(commits), 50):
             part = commits[start : start + 50]
@@ -422,7 +422,7 @@ class GitVersionControl:
     def line_dates(
         self, src: Source, sha: str, rel_path: str, ranges: list[tuple[int, int]]
     ) -> dict[tuple[int, int], SourceDate]:
-        """`git blame` of all ranges in one process: the newest author date in each range."""
+        """`git blame` of all ranges in one process: the newest commit date in each range."""
         wanted = sorted(set(ranges))
         try:
             repo_root, _ = self._repo_and_prefix(src)

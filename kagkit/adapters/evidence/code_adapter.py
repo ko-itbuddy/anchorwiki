@@ -24,7 +24,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
-from kagkit.domain.source_date import COMMIT_GONE, SourceDate, since_missing, unknown
+from kagkit.domain.source_date import CHANGED_SINCE, NO_GIT, NOT_CHECKED, NOT_ON_BRANCH, SHALLOW, SourceDate, since_missing, unknown
 
 _AT_ONCE = 4
 _PARSE_RE = re.compile(
@@ -249,29 +249,38 @@ class CodeEvidenceAdapter:
         return Drift(status=DriftStatus.CHANGED, detail=f"content differs at {rel_path}:{line}")
 
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
-        """A cited range holds at the commit of its anchor, so that is where it is asked for."""
-        places = []
+        """Asked at the tip, where the cited text stands now: it may have been changed and put back."""
+        found: list[SourceDate | tuple[str, tuple[int, int]]] = []
+        files: dict[str, list[str]] = {}
+        try:
+            tip = self.vcs.head(src)
+        except RuntimeError:
+            return [unknown(NO_GIT)] * len(cited)
         for loc, anc in cited:
-            line = int(loc.data.get("line", 1))
-            span = (line, max(line, int(loc.data.get("line_end") or line)))
-            places.append((str(anc.data.get("commit") or ""), str(loc.data.get("path") or ""), span))
-        ranges: dict[tuple[str, str], list[tuple[int, int]]] = {}
-        for commit, path, span in places:
-            if commit and path:
-                ranges.setdefault((commit, path), []).append(span)
-        dated = {}
-        asked = []
-        for (commit, path), spans in ranges.items():
-            # A commit that a force push dropped may still lie in the clone; it is no history.
-            if self.vcs.ancestry(src, commit) is False:
-                dated[commit, path] = dict.fromkeys(spans, unknown(COMMIT_GONE))
+            if path := str(loc.data.get("path") or ""):
+                for commit in {tip, str(anc.data.get("commit") or tip)}:
+                    files.setdefault(commit, []).append(path)
+        self.vcs.prefetch_all(src, files)
+        for loc, anc in cited:
+            drift = self.is_current(src, loc, anc)
+            if drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
+                place = (drift.new_locator or loc).data
+                line = int(place.get("line", 1))
+                found.append((str(place["path"]), (line, max(line, int(place.get("line_end") or line)))))
+            elif drift.status == DriftStatus.UNCHECKED:
+                found.append(unknown(NOT_CHECKED))
             else:
-                asked.append((commit, path))
+                known = self.vcs.ancestry(src, str(anc.data["commit"])) if anc.data.get("commit") else True
+                found.append(unknown(CHANGED_SINCE if known else NOT_ON_BRANCH if known is False else SHALLOW))
+        ranges: dict[str, list[tuple[int, int]]] = {}
+        for place in found:
+            if isinstance(place, tuple):
+                ranges.setdefault(place[0], []).append(place[1])
         # One git process per file, a few at a time. Each thread sees what the command read so far.
         with ThreadPoolExecutor(_AT_ONCE) as pool:
-            jobs = [pool.submit(copy_context().run, self.vcs.line_dates, src, c, p, ranges[c, p]) for c, p in asked]
-            dated |= {place: job.result() for place, job in zip(asked, jobs, strict=True)}
-        return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
+            jobs = {p: pool.submit(copy_context().run, self.vcs.line_dates, src, tip, p, spans) for p, spans in ranges.items()}
+            dated = {path: job.result() for path, job in jobs.items()}
+        return [dated[p[0]][p[1]] if isinstance(p, tuple) else p for p in found]
 
     def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
         """The day of the commit since which the cited lines are nowhere in the file."""

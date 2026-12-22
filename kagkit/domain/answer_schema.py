@@ -608,7 +608,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
 
     dates = [ev.when for f in packet.facts for ev in f.evidence]
     if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
-        lines.extend(["", "날짜는 인용한 줄이 이 저장소에서 마지막으로 바뀐 날입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
+        lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
 
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:

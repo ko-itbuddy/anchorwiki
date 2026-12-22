@@ -1,15 +1,16 @@
-"""When a row was written down: the first commit of the KB that has what the row says now."""
+"""When a row was written down: since which commit of the KB it says, without a break, what it says now."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
-from kagkit.domain.source_date import EXACT, OR_EARLIER, UNKNOWN, day_of
+from kagkit.domain.source_date import EXACT, IN_FUTURE, KOREAN_REASONS, NOT_COMMITTED, OR_EARLIER, UNKNOWN, day_of, in_future
 
 
 @dataclass(frozen=True)
 class RecordDate:
-    """`recorded`: the row says since then what it says now. `first`: the row exists since then."""
+    """`recorded`: the row and its evidence say since then what they say now. `first`: the row exists since then."""
 
     recorded_at: str = ""
     recorded_precision: str = UNKNOWN
@@ -37,38 +38,39 @@ class Seen:
         return OR_EARLIER if self.or_earlier else EXACT
 
 
-def record_date(row: Seen | None, evidence: list[Seen | None], first: Seen | None, reason: str) -> RecordDate:
-    """The youngest part decides since when the row says what it says. `reason`: why a part is missing."""
-    parts = [row, *evidence]
-    known = [p for p in parts if p is not None]
-    recorded = max(known, key=lambda p: (day_of(p.at), p.at)) if len(known) == len(parts) else None
+def record_date(since: Seen | None, first: Seen | None, reason: str, now: datetime) -> RecordDate:
+    """`reason`: why `since` is missing. A date in the future is no fact."""
+    if since and in_future(since.at, now):
+        since, reason = None, IN_FUTURE
+    if first and in_future(first.at, now):
+        first = None
     return RecordDate(
-        recorded.at if recorded else "", recorded.precision if recorded else UNKNOWN,
+        since.at if since else "", since.precision if since else UNKNOWN,
         first.at if first else "", first.precision if first else UNKNOWN,
-        "" if recorded else reason,
+        "" if since else reason,
     )
 
 
-_REASONS = {"not in git": "git 에 없음", "not committed yet": "아직 커밋 안 됨", "git could not tell": "git 이 답하지 못함"}
-
-
 def describe_record(when: RecordDate) -> str:
-    """"written 2026-12-01, first recorded 2025-03-02"."""
-    if not when.recorded_at:
-        text = when.recorded_unknown_reason if when.recorded_unknown_reason == "not committed yet" else "record date unknown"
+    """"in this KB: committed 2026-12-01, first committed 2025-03-02"."""
+    reason = when.recorded_unknown_reason
+    if when.recorded_at:
+        text = f"committed {day_of(when.recorded_at)}{' or earlier' if when.recorded_precision == OR_EARLIER else ''}"
+    elif reason == NOT_COMMITTED:
+        text = reason
     else:
-        text = f"written {day_of(when.recorded_at)}{' or earlier' if when.recorded_precision == OR_EARLIER else ''}"
+        text = f"date unknown{f' ({reason})' if reason else ''}"
     if when.first_recorded_at and day_of(when.first_recorded_at) != day_of(when.recorded_at):
-        text += f", first recorded {day_of(when.first_recorded_at)}{' or earlier' if when.first_recorded_precision == OR_EARLIER else ''}"
-    return text
+        text += f", first committed {day_of(when.first_recorded_at)}{' or earlier' if when.first_recorded_precision == OR_EARLIER else ''}"
+    return f"in this KB: {text}"
 
 
 def describe_record_korean(when: RecordDate) -> str:
-    if not when.recorded_at:
-        reason = _REASONS.get(when.recorded_unknown_reason, when.recorded_unknown_reason)
-        text = f"기록 날짜 알 수 없음{f' ({reason})' if reason else ''}"
+    if when.recorded_at:
+        text = f"{day_of(when.recorded_at)}{' 또는 그 이전' if when.recorded_precision == OR_EARLIER else ''} 커밋"
     else:
-        text = f"{day_of(when.recorded_at)}{' 또는 그 이전' if when.recorded_precision == OR_EARLIER else ''} 기록"
+        reason = KOREAN_REASONS.get(when.recorded_unknown_reason, when.recorded_unknown_reason)
+        text = f"날짜 알 수 없음{f' ({reason})' if reason else ''}"
     if when.first_recorded_at and day_of(when.first_recorded_at) != day_of(when.recorded_at):
-        text += f", 처음 기록 {day_of(when.first_recorded_at)}{' 또는 그 이전' if when.first_recorded_precision == OR_EARLIER else ''}"
-    return text
+        text += f", 처음은 {day_of(when.first_recorded_at)}{' 또는 그 이전' if when.first_recorded_precision == OR_EARLIER else ''}"
+    return f"위키에 {text}"
