@@ -426,6 +426,7 @@ class MigrationTest(_Case):
         )
         self.assertEqual(reviews(rows, "node_concept:fn.one/tasks/tools.py::run|mail"), before)
         self.assertEqual(sorted(n["id"] for n in rows.table("node")), ["fn.one/tasks/tools.py::run", "mod.one/tasks/tools.py"])
+        self.assertEqual(evidence(rows, "node:fn.one/tasks/tools.py::run"), [(1, "one", "tasks/tools.py", 1, 2)])
 
     def test_two_different_hand_edits_are_both_held(self) -> None:
         kb = self.two_copies("same")
@@ -470,6 +471,24 @@ class MigrationTest(_Case):
         old_extract(kb.dumps, {"one": repo})
         return kb, repo
 
+    def test_an_unconfirmed_call_is_deleted_while_the_file_is_unchanged(self) -> None:
+        kb, _ = self.name_only_call()
+        result = self.applied(kb)
+        self.assertEqual(result.deleted, ("edge:fn.a.go|calls|fn.b.purge", "evidence:edge:fn.a.go|calls|fn.b.purge|1"))
+        rows = kb.rows()
+        self.assertEqual([e for e in rows.table("edge") if e["rel"] == "calls"], [])
+        self.assertEqual(evidence(rows, "edge:fn.a.go|calls|fn.b.purge"), [])
+        self.assertEqual(evidence(rows, "edge:fn.one/a.py::go|calls|fn.one/b.py::purge"), [])
+
+    def test_an_unconfirmed_call_is_only_renamed_when_the_file_changed(self) -> None:
+        kb, repo = self.name_only_call()
+        commit(repo, {"a.py": "def go(x):\n    x.purge()\n    return x\n"})
+        result = self.applied(kb)
+        self.assertEqual(result.deleted, ())
+        self.assertEqual(
+            evidence(kb.rows(), "edge:fn.one/a.py::go|calls|fn.one/b.py::purge"), [(1, "one", "a.py", 1, 3)]
+        )
+
     def test_a_chunk_link_stays_when_the_chunks_own_file_moved_on(self) -> None:
         kb, _ = self.name_only_call()
         rows = kb.rows()
@@ -490,6 +509,35 @@ class MigrationTest(_Case):
             [(r["chunk_id"], r["node_id"]) for r in result.table("chunk_node")],
             [("chk.invented", "fn.one/a.py::go")],
         )
+
+    def test_a_review_of_a_link_to_differently_merged_content_is_not_restamped(self) -> None:
+        kb, old_key = self.two_copies("changed"), "node_concept:fn.tools.purge|carts"
+        kb.concept("fn.tools.purge", "carts")
+        kb.review(old_key)
+        kb.promote(old_key)
+        stamp = sha(kb.rows(), old_key)
+        result = self.applied(kb)
+        key = "node_concept:fn.one/tools.py::purge|carts"
+        self.assertEqual(reviews(kb.rows(), key), [(1, "pass", stamp)])
+        self.assertNotEqual(sha(kb.rows(), key), stamp)
+        self.assertIn(key, result.lowered)
+
+    def test_at_the_same_time_a_refusal_counts_as_later(self) -> None:
+        kb = self.two_copies("refuted")
+        rows = kb.rows()
+        for item in rows.table("review"):
+            rows.upsert("review", dict(item, reviewed_at="2026-12-01T00:00:00+00:00"))
+        kb.codec.write(kb.dumps, rows)
+        self.applied(kb)
+        self.assertEqual([r[:2] for r in reviews(kb.rows(), PURGE)], [(1, "pass"), (2, "refuted")])
+
+    def test_a_reference_broken_by_the_migration_is_a_new_error(self) -> None:
+        kb = self.two_copies("same")
+        history = History(lambda *_: None, lambda *_: set(), lambda *_: False, lambda *_: False, list)
+        rekey = Rekey(kb.rows(), CODE, history)
+        result = rekey.carry()
+        result.set_table("node", [n for n in result.table("node") if n["type"] == "module"])
+        self.assertTrue(rekey.new_errors(result))
 
     def test_preview_writes_nothing(self) -> None:
         kb = self.two_copies("refuted")

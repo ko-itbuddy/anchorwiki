@@ -77,7 +77,7 @@ The application layer never names an adapter. `kb.toml` chooses them:
 ```toml
 pack = "packs/code-repo"
 store = "sqlite"        # or "jsonfile"
-codec = "sqldump"       # or "jsonl"
+codec = "sqldump-2"     # "sqldump" is the pre-0.2.0 name of the same format
 cache = "sqlite-cache"  # or "null"
 ```
 
@@ -144,7 +144,7 @@ concept(key PK, phrase, confidence)
 concept_rel(src → concept, rel → vocab_concept_rel, dst → concept, evidence, confidence, PK(src, rel, dst))
 term(term PK1 lowercased, concept PK2 → concept, origin, evidence, confidence)
 node_concept(node_id → node, concept → concept, evidence, confidence, PK)
-review(row_key, round 1..3, verdict, row_sha256, reason, reviewer_checklist_version, reviewed_at, PK(row_key, round))  -- append-only (triggers)
+review(row_key, round >= 1, verdict, row_sha256, reason, reviewer_checklist_version, reviewed_at, PK(row_key, round))  -- append-only (triggers)
 schema_migration(version PK, pack, applied_at, sha256)
 build_info(key PK, value)
 ```
@@ -251,11 +251,11 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing |
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
 | `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
-| `extract.py` | Pack symbol rules (code pack: regex per language for functions/classes/imports/calls, optional tree-sitter if installed) → `heuristic` nodes and edges with evidence | Stale fetch → 4; zero matches → 1 |
+| `extract.py` | Code is read through the `CodeAnalyzer` port (Python `ast`; pack regex rules for other files); law text by article rules. Node ids come from source, path and full name; a call edge exists only for a confirmed target. Hand-edited, confirmed or reviewed rows are not overwritten | Stale fetch → 4; zero matches or unused old-form ids → 1 |
 | `record.py <table> --json '{...}'` | The gateway for agent-written rows. Runs the pack validator and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
 | `review.py next` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; appends a verdict | — |
 | `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1 |
-| `migrate.py` | Applies pending pack migrations to the dumps | Edited or missing migration → 1 |
+| `migrate.py` | Applies pending pack migrations to the dumps. `--ids [--apply]` moves pre-0.2.0 code node ids and writes `id-migration-*.json`; a row without exactly one target is held under the old id. Where rows merge, a passed row wins over a hand edit, then the newest commit; two different passed rows are both held. The written dumps are read back and compared with the plan | Edited or missing migration → 1; recorded commits not readable → 4 |
 | `build.py` | Store rebuild from dumps + derived tables; stores the fingerprint | Missing pack or dumps → 1 |
 | `check.py` | §11 | Any FAIL → 1 |
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
@@ -357,7 +357,7 @@ A seventh, `new-pack`, guides a person through writing a domain pack (§13.3).
 | `kb-writer` | Gateway scripts | Edit dumps directly; review its own rows |
 | `kb-reviewer` | Read the cited thing through `query.py --plan` with `Source`/`Drift`; read the pack's `reviewer.md` | Write; see the writer's explanation. It gets only the row and its evidence and tries to **refute** it. Verdict per row: `pass` / `refuted` / `unresolved` with a reason |
 
-Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. At most 3 rounds per row; after that it stays `heuristic`.
+Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. At most 3 rounds per row content (`row_sha256`); after that the row stays `heuristic` until its content changes.
 
 ### 10.3 Guard hook (`agent-src/hooks/guard.py`)
 
@@ -415,7 +415,7 @@ Sources:
 | # | Check | Fails when |
 |---|---|---|
 | C1 | Pack valid | `pack.py lint` fails; pack missing |
-| C2 | Migrations | a recorded migration's sha differs, a number gap, or a pending migration |
+| C2 | Migrations | a recorded migration's sha differs, a number gap, or a pending migration, or an old-form code node id that no hand-edited, reviewed or held row needs |
 | C3 | Inputs present | zero sources, zero nodes, zero chunks, zero evidence rows, or zero rule terms |
 | C4 | Store fresh | stored fingerprint ≠ dumps + pack fingerprint |
 | C5 | Rows match the pack | unknown type/field/relation, missing required field, wrong field type, endpoint type not allowed |

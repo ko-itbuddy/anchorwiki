@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **Deutsch**
 
-AnchorWiki ist ein lokales **Cross-Git-Repo KAG-Harness** ohne API-Schlüssel und ohne Vektordatenbank. Es sammelt mehrere Git-Repositories, Figma-Einheiten, Confluence-Seiten, **Jira-Tickets** (`packs/jira-tickets`) und Richtlinien in einem gemeinsam durchsuchbaren, hexagonalen SQLite-FTS5-Wissensgraphen — inklusive verpflichtender `origin_url`-Links und standardisierter Markdown-Vorlagen.
+AnchorWiki ist ein lokales **Cross-Git-Repo KAG-Harness** ohne API-Schlüssel und ohne Vektordatenbank. Es sammelt mehrere Git-Repositories, Figma-Einheiten, Confluence-Seiten, **Jira-Tickets** (`packs/jira-tickets`) und Richtlinien in einem gemeinsam durchsuchbaren, hexagonalen SQLite-FTS5-Wissensgraphen — inklusive verpflichtender `origin_url`-Links und standardisierter Markdown-Vorlagen. Aufrufkanten entstehen nur, wenn der Analyzer das Ziel bestätigt, und nur innerhalb eines Quell-Repositorys; repositoryübergreifende Aufrufe sowie HTTP-, Queue- oder Tabellenverbindungen gibt es noch nicht.
 
 Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Repositories und Dokumentordner** auf Änderungen mit **0 KI-Aufrufen** (`answer.py` tut das vor dem Antworten, Quellen in einem anderen Git-Repository als dem der KB mit `origin`-Remote werden bei jedem Befehl per fetch auf dem neuesten Remote-Stand gelesen, ohne Möglichkeit zum Überspringen (Exit-Code 4, wenn nicht erreichbar; nicht committete oder nicht gepushte Änderungen werden nicht gelesen); Quellen im KB-eigenen Repository (offline aus dem lokalen Checkout, mit Warnung, wenn die KB zurückliegt) und Quellen ohne `origin` werden standardmäßig höchstens alle 30 Minuten geprüft; Figma, Confluence und Jira werden mit `connect.py <name> sync` aktualisiert) und liefern standardisierte `AnswerPacket`-Tabellen. `answer.py` und `query.py` schreiben die Dumps nie; geänderte oder entfernte Originale fehlen in den Ergebnistabellen (`--include-stale` zeigt sie gekennzeichnet).
 
@@ -30,7 +30,7 @@ RAG holte oft Stücke, die ähnlich aussahen, und erfand daraus etwas Plausibles
 
 Die Suche nach einem Weg führte zu KAG (Knowledge-Augmented Generation). Wissen wird nur gespeichert, wenn es einem festen Format entspricht, und jede Antwort nennt, woher die Aussage stammt. Was nicht bestätigt ist, wird als „미확인“ (unbestätigt) vermerkt.
 
-Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es. Ich möchte die Token, die die KI verbraucht, so weit wie möglich weiter senken.
+Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es. Ich möchte die Token, die die KI verbraucht, so weit wie möglich weiter senken. Die Codeanalyse unterstützt derzeit nur Python; für andere Sprachen gibt es noch keinen Extraktor.
 
 ### [Was von KAG übernommen wurde](https://arxiv.org/abs/2409.13731)
 

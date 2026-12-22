@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that collects multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs into one hexagonal SQLite FTS5 + knowledge graph store that you search together. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections.
+AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that collects multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs into one hexagonal SQLite FTS5 + knowledge graph store that you search together. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections. Call edges are created only when the analyzer confirms the target, within one source repository; there are no cross-repository call, HTTP, queue or table links yet.
 
 Static Python tools (`sync.py` & `answer.py`) check **Git repositories and document folders** for changes (`answer.py` does so before answering, sources in a Git repository other than the KB's, with an `origin` remote, are fetched and read from their latest remote state on every command, with no way to skip it (exit 4 if unreachable; uncommitted or unpushed changes are not read); sources in the KB's own repository (read offline from the local checkout, with a warning when the KB is behind its upstream) or without `origin` are re-checked at most every 30 minutes by default; Figma, Confluence and Jira are refreshed with `connect.py <name> sync`), producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens. `answer.py` and `query.py` never write the dumps; changed or removed originals are left out of the result tables (`--include-stale` shows them, labelled).
 
@@ -30,7 +30,7 @@ RAG would fetch pieces that looked similar and make up something plausible from 
 
 Looking for a way led to KAG (Knowledge-Augmented Generation). Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
 
-Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible.
+Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible. Code analysis currently covers Python only; other languages have no extractor yet.
 
 ### [What Was Taken from KAG](https://arxiv.org/abs/2409.13731)
 

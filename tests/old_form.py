@@ -26,7 +26,7 @@ def commit(repo: Path, files: dict[str, str]) -> None:
         git(repo, "init", "-q", "-b", "main")
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text, encoding="utf-8")
+        (repo / name).write_text(text, encoding="utf-8", newline="\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "c", "--allow-empty")
 

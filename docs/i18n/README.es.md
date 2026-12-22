@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | **Español** | [Deutsch](README.de.md)
 
-AnchorWiki es un **harness KAG local Cross-Git-Repo** sin claves API ni bases vectoriales. Reúne múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en un SQLite FTS5 + grafo de conocimiento hexagonal donde se buscan juntos, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa.
+AnchorWiki es un **harness KAG local Cross-Git-Repo** sin claves API ni bases vectoriales. Reúne múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en un SQLite FTS5 + grafo de conocimiento hexagonal donde se buscan juntos, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa. Las aristas de llamada solo se crean cuando el analizador confirma el destino, dentro de un mismo repositorio fuente; todavía no hay enlaces entre repositorios ni por HTTP, colas o tablas.
 
 Las herramientas estáticas de Python (`sync.py` y `answer.py`) comprueban cambios en **repositorios Git y carpetas de documentos** con **0 llamadas a IA** (`answer.py` lo hace antes de responder, las fuentes de un repositorio Git distinto del de la KB, con remoto `origin`, se descargan y se leen en su estado remoto más reciente en cada comando, sin forma de omitirlo (código de salida 4 si no se puede acceder; los cambios sin commit o sin push no se leen); las fuentes del propio repositorio de la KB (leídas sin red, con aviso si la KB está atrasada) o sin `origin` se revisan como máximo cada 30 minutos por defecto; Figma, Confluence y Jira se actualizan con `connect.py <name> sync`), generando un `AnswerPacket` estandarizado para que la IA lo explique con el mínimo consumo de tokens. `answer.py` y `query.py` nunca escriben los volcados; los originales cambiados o eliminados quedan fuera de las tablas de resultados (`--include-stale` los muestra etiquetados).
 
@@ -30,7 +30,7 @@ RAG solía traer fragmentos que parecían similares e inventar con ellos algo ve
 
 Buscando una solución llegué a KAG (generación aumentada con conocimiento). El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
 
-El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica. Quiero seguir reduciendo al máximo los tokens que usa la IA.
+El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica. Quiero seguir reduciendo al máximo los tokens que usa la IA. Por ahora el análisis de código solo cubre Python; los demás lenguajes aún no tienen extractor.
 
 ### [Lo que se tomó de KAG](https://arxiv.org/abs/2409.13731)
 

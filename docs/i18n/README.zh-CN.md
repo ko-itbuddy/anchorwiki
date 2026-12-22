@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档汇集到同一个六边形 SQLite FTS5 + 知识图谱中，可一起检索。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。
+AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档汇集到同一个六边形 SQLite FTS5 + 知识图谱中，可一起检索。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。只有当分析器确认了目标时才创建调用关系，且仅限同一个源仓库内；目前还没有跨仓库调用，也没有 HTTP、队列或数据表的连接。
 
 静态 Python 工具（`sync.py` / `answer.py`）检查 **Git 仓库与文档文件夹**的变化（零 AI 调用；`answer.py` 在回答前自动执行，位于与 KB 不同、带 `origin` 远程的 Git 仓库中的来源，每个命令都会先 fetch 并读取远程最新状态，无法跳过（无法访问时退出码 4；未提交或未推送的改动不会被读取）；与 KB 同一仓库的来源（离线读取本地 checkout，KB 落后于上游时给出警告）和没有 `origin` 的来源默认 30 分钟内不重复检查；Figma、Confluence、Jira 用 `connect.py <name> sync` 更新），先输出标准化证据表（`AnswerPacket`），再由 AI 用最少 Token 进行解释。 `answer.py` 和 `query.py` 从不写入转储文件；已更改或删除的原文不会出现在结果表中（`--include-stale` 可带标记显示）。
 
@@ -30,7 +30,7 @@ RAG 常常拿来看似相似的片段,然后编得像模像样。把资料整个
 
 寻找办法的结果就是 KAG(知识增强生成)。知识必须符合固定格式才能保存,回答会附上说法的出处。未经确认的内容标为“미확인”(未确认)。
 
-工作先由静态分析工具完成。它用 Git 哈希等分辨出变化的部分,找好需要的内容,AI 读取这些结果再作说明。我想尽可能不断减少 AI 使用的 Token。
+工作先由静态分析工具完成。它用 Git 哈希等分辨出变化的部分,找好需要的内容,AI 读取这些结果再作说明。我想尽可能不断减少 AI 使用的 Token。目前代码分析只支持 Python(其他语言还没有提取器)。
 
 ### [从 KAG 借鉴的内容](https://arxiv.org/abs/2409.13731)
 

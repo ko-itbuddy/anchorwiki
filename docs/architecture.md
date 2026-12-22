@@ -77,6 +77,12 @@ flowchart TB
 | `WorkspaceCollabPort` | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
 | `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection`, `GeminiProjection`, `PluginProjection` | `scripts/_wiring.py`의 `make_projections()`에 새 투영 어댑터 추가 |
 
+### 코드 추출과 노드 id
+
+- id는 소스 이름·파일 경로·전체 이름만으로 정합니다: `mod.<source>/<path>`, `fn.<source>/<path>::<qualname>`, `cla.<source>/<path>::<qualname>`. 소스를 더하거나 나눠 추출해도 바뀌지 않고, 파일을 옮기면 바뀝니다.
+- 호출 연결은 분석기(`CodeAnalyzer` 포트)가 대상을 확인한 것만 만듭니다. Python은 표준 라이브러리 `ast`로 같은 파일의 정의, `self.m()`, 파일 하나로 정해지는 import를 확인합니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않습니다.
+- 0.1.0에서 만든 KB는 `uv run scripts/migrate.py --ids --kb <dir>`로 미리 보고 `--apply`로 옮깁니다. 대상이 하나로 정해지지 않는 행은 옛 id에 `held`로 남습니다.
+
 > 참고: `jsonfile` 저장소와 `jsonl` 코덱은 유지보수 단순화를 위해 제거되었습니다. 기본 런타임은 **`sqlite` + `sqldump`** 조합이며, 헥사고날 포트 계약을 만족하는 어떤 DB·코덱으로도 교체할 수 있습니다.
 
 ---
