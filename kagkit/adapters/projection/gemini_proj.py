@@ -13,6 +13,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
+from kagkit.adapters.projection._hook_command import guard_command, hint_command
 
 
 class GeminiProjection:
@@ -40,7 +41,7 @@ class GeminiProjection:
                             {
                                 "name": "kag-guard",
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/guard.py --agent gemini",
+                                "command": guard_command("gemini"),
                             }
                         ],
                     }
@@ -51,7 +52,7 @@ class GeminiProjection:
                             {
                                 "name": "kag-skill-hint",
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/skill_hint.py --agent gemini",
+                                "command": hint_command("gemini"),
                                 "timeout": 10000,
                             }
                         ],

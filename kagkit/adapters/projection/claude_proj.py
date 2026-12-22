@@ -12,6 +12,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
+from kagkit.adapters.projection._hook_command import guard_command, hint_command
 
 
 class ClaudeProjection:
@@ -69,7 +70,7 @@ class ClaudeProjection:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/guard.py --agent claude",
+                                "command": guard_command("claude"),
                             }
                         ],
                     }
@@ -79,7 +80,7 @@ class ClaudeProjection:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/skill_hint.py --agent claude",
+                                "command": hint_command("claude"),
                                 "timeout": 10,
                             }
                         ],

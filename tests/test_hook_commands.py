@@ -1,0 +1,123 @@
+"""Every registered hook command works from a subfolder, and the hint hook never blocks a message."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WINDOWS = sys.platform == "win32"
+SETTINGS = {
+    "claude": (".claude/settings.json", "PreToolUse", "UserPromptSubmit"),
+    "codex": (".codex/hooks.json", "PreToolUse", "UserPromptSubmit"),
+    "gemini": (".gemini/settings.json", "BeforeTool", "BeforeAgent"),
+}
+GUARD, HINT = 1, 2
+PROMPT = {"prompt": "지도 채워 줘"}
+DENIED = {"tool_name": "Read", "tool_input": {"file_path": ".env"}}
+ALLOWED = {"tool_name": "Read", "tool_input": {"file_path": "README.md"}}
+Line = list[str] | str
+
+
+def _handler(agent: str, kind: int) -> dict[str, str]:
+    spec = SETTINGS[agent]
+    (group,) = json.loads((ROOT / spec[0]).read_text(encoding="utf-8"))["hooks"][spec[kind]]
+    (handler,) = group["hooks"]
+    return handler
+
+
+def _lines(agent: str, handler: dict[str, str]) -> list[Line]:
+    """The command lines the CLI builds from a handler on this platform."""
+    command = handler["command"]
+    if not WINDOWS:
+        return [[shutil.which(shell) or shell, "-c", command] for shell in ("sh", "bash")]
+    if agent == "codex":
+        return [f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{handler["commandWindows"]}"']
+    lines: list[Line] = [["powershell.exe", "-NoProfile", "-Command", f"{command}; exit $LASTEXITCODE"]]
+    git = shutil.which("git")
+    bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+    if agent == "claude" and bash and bash.is_file():
+        lines.append([str(bash), "-c", command])
+    return lines
+
+
+def _each(kind: int) -> Iterator[tuple[str, Line]]:
+    for agent in SETTINGS:
+        for line in _lines(agent, _handler(agent, kind)):
+            yield agent, line
+
+
+def _run(
+    line: Line, folder: Path, payload: dict[str, object], env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    raw = json.dumps(payload).encode("utf-8")
+    return subprocess.run(line, cwd=folder, input=raw, capture_output=True, env=env, timeout=120)
+
+
+class TestHookCommands(unittest.TestCase):
+    def test_guard_decides_the_same_from_every_folder(self) -> None:
+        for agent, line in _each(GUARD):
+            for folder in (ROOT, ROOT / "docs", ROOT / "tests" / "fixtures"):
+                with self.subTest(agent=agent, line=line, folder=folder.name):
+                    denied, allowed = _run(line, folder, DENIED), _run(line, folder, ALLOWED)
+                    self.assertEqual(allowed.returncode, 0, allowed.stderr)
+                    if agent == "gemini":
+                        self.assertEqual(json.loads(denied.stdout)["decision"], "deny")
+                        self.assertEqual(json.loads(allowed.stdout)["decision"], "allow")
+                    else:
+                        self.assertEqual(denied.returncode, 2, denied.stderr)
+                        self.assertIn(b'"deny"', denied.stdout)
+                        self.assertEqual(allowed.stdout, b"")
+
+    def test_guard_that_cannot_start_still_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for agent, line in _each(GUARD):
+                with self.subTest(agent=agent, line=line):
+                    self.assertEqual(_run(line, Path(folder), ALLOWED).returncode, 2)
+
+    def test_hint_arrives_from_every_folder(self) -> None:
+        for agent, line in _each(HINT):
+            for folder in (ROOT, ROOT / "docs"):
+                with self.subTest(agent=agent, line=line, folder=folder.name):
+                    done = _run(line, folder, PROMPT)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn("`map`", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
+
+    def test_hint_never_blocks_whatever_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            outside = Path(name)
+            other = outside / "other"
+            subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+            broken = outside / "broken"
+            script = broken / "agent-src" / "hooks" / "skill_hint.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("raise SystemExit(2)\n", encoding="utf-8")
+            unreadable = outside / "unreadable"
+            shutil.copytree(broken, unreadable)
+            (unreadable / "pyproject.toml").write_text("not toml", encoding="utf-8")
+            system = os.path.join(os.environ.get("SystemRoot", ""), "System32")
+            tools = [system, os.path.join(system, "WindowsPowerShell", "v1.0")] if WINDOWS else [name]
+            no_tools = {**os.environ, "PATH": os.pathsep.join(tools)}
+            cases = (
+                ("no repository", outside, None),
+                ("other repository", other, None),
+                ("script exits 2", broken, None),
+                ("project file unreadable", unreadable, None),
+                ("no uv and no git", ROOT, no_tools),
+            )
+            for agent, line in _each(HINT):
+                for label, folder, env in cases:
+                    with self.subTest(agent=agent, line=line, case=label):
+                        done = _run(line, folder, PROMPT, env)
+                        self.assertEqual((done.returncode, done.stdout), (0, b""), done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

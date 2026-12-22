@@ -13,6 +13,12 @@ from kagkit.adapters.projection._frontmatter import (
     parse_skillignore,
     toml_escape_multiline,
 )
+from kagkit.adapters.projection._hook_command import (
+    guard_command,
+    guard_command_windows,
+    hint_command,
+    hint_command_windows,
+)
 
 
 class CodexProjection:
@@ -74,7 +80,8 @@ class CodexProjection:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/guard.py --agent codex",
+                                "command": guard_command("codex"),
+                                "commandWindows": guard_command_windows("codex"),
                             }
                         ],
                     }
@@ -84,7 +91,8 @@ class CodexProjection:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": "uv run agent-src/hooks/skill_hint.py --agent codex",
+                                "command": hint_command("codex"),
+                                "commandWindows": hint_command_windows("codex"),
                                 "timeout": 10,
                             }
                         ],

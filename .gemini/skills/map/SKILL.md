@@ -12,6 +12,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```bash
      uv run --extra map scripts/map.py --kb <dir>
      ```
+     Afterwards `scripts/map.py --kb <dir> --status` shows what is indexed and linked, and `--gaps [--reason <code>]` lists the open gaps with their ids.
    - Without one, preview only (nothing is written):
      ```bash
      uv run --extra map scripts/map.py --source web=<dir> --source api=<dir> [--config <map.toml>] [--json]

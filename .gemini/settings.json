@@ -10,7 +10,7 @@
           {
             "name": "kag-guard",
             "type": "command",
-            "command": "uv run agent-src/hooks/guard.py --agent gemini"
+            "command": "uv run \"$(git rev-parse --show-cdup)agent-src/hooks/guard.py\" --agent gemini"
           }
         ]
       }
@@ -21,7 +21,7 @@
           {
             "name": "kag-skill-hint",
             "type": "command",
-            "command": "uv run agent-src/hooks/skill_hint.py --agent gemini",
+            "command": "uv run \"$(git rev-parse --show-cdup)agent-src/hooks/skill_hint.py\" --agent gemini; exit 0",
             "timeout": 10000
           }
         ]

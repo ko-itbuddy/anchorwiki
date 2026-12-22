@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from kagkit.adapters.projection._hook_command import hint_command  # noqa: E402
 from kagkit.application.skill_budget_uc import PROFILES  # noqa: E402
 
 HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
@@ -84,7 +85,7 @@ class TestSkillTriggers(unittest.TestCase):
             with self.subTest(path=path):
                 hooks = json.loads((ROOT / path).read_text(encoding="utf-8"))["hooks"]
                 commands = [h["command"] for group in hooks[event] for h in group["hooks"]]
-                self.assertEqual(commands, [f"uv run agent-src/hooks/skill_hint.py --agent {agent}"])
+                self.assertEqual(commands, [hint_command(agent)])
                 self.assertEqual(skill_hint.EVENTS[agent], event)
 
     def test_profiles_with_the_basic_skills_include_map(self) -> None:
