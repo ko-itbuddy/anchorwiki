@@ -62,7 +62,7 @@ class PlanFieldsTest(unittest.TestCase):
 
     def refused(self, *steps: PlanStep) -> str:
         done = self.ask(*steps)
-        self.assertEqual((done.ok, done.exit_code, done.rendered_text, len(done.errors)), (False, 1, "", 1))
+        self.assertEqual((done.ok, done.exit_code, done.rendered_text, len(done.errors)), (False, 2, "", 1))
         return done.errors[0]
 
     def test_a_field_that_no_row_has_fails_and_names_those_there_are(self) -> None:
@@ -107,13 +107,15 @@ class PlanFieldsTest(unittest.TestCase):
     def test_like_values_compare_and_sort_as_what_they_are(self) -> None:
         self.assertEqual(self.ids(filtered("size", ">", 9.5)), ["a", "c"])
         self.assertEqual(self.ids(filtered("size", "==", 9)), ["b"])
+        self.assertEqual(self.ids(filtered("size", "in", [9, 100])), ["b", "c"])
         self.assertEqual(self.ids(filtered("label", "contains", "환불 C")), ["c"])
         # 9 before 10; the row without a size last
         self.assertEqual(self.ids(PlanStep("Sort", {"var": "s", "field": "size"}, "f")), ["b", "a", "c", "d"])
         self.assertEqual(self.ids(PlanStep("Sort", {"var": "s", "field": "label"}, "f")), ["a", "b", "c", "d"])
 
     def test_a_step_that_says_too_little_or_an_unknown_comparison_fails(self) -> None:
-        self.assertIn("'~'", self.refused(filtered("size", "~", 1)))
+        self.assertIn("'like'", self.refused(filtered("size", "like", 1)))
+        self.assertIn("a list of values", self.refused(filtered("size", "in", 9)))
         self.assertIn("needs `field`", self.refused(PlanStep("Filter", {"var": "s", "op": "==", "value": 1}, "f")))
         self.assertIn("needs `value`", self.refused(PlanStep("Filter", {"var": "s", "field": "size", "op": "=="}, "f")))
         self.assertIn("needs `field`", self.refused(PlanStep("Sort", {"var": "s"}, "f")))
@@ -137,22 +139,22 @@ class PlanFieldsCommandTest(unittest.TestCase):
             code = command.main(list(args))
         return code, out.getvalue(), err.getvalue()
 
-    def ask(self, command, field: str) -> tuple[int, str, str]:
+    def ask(self, command, field: str, value: str = "2000-01-01") -> tuple[int, str, str]:
         plan = self.home / "plan.json"
         plan.write_text(json.dumps({"question": "이용규칙", "steps": [
             {"op": "Seed", "args": {"text": "이용규칙"}, "out": "s"},
-            {"op": "Filter", "args": {"var": "s", "field": field, "op": ">=", "value": "2000-01-01"}, "out": "f"},
+            {"op": "Filter", "args": {"var": "s", "field": field, "op": ">=", "value": value}, "out": "f"},
             {"op": "Output", "args": {"vars": ["f"]}, "out": "o"},
         ]}), encoding="utf-8")
         return self.run_command(command, "이용규칙", "--kb", str(self.kb), "--plan", str(plan))
 
-    def test_both_commands_end_with_1_and_print_no_answer(self) -> None:
+    def test_both_commands_end_with_2_and_print_no_answer(self) -> None:
         for command, name in ((query, "query"), (answer, "answer")):
             with self.subTest(name):
                 done = self.ask(command, "effective_from")
                 self.assertEqual(done[0], 0, done)
                 code, out, err = self.ask(command, "recorded_at")
-                self.assertEqual((code, out), (1, ""))
+                self.assertEqual((code, out), (2, ""))
                 self.assertIn(f"FAIL {name} Filter 'f': no row in hand has the field 'recorded_at'", err)
                 self.assertIn("effective_from", err)
 
@@ -167,7 +169,16 @@ class PlanFieldsCommandTest(unittest.TestCase):
         code, out, err = self.ask(query, "effective_from")
         self.assertEqual(code, 0, err)
         self.assertIn("[f] 0 node(s)", out)
-        self.assertEqual(self.ask(query, "recorded_at")[0], 1)
+        self.assertEqual(self.ask(query, "recorded_at")[0], 2)
+
+    def test_a_date_is_compared_with_a_date_only(self) -> None:
+        code, _, err = self.ask(query, "effective_from", "soon")
+        self.assertEqual(code, 2)
+        self.assertIn("effective_from is a date, such as 2026-12-01; 'soon' is not", err)
+
+    def test_a_declared_field_that_no_row_in_hand_has_set_is_a_field(self) -> None:
+        code, out, err = self.ask(query, "owner_team")
+        self.assertEqual((code, "[f] 0 node(s)" in out), (0, True), err)
 
 
 if __name__ == "__main__":

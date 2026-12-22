@@ -38,8 +38,8 @@ from kagkit.domain.logical_form import QueryPlan, default_plan
 from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
+from kagkit.domain.filters import FilterError, argument, check_field, fields_of, in_order_of, is_date_of, matches
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.plan_fields import PlanError, argument, check_field, fields_of, in_order_of, matches
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.record_date import RecordDate, describe_record
@@ -233,9 +233,9 @@ def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., Query
                 return search(store=store, **given)
             with reading():
                 return search(store=store, **given)
-        except PlanError as exc:
+        except FilterError as exc:
             asked = given["plan"].question if given.get("plan") else given.get("question")
-            return QueryOutcome(ok=False, exit_code=1, question=str(asked or ""), errors=[str(exc)])
+            return QueryOutcome(ok=False, exit_code=2, question=str(asked or ""), errors=[str(exc)])
 
     return run
 
@@ -611,10 +611,10 @@ def execute_query(
             where = f"{op} {step.out!r}"
             field_name = str(args.get("by") or "") if op == "Count" else str(argument(op, step.out, args, "field"))
             if field_name and known_fields:
-                check_field(where, items, field_name, value)
+                check_field(where, items, field_name, value, pack)
             if op == "Filter":
                 cmp_op, target = str(argument(op, step.out, args, "op")), argument(op, step.out, args, "value")
-                items = [r for r in items if matches(where, r, field_name, value(r, field_name), cmp_op, target)]
+                items = [r for r in items if matches(where, r, field_name, value(r, field_name), cmp_op, target, is_date_of(r, field_name, pack))]
                 env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
             elif op == "Sort":
                 items = in_order_of(where, items, field_name, value, bool(args.get("desc", False)))
