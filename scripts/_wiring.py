@@ -32,7 +32,8 @@ from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.application.snapshot_uc import snapshot_sources
+from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.model import KBConfig, Source, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 
@@ -53,6 +54,12 @@ class KBContext:
     grouper: Any = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
+    read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
+
+    def age(self) -> str:
+        """Which state of each source this command read, and how old that is."""
+        names = [str(s["name"]) for s in self.codec.read_table(str(self.dump_dir), "source")]
+        return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir)), names, self.clock.now())
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
@@ -309,6 +316,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
+    read: tuple[tuple[str, str, str], ...] = ()
     if sources != "skip":
         snapshotter = GitWorktreeSnapshotter(_warn)
         _SNAPSHOTTERS.append(snapshotter)
@@ -320,7 +328,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
             dump_dir=str(kb_dir / "dumps"),
             require_path=sources == "read",
         )
-        notes = plan.notes
+        notes, read = plan.notes, plan.read
         for note in notes:
             _warn(note)
         if sources == "read":
@@ -329,6 +337,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     return KBContext(
         snapshotted=snapshotted,
         notes=notes,
+        read=read,
         kb_dir=kb_dir,
         dump_dir=kb_dir / "dumps",
         cfg=cfg,

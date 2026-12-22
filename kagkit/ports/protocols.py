@@ -195,6 +195,14 @@ class VersionControl(Protocol):
 class SourceSnapshotter(Protocol):
     """Reads git sources from a throwaway checkout of their fetched remote state."""
 
+    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]]) -> None:
+        """Ask the remotes of all (location, branch) at once; the calls below then need no network."""
+        ...
+
+    def commits_read(self) -> dict[str, tuple[str, str]]:
+        """Source -> (commit it is read at, when that was committed)."""
+        ...
+
     def check_kb_repo(self, kb_dir: str) -> str | None: ...
     def is_kb_repo(self, repo_root: str) -> bool: ...
     def snapshot(

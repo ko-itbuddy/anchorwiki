@@ -101,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL query {err}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    if age := ctx.age():
+        print(f"read: {age}")
     if res.result == NOTHING:
         try:
             note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question)

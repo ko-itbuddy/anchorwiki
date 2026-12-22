@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             include_refuted=args.include_refuted,
             latest_sources=ctx.snapshotted,
             history=make_history(),
-            notes=ctx.notes,
+            notes=(*ctx.notes, *([f"읽은 원본: {age}"] if (age := ctx.age()) else [])),
             fs=ctx.fs,
             codec=ctx.codec,
             stores=stores,
