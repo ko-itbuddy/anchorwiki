@@ -23,6 +23,7 @@ class DdlSource:
     files: Mapping[str, str]  # relative path -> text
     group: str = ""  # sources of one database server share a group; default: the source name
     schema: str = ""
+    dialect: str = ""  # empty: what the files themselves show
 
 
 @dataclass
@@ -48,8 +49,13 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
             place = Place(doubtful[0], 1, 1, source.name)
             result.gaps.append(Gap("order-ambiguous", place, "", f"{len(doubtful)} files"))
         read = []
+        shown = {f: reader.dialects(f, source.files[f]) for f in ordered} if not source.dialect else {}
+        everywhere = frozenset().union(*shown.values())
         for file in ordered:
-            ddl = reader.read(source.name, file, source.files[file])
+            # A file that could be either dialect is of the one that the other files of its source show.
+            own = shown.get(file) or everywhere
+            dialect = source.dialect or (next(iter(own)) if len(own) == 1 else "")
+            ddl = reader.read(source.name, file, source.files[file], dialect)
             read.append((file, ddl.statements))
             made = sum(s.action in ("create", "like") for s in ddl.statements)
             result.create_tables_in_text += ddl.create_tables_in_text
