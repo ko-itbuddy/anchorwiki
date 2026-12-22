@@ -47,6 +47,11 @@ class TestRefutedRows(unittest.TestCase):
         for script in (fetch, ingest, extract):
             done = run(script.main, "--kb", str(cls.template / "kb"))
             assert done[0] == 0, done
+        # The example's everyday words were reviewed and lead to rows of their own: take the verdicts back.
+        rows = stored(cls.template / "kb")
+        rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
+        rows.set_table("term", [{**t, "confidence": "heuristic"} if t["concept"].startswith("say.") else t for t in rows.table("term")])
+        SqlDumpCodec().write(str(cls.template / "kb" / "dumps"), rows)
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -162,7 +167,7 @@ class TestRefutedRows(unittest.TestCase):
 
 class TestEveryKindOfRow(unittest.TestCase):
     def test_nothing_is_left_of_it(self) -> None:
-        rows = stored(SHOP / "kb")
+        rows = without_refuted(stored(SHOP / "kb"))  # the example holds refuted words of its own
         evidence: dict[str, list[dict]] = {}
         for item in rows.table("evidence"):
             evidence.setdefault(item["row_key"], []).append(item)
