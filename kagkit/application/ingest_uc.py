@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 
 from kagkit.application.locking import locks_dumps
@@ -96,13 +97,18 @@ def chunk_rows(
     rows: Rows,
     *,
     kb_dir: str,
-    source_filter: str | None = None,
+    source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
+    may_be_empty: bool = False,
 ) -> tuple[Rows, IngestOutcome]:
-    """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved."""
+    """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
+
+    `may_be_empty`: a source without anything to chunk is no error, and loses the chunks it had.
+    """
     sources = rows.table("source")
     if source_filter:
-        sources = [s for s in sources if s["name"] == source_filter]
+        names = {source_filter} if isinstance(source_filter, str) else source_filter
+        sources = [s for s in sources if s["name"] in names]
     if not sources:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero sources to ingest"])
 
@@ -247,7 +253,7 @@ def chunk_rows(
 
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
-    if not new_chunks and not only_if_changed and not refused:
+    if not new_chunks and not only_if_changed and not may_be_empty and not refused:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
 
     # Identical blocks under identical headings would share an id: number the repeats.
@@ -260,6 +266,8 @@ def chunk_rows(
 
     # Replace chunks for ingested sources cleanly (preserving other sources).
     affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
+    if may_be_empty:
+        affected_sources = {str(s["name"]) for s in sources}
     if only_if_changed:
         affected_sources = {str(s["name"]) for s in sources}
 
@@ -309,8 +317,9 @@ def ingest_sources(
     *,
     kb_dir: str,
     dump_dir: str,
-    source_filter: str | None = None,
+    source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
+    may_be_empty: bool = False,
 ) -> IngestOutcome:
     rows, outcome = chunk_rows(
         fs,
@@ -321,8 +330,9 @@ def ingest_sources(
         kb_dir=kb_dir,
         source_filter=source_filter,
         only_if_changed=only_if_changed,
+        may_be_empty=may_be_empty,
     )
-    if outcome.ok and (outcome.chunks_written or outcome.refused):
+    if outcome.ok and (outcome.chunks_written or outcome.refused or may_be_empty):
         late = codec.write(dump_dir, rows)
         if late:
             outcome = replace(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,7 +72,9 @@ def refresh_evidence(
     kb_dir: str,
     dump_dir: str,
     revisioned_doc: RevisionedDocPort | None = None,
+    only: Collection[str] | None = None,
 ) -> RefreshOutcome:
+    """`only` limits it to the evidence from these sources."""
     rows = codec.read(dump_dir)
     sources = rows.table("source")
     stamp = load_fetch_stamp(fs, kb_dir)
@@ -103,7 +106,7 @@ def refresh_evidence(
     for idx, ev in enumerate(ev_list):
         kind_spec = pack.evidence_kinds.get(ev["kind"])
         ad_name = kind_spec.adapter if kind_spec else ev["kind"]
-        if ad_name != "doc":
+        if ad_name != "doc" or (only is not None and ev["source"] not in only):
             continue
         loc_obj = json.loads(ev["locator_json"])
         anc_obj = json.loads(ev["anchor_json"])
@@ -166,7 +169,7 @@ def refresh_evidence(
 
     updated_ev = []
     for idx, ev in enumerate(ev_list):
-        if idx in handled_ev_indices:
+        if idx in handled_ev_indices or (only is not None and ev["source"] not in only):
             updated_ev.append(ev)
             continue
         kind_spec = pack.evidence_kinds.get(ev["kind"])

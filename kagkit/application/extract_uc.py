@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows, resolve_source
@@ -44,6 +45,7 @@ class ExtractOutcome:
     downgraded: tuple[str, ...] = ()
     stranded: tuple[str, ...] = ()
     dropped: tuple[str, ...] = ()  # rows an earlier version drew from the wrong file
+    nothing_matched: bool = False  # no rule of the pack reads anything in these sources
 
 
 @locks_dumps
@@ -58,12 +60,13 @@ def extract_sources(
     analyzers: dict[str, CodeAnalyzer],
     kb_dir: str,
     dump_dir: str,
-    source_filter: str | None = None,
+    source_filter: str | Collection[str] | None = None,
 ) -> ExtractOutcome:
     rows = codec.read(dump_dir)
     sources = rows.table("source")
     if source_filter:
-        sources = [s for s in sources if s["name"] == source_filter]
+        names = {source_filter} if isinstance(source_filter, str) else source_filter
+        sources = [s for s in sources if s["name"] in names]
     if not sources:
         return ExtractOutcome(
             ok=False, exit_code=1, nodes_written=0, edges_written=0, errors=["empty input: zero sources"]
@@ -457,6 +460,7 @@ def extract_sources(
                 "empty input: zero extractor matches (expected for docs-only sources; "
                 "use ingest.py for chunks and record.py to record facts)"
             ],
+            nothing_matched=True,
         )
 
     # Pass 2a: resolve cross-source law amends edges using actual source kind.
