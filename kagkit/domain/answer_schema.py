@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.model import TOOL_CHECKED
+from kagkit.domain.model import REFUTED, TOOL_CHECKED
 
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -397,7 +397,7 @@ def build_answer_packet(
 
 
 def _grade(confidence: str, unverified_badge: str) -> str:
-    return f"[{confidence}]" if confidence in ("confirmed", TOOL_CHECKED) else f"[heuristic:{unverified_badge}]"
+    return f"[{confidence}]" if confidence in ("confirmed", TOOL_CHECKED, REFUTED) else f"[heuristic:{unverified_badge}]"
 
 
 def _cell(text: str) -> str:
@@ -532,7 +532,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     return "\n".join(lines) + "\n"
 
 
-_BADGE_RE = re.compile(r"(\[confirmed\]|\[tool-checked\]|\[heuristic:[^\]]+\]|미확인)")
+_BADGE_RE = re.compile(r"(\[confirmed\]|\[tool-checked\]|\[refuted\]|\[heuristic:[^\]]+\]|미확인)")
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )

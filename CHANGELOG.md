@@ -32,6 +32,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. `--servers off`는 서버에 묻지 않습니다.
 - `map.py --kb`가 소스 안에서 어느 함수가 어느 함수를 부르는지(`calls`)와 어느 메서드가 인터페이스 메서드를 구현하는지(`overrides`)를 저장합니다. Java·TypeScript·JavaScript·Vue·Angular 템플릿·PHP·Python을 읽습니다. 확실한 것만 저장하고, 못 정한 호출은 소스마다 개수로 알려 줍니다.
 - 도구가 확정하지 못한 호출을 모델이 하나씩 채울 수 있습니다. `map.py --gaps --fillable`이 후보와 함께 나눠 보여 주고, `record.py --gap <id>`로 적으면 미확인으로 저장됩니다. `review.py next --filled`는 이렇게 채운 행만 검토에 넘깁니다. 반박되면 다시 빈 곳이 됩니다. 지도를 다시 그려도 채운 행은 남고, 도구가 다른 대상을 찾으면 알려 줍니다. 채우기 전에는 KB에 아무것도 늘지 않습니다.
+- 검토에서 반박된 행은 이제 `query.py`·`answer.py`에 나오지 않습니다. 미확인으로도 보이지 않고, 경로 찾기와 `ddl.py --touched-by`도 그 행을 지나가지 않습니다. 행과 검토 기록은 그대로 남으며, `--include-refuted`를 붙이면 `[refuted]` 표시와 함께 보여 줍니다.
+- 부르는 대상의 타입이나 import가 소스 밖 패키지에서 온 호출은 라이브러리 호출로 보고, 채울 곳으로 묻지 않습니다. 대상의 클래스를 알면 그 클래스의 메서드만 후보로 냅니다. 테스트·스텁 파일의 정의는 운영 코드 호출의 후보로 내지 않습니다.
+- 후보 중에 맞는 것이 없으면 `record.py none --gap <id>`로 적습니다. 다른 행처럼 검토를 받고, 호출이나 후보가 바뀔 때까지 같은 곳을 다시 묻지 않습니다.
 - `map.py --status`가 연결을 도구·모델·사람이 각각 몇 개 이었는지, 아직 못 이은 곳이 몇 개인지 보여 줍니다.
 - `map.py`가 서버끼리의 HTTP 호출도 읽습니다. Spring(`RestTemplate`·`RestClient`·`WebClient`·`@FeignClient`·`@HttpExchange`), Laravel `Http`와 Guzzle, Python `requests`·`httpx`를 읽습니다. 화면 쪽 호출과 똑같이 기준 주소의 바인딩이 있을 때만 잇고, 경로가 같다는 이유만으로는 잇지 않습니다.
 - 메시지를 보내는 곳(`publishes`)과 받는 곳(`consumes`)을 저장합니다. Spring의 RabbitMQ·Kafka와 Laravel 작업 큐를 읽습니다. 큐 이름이 설정에 있으면 소스 안의 설정 파일에서 찾고, 값을 하나로 정할 수 없으면 비워 둡니다. 다른 소스와는 `mq:rabbitmq`·`mq:kafka` 바인딩이 있을 때만 이어집니다.

@@ -10,6 +10,7 @@ from typing import Any
 
 # tool-checked: running the tool again on the indexed commit gives the same row. Not a review.
 TOOL_CHECKED = "tool-checked"
+REFUTED = "refuted"  # shown on request only; never stored as a grade
 CONFIDENCE_VALUES: tuple[str, ...] = ("heuristic", TOOL_CHECKED, "confirmed")
 ORIGIN_VALUES: tuple[str, ...] = ("extract", "agent", "owner")
 VERDICT_VALUES: tuple[str, ...] = ("pass", "refuted", "unresolved")

@@ -16,7 +16,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.map_write_uc import call_gap_changes
 from kagkit.domain.code_map import CodePlace, OpenCall
-from kagkit.domain.model import Change, Rows, canonical_json
+from kagkit.domain.model import Change, Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import latest_verdicts, parse_row_key
@@ -137,6 +137,7 @@ def fillable_gaps(
     nodes = {str(n["id"]) for n in rows.table("node")}
     found: dict[str, dict[str, Any]] = {}
     closed: set[str] = set()
+    doubted = {str(r["row_key"]) for r in rows.table("review") if r["verdict"] == "refuted"}
     wrong = _refuted_targets(rows)
     moved = {s.source for s in statuses if s.problem or s.lag}
 
@@ -149,7 +150,8 @@ def fillable_gaps(
             "id": gap_id, "reason": attrs["reason"], "at": f"{source}:{where['path']}:{where['line']}",
             "line_end": where.get("line_end", where["line"]), "commit": commit,
             **{k: attrs[k] for k in ("from", "rel", "raw", "method", "path", "base", "waits") if attrs.get(k)},
-            "candidates": among, "refuted": sorted(refuted), "fill": _empty_row(attrs["rel"], pack, attrs, gap_id),
+            "candidates": among, "refuted": sorted(refuted),
+            **({"none_refuted": True} if f"node:{gap_id}" in doubted else {}), "fill": _empty_row(attrs["rel"], pack, attrs, gap_id),
         }
 
     for node in rows.table("node"):
@@ -174,6 +176,37 @@ def fillable_gaps(
     return [found[k] for k in sorted(found)], skipped
 
 
+def _call_now(
+    fs: WorkspaceFS, rows: Rows, vcs: VersionControl, kb_dir: str, gap_id: str
+) -> tuple[OpenCall | None, Source | None, str, str]:
+    """(call, its source, the commit it was read at, why it cannot be answered now)."""
+    known = load_open_calls(fs, kb_dir)
+    source = next((n for n, listed in known.items() if gap_id in listed.calls), None)
+    if source is None:
+        stored = rows.get("node", (gap_id,))
+        if stored is not None and stored["type"] == GAP and attrs_of(stored)["reason"] == "call-ambiguous":
+            return None, None, "", f"gap {gap_id!r} is not in the last map of this machine; run map.py --full first"
+        return None, None, "", ""
+    listed = usable_calls(rows, known)[0].get(source)
+    if listed is None:
+        return None, None, "", f"the uncertain calls of {source!r} are not from the stored map; run map.py --full"
+    src = resolve_source(next(s for s in rows.table("source") if s["name"] == source), kb_dir, fs)
+    if vcs.blob_sha(src, vcs.head(src), "") != listed.tree:
+        return None, None, "", f"source {source!r} changed since it was mapped; run map.py first"
+    return listed.calls[gap_id], src, listed.commit, ""
+
+
+def prepare_none(
+    fs: WorkspaceFS, rows: Rows, pack: Pack, vcs: VersionControl, adapter: EvidenceAdapter, kb_dir: str, gap_id: str,
+) -> tuple[list[str], list[Change], str]:
+    """(the candidates of the call, its gap and caller as rows, why "none of them" is refused)."""
+    call, src, commit, problem = _call_now(fs, rows, vcs, kb_dir, gap_id)
+    if call is None or src is None:
+        return [], [], problem or f"{gap_id!r} is no uncertain call with candidates; map.py --gaps --fillable lists them"
+    changes = call_gap_changes(src, commit, adapter, pack, gap_id, replace(call, candidates=()))
+    return [c.node_id for c in call.candidates], changes, ""
+
+
 def prepare_call_fill(
     fs: WorkspaceFS, rows: Rows, pack: Pack, vcs: VersionControl, adapter: EvidenceAdapter, kb_dir: str,
     gap_id: str, row: Mapping[str, Any],
@@ -182,26 +215,14 @@ def prepare_call_fill(
 
     Only for uncertain calls: any other gap is a row already, and gives ([], "").
     """
-    known = load_open_calls(fs, kb_dir)
-    source = next((n for n, listed in known.items() if gap_id in listed.calls), None)
-    stored = rows.get("node", (gap_id,))
-    if source is None:
-        if stored is not None and stored["type"] == GAP and attrs_of(stored)["reason"] == "call-ambiguous":
-            return [], f"gap {gap_id!r} is not in the last map of this machine; run map.py --full first"
-        return [], ""
-    listed = usable_calls(rows, known)[0].get(source)
-    if listed is None:
-        return [], f"the uncertain calls of {source!r} are not from the stored map; run map.py --full"
-    raw = next(s for s in rows.table("source") if s["name"] == source)
-    src = resolve_source(raw, kb_dir, fs)
-    if vcs.blob_sha(src, vcs.head(src), "") != listed.tree:
-        return [], f"source {source!r} changed since it was mapped; run map.py first"
-    call = listed.calls[gap_id]
+    call, src, commit, problem = _call_now(fs, rows, vcs, kb_dir, gap_id)
+    if call is None or src is None:
+        return [], problem
     target = next((c for c in call.candidates if c.node_id == row.get("dst")), None)
     if row.get("rel") == "calls" and target is None:
         return [], f"{row.get('dst')!r} is not among the {len(call.candidates)} candidates of gap {gap_id!r}"
     call = replace(call, candidates=(target,) if target else ())
-    changes = call_gap_changes(src, listed.commit, adapter, pack, gap_id, call)
+    changes = call_gap_changes(src, commit, adapter, pack, gap_id, call)
     present = {("node", str(n["id"])) for n in rows.table("node")}
     missing = {f"node:{c.row['id']}" for c in changes if c.table == "node" and ("node", c.row["id"]) not in present}
     return [c for c in changes if (f"node:{c.row['id']}" if c.table == "node" else c.row["row_key"]) in missing], ""

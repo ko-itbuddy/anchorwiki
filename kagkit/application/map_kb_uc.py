@@ -17,9 +17,12 @@ from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
+from kagkit.domain.code_map import (
+    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
+)
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.call_graph import CallReader
@@ -33,7 +36,9 @@ _MAX_CANDIDATES = 20
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 _CALLS = "calls"
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
-_A_VALUE = "not a function of this source"  # what is called was found, and it is a parameter or a field
+# No definition can be offered for these: a parameter or a field was found, or the class of the
+# receiver is known and shows no such member.
+_NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 _NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
@@ -116,7 +121,7 @@ def plan_map(
 
     bindings: dict[str, dict[str, Binding]] = {}
     reviewed: set[tuple[str, str]] = set()
-    for node in rows.table("node"):
+    for node in without_refuted(rows).table("node"):
         if node["type"] != "binding":
             continue
         attrs = attrs_of(node)
@@ -274,10 +279,12 @@ class _Translator:
                     else:
                         count.uncertain += 1
                         unsure.append((item.path, ref.line, ref.line_end))
-                        if ref.reason != _A_VALUE:
+                        if ref.reason not in _NOTHING_TO_OFFER:
                             at = around(item.path, ref.from_qualname)
-                            among = [places[t] for t in ref.among if t in places] or [
+                            among = [places[t] for t in ref.among if t in places] if ref.among else [
                                 p for p in named.get(ref.name, ()) if reader.language(p.path) is not None]
+                            if not is_test_file(item.path):
+                                among = [p for p in among if not is_test_file(p.path)]
                             choices.setdefault((at, ref.line, ref.line_end, ref.name), []).append(OpenCall(
                                 at, ref.line, ref.line_end, ref.name, tuple(p for p in among if p != at),
                                 tool=f"{reader.name}@{reader.version}"))
@@ -409,21 +416,12 @@ class _Translator:
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,
                     rel="routes", route=f"{verb} {template}",
                 ))
-        clients: dict[str, list[Gap]] = {}
         for gap in self.found.gaps:
             if gap.side != "route" or gap.repo in self.failed:
-                continue
-            if gap.reason == "client_interface_not_read":
-                clients.setdefault(gap.repo, []).append(gap)
                 continue
             reason = _ROUTE_REASONS.get(gap.reason, "path-not-literal")
             key = CallKey(gap.verb, gap.path)
             gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail))
-        for repo, items in clients.items():
-            gaps.append(self._route_gap(
-                repo, items[0].file, items[0].line, "no-analyzer", kind="http-client", rel="requests",
-                waits=len(items), per_source=True,
-            ))
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:

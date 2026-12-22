@@ -25,6 +25,7 @@ from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.refuted import refuted_rows  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
@@ -514,6 +515,101 @@ class TestFillingUncertainCalls(KbCase):
         before = self.bytes()
         self.full()
         self.assertEqual(self.bytes(), before)
+
+    def none(self, gap: dict, code: int = 0) -> tuple:
+        done = run(record.main, "none", "--gap", gap["id"], "--kb", str(self.kb))
+        self.assertEqual(done[0], code, done)
+        return done
+
+    def test_none_of_these_is_kept_until_there_is_another_candidate(self) -> None:
+        gap = self.send_gap()
+        self.assertIn("none of 2 candidate(s)", self.none(gap)[1])
+        self.assertNotIn(gap["id"], [g["id"] for g in self.calls()])
+        self.assertEqual(json.loads(self.stored_gap(gap["id"])["candidates"]), [self.MAIL, self.POST])
+        self.assertIn("is none, not open", self.none(gap, 1)[2])
+        self.assertIn("is none, not open", self.fill(gap, self.MAIL)[2])
+        self.assertRegex(self.map("--status")[0], r"api: .* model=0 person=0 \| open gaps .*call-unresolved=5(.|\n)*not reviewed 1 ")
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.review("pass")
+        self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"node:{gap['id']}").ok)
+        self.assertRegex(self.map("--status")[0], r"not reviewed 0 ")
+        commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("class Post { void send() {} }", "class Post { }")})
+        self.map()  # fewer candidates and other lines: still none of them
+        self.assertEqual(self.rows().get("node", (gap["id"],))["confidence"], "confirmed")
+        self.assertEqual((validate_rows(self.rows(), PACK), unpaired_hand_rows(self.rows(), PACK)[0]), ([], []))
+        commit(self.root / "api", {"src/Jobs.java": GAPS + "class Fax { void send() {} }\n"})
+        self.map()
+        again = self.send_gap()
+        self.assertEqual((again["id"], len(again["candidates"])), (gap["id"], 3))
+        self.assertEqual(self.rows().get("node", (gap["id"],))["confidence"], "tool-checked")
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.none(again)
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "none")
+
+    def test_none_of_these_can_be_refuted(self) -> None:
+        gap = self.send_gap()
+        self.none(gap)
+        self.review("refuted")
+        again = self.send_gap()
+        self.assertTrue(again["none_refuted"])
+        self.assertIn("fill it instead", self.none(again, 1)[2])
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.fill(again, self.MAIL)[0], 0)
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
+    def test_the_call_that_meant_none_of_these_is_gone(self) -> None:
+        for reviewed in (False, True):
+            with self.subTest(reviewed=reviewed):
+                gap = self.send_gap()
+                self.none(gap)
+                if reviewed:
+                    self.review("pass")
+                    self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"node:{gap['id']}").ok)
+                commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
+                self.map()
+                left = self.stored_gap(gap["id"])
+                self.assertEqual(left and left["state"], "void" if reviewed else None)
+                self.assertEqual(validate_rows(self.rows(), PACK), [])
+                before = self.bytes()
+                self.full()
+                self.assertEqual(self.bytes(), before)
+                commit(self.root / "api", {"src/Jobs.java": GAPS})
+                self.map()
+                self.assertEqual(self.send_gap()["id"], gap["id"])
+
+    def test_none_is_only_for_a_listed_call(self) -> None:
+        before = self.bytes()
+        self.assertIn("no uncertain call", self.none({"id": self.gaps("base-unbound")[0]["id"]}, 1)[2])
+        self.assertIn("no uncertain call", self.none({"id": "gap.nowhere"}, 1)[2])
+        with self.assertRaises(SystemExit):
+            record.main(["none", "--kb", str(self.kb)])
+        self.assertEqual(self.bytes(), before)
+
+    def test_a_refuted_binding_joins_nothing(self) -> None:
+        self.bind()
+        self.map()
+        links = self.edges("requests")
+        self.assertTrue(links)
+        self.assertTrue(add_review_verdict(
+            SqlDumpCodec(), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
+        gone = refuted_rows(self.rows())
+        self.assertLessEqual({f"edge:{a}|requests|{b}" for a, b in links}, gone)
+        self.map()
+        self.assertEqual(self.edges("requests"), {})
+        self.assertIn("API_URL", [g["base"] for g in self.fillable("--reason", "base-unbound")["gaps"]])
+
+    def test_a_stub_is_no_candidate(self) -> None:
+        commit(self.root / "api", {"src/test/FakeMail.java": "class FakeMail { void send() {} }\n"})
+        self.map()
+        self.assertEqual([c["id"] for c in self.send_gap()["candidates"]], [self.MAIL, self.POST])
 
     def test_the_call_is_gone(self) -> None:
         gap = self.send_gap()

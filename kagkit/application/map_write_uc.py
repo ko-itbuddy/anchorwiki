@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.code_rows import resolve_source
-from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.gateway import apply_gateway_changes, open_again
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
@@ -18,7 +18,7 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
-from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
+from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
@@ -287,6 +287,8 @@ class _Merge:
             if row.get("type") != GAP:
                 continue
             old = attrs_of(self.stored[key][1]) if key in self.stored else {}
+            if old.get("state") == NONE and self.choices.get(row["id"], set()) <= set(json.loads(old["candidates"])):
+                continue  # nothing new to choose from: the answer stands as it was written
             by = old.get("filled_by", "")
             if by in self.stored and by not in taken:
                 state = {"state": FILLED, "filled_by": by}
@@ -307,7 +309,12 @@ class _Merge:
                 continue
             by = attrs.get("filled_by", "")
             if by not in self.stored or by in taken:
-                gone.add(key)
+                if key not in self.reviewed:
+                    gone.add(key)
+                elif attrs["state"] != VOID:  # its reviews need the row
+                    closed = open_again(row)
+                    closed["attrs_json"] = canonical_json({**attrs_of(closed), "state": VOID})
+                    self.changes.append(Change("upsert", "node", closed))
                 continue
             filler_table, filler = self.stored[by]
             if filler_table != "edge":

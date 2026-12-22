@@ -12,7 +12,7 @@ from kagkit.application.gateway import record_row
 from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
-from kagkit.domain.writer_rules import FILLED, GAP, attrs_of
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
 
 
@@ -49,9 +49,9 @@ def _rounds_on(revs: list[dict[str, Any]], row_sha256: str) -> int:
 
 
 def gap_fillers(rows: Rows) -> frozenset[str]:
-    """Row keys of the hand-written rows that fill a gap now."""
-    gaps = (attrs_of(n) for n in rows.table("node") if n["type"] == GAP)
-    return frozenset(str(a["filled_by"]) for a in gaps if a["state"] == FILLED)
+    """Row keys of the hand-written rows that fill a gap now, or say that no candidate fits."""
+    gaps = [(row_key_for_row("node", n), attrs_of(n)) for n in rows.table("node") if n["type"] == GAP]
+    return frozenset(str(a["filled_by"]) if a["state"] == FILLED else key for key, a in gaps if a["state"] in (FILLED, NONE))
 
 
 def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewItem | None:
