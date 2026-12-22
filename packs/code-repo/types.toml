@@ -64,6 +64,12 @@ label_ko = "열"
 fields = { type = "text", nullable = "bool?", key = "text?", has_default = "bool?", auto_increment = "bool?", generated = "bool?", charset = "text?", collation = "text?", comment = "text?", environment = "text?" }
 writer = "tool"
 
+# Nodes that belong together, found by the grouper of `kb.toml` (docs/grouper.md).
+[types.cluster]
+label_ko = "묶음"
+fields = { grouper = "text", key = "text" }
+writer = "tool"
+
 [rels.contains]
 label_ko = "포함"
 src = ["module", "class"]
@@ -134,6 +140,12 @@ writer = "tool"
 label_ko = "씀"
 src = ["function", "class", "module"]
 dst = ["table"]
+writer = "tool"
+
+[rels.groups]
+label_ko = "묶음에 넣음"
+src = ["cluster"]
+dst = ["function", "class", "module", "route", "queue", "table", "policy_rule"]
 writer = "tool"
 
 [rels.implements]

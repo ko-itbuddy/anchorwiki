@@ -24,6 +24,10 @@ _RELATIONS = frozenset(
 # Methods of the framework's query builder that return the builder itself.
 _BUILDER = frozenset("latest oldest where whereIn orderBy orderByDesc with limit take skip withTimestamps".split())
 
+# Laravel's global helper `factory(X::class)` gives a builder; these of its methods give it back.
+_FACTORY = "FactoryBuilder"
+_FACTORY_STEPS = frozenset("times state states afterMaking afterCreating connection".split())
+
 
 class PhpReceivers(Receivers):
     def _collect(self, file: str, classes: Classes) -> None:
@@ -128,6 +132,8 @@ class PhpReceivers(Receivers):
             return self._property(owner, text(child(node, "name")), depth) if owner is not None and owner.names else None
         if kind == "function_call_expression":
             name = child(node, "function")
+            if text(name).lstrip("\\") == "factory" and self._top_level("factory") == EXTERNAL:
+                return outside(_FACTORY)
             plain = not any(n.type in ("class_constant_access_expression", "variable_name") for n in walk(child(node, "arguments")))
             known = name.type not in ("name", "qualified_name") or self._top_level(text(name).rpartition("\\")[2]) != EXTERNAL
             return OUT if plain and not known else None
@@ -174,6 +180,8 @@ class PhpReceivers(Receivers):
     def _result(self, file: str, call: Node, depth: int) -> Origin | None:
         name = text(child(call, "name"))
         owner = self._origin(file, child(call, "object") or child(call, "scope"), depth + 1)
+        if owner is not None and owner.outer == _FACTORY and not owner.names:
+            return owner if name in _FACTORY_STEPS else None
         if owner is None or not owner.names:  # a framework returns the models of the source too
             return OUT if owner == OUT and name in _BUILDER else None
         for info in self.classes.family(owner.names):

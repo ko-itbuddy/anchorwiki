@@ -179,6 +179,7 @@ class KBConfig:
     store: str = "sqlite"
     codec: str = "sqldump"
     cache: str = "sqlite-cache"
+    grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
 

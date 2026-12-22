@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
@@ -45,6 +46,8 @@ class RouteMap:
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
     facts: dict[str, dict[str, list[FileFacts]]] = field(default_factory=dict)  # repo -> call reader -> files
     servers: list[ServerUse] = field(default_factory=list)  # every language server that was needed
+    not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
+    reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -79,13 +82,16 @@ def build_route_map(
     servers: Servers | None = None,
     callers: tuple[CallReader, ...] = (),
     call_sources: Collection[str] = (),
+    shelf: Shelf | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
     The calls inside a source are read by `callers`, for the sources named in `call_sources`.
+    A reader whose files, settings and tools did not change is not asked again (`shelf`).
     """
     result = RouteMap()
     calls, routes = [], []
+    earlier: list[ServerUse] = []  # servers that gave the readings taken from the shelf
     for repo, root in sources:
         inside = callers if repo in call_sources else ()
         loaded = tree.load(repo, root, (*readers, *inside))
@@ -95,7 +101,13 @@ def build_route_map(
         found = {"call": 0, "route": 0}
         for reader in readers:
             wanted = {f: t for f, t in loaded.files.items() if reader.language(f) is not None}
-            read = reader.read(repo, wanted, config)
+            key = shelf.key(repo, reader.name, reader.version, reader.servers, wanted, config) if shelf else ""
+            kept = shelf.take(repo, reader.name, key) if shelf else None
+            read = kept.found if kept else reader.read(repo, wanted, config)
+            found_sites = kept.sites if kept else reader.count_sites(wanted)
+            if kept:
+                earlier += kept.servers
+                result.reused.setdefault(repo, []).append(reader.name)
             calls += read.calls
             routes += read.routes
             result.uses += read.uses
@@ -110,16 +122,25 @@ def build_route_map(
             result.gaps += read.gaps
             result.unread += read.unread
             failed.update(u.file for u in read.unread)
-            sites[reader.side] += reader.count_sites(wanted)
+            sites[reader.side] += found_sites
+            if shelf and servers is not None and not kept:
+                shelf.keep(repo, reader.name, key, reader.servers, read, found_sites, servers.uses(), code)
             facts = read.calls if reader.side == "call" else read.routes
             found[reader.side] += len({(x.file, x.line) for x in facts})
             found[reader.side] += sum(g.side == reader.side for g in read.gaps)
         for caller in inside:  # after the routes of the same source: both ask the same running servers
             wanted = {f: t for f, t in loaded.files.items() if caller.language(f) is not None}
-            facts = caller.read(repo, wanted) if wanted else []
+            key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""
+            kept = shelf.take(repo, caller.name, key) if shelf else None
+            facts = kept.found if kept else caller.read(repo, wanted) if wanted else []
+            if kept:
+                earlier += kept.servers
+                result.reused.setdefault(repo, []).append(caller.name)
             result.facts.setdefault(repo, {})[caller.name] = facts
             code = sorted(f.path for f in facts if not f.error)
             result.read_by[repo][caller.name] = len(code)
+            if shelf and servers is not None and not kept:
+                shelf.keep(repo, caller.name, key, (caller.server,), facts, 0, servers.uses(), code)
             if code:
                 result.first_file.setdefault(repo, {})[caller.name] = code[0]
             for item in facts:
@@ -131,8 +152,10 @@ def build_route_map(
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
-    result.servers = _one_each(servers.uses()) if servers is not None else []
+    result.servers = _one_each([*servers.uses(), *earlier]) if servers is not None else []
     asked = {(use.source, use.language) for use in result.servers}
+    if servers is not None:
+        result.not_started = asked - {(use.source, use.language) for use in servers.uses()}
     for repo, counts in result.read_by.items():
         needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
         for name, language in needed:
