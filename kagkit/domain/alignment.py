@@ -1,9 +1,11 @@
-"""Pure term alignment and Korean particle stripping (no vectors)."""
+"""Word groups: which concepts a question names, and the words and rows they add (no vectors)."""
 
 from __future__ import annotations
 
 import re
-from collections import defaultdict, deque
+from collections import defaultdict
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass, field
 
 from kagkit.domain.model import Rows
 
@@ -61,6 +63,139 @@ def tokenize_question(question: str) -> list[str]:
     return tokens
 
 
+# How much a concept counts that the question does not name itself, for each step away from a named one.
+_STEP = {"synonym": 0.6, "isA": 0.5}
+RULE_WEIGHT = 0.25  # a row whose name holds one of the words
+# Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
+TYPED, ADDED, LIFT, CONFIRMED = 1.0, 0.7, 0.7, 0.1
+
+
+@dataclass(frozen=True)
+class Token:
+    raw: str
+    stem: str
+    start: int
+
+
+@dataclass(frozen=True)
+class Named:
+    """Words of the question that name a concept."""
+
+    words: str  # as typed
+    phrase: str  # the term of the group they stand for
+    concepts: frozenset[str]
+
+
+@dataclass
+class Expansion:
+    typed: list[str]  # the words of the question
+    added: list[str] = field(default_factory=list)  # other words of the concepts it names
+    nodes: dict[str, float] = field(default_factory=dict)  # rows that the concepts point at -> weight up to 1
+    named: list[Named] = field(default_factory=list)
+
+
+def _tokens(text: str) -> list[Token]:
+    found = _TOKEN_RE.finditer(text.lower())
+    return [Token(m.group(), strip_korean_particle(m.group()), m.start()) for m in found]
+
+
+def _hangul(text: str) -> bool:
+    return bool(text) and all("가" <= c <= "힣" for c in text)
+
+
+def _ends(tokens: list[Token], at: int, rest: str, whole: str) -> Iterator[tuple[int, int]]:
+    """Where `rest`, the open part of the phrase `whole`, ends: (index of the last token, length in it).
+
+    Spaces do not count, a word inside the phrase may carry a particle, and the last one any ending.
+    """
+    if at >= len(tokens):
+        return
+    word = tokens[at]
+    if word.raw == rest or word.stem == rest:
+        yield at, len(rest)
+        return
+    # Korean endings and compounds go on without a space: `환불받고`, `refund는`.
+    if word.raw.startswith(rest) and len(whole) > 1 and _hangul(word.raw[len(rest) :]):
+        yield at, len(rest)
+        return
+    for form in {word.raw, word.stem}:
+        if rest.startswith(form):
+            yield from _ends(tokens, at + 1, rest[len(form) :], whole)
+
+
+def find_named(question: str, phrases: dict[str, set[str]]) -> list[Named]:
+    """The terms that the question holds, longest first; a word names only the longest one it is part of."""
+    tokens = _tokens(question)
+    taken: set[int] = set()
+    found: list[tuple[int, Named]] = []
+    squeezed: dict[str, tuple[str, set[str]]] = {}
+    for phrase, concepts in sorted(phrases.items()):
+        if key := "".join(t.raw for t in _tokens(phrase)):
+            squeezed.setdefault(key, (phrase, set()))[1].update(concepts)
+    for key, (phrase, concepts) in sorted(squeezed.items(), key=lambda item: (-len(item[0]), item[0])):
+        for i, word in enumerate(tokens):
+            spans = [(word.start, tokens[last].start + length) for last, length in _ends(tokens, i, key, key)]
+            # The tail of a compound: `자동환불` is a kind of `환불`.
+            at = word.stem.rfind(key)
+            if not spans and len(key) > 1 and at > 1 and word.stem.endswith(key) and _hangul(word.stem):
+                spans = [(word.start + at, word.start + at + len(key))]
+            for start, end in spans[:1]:
+                if not taken & set(range(start, end)):
+                    taken.update(range(start, end))
+                    found.append((start, Named(question[start:end], phrase, frozenset(concepts))))
+    return [named for _, named in sorted(found, key=lambda item: (item[0], item[1].phrase))]
+
+
+def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = None) -> Expansion:
+    """The words of a question, the words its concepts add, and the rows the concepts name."""
+    result = Expansion(tokenize_question(question))
+    if not result.typed:
+        return result
+    phrases: dict[str, set[str]] = defaultdict(set)
+    words_of: dict[str, set[str]] = defaultdict(set)
+    for concept in rows.table("concept"):
+        for phrase in (str(concept["phrase"]), str(concept["key"]).replace("_", " ")):
+            if phrase.strip():
+                phrases[phrase.lower().strip()].add(concept["key"])
+                words_of[concept["key"]].add(phrase.lower().strip())
+    for term in rows.table("term"):
+        phrases[term["term"].lower()].add(term["concept"])
+        words_of[term["concept"]].add(term["term"].lower())
+
+    next_to: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for relation in rows.table("concept_rel"):
+        if relation["rel"] == "synonym":
+            next_to[relation["src"]].append((relation["dst"], _STEP["synonym"]))
+            next_to[relation["dst"]].append((relation["src"], _STEP["synonym"]))
+        elif relation["rel"] == "isA":  # a question about the general thing also means its kinds
+            next_to[relation["dst"]].append((relation["src"], _STEP["isA"]))
+
+    result.named = find_named(question, phrases)
+    weights: dict[str, float] = {concept: 1.0 for named in result.named for concept in named.concepts}
+    todo = sorted(weights)
+    while todo:
+        concept = todo.pop(0)
+        for other, step in next_to[concept]:
+            if weights[concept] * step > weights.get(other, 0.0):
+                weights[other] = weights[concept] * step
+                todo.append(other)
+
+    seen = set(result.typed)
+    for concept in sorted(weights, key=lambda c: (-weights[c], c)):
+        for phrase in sorted(words_of[concept]):
+            for word in _TOKEN_RE.findall(phrase):
+                if word not in seen:
+                    seen.add(word)
+                    result.added.append(word)
+    for link in rows.table("node_concept"):
+        if (weight := weights.get(link["concept"], 0.0)) > result.nodes.get(link["node_id"], 0.0):
+            result.nodes[link["node_id"]] = weight
+    for rule in term_rules or ():
+        if rule["term"].lower() in seen:
+            result.nodes.setdefault(rule["node_id"], RULE_WEIGHT)
+    return result
+
+
 def expand_terms(
     question: str,
     rows: Rows,
@@ -68,79 +203,31 @@ def expand_terms(
     *,
     use_alignment: bool = True,
 ) -> tuple[list[str], set[str]]:
-    """Expand question tokens using exact term/concept/synonym/isA matches.
+    """All search words of a question and the rows its concepts name, without weights."""
+    if not use_alignment:
+        return tokenize_question(question), set()
+    found = expand(question, rows, term_rules)
+    return found.typed + found.added, set(found.nodes)
 
-    Returns `(search_terms, matched_node_ids)`.
-    If `use_alignment` is False or no term matches, returns plain question tokens.
+
+def rank(
+    typed: dict[str, float], added: dict[str, float], named: dict[str, float], confirmed: Collection[str] = ()
+) -> dict[str, float]:
+    """One score per row from the word scores and the rows that the concepts name.
+
+    Word scores depend on the size of the KB, so each kind is measured against its best hit.
+    A typed word counts more than one that a group added. A confirmed row wins among rows that
+    fit about as well; it does not pass one that fits clearly better.
     """
-    base_tokens = tokenize_question(question)
-    if not use_alignment or not base_tokens:
-        return base_tokens, set()
 
-    term_to_concepts: dict[str, set[str]] = defaultdict(set)
-    concept_to_terms: dict[str, set[str]] = defaultdict(set)
-    for t in rows.table("term"):
-        tl = t["term"].lower()
-        ck = t["concept"]
-        term_to_concepts[tl].add(ck)
-        concept_to_terms[ck].add(tl)
-    for c in rows.table("concept"):
-        phrase = c["phrase"].lower().strip()
-        if phrase:
-            term_to_concepts[phrase].add(c["key"])
-            concept_to_terms[c["key"]].add(phrase)
+    def share(scores: dict[str, float], weight: float) -> dict[str, float]:
+        best = max(scores.values(), default=0.0)
+        return {key: weight * score / best for key, score in scores.items()} if best > 0 else dict.fromkeys(scores, 0.0)
 
-    synonyms: dict[str, set[str]] = defaultdict(set)
-    isa_children: dict[str, set[str]] = defaultdict(set)
-    for cr in rows.table("concept_rel"):
-        if cr["rel"] == "synonym":
-            synonyms[cr["src"]].add(cr["dst"])
-            synonyms[cr["dst"]].add(cr["src"])
-        elif cr["rel"] == "isA":
-            # src isA dst => src is a child of dst
-            isa_children[cr["dst"]].add(cr["src"])
+    total: dict[str, float] = {}
+    for part in (share(typed, TYPED), share(added, ADDED), {k: LIFT * w for k, w in named.items()}):
+        for key, score in part.items():
+            total[key] = total.get(key, 0.0) + score
+    return {key: score + (CONFIRMED if key in confirmed else 0.0) for key, score in total.items()}
 
-    # Exact token match -> concepts.
-    seed_concepts: set[str] = set()
-    for tok in base_tokens:
-        if tok in term_to_concepts:
-            seed_concepts.update(term_to_concepts[tok])
 
-    # Expand concepts through synonym and transitive isA children.
-    expanded_concepts: set[str] = set(seed_concepts)
-    q: deque[str] = deque(seed_concepts)
-    while q:
-        cur = q.popleft()
-        for nxt in synonyms.get(cur, ()):
-            if nxt not in expanded_concepts:
-                expanded_concepts.add(nxt)
-                q.append(nxt)
-        for child in isa_children.get(cur, ()):
-            if child not in expanded_concepts:
-                expanded_concepts.add(child)
-                q.append(child)
-
-    expanded_terms: list[str] = list(base_tokens)
-    seen_terms: set[str] = set(base_tokens)
-
-    for ck in sorted(expanded_concepts):
-        for cand in [ck, *sorted(concept_to_terms.get(ck, ()))]:
-            for sub in _TOKEN_RE.findall(cand.lower()):
-                if sub and sub not in seen_terms:
-                    seen_terms.add(sub)
-                    expanded_terms.append(sub)
-
-    matched_nodes: set[str] = set()
-    for nc in rows.table("node_concept"):
-        if nc["concept"] in expanded_concepts:
-            matched_nodes.add(nc["node_id"])
-
-    if term_rules:
-        rule_lookup: dict[str, set[str]] = defaultdict(set)
-        for tr in term_rules:
-            rule_lookup[tr["term"].lower()].add(tr["node_id"])
-        for tok in list(expanded_terms):
-            if tok in rule_lookup:
-                matched_nodes.update(rule_lookup[tok])
-
-    return expanded_terms, matched_nodes

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.domain.alignment import expand_terms
+from kagkit.domain.alignment import Expansion, expand, expand_terms, rank, tokenize_question
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
@@ -307,46 +307,31 @@ def execute_query(
             text = str(args.get("text", active_plan.question))
             types = [str(t) for t in args["types"]] if args.get("types") else None
             limit = min(int(args.get("limit", 10)), row_budget)
-            terms, aligned_nodes = expand_terms(
-                text, rows, term_rules, use_alignment=use_alignment
-            )
-            node_hits = store.search_nodes(terms, types=types, limit=limit)
-            chunk_hits = store.search_chunks(terms, limit=limit)
+            words = expand(text, rows, term_rules) if use_alignment else Expansion(tokenize_question(text))
+            chunk_hits = store.search_chunks([*words.typed, *words.added], limit=limit)
 
-            scored: dict[str, tuple[float, dict[str, Any]]] = {}
-            for nh in node_hits:
-                scored[nh["id"]] = (float(nh.get("score", 1.0)), nh)
-            for idx, ch in enumerate(chunk_hits):
-                boost = max(0.2, float(ch.get("score", 1.0)) * 0.8)
-                for nid in chunk_to_nodes.get(ch["chunk_id"], ()):
-                    node = node_by_id.get(nid)
-                    if node is None:
-                        continue
-                    if types and node["type"] not in types:
-                        continue
-                    cur = scored.get(nid)
-                    if cur is None or boost > cur[0]:
-                        scored[nid] = (boost, dict(node, score=round(boost, 6)))
-            if use_alignment:
-                for nid in sorted(aligned_nodes):
-                    node = node_by_id.get(nid)
-                    if node is None:
-                        continue
-                    if types and node["type"] not in types:
-                        continue
-                    if nid not in scored:
-                        scored[nid] = (0.5, dict(node, score=0.5))
-                    else:
-                        s_val, s_row = scored[nid]
-                        scored[nid] = (s_val + 0.5, dict(s_row, score=round(s_val + 0.5, 6)))
+            def word_scores(terms: list[str]) -> dict[str, float]:
+                """Rows found by their own words, or by a chunk that is linked to them."""
+                found = {str(n["id"]): float(n["score"]) for n in store.search_nodes(terms, types=types, limit=row_budget)}
+                for hit in store.search_chunks(terms, limit=limit):
+                    for nid in chunk_to_nodes.get(hit["chunk_id"], ()):
+                        if nid in node_by_id and (not types or node_by_id[nid]["type"] in types):
+                            found[nid] = max(found.get(nid, 0.0), float(hit["score"]) * 0.8)
+                return found
 
+            named = {
+                nid: weight for nid, weight in words.nodes.items()
+                if nid in node_by_id and (not types or node_by_id[nid]["type"] in types)
+            }
+            confirmed = {nid for nid, node in node_by_id.items() if node["confidence"] == "confirmed"}
+            scored = rank(word_scores(words.typed), word_scores(words.added) if words.added else {}, named, confirmed)
             ranked = [
-                item[1]
-                for item in sorted(scored.values(), key=lambda pair: (-pair[0], pair[1]["id"]))
+                dict(node_by_id[nid], score=round(score, 6))
+                for nid, score in sorted(scored.items(), key=lambda item: (-item[1], item[0]))
+                if nid in node_by_id
             ][:limit]
-            # Order matched seeds: in-force confirmed -> in-force heuristic -> superseded.
-            in_force_confirmed: list[dict[str, Any]] = []
-            in_force_heuristic: list[dict[str, Any]] = []
+            # What is in force comes before what is superseded or refuted.
+            in_force: list[dict[str, Any]] = []
             superseded_rows: list[dict[str, Any]] = []
             for n in ranked:
                 rk = format_row_key("node", (n["id"],))
@@ -366,15 +351,8 @@ def execute_query(
                         if ad.is_current(sr, lc, ac).status == DriftStatus.SUPERSEDED:
                             is_sup = True
                             break
-                if is_sup:
-                    superseded_rows.append(n)
-                elif n.get("confidence") == "confirmed":
-                    in_force_confirmed.append(n)
-                elif rk in refuted:
-                    superseded_rows.append(n)
-                else:
-                    in_force_heuristic.append(n)
-            ranked = in_force_confirmed + in_force_heuristic + superseded_rows
+                (superseded_rows if is_sup or rk in refuted else in_force).append(n)
+            ranked = in_force + superseded_rows
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":
