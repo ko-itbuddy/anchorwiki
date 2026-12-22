@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
@@ -75,6 +75,7 @@ def produce_answer(
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
+    about: tuple[str, ...] = (),
     include_stale: bool = False,
     include_refuted: bool = False,
 ) -> AnswerOutcome:
@@ -134,7 +135,6 @@ def produce_answer(
         warnings.append(f"맞는 기록이 없습니다. {hint}")
     elif qres.result == UNDECIDED:
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
-    warnings.extend(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened)
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -177,4 +177,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
+    packet = replace(packet, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

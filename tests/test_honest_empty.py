@@ -84,6 +84,9 @@ class HonestEmptyTest(unittest.TestCase):
         shown = self.ask(query, "부분환불은 어떻게 계산해?")
         self.assertIn('searched "부분환불" as ', shown)
         self.assertNotIn("RESULT", shown)
+        packet = json.loads(self.ask(answer, "부분환불은 어떻게 계산해?", "--format", "json"))
+        self.assertEqual(packet["warnings"], [])  # a warning would hide what the grades mean
+        self.assertEqual([line.split(":")[0] for line in packet["about"]], ["넓혀 찾은 말", "읽은 원본"])
         self.assertFalse(self.missed.exists())
 
     def test_korean_in_pieces_is_the_same_question(self) -> None:

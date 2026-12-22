@@ -39,6 +39,10 @@ class RowWordsTest(unittest.TestCase):
     def setUp(self) -> None:
         kb, self.store, _ = _shop_kb_copy(self)
         self.kb, self.dumps = str(kb), str(kb / "dumps")
+        rows = self.rows()  # the example has words already: start without them
+        for table, column in (("term", "concept"), ("node_concept", "concept"), ("concept", "key")):
+            rows.set_table(table, [r for r in rows.table(table) if not r[column].startswith("say.")])
+        SqlDumpCodec().write(self.dumps, rows)
         self.file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "words.json"
 
     def rows(self):

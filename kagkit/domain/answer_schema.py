@@ -82,6 +82,7 @@ class AnswerPacket:
     drifts: tuple[dict[str, Any], ...] = ()
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
+    about: tuple[str, ...] = ()  # what was searched and read; no warning
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +102,7 @@ class AnswerPacket:
             "stale": [dict(s) for s in self.stale],
             "gone": self.gone,
             "warnings": list(self.warnings),
+            "about": list(self.about),
             "unverified_badge": self.unverified_badge,
         }
 
@@ -445,6 +447,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{', '.join(packet.sync_fetched) or 'none(fresh)'}`",
         f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
+        *(f"- {line}" for line in packet.about),
         "",
         "## 2. 근거 명세표 (Provenance Table)",
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
