@@ -239,8 +239,8 @@ def open_view(
     known = {(str(n), str(a)): state for n, a, state in before}
     view, errors = build_view(
         fs, dump.rows, clock, pack, vcs_by_kind, evidence_adapters,
-        kb_dir=kb_dir, latest_sources=latest_sources, history=history, proven=proven, states=known,
-        include_refuted=include_refuted,
+        kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+        proven=proven, states=known,
     )
     if errors:
         return None, errors
@@ -285,9 +285,9 @@ def build_view(
     kb_dir: str,
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
+    include_refuted: bool = False,
     proven: Proven | None = None,
     states: Mapping[tuple[str, str], str | None] | None = None,
-    include_refuted: bool = False,
 ) -> tuple[View, list[str]]:
     """Check every piece of evidence, except what is certain to be the same as in `proven`.
 
@@ -298,7 +298,7 @@ def build_view(
     # A migration may change what a row says, but not that review refuted it.
     refuted = refuted_rows(stored) | refuted_rows(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without(rows, refuted - shown).copy()
+    rows = without(rows, refuted - shown)
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
         rows, outcome = chunk_rows(
             fs, pack, vcs_by_kind, evidence_adapters, rows,
