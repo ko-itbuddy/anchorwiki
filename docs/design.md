@@ -359,7 +359,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
   - code: the same subfolder is read, the commit of that check is an ancestor of the one read now, every recorded commit was in its history, and the path names the same file of the repository (`VersionControl.resolve`), with the same mode and content id;
   - documents: the file and `.revisions.json` have the same content hash.
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
-- Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.
+- Tests: `tests/test_view_reuse.py`; `tests/test_first_search_*.py` compare the whole view with a full check after each kind of change.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 
