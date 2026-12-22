@@ -1,0 +1,131 @@
+"""Which function reads or writes which table, and why some of it stays unknown.
+
+A reader reports the table name a statement uses. Which database that name belongs to is never in
+the code, so `join` links a name only through a binding of the source to a database and schema.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from kagkit.domain.db_schema import TableKey, TableName
+
+READ, WRITE = "reads", "writes"
+DEFAULT_BASE = "db:default"
+
+# Reason codes of the pack that the join and the readers use.
+DYNAMIC = "table-dynamic"
+NO_TABLE = "no-table"
+UNBOUND = "base-unbound"
+NOT_INDEXED = "target-not-indexed"
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A statement, and the definition it is in. The two may be in different files (a mapper
+    file and its interface); `at_file` is empty when they are not."""
+
+    file: str
+    qualname: str  # empty: the file itself
+    kind: str  # function | class
+    lines: tuple[int, int]  # of the definition
+    line: int
+    line_end: int
+    at_file: str = ""
+
+
+@dataclass(frozen=True)
+class Access:
+    spot: Spot
+    rel: str  # reads | writes
+    table: TableName
+    base: str = DEFAULT_BASE  # which connection of the application
+
+
+@dataclass(frozen=True)
+class Unsure:
+    """A statement that uses a table the reader could not name."""
+
+    spot: Spot
+    rel: str
+    raw: str  # names only; never a source line or a literal value
+    reason: str = DYNAMIC
+    candidates: tuple[str, ...] = ()
+
+
+@dataclass
+class TableUse:
+    accesses: list[Access] = field(default_factory=list)
+    unsure: list[Unsure] = field(default_factory=list)
+    unread: dict[str, str] = field(default_factory=dict)  # file -> reason
+    files: int = 0  # files that were read
+
+
+@dataclass(frozen=True)
+class Target:
+    """The database a source's connection is bound to."""
+
+    groups: tuple[str, ...]
+    schema: str
+    exact: bool  # the binding passed review
+    complete: bool  # everything that defines this database was read
+
+
+@dataclass(frozen=True)
+class TableLink:
+    access: Access
+    table: TableKey
+    exact: bool
+
+
+@dataclass(frozen=True)
+class AccessGap:
+    spot: Spot
+    reason: str
+    rel: str  # reads | writes | binding
+    raw: str = ""
+    base: str = ""
+    candidates: tuple[str, ...] = ()
+    waits: int = 1
+
+
+def _show(key: TableKey) -> str:
+    return "/".join(key)
+
+
+def join(
+    use: TableUse, targets: Mapping[str, Target], tables: Collection[TableKey]
+) -> tuple[list[TableLink], list[AccessGap]]:
+    """Link each access to exactly one table; `targets` maps a connection to its database."""
+    links: list[TableLink] = []
+    gaps = [AccessGap(u.spot, u.reason, u.rel, u.raw, candidates=u.candidates) for u in use.unsure]
+    unbound: dict[str, list[Access]] = {}
+    for access in use.accesses:
+        target = targets.get(access.base)
+        if target is None:
+            unbound.setdefault(access.base, []).append(access)
+            continue
+        schema = access.table.schema or target.schema
+        found = [k for k in tables if k[0] in target.groups and k[1:] == (schema, access.table.name)]
+        if len(found) == 1:
+            links.append(TableLink(access, found[0], target.exact))
+            continue
+        # The same name in another schema or in other letters is shown, never chosen.
+        near = [k for k in tables if k[0] in target.groups and k[2].casefold() == access.table.name.casefold()]
+        raw = f"{access.table.schema}.{access.table.name}".strip(".")
+        reason = NO_TABLE if target.complete else NOT_INDEXED
+        gaps.append(AccessGap(access.spot, reason, access.rel, raw, candidates=tuple(sorted(map(_show, near)))))
+    for base, items in unbound.items():
+        gaps.append(AccessGap(
+            items[0].spot, UNBOUND, "binding", base=base, waits=len(items), candidates=_schemas_with(items, tables)))
+    return links, gaps
+
+
+def _schemas_with(items: Sequence[Access], tables: Collection[TableKey]) -> tuple[str, ...]:
+    """Schemas that hold every table named without a schema: a hint for whoever writes the binding."""
+    names = {a.table.name for a in items if not a.table.schema}
+    held: dict[tuple[str, str], set[str]] = {}
+    for group, schema, name in tables:
+        held.setdefault((group, schema), set()).add(name)
+    return tuple(sorted("/".join(k) for k, have in held.items() if names and names <= have))
