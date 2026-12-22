@@ -350,6 +350,14 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
 - Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.
 
+**When the original last changed.** `query.py` and `answer.py` show a date next to each citation. It is read while answering, for the shown items only, and never stored (`application/source_dates_uc.py`, optional adapter method `source_dates`).
+
+- Code: the newest author date that `git blame` gives for the cited lines, at the commit of the anchor. Documents in git: the same for the lines of the cited block at `HEAD`.
+- `date_precision` is `exact`, `or_earlier` or `unknown`. Lines that came with the first commit, or with the last commit a shallow clone has, are `or_earlier`: they may be older. The date means "in this repository"; copied code may be older too.
+- `date_meaning` says what the date is the date of: `changed`, `in force from` (law) or `ticket updated` (Jira: any part of the ticket, so `or_earlier`).
+- `date_unknown_reason`: not in git, commit no longer exists (outside the history of a complete clone), not committed yet, the service's date is not stored (Figma, Confluence), or git could not tell. A failure to read a date never fails the answer.
+- The answer packet (`schema_version` 3) has these fields per evidence and per relation, and `answered_at`.
+
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 
 **Who confirmed it:** `[confirmed:model]` means another model passed the row, `[confirmed:person]` that a person did (`confirmed_by` in the JSON packet). A person's verdict is a review whose `reviewer_checklist_version` is `person`; `review.py add --by-person` writes it only after the row key is typed in a terminal, which is a barrier and not a proof of who typed. It counts while the row says the same and the latest verdict is a pass. Every other confirmed row is shown as a model's. The limit of three rounds does not bind a person.
