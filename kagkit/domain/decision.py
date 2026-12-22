@@ -365,13 +365,17 @@ def stands_beside(edge: Mapping[str, Any], known: Mapping[str, Standing]) -> str
 _TROUBLE = {REFUTED: "review refuted {it}", QUOTE_CHANGED: "the quote of {it} has changed", NOT_CHECKED: "the quote of {it} could not be checked"}
 
 
+def doubt_about(item: Mapping[str, Any]) -> str:
+    return f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
+
+
 def describe(item: Mapping[str, Any] | None) -> str:
     """What is shown beside a decision; "" for a row that is none."""
     if not item:
         return ""
     if item["problem"] == REFUTED:
         return " [refuted, not in force]"
-    doubt = f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
+    doubt = doubt_about(item)
     against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
     if item["state"] == OPEN:
         until = f"until then {item['default']}" if item["default"] else "nothing is in use until then"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict, deque
+from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,7 +29,7 @@ from kagkit.domain.alignment import (
 )
 from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
-from kagkit.domain.decision import Standing, arranged, is_open, not_in_force, refuted_directly, standing
+from kagkit.domain.decision import Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
@@ -800,7 +800,8 @@ def execute_query(
             data["items"] = [dict(c, weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
                                   undecided=sorted(undecided & linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
         elif data.get("kind") == "sources":
-            data["items"] = [dict(s, weak=s["id"] in weak, decision=decision_of(s["id"])) for s in data["items"]]
+            data["items"] = [dict(s, weak=s["id"] in weak, decision=decision_of(s["id"]),
+                                  undecided=sorted(undecided & linked_by.get(s["id"], set()))) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.
     for vdata in env.values():
@@ -883,8 +884,8 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
-        dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         shown += [ev for n in led_rows for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
+        dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         listed = [format_row_key("node", (n["id"],)) for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
         listed += [format_row_key("node", (n["id"],)) for n in led_rows]
         written = date_records(listed, codec, records, clock.now(), kept_records)
@@ -905,16 +906,18 @@ def execute_query(
         items = vdata.get("items", [])
         if kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
-            shown_nodes = items[:20]
-            # The open ones last, but among the answers and among the weak rows each.
-            parts = Counter((bool(n.get("weak")), is_open(known.get(n["id"]))) for n in shown_nodes)
-            before = None
-            for n in sorted(shown_nodes, key=lambda n: (bool(n.get("weak")), is_open(known.get(n["id"])))):
-                part = (bool(n.get("weak")), is_open(known.get(n["id"])))
-                if part[1] and part != before:
-                    lines.append(f"  not decided yet: {parts[part]}, no basis for a statement of fact")
-                before = part
-                lines.append(node_line(n))
+            # What holds, what is open, what is no longer in force: among the answers and among the weak rows each.
+            parts: dict[tuple[bool, int], list[dict[str, Any]]] = defaultdict(list)
+            for n in items[:20]:
+                parts[bool(n.get("weak")), place(known.get(n["id"]))].append(n)
+            under_open = False
+            for (faint, stands), group in sorted(parts.items(), key=lambda part: part[0]):
+                if stands == 1:
+                    lines.append(f"  not decided yet: {len(group)}, no basis for a statement of fact")
+                elif under_open:  # so that nobody reads these as open
+                    lines.append(f"  {'no longer in force' if stands > 1 else 'decided or no decision, but only a part of the question'}: {len(group)}")
+                under_open = stands == 1
+                lines += [node_line(n) for n in group]
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
