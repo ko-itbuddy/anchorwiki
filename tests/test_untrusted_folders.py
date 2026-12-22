@@ -486,6 +486,29 @@ class TestOtherPlaces(Case):
         with self.assertRaisesRegex(SourceUnreachableError, "cannot open the repository"):
             snapshotter.snapshot("app", str(self.user / "code"), "main", kb_dir="", require_path=True)
 
+    def test_a_folder_that_is_denied_while_it_is_deleted(self) -> None:
+        git_dir = (self.user / ".git").resolve()
+        going = git_dir / "worktrees" / "going"
+        going.mkdir(parents=True)
+        for answers in ([PermissionError, PermissionError, FileNotFoundError], [PermissionError] * 11):
+            real, left = os.scandir, list(answers)
+
+            def scandir(folder: Path) -> object:
+                if folder == going:
+                    raise left.pop(0)("deleted just now")  # noqa: B023
+                return real(folder)  # noqa: B023
+
+            with self.subTest(len(answers)), mock.patch.object(git_env.os, "scandir", scandir), \
+                    mock.patch.object(git_env.time, "sleep") as slept:
+                if answers[-1] is FileNotFoundError:
+                    self.assertEqual(git_env._links_out(git_dir), [])
+                else:
+                    with self.assertRaises(PermissionError):
+                        git_env._links_out(git_dir)
+                self.assertEqual(left, [])
+                self.assertEqual(slept.call_count, len(answers) - 1)
+                self.assertLessEqual(sum(call.args[0] for call in slept.call_args_list), 0.51)
+
     def test_a_pushed_link_in_the_place_of_the_source_folder(self) -> None:
         own = self.tmp / "own"
         own.mkdir()

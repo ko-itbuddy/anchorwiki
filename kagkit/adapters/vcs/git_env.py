@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -436,6 +437,20 @@ def _points_back(git_dir: Path, entry: Path) -> bool:
     return bool(said) and (git_dir / said).resolve() == entry.parent.resolve()
 
 
+def _entries(folder: Path) -> list[os.DirEntry[str]]:
+    """What lies in a folder, nothing when it is gone. Windows denies access to one that is just being deleted."""
+    for wait in (*[0.05] * 10, 0):
+        try:
+            return list(os.scandir(folder))
+        except FileNotFoundError:
+            return []
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
+    raise AssertionError("not reached")
+
+
 def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     """Links below the git folder that lead out of it, and where to. Git would read and write through them.
 
@@ -445,13 +460,7 @@ def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     found, waiting = [], [git_dir]
     while waiting:
         folder = waiting.pop()
-        try:
-            entries = list(os.scandir(folder))
-        except FileNotFoundError:
-            if folder == git_dir:
-                raise
-            continue
-        for entry in entries:
+        for entry in _entries(folder):
             path = Path(entry.path)
             if entry.is_symlink():
                 if not (target := path.resolve()).is_relative_to(git_dir):
