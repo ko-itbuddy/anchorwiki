@@ -76,8 +76,7 @@ def run(main, *args: str) -> tuple[int, str, str]:
 class KbCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.template = Path(tempfile.mkdtemp())
-        cls.addClassCleanup(shutil.rmtree, cls.template, True)
+        cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         settings = {"api": {"map": {"prefix": "/v1"}}, "shop": {"map": {"file_prefixes": {"routes/api.php": "/api"}}}}
         kb = str(cls.template / "kb")
         assert run(init.main, "--kb", kb, "--pack", str(ROOT / "packs" / "code-repo"))[0] == 0
@@ -94,8 +93,7 @@ class KbCase(unittest.TestCase):
             assert done[0] == 0, done
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root, True)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
         self.kb = self.root / "kb"
         self.dumps = str(self.kb / "dumps")
@@ -289,8 +287,12 @@ class TestMapIntoKb(KbCase):
 
     def test_commit_tree_leaves_out_links_and_sensitive_names(self) -> None:
         web, sensitive = self.root / "web", "src/client-" + "sec" + "ret.ts"
-        (web / "src" / "link.ts").symlink_to("orders.ts")
-        head = commit(web, {sensitive: "fetch('/s');\n", "src/plain.ts": "x", "node_modules/a.ts": "x"})
+        commit(web, {sensitive: "fetch('/s');\n", "src/plain.ts": "x", "node_modules/a.ts": "x"})
+        # Written into git directly: making a link on disk needs special rights on Windows.
+        blob = git(web, "rev-parse", "HEAD:src/plain.ts")
+        git(web, "update-index", "--add", "--cacheinfo", f"120000,{blob},src/link.ts")
+        git(web, "commit", "-m", "link")
+        head = git(web, "rev-parse", "HEAD")
         tree = CommitSourceTree(make_vcs_by_kind()["code"], {"web": (Source("web", "code", str(web), "main"), head)})
         loaded = tree.load("web", "", (TsCallReader(),))
         self.assertEqual(set(loaded.files), {"src/orders.ts", "src/plain.ts"})
