@@ -1,10 +1,12 @@
 """What an update of a KB has to read again, and what it leaves for a person or a model.
 
-After a complete run `<kb>/.state/update.json` holds one hash per source: of its content, its
-registration, the pack, this program, and the rows the KB has from it. A source whose hash is still
-the same would give the same rows, so it is not read again. Beside it is the commit that was read: when
-that one left the history, the commits the rows cite may have left it too, and the source is read again. Rows that came another way (a merge, a
-fact written by hand) change the hash too. The file stays on this machine; without it everything is read.
+After a run one hash is kept for each source: of its content, its registration, the pack, this program,
+and the rows the KB has from it. A source whose hash is still the same would give the same rows, so it is
+not read again. Beside it is the commit that was read: when that one left the history, the commits the
+rows cite may have left it too, and the source is read again. Rows that came another way (a merge, a fact
+written by hand) change the hash too. The hashes are kept with the readings of the map, in the user's cache
+folder and never in the KB: whoever sends a KB cannot say that a source needs no reading. A source of
+which something failed gets none. Without a hash a source is read.
 """
 
 from __future__ import annotations
@@ -24,8 +26,9 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
+from kagkit.ports.route_map import Readings
 
-STATE_REL = ".state/update.json"
+_STATES = "update"  # the name of the hashes among the readings; they belong to no source
 
 
 def _digest(*parts: object) -> str:
@@ -83,36 +86,45 @@ def _stored(rows: Rows) -> dict[str, list[Any]]:
 
 def source_states(
     fs: WorkspaceFS, pack: Pack, rows: Rows, vcs_by_kind: Mapping[str, VersionControl], kb_dir: str, program: str,
-    known: Mapping[str, tuple[str, str]],
+    known: Mapping[str, tuple[str, str]], leave: Collection[str] = (), broken: dict[str, str] | None = None,
 ) -> dict[str, tuple[str, str]]:
-    """source -> (hash, commit); a source is unchanged when its hash is the one in `known`."""
+    """source -> (hash, commit); a source is unchanged when its hash is the one in `known`.
+    Sources in `leave` are not opened; one that cannot be read is put into `broken` with the reason."""
     stored = _stored(rows)
     found = {}
     for raw in rows.table("source"):
         name = str(raw["name"])
-        content, commit = _content(raw, pack, vcs_by_kind, fs, kb_dir, known.get(name, ("", ""))[1])
+        if name in leave:
+            continue
+        try:
+            content, commit = _content(raw, pack, vcs_by_kind, fs, kb_dir, known.get(name, ("", ""))[1])
+        except (RuntimeError, OSError, ValueError) as exc:
+            if broken is None:
+                raise
+            broken[name] = str(exc)
+            continue
         found[name] = (_digest(program, pack.raw_fingerprint, content, sorted(canonical_json(row) for row in stored[name])), commit)
     return found
 
 
-def load_states(fs: WorkspaceFS, kb_dir: str) -> dict[str, tuple[str, str]]:
-    path = fs.join_path(kb_dir, STATE_REL)
+def load_states(readings: Readings | None) -> dict[str, tuple[str, str]]:
+    data = readings.get("", _STATES, readings.program) if readings is not None else None
     try:
-        data = fs.read_json(path) if fs.exists(path) else {}
-        return {str(name): (str(state), str(commit)) for name, (state, commit) in data.items()}
-    except (OSError, ValueError, TypeError, AttributeError):
+        return {str(name): (str(state), str(commit)) for name, (state, commit) in (data or {}).items()}
+    except (ValueError, TypeError):
         return {}
 
 
-def save_states(fs: WorkspaceFS, kb_dir: str, states: Mapping[str, tuple[str, str]]) -> None:
-    if load_states(fs, kb_dir) != states:
-        fs.write_json(fs.join_path(kb_dir, STATE_REL), {name: list(state) for name, state in states.items()})
+def save_states(readings: Readings | None, states: Mapping[str, tuple[str, str]]) -> None:
+    if readings is not None and load_states(readings) != states:
+        readings.put("", _STATES, readings.program, {name: list(state) for name, state in states.items()})
 
 
 def map_reason(
-    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, reads: Callable[[str], bool]
+    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, reads: Callable[[str], bool],
+    leave: Collection[str] = (),
 ) -> str:
-    """Why this KB has a map to draw; "" when it has none.
+    """Why this KB has a map to draw; "" when it has none. The files of sources in `leave` are not listed.
 
     Python alone is no reason: `extract` reads it, and a map of it is drawn when someone asked for one.
     """
@@ -128,7 +140,7 @@ def map_reason(
             return f"{src.name} has one"
         if ddl_setting(src) is not None:
             return f"{src.name} holds table definitions"
-        if any(reads(path) for path in vcs.list_files(src, vcs.head(src))):
+        if src.name not in leave and any(reads(path) for path in vcs.list_files(src, vcs.head(src))):
             return f"{src.name} holds code it reads"
     return ""
 

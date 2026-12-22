@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Collection
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
@@ -32,6 +32,7 @@ class IngestOutcome:
     chunks_written: int
     errors: list[str]
     refused: tuple[Refusal, ...] = ()
+    unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file) -> why
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -80,6 +81,15 @@ def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Sou
     )
 
 
+# Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
+_NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
+
+
+def _adapter_name(pack: Pack, kind: str) -> str:
+    spec = pack.evidence_kinds.get(kind)
+    return spec.adapter if spec else kind
+
+
 def _reviewed_chunk_ids(rows: Rows) -> set[str]:
     pinned = {str(cn["chunk_id"]) for cn in rows.table("chunk_node") if cn.get("confidence") == "confirmed"}
     for table in ("evidence", "review"):
@@ -100,11 +110,12 @@ def chunk_rows(
     kb_dir: str,
     source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
-    may_be_empty: bool = False,
+    go_on: bool = False,
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
-    `may_be_empty`: a source without anything to chunk is no error, and loses the chunks it had.
+    `go_on`: a source without anything to chunk is no error, and loses the chunks it had. A file that
+    cannot be read is named in `unread` and keeps the chunks it had.
     """
     sources = rows.table("source")
     if source_filter:
@@ -117,6 +128,7 @@ def chunk_rows(
     errors: list[str] = []
     refused: list[Refusal] = []
     refused_sources: set[str] = set()
+    unread: dict[tuple[str, str], str] = {}
 
     for raw in sources:
         src = _resolve_source(raw, kb_dir, fs)
@@ -172,7 +184,7 @@ def chunk_rows(
         try:
             sha = vcs.head(src)
             rel_files = vcs.list_files(src, sha)
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             errors.append(f"source {src.name!r}: {exc}")
             continue
         for rel in rel_files:
@@ -182,7 +194,16 @@ def chunk_rows(
             )
             if matched_rule is None:
                 continue
-            text = vcs.show(src, sha, rel)
+            try:
+                text = vcs.show(src, sha, rel)
+            except (RuntimeError, OSError, ValueError) as exc:
+                if not go_on:
+                    raise
+                if adapter_name in _NAMES_FILE:
+                    unread[(src.name, rel)] = str(exc)
+                else:
+                    errors.append(f"source {src.name!r}: {rel}: {exc}")
+                continue
             raw_chunks = []
             if matched_rule.strategy == "markdown_sections":
                 raw_chunks = chunk_markdown_sections(src.name, rel, text)
@@ -252,9 +273,15 @@ def chunk_rows(
                     }
                 )
 
+    if unread:
+        names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
+        for old_chunk in rows.table("chunk"):
+            where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
+            if (old_chunk["source"], where) in unread:
+                new_chunks.append(dict(old_chunk))
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
-    if not new_chunks and not only_if_changed and not may_be_empty and not refused:
+    if not new_chunks and not only_if_changed and not go_on and not refused:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
 
     # Identical blocks under identical headings would share an id: number the repeats.
@@ -267,7 +294,7 @@ def chunk_rows(
 
     # Replace chunks for ingested sources cleanly (preserving other sources).
     affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
-    if may_be_empty:
+    if go_on:
         affected_sources = {str(s["name"]) for s in sources}
     if only_if_changed:
         affected_sources = {str(s["name"]) for s in sources}
@@ -305,7 +332,7 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused))
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread)
 
 
 @locks_dumps
@@ -320,7 +347,7 @@ def ingest_sources(
     dump_dir: str,
     source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
-    may_be_empty: bool = False,
+    go_on: bool = False,
 ) -> IngestOutcome:
     stored = codec.read(dump_dir)
     rows, outcome = chunk_rows(
@@ -332,9 +359,9 @@ def ingest_sources(
         kb_dir=kb_dir,
         source_filter=source_filter,
         only_if_changed=only_if_changed,
-        may_be_empty=may_be_empty,
+        go_on=go_on,
     )
-    if outcome.ok and (outcome.chunks_written or outcome.refused or may_be_empty):
+    if outcome.ok and (outcome.chunks_written or outcome.refused or go_on):
         sources = {str(raw["name"]): _resolve_source(raw, kb_dir, fs) for raw in stored.table("source")}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
         late = codec.write(dump_dir, rows)
