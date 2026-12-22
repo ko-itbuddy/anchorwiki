@@ -1,27 +1,31 @@
 ---
 name: collab-space
-description: Delegate tasks to separate spaces via herdr-core, herdr CLI, or orca.
+description: Hand a task to a separate agent space. "다른 탭에 맡겨", "in another space".
 ---
 
 # collab-space
 
-Use separate spaces/tabs so each agent keeps a minimal context window.
+Separate spaces/tabs keep each context window small.
 
-1. Detect available collaboration runtimes (`herdr-core` -> `herdr-cli` -> `orca`):
+1. If the task needs code read for the KB, run the static map before opening a space and put only its gap rows in the brief (see the `map` skill):
+   ```bash
+   uv run scripts/map.py --source <name>=<dir> [--source ...]
+   ```
+2. Detect available collaboration runtimes (`herdr-core` -> `herdr-cli` -> `orca`):
    ```bash
    uv run scripts/collab.py detect
    ```
-2. Inspect active spaces/agents without disturbing focus:
+3. Inspect active spaces/agents without disturbing focus:
    ```bash
    uv run scripts/collab.py --runtime auto spaces
    ```
-3. Open a dedicated space/tab (`<role>·<cli>`, `--no-focus` / `--focus false` by default):
+4. Open a dedicated space/tab (`<role>·<cli>`, `--no-focus` / `--focus false` by default):
    ```bash
    uv run scripts/collab.py --runtime auto open-space \
      --name <space> --folder <path> --cli claude|codex|agy \
      --role kb-reader|kb-writer|kb-reviewer --task "<bounded brief>"
    ```
-4. Send follow-up instructions or inspect status:
+5. Send follow-up instructions or inspect status:
    ```bash
    uv run scripts/collab.py send <target> "<message>" [--wait]
    uv run scripts/collab.py status <target>

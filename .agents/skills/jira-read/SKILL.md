@@ -1,6 +1,6 @@
 ---
 name: jira-read
-description: Sync Jira tickets with origin URLs, status, labels, and templates.
+description: Sync Jira tickets. "지라 티켓 가져와", "jira ticket".
 ---
 
 # jira-read

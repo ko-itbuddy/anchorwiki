@@ -1,6 +1,6 @@
 ---
 name: confluence-read
-description: Sync Confluence pages, labels, and images into `.unit.md` bundles.
+description: Sync Confluence pages. "컨플루언스 가져와", "confluence page".
 ---
 
 # confluence-read

@@ -1,6 +1,6 @@
 ---
 name: review
-description: Run independent adversarial review on heuristic rows using the pack checklist and promote passing rows.
+description: Independently check unconfirmed rows, promote passes. "미확인 검토", "믿어도 돼?", "verify these facts".
 ---
 
 # review

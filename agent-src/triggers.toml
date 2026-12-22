@@ -1,0 +1,78 @@
+# One table from ordinary talk to a skill. Two readers:
+# - `say`: phrases quoted in that skill's SKILL.md description (tests/test_skill_triggers.py keeps them equal).
+# - `match`: used by hooks/skill_hint.py. Every word of an entry must occur in the message.
+#   ASCII words match whole words, `word*` matches a prefix; Korean words match anywhere, so use stems.
+# The entry with the most words wins; on a tie the skill listed first wins.
+
+[map]
+say = ["지도 채워", "다 연결됐어?", "is everything connected?"]
+match = [
+  "지도 채", "지도 그려", "지도 만들", "지도 빈", "다 연결", "전부 연결", "연결 됐", "연결됐", "연결 안 된", "연결 빠진", "이어져 있",
+  "fill map", "draw map", "build map", "map gaps", "everything connected", "what unlinked", "not connected",
+  "which screen* call*", "어느 화면 호출", "어떤 화면 호출", "어느 화면 api", "어떤 화면 api",
+]
+
+[refresh]
+say = ["낡은 것 같아", "최신으로 맞춰", "looks outdated"]
+match = [
+  "낡은", "낡았", "옛날 내용", "예전 내용", "최신으로", "최신 맞아", "최신이 아니", "바뀐 것 반영", "바뀐 거 반영",
+  "outdated", "out of date", "stale", "bring up to date", "refresh sources", "refresh kb",
+]
+
+[record]
+say = ["이 사실 적어 둬", "위키에 남겨", "note this fact"]
+match = [
+  "사실 적어", "사실 기록", "사실 남겨", "위키에 남겨", "위키에 적어", "위키에 기록",
+  "note fact", "record fact", "save fact", "write wiki down",
+]
+
+[add-source]
+say = ["이 저장소도 넣어줘", "이 문서도 추가", "add this repo"]
+match = [
+  "저장소 넣어", "저장소 추가", "레포 넣어", "레포 추가", "폴더 넣어", "폴더 추가", "문서 넣어", "문서도 추가", "규정 넣어", "규정 추가", "논문 넣어", "논문 추가",
+  "add repo", "add repository", "add folder wiki", "add source", "add document* wiki", "index repo",
+]
+
+[review]
+say = ["미확인 검토", "믿어도 돼?", "verify these facts"]
+match = [
+  "미확인 검토", "미확인 확정", "미확인 확인해", "사실 검토", "사실인지 확인", "믿어도",
+  "verify fact*", "review fact*", "review heuristic", "confirm heuristic", "review unconfirmed",
+]
+
+[build-terms]
+say = ["검색에 안 나와", "같은 말로 묶어", "search misses this"]
+match = [
+  "검색 안 나와", "검색 안 돼", "검색 안 되", "검색 안 잡", "같은 말로 묶", "동의어", "같은 뜻 묶",
+  "search misses", "search find* nothing", "synonym*", "same thing different word*",
+]
+
+[figma-read]
+say = ["피그마 읽어", "시안 가져와", "read this figma"]
+match = [
+  "피그마 읽", "피그마 가져", "피그마 넣", "피그마 문구", "시안 읽", "시안 가져", "시안 넣",
+  "read figma", "import figma", "sync figma", "figma.com",
+]
+
+[confluence-read]
+say = ["컨플루언스 가져와", "confluence page"]
+match = ["컨플루언스 가져", "컨플루언스 읽", "컨플루언스 넣", "컨플 가져", "컨플 읽", "confluence page*", "read confluence", "sync confluence", "import confluence"]
+
+[jira-read]
+say = ["지라 티켓 가져와", "jira ticket"]
+match = ["지라 가져", "지라 읽", "지라 넣", "티켓 가져", "티켓 읽", "jira ticket*", "jira issue*", "read jira", "sync jira", "import jira"]
+
+[collab-space]
+say = ["다른 탭에 맡겨", "in another space"]
+match = ["탭에 맡겨", "탭에서 돌려", "스페이스 맡겨", "스페이스 열어", "다른 세션 맡겨", "another space", "separate space", "another tab"]
+
+[new-pack]
+say = ["우리 분야용으로", "new domain pack"]
+match = ["우리 분야", "새 팩", "팩 만들", "도메인 팩", "new pack", "domain pack", "create pack"]
+
+[ask]
+say = ["어디서 처리해?", "근거가 뭐야?", "where is this handled?"]
+match = [
+  "어디서 처리", "어디에서 처리", "어디서 정해", "근거 뭐", "근거 알려", "근거 어디", "왜 이렇게 돼", "규정 뭐", "정책 뭐", "위키 찾아", "위키 물어", "위키에서 알려",
+  "where handled", "where implemented", "what evidence", "what wiki say*", "which rule", "ask wiki",
+]

@@ -1,6 +1,6 @@
 ---
 name: refresh
-description: Refresh sources, mechanically re-anchor moved/unchanged-revision evidence, downgrade changed rows, and prune cache.
+description: Re-check sources and stale evidence. "낡은 것 같아", "최신으로 맞춰", "looks outdated".
 ---
 
 # refresh

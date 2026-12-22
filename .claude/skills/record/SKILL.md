@@ -1,6 +1,6 @@
 ---
 name: record
-description: Record a newly learned fact into the KB as heuristic with evidence via the gateway.
+description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남겨", "note this fact".
 ---
 
 # record

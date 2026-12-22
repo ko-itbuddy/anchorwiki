@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Register a new code repo, doc folder, regulation, paper, or web snapshot source into the KB.
+description: Add a repo, folder, document or web page. "이 저장소도 넣어줘", "이 문서도 추가", "add this repo".
 ---
 
 # add-source
@@ -12,4 +12,5 @@ description: Register a new code repo, doc folder, regulation, paper, or web sna
 
    A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through.
 
-5. Rebuild and verify: `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`. On a brand-new KB, `check.py` is expected to report `empty input` on `C3` and `C7-C10` until at least one node with evidence, one `isA` `concept_rel`, and one reviewed+promoted row (`review.py add` + `promote.py`) exist.
+5. For a code repository that calls or serves HTTP APIs, continue with the `map` skill to see what it connects to.
+6. Rebuild and verify: `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`. On a brand-new KB, `check.py` is expected to report `empty input` on `C3` and `C7-C10` until at least one node with evidence, one `isA` `concept_rel`, and one reviewed+promoted row (`review.py add` + `promote.py`) exist.

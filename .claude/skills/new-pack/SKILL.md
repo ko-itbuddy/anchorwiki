@@ -1,6 +1,6 @@
 ---
 name: new-pack
-description: Guide a user through creating, linting, and testing a custom domain pack.
+description: Create a pack for a new field. "우리 분야용으로", "new domain pack".
 ---
 
 # new-pack
