@@ -10,17 +10,19 @@ import json
 import os
 import re
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.codec.sqldump import read_apart
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
 from kagkit.domain.disclosure import KnownPeers, Peer, RowKey, changed_rows, closed_rows, leave_out, refuse_closed
 from kagkit.domain.model import Rows
-from kagkit.domain.peers import PRIVATE, Identity, ListedKB, identity_of, identity_problems, problem_with
-from kagkit.domain.redaction import Refusal
+from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
+from kagkit.domain.redaction import Refusal, describe
+from kagkit.domain.telling import Facts, facts_of, told, written_by_hand
 
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
 
@@ -97,6 +99,7 @@ class PeersOfThisMachine:
 
     def __init__(self, kb_dir: Path, me: Identity) -> None:
         self._kb_dir, self._me = kb_dir.resolve(), me
+        self._read: dict[str, tuple[Facts, str]] = {}
 
     @cached_property
     def known(self) -> KnownPeers:
@@ -114,20 +117,69 @@ class PeersOfThisMachine:
     def readable(self, rows: Rows) -> Rows:
         return leave_out(rows, closed_rows(rows, self._me, self.known)) if self._me.visibility != PRIVATE else rows
 
-    def refuse(self, rows: Rows, stored: Rows) -> dict[RowKey, Refusal]:
+    def refuse(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey, Refusal]:
         if self._me.visibility == PRIVATE:
             return {}
-        return refuse_closed(rows, changed_rows(rows, stored), self._me, self.known)
+        changed = changed_rows(rows, stored)
+        hand = {key: row for key, row in written_by_hand(rows, by_hand).items() if key in changed}
+        refused = {
+            key: describe(rows, key[0], hand[key], 1, said) for key, said in self.telling(rows, hand, by_hand).items()
+        }
+        return refused | refuse_closed(rows, changed, self._me, self.known)
+
+    def telling(self, rows: Rows, hand: Mapping[RowKey, dict[str, Any]], by_hand: Collection[RowKey] = ()) -> dict[RowKey, str]:
+        """The hand-written rows that must not stand here, and why. What cannot be compared must not either."""
+        if self._me.visibility == PRIVATE or not hand:
+            return {}
+        if blind := self.blind():
+            return {key: blind for key in hand}
+        found: dict[RowKey, str] = {}
+        for peer in self._closed:
+            for key, what in told(rows, hand, self._facts(peer)[0], by_hand).items():
+                found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
+        return found
+
+    @cached_property
+    def _closed(self) -> tuple[Peer, ...]:
+        """KBs of the list whose text must not stand in this one. A copy of this KB is this KB."""
+        return tuple(
+            p for p in self.known.peers
+            if p.visibility != PUBLIC and Path(p.path).resolve() != self._kb_dir and not (p.id == self._me.id and not p.problem)
+        )
+
+    def blind(self) -> str:
+        """Why rows cannot be compared with the KBs of the list, or ""."""
+        if self.known.problem:
+            return f"cannot be compared: {self.known.problem}"
+        for peer in self._closed:
+            if problem := self._facts(peer)[1]:
+                return (
+                    f"cannot be compared with the knowledge base {peer.name} on your list, which cannot be read ({problem}); "
+                    f"repair {peer.path}, or run: uv run scripts/peers.py remove {peer.name}"
+                )
+        return ""
+
+    def _facts(self, peer: Peer) -> tuple[Facts, str]:
+        if peer.name not in self._read:
+            problem = peer.problem
+            facts = Facts({}, ())
+            if not problem:
+                try:
+                    facts = facts_of(read_apart(Path(peer.path)), peer.id)
+                except Exception as exc:  # noqa: BLE001  # whatever it is, nothing was compared
+                    problem = shown(f"{type(exc).__name__}: {exc}", 300)
+            self._read[peer.name] = facts, problem
+        return self._read[peer.name]
 
 
 def _as_it_is(entry: ListedKB) -> Peer:
     try:
         who = read_identity(Path(entry.path))
     except (OSError, ValueError) as exc:
-        return Peer(entry.name, entry.id, problem=shown(exc, 300))
+        return Peer(entry.name, entry.id, problem=shown(exc, 300), path=entry.path)
     if who.id != entry.id:
-        return Peer(entry.name, entry.id, problem="another KB lies in this folder now (its id differs)")
-    return Peer(entry.name, entry.id, who.visibility)
+        return Peer(entry.name, entry.id, problem="another KB lies in this folder now (its id differs)", path=entry.path)
+    return Peer(entry.name, entry.id, who.visibility, path=entry.path)
 
 
 def write_list(listed: Iterable[ListedKB]) -> None:

@@ -23,7 +23,7 @@ STAND_IN = "ext.kb."  # node `ext.kb.<name>/<item id>`
 _NAMED_IN_TEXT = re.compile(r"ext\.kb\.([a-z0-9-]+)/")
 
 RowKey = tuple[str, tuple[Any, ...]]
-Guard = Callable[[Rows, Rows], Mapping[RowKey, Refusal]]
+Guard = Callable[[Rows, Rows, Collection[RowKey]], Mapping[RowKey, Refusal]]
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class Peer:
     id: str
     visibility: str = ""
     problem: str = ""
+    path: str = ""
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, ContextManager as AbstractContextManager, Protocol
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Protocol
 
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.redaction import Refusal
@@ -45,7 +45,10 @@ class DumpCodec(Protocol):
         """The rows of one table, without reading the others."""
         ...
 
-    def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]: ...
+    def write(self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = ()) -> tuple[Refusal, ...]:
+        """`by_hand` are rows that a person or a model wrote, whatever origin they give."""
+        ...
+
     def screen(self, rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
         """What `write` would keep of `rows`, and what it would refuse."""
         ...

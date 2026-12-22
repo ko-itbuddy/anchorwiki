@@ -13,6 +13,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
     {
         "__future__",
         "ast",
+        "bisect",
         "collections",
         "dataclasses",
         "datetime",
@@ -24,6 +25,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "math",
         "re",
         "typing",
+        "unicodedata",
     }
 )
 

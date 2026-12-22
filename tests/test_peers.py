@@ -17,7 +17,7 @@ from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.peers import list_file, read_identity, read_list
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from scripts import add_source, init, peers, query
+from scripts import add_source, init, peers, query, record
 from scripts._wiring import load_kb_context
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,6 +325,161 @@ class TestNamingAnotherKB(NamingCase):
         # They stay in the file until someone takes them out, and nothing new joins them.
         kept, refused = self.write(kb, Rows.empty())
         self.assertEqual((len(kept.table("node")), refused), (2, ""))
+
+
+PRIVATE_COMMIT = "0123456789" * 4
+
+
+class TestTellingOfAPrivateKB(NamingCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.shop = self.new_kb("shop", "--name", "shop", "--visibility", "private")
+        rows = Rows.empty()
+        rows.upsert("source", {"name": "store-api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
+        rows.upsert("node", a_node("fn.store-api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract"))
+        rows.upsert("node", a_node("rule.x", label="환불 승인은 팀장이 한다"))
+        rows.upsert("node", a_node("order", label="Order"))
+        rows.upsert("evidence", {
+            "row_key": "node:rule.x", "seq": 1, "kind": "code", "source": "store-api",
+            "locator_json": '{"line":3,"line_end":3,"path":"app/refunds.py","symbol":"approve_refund_now"}',
+            "anchor_json": json.dumps({"commit": PRIVATE_COMMIT, "sha256": "0" * 64}),
+        })
+        rows.upsert("evidence", {
+            "row_key": "node:order", "seq": 1, "kind": "code", "source": "store-api",
+            "locator_json": '{"line":1,"line_end":1,"path":"main.py"}', "anchor_json": "{}",
+        })
+        self.assertEqual(self.write(self.shop, rows)[1], "")
+        self.ok(peers, "add", str(self.shop))
+        self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
+
+    def tearDown(self) -> None:
+        now = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
+        self.assertEqual(now, self.before, "the other KB is only read")
+
+    def one(self, table: str = "node", **row: object) -> Rows:
+        rows = Rows.empty()
+        rows.upsert(table, a_node("rule.a", **row) if table == "node" else row)
+        return rows
+
+    def test_what_identifies_something_there_is_refused(self) -> None:
+        shop_id = read_identity(self.shop).id
+        for mine in ("public", ""):
+            home = self.new_kb(f"home{mine}", *(("--visibility", mine) if mine else ()))
+            for text in (
+                f"copied from {shop_id}",
+                "see fn.store-api/app/refunds.py::approve_refund_now",
+                "as in app/refunds.py",
+                "as in App\\Refunds.py:3",
+                f"main.py:1@{PRIVATE_COMMIT[:7]}",
+                f"at {PRIVATE_COMMIT}",
+                "calls approve_refund_now()",
+                "there `환불  승인은\n팀장이 한다`고 적혀 있다",
+                "rule.x",
+            ):
+                with self.subTest(mine=mine, text=text):
+                    for rows in (
+                        self.one(summary=text),
+                        self.one(attrs_json=json.dumps({"note": [text]})),
+                        self.one("review", row_key="node:rule.b", round=1, verdict="pass", row_sha256="", reason=text,
+                                 reviewer_checklist_version="1", reviewed_at=""),
+                    ):
+                        kept, refused = self.write(home, rows)
+                        self.assertIn("of the knowledge base shop", refused)
+                        self.assertEqual((kept.table("node"), kept.table("review")), ([], []))
+
+    def test_common_words_and_parts_of_words_are_not(self) -> None:
+        home = self.new_kb("home")
+        for text in ("order", "Order", "main.py:1", "main.py:1@89abcde", "refunds.py", "xapp/refunds.pyx", "approve_refund_nowhere",
+                     "팀장이 한다", "store-api", "shop"):
+            with self.subTest(text=text):
+                self.assertEqual(self.write(home, self.one(summary=text))[1], "")
+
+    def test_a_private_kb_may_hold_it(self) -> None:
+        home = self.new_kb("home", "--visibility", "private")
+        self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
+
+    def test_a_public_one_on_the_list_is_not_compared(self) -> None:
+        text = (self.shop / "kb.toml").read_text(encoding="utf-8")
+        (self.shop / "kb.toml").write_text(text.replace('"private"', '"public"'), encoding="utf-8")
+        self.before[self.shop / "kb.toml"] = (self.shop / "kb.toml").read_bytes()
+        self.assertEqual(self.write(self.new_kb("home"), self.one(summary="app/refunds.py"))[1], "")
+
+    def test_two_kbs_that_read_the_same_repository(self) -> None:
+        """What this KB has from its own sources it may say."""
+        own = Rows.empty()
+        own.upsert("source", {"name": "api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
+        own.upsert("node", a_node("fn.api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract"))
+        own.upsert("evidence", {
+            "row_key": "node:fn.api/app/refunds.py::approve_refund_now", "seq": 1, "kind": "code", "source": "api",
+            "locator_json": '{"line":3,"line_end":3,"path":"app/refunds.py"}', "anchor_json": json.dumps({"commit": PRIVATE_COMMIT}),
+        })
+        own.upsert("chunk", {
+            "chunk_id": "c1", "source": "api", "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "환불 승인은 팀장이 한다.",
+        })
+        home = self.new_kb("home")
+        self.assertEqual(self.write(home, own)[1], "")
+        text = f"app/refunds.py:3@{PRIVATE_COMMIT[:9]} approve_refund_now: 환불 승인은 팀장이 한다"
+        self.assertEqual(self.write(home, self.one(summary=text))[1], "")
+        self.assertIn("rule.x", self.write(home, self.one(label="rule.x"))[1])
+
+    def test_a_row_that_slipped_in_does_not_let_a_second_one_pass(self) -> None:
+        home = self.new_kb("home", "--visibility", "private")
+        self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
+        self.ok(peers, "name", "--visibility", "public", "--kb", str(home))
+        second = Rows.empty()
+        second.upsert("node", a_node("rule.b", summary="app/refunds.py"))
+        kept, refused = self.write(home, second)
+        self.assertIn("rule.b", refused)
+        self.assertEqual([n["id"] for n in kept.table("node")], ["rule.a"])
+
+    def test_through_the_command_and_whatever_origin_is_given(self) -> None:
+        home = self.new_kb("home")
+        concept = json.dumps({"key": "k", "phrase": "approve_refund_now", "confidence": "heuristic"})
+        out = self.refused(record, "concept", "--json", concept, "--kb", str(home))
+        self.assertIn("approve_refund_now", out)
+        self.ok(record, "concept", "--json", concept.replace("_now", "_late"), "--kb", str(home))
+        for origin in ("agent", "extract"):
+            term = json.dumps({"term": "app/refunds.py", "concept": "k", "origin": origin, "evidence": "", "confidence": "heuristic"})
+            self.assertIn("of the knowledge base shop", self.refused(record, "term", "--json", term, "--kb", str(home)))
+        (self.tmp / "app").mkdir()
+        (self.tmp / "app" / "refunds.py").mkdir()
+        self.assertIn("shop", self.refused(add_source, "x", str(self.tmp / "app/refunds.py"), "--kind", "code", "--kb", str(home)))
+
+    def test_what_cannot_be_read_is_not_taken_for_harmless(self) -> None:
+        home = self.new_kb("home")
+        tool = self.one(origin="extract", summary="app/refunds.py")
+        dumps = self.shop / "dumps"
+        dumps.rename(self.shop / "away")
+        try:
+            refused = self.write(home, self.one())[1]
+            self.assertIn("peers.py remove shop", refused)
+            self.assertIn(str(self.shop), refused)
+            self.assertEqual(self.write(home, tool)[1], "", "tools write on")
+            private = self.new_kb("private", "--visibility", "private")
+            self.assertEqual(self.write(private, self.one())[1], "")
+        finally:
+            (self.shop / "away").rename(dumps)
+        self.ok(peers, "remove", "shop")
+        self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
+        list_file().write_text("[shop", encoding="utf-8")
+        self.assertIn("cannot be compared", self.write(home, self.one(summary="other"))[1])
+
+    def test_a_write_that_waits_there_is_read_and_left_alone(self) -> None:
+        journal = self.shop / ".state" / "dumps-journal"
+        journal.mkdir(parents=True)
+        node = 'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") VALUES '
+        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{}', 'agent', 'heuristic');\n", encoding="utf-8")
+        (journal / "COMMIT").write_text("node.sql", encoding="utf-8")
+        self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
+        home = self.new_kb("home")
+        for text in ("rule.new/one", "app/refunds.py"):
+            self.assertIn("shop", self.write(home, self.one(summary=text))[1])
+
+    def test_a_copy_of_the_same_kb_is_the_same_kb(self) -> None:
+        home = self.new_kb("home")
+        text = (self.shop / "kb.toml").read_text(encoding="utf-8").replace('visibility = "private"', "")
+        (home / "kb.toml").write_text(text, encoding="utf-8")
+        self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
 
 
 if __name__ == "__main__":
