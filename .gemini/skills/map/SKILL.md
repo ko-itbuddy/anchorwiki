@@ -25,9 +25,9 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
 2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist". For a question like that, stop here.
 3. To fill the map, take the open gaps you may fill, a batch at a time:
    ```bash
-   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 20 [--after <next>] [--reason <code>]
+   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 10 [--after <next>] [--reason <code>]
    ```
-   It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it.
+   It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it. Exit 4: `origin` unreachable; fetch and rerun.
    Start with `--reason base-unbound`: one server found closes many calls. Then rerun step 1.
 4. For each row, read the code at its `at` line, at its `candidates`, and at what those lines directly refer to. Nothing else: do not look for links in other files. With many rows, start `kb-writer` with the rows of one source, ids included.
    - Evidence decides the target: write it with the row's own `fill`, setting only its empty fields.
@@ -35,7 +35,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      uv run scripts/record.py <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>' [--evidence '[...]']
      ```
      The gateway cites the statement and the target by itself. Add `--evidence` for the further line that decided it, such as the declaration of the field's type. For a call, the target is one of `candidates` and never one in `refuted`. For a base address, `server` comes from a setting you can cite.
-   - Not enough evidence: write nothing. The gap stays open; go on to the next row. A matching name, a single candidate or "probably" is not evidence.
+   - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code does not show that the receiver's type is the candidate's class, as with most library calls, leave the gap open.
 5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself.
 6. Report: links the tool made, rows filled and confirmed, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
 

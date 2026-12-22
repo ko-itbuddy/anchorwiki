@@ -10,6 +10,6 @@ description: Independently check unconfirmed rows, promote passes. "미확인 �
 3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict <pass|refuted|unresolved> --reason "<reason>"`.
 4. Act on the verdict:
    - `pass`: promote with `uv run scripts/promote.py "<key>" --kb <dir>`.
-   - `refuted`: the row does not become a fact. For a filled gap, the gap is open again and the refuted target is listed under `refuted`; it can be filled with another target if evidence shows one.
+   - `refuted`: the row does not become a fact. For a filled gap, the gap is open again and the refuted target is listed under `refuted`; the row itself stays `미확인` with its reviews. The gap can be filled with another target if evidence shows one; the same target needs new evidence.
    - `unresolved`: the row stays `미확인`. Do not ask for another verdict on the same evidence.
 5. Repeat until `next` prints `none`, then verify with `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`.
