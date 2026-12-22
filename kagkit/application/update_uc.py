@@ -166,7 +166,12 @@ def _had(records: RecordHistory, table: str, value: str = "") -> bool:
         _, whole = records.head()
     except RuntimeError:
         return False  # the KB is in no git repository, or not committed yet: nothing says that it had one
-    return not whole or records.ever_held(table, value)
+    if not whole:
+        return True
+    # A row that is gone now was added by some commit; what else the file holds is no row.
+    return any(
+        line.table == table and line.text.startswith("INSERT ") and (not value or f"'{value}'" in line.text)
+        for change in records.changes() for line in change.added)
 
 
 def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHistory) -> dict[str, str]:

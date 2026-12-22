@@ -21,7 +21,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import back_in_force, describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -82,6 +82,20 @@ class StandingTest(unittest.TestCase):
     def test_a_refuted_replacement_does_not_count(self) -> None:
         known = standing(self.chain(), PACK, refuted={f"edge:{NEWEST}|replaces|{NEW}"})
         self.assertEqual((known[NEW]["state"], known[OLD]["replaced_by"]), ("valid", NEW))
+
+    def test_what_a_deletion_brings_back_into_force_is_named(self) -> None:
+        rows = Rows()
+        for i, name in enumerate((OLD, NEW, NEWEST)):
+            rows.upsert("node", valid(name, f"2026-0{i + 1}-05"))
+        rows.upsert("edge", link(NEW, OLD))
+        rows.upsert("edge", link(NEWEST, NEW))
+        for keys, back in (
+            ([f"node:{NEWEST}"], [NEW]), ([f"edge:{NEWEST}|replaces|{NEW}"], [NEW]), ([f"node:{NEW}"], [OLD]),
+            ([f"node:{NEWEST}", f"node:{NEW}"], [OLD]), ([f"node:{OLD}"], []), ([], []),
+        ):
+            with self.subTest(keys):
+                self.assertEqual(back_in_force(rows, PACK, keys), back)
+        self.assertEqual(len(rows.table("edge")), 2)
 
     def test_a_circle_or_an_open_successor_replaces_nothing(self) -> None:
         circle = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), edges=(link(NEW, OLD), link(OLD, NEW)))
