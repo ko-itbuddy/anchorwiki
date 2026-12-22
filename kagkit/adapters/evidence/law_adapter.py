@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.source_files import files_under, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_law_articles
 from kagkit.domain.model import (
@@ -26,10 +27,6 @@ _PARSE_RE = re.compile(
     r"(?:\s*\(effective_from\s+(?P<eff>\d{4}-\d{2}-\d{2})(?:,\s*v=(?P<ver>[^)]+))?\))?"
     r"(?:@[0-9a-fA-F]+)?$"
 )
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 def _parse_amends_target(text: str) -> str | None:
@@ -67,19 +64,15 @@ class LawEvidenceAdapter:
         return f"{act} {art}{meta}{suffix}"
 
     def _scan_versions(self, src: Source) -> list[dict[str, Any]]:
-        """Load every article across all regulation files in `src`."""
+        """Every article across all regulation files in `src`, read once per command."""
+        return once(("law_versions", src.name, src.location), lambda: self._read_versions(src))
+
+    def _read_versions(self, src: Source) -> list[dict[str, Any]]:
         base = Path(src.location).resolve()
-        files = (
-            [base]
-            if base.is_file()
-            else sorted(base.rglob("*.md")) + sorted(base.rglob("*.txt"))
-        )
         entries: list[dict[str, Any]] = []
-        for p in files:
-            if not p.is_file():
-                continue
+        for p in files_under(base, "*.md", "*.txt"):
             rel = p.name if base.is_file() else p.relative_to(base).as_posix()
-            full = p.read_text(encoding="utf-8")
+            full = read_text(p)
             amends = _parse_amends_target(full)
             for c in chunk_law_articles(src.name, rel, full):
                 entries.append(
@@ -93,7 +86,7 @@ class LawEvidenceAdapter:
                         "locator": dict(c.locator),
                         "text": c.text,
                         "full_text": full,
-                        "sha256": _sha256_text(c.text),
+                        "sha256": sha256_text(c.text),
                     }
                 )
         return entries
@@ -206,7 +199,7 @@ class LawEvidenceAdapter:
                 return Drift(
                     status=DriftStatus.SUPERSEDED,
                     detail=f"superseded by {latest['act']} {art} (effective_from {latest['effective_from']})",
-                    new_locator=Locator(kind=self.kind, data=latest["locator"]),
+                    new_locator=Locator(kind=self.kind, data=dict(latest["locator"])),
                     new_anchor=new_anc,
                 )
             return Drift(status=DriftStatus.SAME, detail="in force")
@@ -217,7 +210,7 @@ class LawEvidenceAdapter:
             return Drift(
                 status=DriftStatus.MOVED,
                 detail=f"moved to {moved['file']} {moved['article']}",
-                new_locator=Locator(kind=self.kind, data=moved["locator"]),
+                new_locator=Locator(kind=self.kind, data=dict(moved["locator"])),
                 new_anchor=Anchor(
                     kind=self.kind,
                     data={

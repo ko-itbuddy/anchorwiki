@@ -221,8 +221,10 @@ def apply_pending_migrations(
     clock: Clock,
     dump_dir: str,
     pack: Pack,
+    rows: Rows | None = None,
 ) -> MigrationStatus:
-    rows = codec.read(dump_dir)
+    """`rows` are the dumps' rows when the caller, holding the lock, has already read them."""
+    rows = rows if rows is not None else codec.read(dump_dir)
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
         # All or nothing: a half-applied migration recorded as applied could never be rerun.

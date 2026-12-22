@@ -25,7 +25,7 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.vcs.git_facts import command_scope
+from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
@@ -266,6 +266,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source.
     """
+    forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
     fs = LocalFS(REPO_ROOT)
     clock = SystemClock()

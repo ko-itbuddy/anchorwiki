@@ -119,7 +119,8 @@ def run_checks(
     else:
         results.append(CheckResult("C1_pack_valid", True, f"{len(pack.node_types)}"))
 
-    rows = codec.read(dump_dir)
+    dumps = codec.load(dump_dir)
+    rows = dumps.rows
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
@@ -168,7 +169,7 @@ def run_checks(
         )
 
     # C4: Store fresh
-    expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
+    expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     actual_fp = store.fingerprint() if store is not None else None
     if actual_fp is None:
         results.append(
@@ -351,7 +352,7 @@ def run_checks(
                 results.append(CheckResult("C11_projection_current", True, str(pres.files)))
 
     # C12: Dump format
-    fmt_errs = codec.check_format(dump_dir)
+    fmt_errs = dumps.format_errors
     if fmt_errs:
         results.append(CheckResult("C12_dump_format", False, "; ".join(fmt_errs[:5])))
     else:

@@ -496,6 +496,15 @@ class Rows:
 
 
 @dataclass(frozen=True)
+class DumpState:
+    """Everything a command needs to know about the dumps, from one read of the files."""
+
+    rows: Rows
+    fingerprint: str
+    format_errors: list[str]
+
+
+@dataclass(frozen=True)
 class Change:
     """One mutation applied through the KnowledgeStore gateway."""
 
