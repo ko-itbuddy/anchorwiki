@@ -34,7 +34,9 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```bash
      uv run scripts/record.py <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>' [--evidence '[...]']
      ```
-     The gateway cites the statement and the target by itself. Add `--evidence` for the further line that decided it, such as the declaration of the field's type. For a call, the target is one of `candidates` and never one in `refuted`. For a base address, `server` comes from a setting you can cite.
+     The gateway cites the statement and the target by itself. Add `--evidence` for the further line that decided it, such as the declaration of the field's type. Its two JSON values are strings, and `sha256` is the hash of the cited lines without the last line break:
+     `[{"kind": "code", "source": "<source>", "locator_json": "{\"path\": \"a.py\", \"line\": 10, \"line_end\": 10}", "anchor_json": "{\"commit\": \"<the row's commit>\", \"sha256\": \"<hash>\"}"}]`
+     For a call, the target is one of `candidates` and never one in `refuted`. For a base address, `server` comes from a setting you can cite.
    - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code does not show that the receiver's type is the candidate's class, as with most library calls, leave the gap open.
 5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself.
 6. Report: links the tool made, rows filled and confirmed, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
