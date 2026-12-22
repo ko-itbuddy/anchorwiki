@@ -1,0 +1,52 @@
+# The verification steps of ci.yml and macos.yml. The caller checks out first (fetch-depth: 0).
+# Every step runs in bash: under PowerShell only the last command's exit code counts.
+name: verify
+description: Tests, pack lint and example KB checks
+
+inputs:
+  shard:
+    description: Test part as INDEX/TOTAL; empty runs no tests
+    default: ""
+  checks:
+    description: "'true' runs pack lint, the example KBs, projections and the audit"
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: "3.11"
+        # A job that installs no package has no cache to save.
+        ignore-nothing-to-cache: "true"
+    - name: Run unit & contract tests
+      if: inputs.shard != ''
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: uv run --extra map --extra ddl python tests/shard.py "$SHARD"
+    - name: Lint domain packs
+      if: inputs.checks == 'true'
+      shell: bash
+      run: |
+        uv run scripts/pack.py lint packs/code-repo
+        uv run scripts/pack.py lint packs/policy-docs
+        uv run scripts/pack.py lint packs/ui-design
+        uv run scripts/pack.py lint packs/confluence-wiki
+        uv run scripts/pack.py lint packs/jira-tickets
+    - name: Check example KBs & projections
+      if: inputs.checks == 'true'
+      shell: bash
+      run: |
+        # The example KBs read branch main of this repository; a PR or tag checkout has none.
+        git show-ref --verify --quiet refs/heads/main || git branch main HEAD
+        uv run scripts/fetch.py --kb examples/shop/kb
+        uv run scripts/fetch.py --kb examples/town-library/kb
+        uv run scripts/build.py --kb examples/shop/kb
+        uv run scripts/build.py --kb examples/town-library/kb
+        uv run scripts/check.py --kb examples/shop/kb
+        uv run scripts/check.py --kb examples/town-library/kb
+        uv run scripts/project.py --check
+        uv run scripts/skill_share.py budget
+        uv run scripts/install.py --verify
+        uv run scripts/security_audit.py --include-git-history

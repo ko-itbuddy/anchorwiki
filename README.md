@@ -234,7 +234,7 @@ uv run scripts/security_audit.py --include-git-history
 - [x] Cross-Git-Repo 정적 동기화 + `AnswerPacket` DB 원천 출력 (`sync.py` / `answer.py`)
 - [x] Figma · Confluence · Jira 커넥터 + 원본 링크(`origin_url`) 강제 + 이미지+문서 번들 + 키워드 스키마 자동 추출
 - [x] Claude · Codex · Antigravity · Gemini 플러그인 & `herdr-core` · `herdr` · `orca` 협업
-- [x] `skillshare` 최소 초기 컨텍스트 + `kag.yaml` 통합 설정 + Linux/macOS/Windows CI
+- [x] `skillshare` 최소 초기 컨텍스트 + `kag.yaml` 통합 설정 + Linux/Windows CI (macOS는 PR·버전 태그·수동 실행)
 - [ ] **Rust 기반 네이티브 GUI 툴 (`anchorwiki-gui`)**: 멀티 레포 지식 그래프 탐색기, Figma/Confluence 이미지+문서 번들 뷰어, 드리프트·독립 검토 인박스, 원클릭 정적 동기화 대시보드
 - [ ] 추가 커넥터(Notion · Linear · GitLab) 및 다국어 문서 확충
 
