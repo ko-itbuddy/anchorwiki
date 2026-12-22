@@ -22,6 +22,18 @@ If an AI decided which server a request (for example `/api`) goes to, links made
 
 When a person leaves a confirmation, this mark disappears. See [Fill the gaps](fill-gaps.md#3-have-a-person-confirm) for how.
 
+## Marks that say whether it fits your question
+
+The marks above say whether what is written matches the original. The marks below tell you to doubt whether it is **about your question** at all.
+
+| Mark | Meaning | How to use it |
+|---|---|---|
+| `[weak: 질문의 일부만 맞음]` | It holds only some of the words of your question. | It is not the answer. Read it only as something recorded nearby. |
+| `답이 아닌 단서` (part 6, leads) | Rows found only through everyday words that nobody has reviewed yet. They are not part of the answer or its counts, except a row marked `위의 표에도 있음` (also in the table above). | First check in the original whether it is about your question. |
+| `[undecided: 아직 정해지지 않음]` | It is recorded, but not decided yet. | Do not use it as a rule; ask the person in charge. |
+
+A row without these marks may still not be the answer. Always read whether the cited original answers your question.
+
 ## What is left out of the table
 
 - **Evidence whose original changed:** appears only under "4b. 바뀐 원본" (changed originals).

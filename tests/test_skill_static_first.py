@@ -23,7 +23,8 @@ READS_CODE = guard.READS_CODE_RE  # the guard and this test mean the same by "re
 
 MAP_STEP = "scripts/map.py"
 # The reviewer gets one row picked by the review queue and reads only its evidence, so the queue is its static step.
-OTHER_STATIC_STEP = {"review": "scripts/review.py next"}
+# The same holds for everyday words: the reviewer gets one row with its words.
+OTHER_STATIC_STEP = {"review": "scripts/review.py next", "build-terms": "scripts/words.py --kb <dir> --review"}
 
 STARTS_AGENT = re.compile(
     r"\bkb-(?:reader|writer|reviewer)\b|\bsub-?agents?\b|\bopen-space\b"
@@ -137,6 +138,33 @@ class TestSkillStaticFirst(unittest.TestCase):
         body = "1. `uv run scripts/review.py next --kb kb`\n2. Invoke `kb-reviewer`."
         self.assertIsNone(violation("review", body))
         self.assertIsNotNone(violation("demo", body))
+        words = "1. `uv run scripts/words.py --kb <dir> --review`\n2. Give this JSON to `kb-reviewer`."
+        self.assertIsNone(violation("build-terms", words))
+        self.assertIsNotNone(violation("build-terms", words.replace("--review", "--missing")))
+        self.assertIsNotNone(violation("demo", words))
+
+    def test_a_row_that_only_looks_right_is_no_answer(self) -> None:
+        # In a trial run the older text turned a rule about late returns into "you pay nothing".
+        text = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8")
+        for needed in ("does this text state what was asked?", "never given as the answer", "are no part of it", "the KB does not answer this question", "what is recorded nearby"):
+            with self.subTest(text=needed):
+                self.assertIn(needed, text)
+
+    def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
+        # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
+        rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
+        printed = "".join((ROOT / "kagkit" / name).read_text(encoding="utf-8")
+                          for name in ("application/query_uc.py", "application/answer_uc.py", "domain/answer_schema.py"))
+        listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
+        self.assertGreaterEqual(len(listed), 12)
+        for mark in listed:
+            with self.subTest(mark=mark):
+                self.assertIn(mark, printed)
+                self.assertNotIn(mark, rules)
+        for page in ("docs/guide/badges.md", "docs/guide/en/badges.md"):
+            for mark in (listed[0], listed[2], listed[6], listed[8]):
+                with self.subTest(page=page, mark=mark):
+                    self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
