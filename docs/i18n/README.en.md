@@ -92,15 +92,15 @@ Automated tests run on Linux and Windows after every change, and on macOS for pu
 
 **Links between functions and tables:** 251 were found in the public examples. The AI agent that develops AnchorWiki compared them with the code, and none was wrong. Missed links were not counted.
 
-**Gaps filled by AI:** 60 gaps from seven public examples were given to an AI. It answered 45 and left 15 open because the evidence was not enough. Comparing the 45 with answers set in advance, 0 were wrong. However, 45 is too few to conclude there are no errors. All 45 could be right even if the true error rate were around 6%. The 6% is not a measured value. The 60 were not picked at random; they were taken from the top of each example's list.
+**Gaps filled by AI:** 57 gaps from seven public examples were given to an AI. It answered 53 and left 4 open because the evidence was not enough. Comparing the 53 with answers set in advance, 0 were wrong. However, 53 is too few to conclude there are no errors. All 53 could be right even if the true error rate were around 5.5%. The 5.5% is not a measured value. The 57 were not picked at random; they were taken from the top of each example's list. These are the same gaps that were used once before, 60 of them, with the previous version. The instructions given to the AI were improved in between, so this is not a test on unseen gaps. There are 57 because a few gaps are no longer in the new version's list.
 
-**Review that filters out wrong rows:** of 12 wrong rows planted on purpose, the AI review caught 11. The one it missed was an address that matched two servers equally, and such a case is now confirmed only when a person checks it.
+**Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. The previous version missed this one case (it caught 11 of 12). Ten is a small number, so this does not prove that no wrong row can pass.
 
 There are also things it cannot read. The map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist.
 
 ## When You Are Stuck
 
-- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again.
+- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again. If it says `git was not started` or `names places outside its own repository`, see [Folders opened for the first time](../reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - **`check.py` fails with `empty input`:** this is normal for a new knowledge base. It is telling you which items are still empty.
 - **`UnknownIssuer` error:** your environment has company security software that inspects traffic. Put `UV_SYSTEM_CERTS=1` in front of the command. In Windows PowerShell, run `$env:UV_SYSTEM_CERTS = "1"` first.
 - **`map.py` stops saying there is no language server:** run the `anc install ...` in the message as `uv run scripts/anc.py install ...` instead. [Draw the map](../guide/en/connect-repositories.md) shows how.

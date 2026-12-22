@@ -8,6 +8,7 @@ Exit codes:
   0 = clean (zero findings, complete scan)
   1 = policy violation (one or more findings)
   2 = audit execution failure (e.g., git ls-files / git log failed)
+  4 = git was not started in this checkout; the message says what to do
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -76,7 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-git-history", action="store_true", help="Also scan added lines across git log -p --all")
     args = parser.parse_args(argv)
 
-    cp = run_git(ROOT, ["ls-files", "-z"])
+    try:
+        cp = run_git(ROOT, ["ls-files", "-z"])
+    except SourceUnreachableError as exc:
+        print(f"FAIL security_audit nothing was checked: {exc}", file=sys.stderr)
+        return 4
     if cp.returncode != 0:
         err_report = {
             "ok": False,

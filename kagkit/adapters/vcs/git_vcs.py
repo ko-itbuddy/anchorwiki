@@ -82,7 +82,7 @@ class GitVersionControl:
             git_facts.forget()
             return self._spawn(cwd, args)
         # Every other call here only reads, and the arguments name exactly what is read.
-        return git_facts.once(("git", str(cwd), *args), lambda: self._spawn(cwd, args))
+        return git_facts.once(("answer", str(cwd), *args), lambda: self._spawn(cwd, args))
 
     def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         return run_git(cwd, args, text=True, encoding="utf-8", errors="replace")
@@ -220,7 +220,7 @@ class GitVersionControl:
             return None
         # The rest of the command must read this commit, even if the branch moves meanwhile.
         args = ["rev-parse", name]
-        git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
+        git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
         if self.head(src) != commit:
             return None
         return f"{commit}:{prefix}" if prefix else commit
@@ -425,7 +425,7 @@ class GitVersionControl:
                 (["rev-parse", f"{sha}:{full}"], f"{blob.decode('ascii')}\n"),
                 (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
             ):
-                git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
+                git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:
         """Repository path -> mode, type and content id of every file of the source at one commit."""

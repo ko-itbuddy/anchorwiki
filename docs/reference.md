@@ -88,6 +88,20 @@ KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속�
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
 - 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
 
+## 처음 여는 폴더와 받은 KB
+
+KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속합니다. 받은 KB라면 그 주소도 남이 정한 것입니다. 폴더마다 처음 접속하기 전에 서버 이름을 `NOTE first contact with ...`로 알려 줍니다. 접속을 막지는 않습니다.
+
+아래 메시지는 종료코드 `4`와 함께 나옵니다.
+
+- **`git was not started`, 설정 이름이 나올 때**: 그 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 본인이나 쓰는 도구가 넣은 설정이라면, 메시지에 나온 줄을 그대로 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣습니다.
+- **`git was not started`, `is a folder on this computer`가 나올 때**: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 `git remote set-url <원격 이름> <서버 주소>`를 실행합니다. 일부러 폴더에서 clone 했다면 메시지에 나온 줄을 붙여 넣습니다.
+- **`names places outside its own repository`**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 괜찮으면 메시지에 나온 줄을 같은 목록에 붙여 넣습니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
+
+폴더마다 한 번이면 됩니다. KB나 소스 폴더를 옮기거나 허락한 설정을 바꾸면 다시 묻습니다. 이 목록은 사람이 직접 고칩니다.
+
+막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.
+
 ## 테이블 구조와 바꿔 쓰기
 
 ```mermaid

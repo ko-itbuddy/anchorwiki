@@ -48,6 +48,9 @@ _SAFE_CONFIG = {
     "log.showSignature": "false",  # starts gpg
     "log.follow": "false",
     "log.diffMerges": "separate",  # what `log -m` means
+    "color.ui": "false",  # "always" would put colours into what is read here
+    "color.diff": "false",
+    "diff.algorithm": "default",  # the same on every machine
     # Settings given here do not reach git inside a submodule, and its own settings are not checked.
     "submodule.recurse": "false",
     "fetch.recurseSubmodules": "false",
@@ -87,6 +90,7 @@ _ASKS_ALONE = {("rev-parse", "--show-toplevel"), ("rev-parse", "--git-common-dir
 _NAME = r"(?!-)[^\0-\x20\x7f~^:?*\[\\]+"  # of a remote or a branch, in any script: never an option
 _BOOL = r"true|false|yes|no|on|off|0|1|"
 _ANY = r"[^\0]*"
+_NOTE = r"(?!-)[^\0-\x1f\x7f]*"  # one line of text for another tool
 _REMOTE_ADDRESS = (
     r"(?:https?|ssh|git)://(?:(?!-)[^/@\s]*@)?[A-Za-z0-9\[][^/\s\\]*(?:/[^\0-\x1f]*)?"
     r"|(?:(?!-)[\w.+-]+@)?[A-Za-z0-9][\w.-]+:(?!:|//)[^\0-\x1f]*"  # user@host:path; no `C:\path`, `file://` or `helper::`
@@ -127,6 +131,27 @@ _HARMLESS: tuple[tuple[str, str], ...] = (
     # How git itself turns line ends and long names; no program takes part.
     (r"core\.(?:autocrlf|safecrlf|longpaths|quotepath|untrackedcache)", _BOOL + "|input|warn|keep"),
     (r"core\.eol", "lf|crlf|native"),
+    # `scalar register` writes these: how git stores and speeds up its own data, in numbers and yes or no.
+    (r"(?:am\.keepcr|commitgraph\.changedpaths|feature\.(?:experimental|manyfiles)|fetch\.(?:showforcedupdates|writecommitgraph)"
+     r"|index\.skiphash|merge\.(?:renames|stat)|pack\.use(?:bitmaps|pathwalk)|receive\.autogc|status\.aheadbehind)", _BOOL),
+    (r"(?:commitgraph\.generationversion|fetch\.unpacklimit|index\.(?:threads|version))", "[0-9]*|true|false"),
+    (r"log\.excludedecoration", rf"refs/(?:{_NAME}|prefetch/\*)"),  # which names `log` shows beside a commit
+    # The user's own login helper is told the path of the address too; this names no helper and no host to contact.
+    (r"credential\.https://dev\.azure\.com\.usehttppath", _BOOL),
+    # How lists and changes look. Colours and the way to compare are fixed by `_SAFE_CONFIG`.
+    (r"color\.[a-z.]+", r"[A-Za-z0-9# -]*"),
+    (r"diff\.algorithm", "default|myers|minimal|patience|histogram"),
+    (r"branch\.sort", r"-?[a-z]+(?::[a-z]+)*"),  # only `git branch`, which is not used here
+    # For pushing and committing, which is never done here. Programs are named by `gpg.program`: not in this list.
+    (r"remote\.pushdefault", _NAME),
+    (r"gpg\.format", "openpgp|x509|ssh"),
+    (r"commit\.template", _ANY),  # a file that only `git commit` opens
+    (r"windows\.appendatomically", _BOOL),  # how git for Windows writes its own logs
+    # Names of branches for git-flow, and the look of git-gui. Git does not know them; commands of
+    # git-gui are `guitool.*`: not in this list. For `gitflow.path.hooks` see `_INSIDE`.
+    (r"gitflow\.(?:origin|(?:branch|prefix)\.[a-z]+)", _NOTE),
+    (r"gui\.(?:wmstate|geometry|encoding|commitmsgwidth|diffcontext|displayuntracked|matchtrackingbranch|newbranchtemplate"
+     r"|pruneduringfetch|trustmtime|spellingdictionary|fastcopyblame|copyblamethreshold|blamehistoryctx|gcwarning)", _NOTE),
     # Switched off by `_SAFE_CONFIG`: husky writes the first, `git maintenance` and scalar the others.
     (r"core\.hookspath", _ANY),
     (r"core\.fsmonitor", _BOOL),
@@ -137,21 +162,27 @@ _HARMLESS: tuple[tuple[str, str], ...] = (
     (r"filter\.lfs\.required", _BOOL),
     (r"lfs\.repositoryformatversion", "[01]"),
     (r"lfs\.https?://[^\s]+\.access", "basic|none|negotiate|ntlm"),
+    (r"lfs\.https?://[^\s]+\.locksverify", _BOOL),  # asked before a push, which is never done here
     # Notes of editors and of the GitHub command line; git does not know them.
     (r"branch\..+\.(?:vscode-merge-base|gh-merge-base|github-pr-owner-number|gk-[a-z-]+|description)", _ANY),
     (rf"remote\.{_NAME}\.gh-resolved", _ANY),
 )
+# These name a file or folder: harmless only when it lies in the repository. The first is written by
+# `git flow init` and used by git-flow alone, the second lists commits that `git blame` skips.
+_INSIDE = ("gitflow.path.hooks", "blame.ignorerevsfile")
 _HARMLESS_RE = tuple(
     (re.compile(key, re.IGNORECASE | re.DOTALL), re.compile(value, re.DOTALL)) for key, value in _HARMLESS
 )
 _PROTOCOL_KEY = re.compile(r"protocol\..*", re.IGNORECASE | re.DOTALL)
 _REMOTE_KEY = re.compile(rf"remote\.({_NAME})\.(url|promisor)", re.IGNORECASE)
+_PULLED_FROM = re.compile(r"branch\..+\.remote", re.IGNORECASE | re.DOTALL)
+_LOCAL_ADDRESS = re.compile(r"file://.*|[A-Za-z]:[\\/].*|\.{0,2}[\\/].*|(?!-)[^:]+", re.IGNORECASE | re.DOTALL)
 
 
 @dataclass(frozen=True)
 class _Repository:
     folder: Path  # the folder a trust line names
-    addresses: dict[str, str]  # remote -> its address in the settings of the repository
+    addresses: frozenset[str]  # those in the settings of the repository
     trusted: bool
     lazy: bool  # a partial clone: reading may fetch
     own_protocols: bool  # the user has rules for protocols
@@ -258,31 +289,69 @@ def _examine(cwd: Path) -> _Repository | None:
     common = (cwd / lines[2]).resolve()
     folder = top if git_dir.resolve() == common else common.parent if common.name == ".git" else common
     odd = {}
+    local = set()  # remotes that are a folder on this computer
     for key, value in own:
         if key.lower() == "core.worktree" and _is_checkout_of((common / value).resolve(), common):
             folder = (common / value).resolve()  # a submodule: the settings and the checkout name each other
+        elif key.lower() in _INSIDE and _is_in_repository(value, top, common):
+            continue
         elif not any(k.fullmatch(key) and v.fullmatch(value) for k, v in _HARMLESS_RE):
             odd[f"{key}={value}"] = key
+            if (m := _REMOTE_KEY.fullmatch(key)) and m.group(2).lower() == "url" and _LOCAL_ADDRESS.fullmatch(value):
+                local.add(key)
     odd.update({fact: fact for fact in _odd_places(top, git_dir, common)})
     trusted = bool(odd) and is_trusted(folder, odd)
     if odd and not trusted:
-        names = sorted(set(odd.values()))
-        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
         raise UntrustedRepositoryError(
-            f"git was not started in {shown(folder, 400)}: the folder holds git settings that a plain clone does not "
-            f"have ({', '.join(shown(name) for name in names[:5])}{more}). Such settings can start programs, "
-            "send logins elsewhere or open other folders. If someone else gave you this folder, clone the repository "
-            f"yourself instead. If you made the settings (a deploy key, a login helper, a filter): "
-            f"{how_to_trust(folder, odd)}"
+            f"git was not started in {shown(folder, 400)}: {_why(set(odd.values()) - local, local)}\n{how_to_trust(folder, odd)}"
         )
     found = [(m, value) for key, value in own if (m := _REMOTE_KEY.fullmatch(key))]
     return _Repository(
         folder,
-        {m.group(1): value for m, value in found if m.group(2).lower() == "url"},
+        frozenset(
+            [value for m, value in found if m.group(2).lower() == "url"]
+            + [value for key, value in own if _PULLED_FROM.fullmatch(key) and is_address(value)]
+        ),
         trusted,
         lazy=any(m.group(2).lower() == "promisor" for m, _ in found),
         own_protocols=any(_PROTOCOL_KEY.fullmatch(key) for _, key, _ in entries),
     )
+
+
+def _why(settings: set[str], local: set[str]) -> str:
+    """What was found and what to do about it, for someone who does not know these settings."""
+    said = []
+    if local:
+        said.append(
+            f"its address ({_names(local)}) is a folder on this computer, not on a server, and git would open that folder "
+            "too. If the project lies on a server, run `git remote set-url <remote> <address on the server>` in this "
+            "folder. If you cloned from a folder of your own on purpose, accept it."
+        )
+    if settings:
+        said.append(
+            f"the folder holds git settings that a plain clone does not have ({_names(settings)}). Such settings can start "
+            "programs, send logins elsewhere or open other folders. If someone else gave you this folder, clone the "
+            "repository yourself instead. Accept them only when you, or a tool you use, wrote them (for example a deploy "
+            "key, a login helper or a filter)."
+        )
+    return " Also, ".join(said)
+
+
+def _names(keys: set[str]) -> str:
+    names = sorted(keys)
+    return ", ".join(shown(name) for name in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+
+
+def is_address(value: str) -> bool:
+    """An address on a server, in one of the forms that start no program."""
+    return re.fullmatch(_REMOTE_ADDRESS, value) is not None
+
+
+def _is_in_repository(value: str, top: Path, common: Path) -> bool:
+    if not value or value[0] in "~%-":  # git puts another folder in the place of the first two
+        return False
+    place = (top / value).resolve()
+    return place.is_relative_to(top) or place.is_relative_to(common)
 
 
 def _is_checkout_of(checkout: Path, git_dir: Path) -> bool:
@@ -374,7 +443,7 @@ def _tell_new_hosts(repo: _Repository) -> None:
         known = set(seen.read_text(encoding="utf-8").splitlines())
     except (OSError, UnicodeDecodeError):
         known = set()
-    fresh = sorted({f"{shown(_host(a))} {shown(repo.folder, 400)}" for a in repo.addresses.values()} - known)
+    fresh = sorted({f"{shown(_host(a))} {shown(repo.folder, 400)}" for a in repo.addresses} - known)
     for line in fresh:
         host, _, folder = line.partition(" ")
         print(f"NOTE first contact with {host}: the git settings in {folder} name this address", file=sys.stderr, flush=True)
