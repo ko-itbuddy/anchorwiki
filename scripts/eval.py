@@ -26,7 +26,7 @@ from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_ada
 def _line(score: SetScore, counts: dict[str, int]) -> str:
     parts = []
     if score.answerable:
-        parts += [f"{name}={counts[name]}/{score.answerable}" for name in ("first", "first5", "first20")]
+        parts += [f"{name}={counts[name]}/{score.answerable}" for name in ("first", "first5", "first20", "leads")]
     if score.empty:
         parts.append(f"nothing={counts['nothing']}/{score.empty}")
     if score.citing:
@@ -36,7 +36,7 @@ def _line(score: SetScore, counts: dict[str, int]) -> str:
 
 @closes_snapshots("eval")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Score KB retrieval as it is, without everyday words, and without word groups.")
+    parser = argparse.ArgumentParser(description="Score KB retrieval as it is, with all everyday words reviewed, without them, and without word groups.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(score.details))
         kind = " blind" if score.name in met else ""
         print(f"{'FAIL' if score.below else 'ok'} eval {score.name}{kind} {_line(score, score.aligned)}")
+        print(f"  if a review passed every unreviewed everyday word: {_line(score, score.passed)}")
         print(f"  without everyday words: {_line(score, score.bare)}")
         print(f"  without word groups: {_line(score, score.plain)}")
         for miss in score.below:
