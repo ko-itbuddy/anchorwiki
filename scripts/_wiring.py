@@ -49,6 +49,7 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
+    grouper: Any = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
 
@@ -166,6 +167,14 @@ def make_cache(name: str, cap_bytes: int | None = None) -> Any:
             cap_bytes=cap_bytes if cap_bytes is not None else DEFAULT_CACHE_CAP_BYTES
         )
     raise ValueError(f"unknown cache adapter: {name!r}")
+
+
+def make_grouper(name: str) -> Any:
+    if name == "none":
+        from kagkit.adapters.grouper.none import NoGrouper
+
+        return NoGrouper()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -291,6 +300,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     pack = loader.load(str(pack_path))
     codec = make_codec(cfg.codec)
     store = make_store(cfg.store, kb_dir)
+    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     if sources != "skip":
@@ -322,4 +332,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
         clock=clock,
         codec=codec,
         store=store,
+        grouper=grouper,
     )

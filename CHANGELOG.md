@@ -59,6 +59,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - PostgreSQL 정의는 스키마(`search_path`, 없으면 `public`), 파티션, 상속, `ALTER`, `COMMENT ON`, `serial`·`identity`, 외래 키를 읽습니다. 어느 DB의 SQL인지는 소스 설정 `ddl.dialect`(`mysql`·`postgres`)로 정하고, 설정이 없으면 한쪽에서만 쓰는 말이 파일에 있을 때만 정합니다. **그런 말이 없는 SQL 파일은 이제 MySQL로 보지 않고 빈 곳으로 남기니, `ddl.dialect`를 적으세요.** 함수가 실행 중에 만드는 정의는 읽지 못해 빈 곳으로 남깁니다.
 - Django(`<앱>_<모델>`), Flask-SQLAlchemy, Prisma, TypeORM도 이름을 적지 않은 모델에는 프레임워크가 정한 기본 이름을 씁니다. 이 네 가지와 SQLAlchemy, TypeScript 속 SQL은 실제 코드가 아니라 지어낸 예제로만 시험했습니다. 속성을 읽을 때 뒤늦게 불러오는 행은 읽지 못합니다.
 - `scripts/ddl.py --kb <dir> --touched-by <함수>`는 화면 함수에서 라우트와 서버 함수를 지나 테이블까지 가는 길을 단계마다 파일과 줄 번호를 붙여 보여 줍니다.
+- 관련 있는 노드를 묶는 알고리즘을 끼울 자리를 만들었습니다(`kb.toml`의 `grouper`, 팩의 `cluster`·`groups`). 기본값은 묶지 않는 것이고, 묶은 결과를 저장하는 명령은 아직 없습니다. 더하는 방법은 `docs/grouper.md`에 있습니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
