@@ -72,13 +72,6 @@ uv run scripts/answer.py --validate-file ./reply.md
 ```
 
 
-### 남에게 받은 KB와 폴더
-
-KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속합니다. 받은 KB라면 그 주소도 남이 정한 것입니다. 폴더마다 처음 접속하기 전에 서버 이름을 `NOTE first contact with ...`로 알려 줍니다. 접속을 막지는 않습니다.
-
-- **종료코드 `4` (`git was not started`)**: 그 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 직접 넣은 설정이라면, 메시지에 나온 줄을 그대로 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣습니다. 폴더마다 한 번이면 되고, 설정이나 폴더가 바뀌면 다시 묻습니다. 이 목록은 사람이 직접 고칩니다.
-- **종료코드 `4` (`names places outside its own repository`)**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 남에게 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 괜찮으면 메시지에 나온 줄을 같은 목록에 붙여 넣습니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
-
 ### 동기화 옵션 (`scripts/sync.py` & `kag.yaml`)
 아래 옵션은 `origin` 이 없는 소스에만 적용됩니다. KB 와 다른 저장소의 `origin` 있는 Git 소스는 항상 `always` 로 동작하고 `manual` 지정은 거절됩니다.
 
