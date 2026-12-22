@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
-from kagkit.application.migrate_uc import check_migrations, listed_held
+from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
@@ -123,10 +123,10 @@ def run_checks(
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
-    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir))
+    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
     if stray:
         mig_errs.append(
-            f"{len(stray)} node id(s) in the pre-0.2.0 form, e.g. {', '.join(stray[:3])}; "
+            f"{len(stray)} pre-0.2.0 id(s) to migrate, e.g. {', '.join(stray[:3])}; "
             "run: uv run scripts/migrate.py --ids --apply --kb <dir>"
         )
     if mig_errs:

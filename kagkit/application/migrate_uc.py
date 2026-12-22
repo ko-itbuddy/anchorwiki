@@ -12,7 +12,8 @@ from kagkit.application.code_rows import analyze_source, extract_code_rows, reso
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
-from kagkit.domain.node_id import evidence_by_key, old_form_nodes, old_ids
+from kagkit.domain.node_id import evidence_by_key, old_form_nodes, old_ids, pending_old_ids
+from kagkit.domain.old_refs import id_mapping, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
@@ -264,6 +265,18 @@ def listed_held(fs: WorkspaceFS, kb_dir: str) -> frozenset[str]:
     return frozenset(key for table in _tables(fs, kb_dir) for key in table.get("held", {}))
 
 
+def listed_reviews(fs: WorkspaceFS, kb_dir: str) -> frozenset[tuple[str, int]]:
+    """(row key, round) of every review a migration table has accounted for."""
+    found: set[tuple[str, int]] = set()
+    for table in _tables(fs, kb_dir):
+        for item in table.get("outcomes", []):
+            if item["table"] == "review":
+                for pair in (item["key"], item["to"]):
+                    if isinstance(pair, list) and len(pair) == 2:
+                        found.add((str(pair[0]), int(pair[1])))
+    return frozenset(found)
+
+
 class _SourceHistory:
     """The `History` of `domain.rekey`, read from the git sources and the KB's own repository."""
 
@@ -303,6 +316,18 @@ class _SourceHistory:
             if s.kind == node["type"] and s.line == line and s.qualname.rsplit(".", 1)[-1] == name
         }
         return hits.pop() if len(hits) == 1 else None
+
+    def unparsed(self, evidence: dict[str, Any]) -> bool:
+        """Can the file not be parsed, as recorded or as it is now?"""
+        src = self.sources.get(str(evidence["source"]))
+        commit, path, _ = self._recorded(evidence)
+        if src is None or not commit or not path.endswith(".py"):
+            return False
+        return any(
+            self.archive.blob_at(src, sha, path) is not None
+            and analyze_source(src, sha, [path], self.analyzers)[0].error
+            for sha in (commit, self.vcs.head(src))
+        )
 
     def _defines(self, text: str, path: str, node_type: str, name: str) -> bool:
         """Did the old regex rules see `name` in this content?"""
@@ -474,6 +499,17 @@ def migrate_ids(
             if (spec.adapter if spec else raw["kind"]) == "code":
                 current.add((raw["name"], raw["location"]))
                 sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
+        stored = rows
+        stray, _ = pending_old_ids(rows, pack, listed_held(kb_fs, kb_dir), listed_reviews(kb_fs, kb_dir))
+        refs = translate(rows, pack, id_mapping(_tables(kb_fs, kb_dir)))
+        if refs.unknown:
+            message = (
+                f"rows point at old ids that no id-migration table places: {', '.join(refs.unknown)}; "
+                "bring back the node rows they name (from the branch that added them) or take those "
+                "rows out of the merge and record them with the new ids, then rerun"
+            )
+            return IdMigration(False, 1, (message,))
+        rows = refs.rows
         try:
             old = old_form_nodes(rows, pack)
             unreadable = _unreadable_nodes(rows, old, sources, archive, hold_unreadable) if old else frozenset()
@@ -482,7 +518,12 @@ def migrate_ids(
                 rows,
                 pack,
                 History(
-                    history.definition_at, history.producers, history.newer, history.unchanged, history.missing_sources
+                    history.definition_at,
+                    history.producers,
+                    history.newer,
+                    history.unchanged,
+                    history.missing_sources,
+                    history.unparsed,
                 ),
                 unreadable=unreadable,
                 resolve=resolve,
@@ -496,30 +537,36 @@ def migrate_ids(
                 )
                 made, downgraded = code.made, code.downgraded
             final = rekey.settle(working, made)
-            errors = rekey.new_errors(final) if old else []
+            moved: dict[str, str] = {}
+            lowered_by_move: list[str] = []
+            deleted_by_move: list[str] = []
+            for source, old_path, new_path in resolve_paths:
+                move = move_path(final, pack, source, old_path, new_path)
+                final = move.rows
+                moved.update(move.mapping)
+                lowered_by_move += move.lowered
+                deleted_by_move += move.deleted
+            rekey.target.update(moved)
+            errors = rekey.new_errors(final)
             if errors:
                 return IdMigration(False, 1, tuple(f"new error, nothing written: {e}" for e in errors[:10]))
-            moved: dict[str, str] = {}
-            for source, old_path, new_path in resolve_paths:
-                final, mapping = move_path(final, pack, source, old_path, new_path)
-                moved.update(mapping)
         except UnreadableHistoryError as exc:
             return IdMigration(False, 4, (str(exc),))
         except (ResolveError, UnaccountedError, RuntimeError, FileNotFoundError) as exc:
             return IdMigration(False, 1, (str(exc),))
 
-        _, refused = refuse_rows(final, rows)
+        _, refused = refuse_rows(final, stored)
         if refused:
             return IdMigration(False, 1, refused=tuple(refused))
-        before, after = _sorted_rows(rows), _sorted_rows(final)
+        before, after = _sorted_rows(stored), _sorted_rows(final)
         changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-        lowered = tuple(sorted({*rekey.lowered, *downgraded}))
+        lowered = tuple(sorted({*rekey.lowered, *downgraded, *refs.lowered, *lowered_by_move}))
         deleted = tuple(
             f"{table}:{'|'.join(map(str, pk))}" for (table, pk), (what, _) in rekey.fate.items() if what == "deleted"
-        )
+        ) + tuple(deleted_by_move)
         table_path = ""
         if apply:
-            if changed or set(rekey.held) - listed_held(kb_fs, kb_dir):
+            if changed or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
                 table_path = kb_fs.join_path(kb_dir, f"id-migration-{codec.fingerprint(dump_dir)[:8]}.json")
                 kb_fs.write_json(
                     table_path,
@@ -535,9 +582,16 @@ def migrate_ids(
                         "replaced_hand_edits": rekey.replaced,
                     },
                 )
+            config_path = kb_fs.join_path(kb_dir, "kb.toml")
+            config = kb_fs.read_text(config_path)
             _set_codec(kb_fs, kb_dir)
             if changed:
-                refused = codec.write(dump_dir, final)
+                try:
+                    refused = codec.write(dump_dir, final)
+                except ValueError as exc:
+                    kb_fs.replace_text(config_path, config)
+                    kb_fs.write_json(table_path, {"failed": True, "unapplied": [], "held": {}})
+                    return IdMigration(False, 1, (f"dumps not written and kb.toml restored: {exc}",))
                 unapplied = _unapplied(final, codec.read(dump_dir))
                 if refused or unapplied:
                     # The table must not count anything as moved that did not arrive.

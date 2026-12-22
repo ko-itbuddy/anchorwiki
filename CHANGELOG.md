@@ -20,6 +20,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 검토 3회 제한을 행이 아니라 행의 내용마다 셉니다.
 - 같은 코드가 여러 곳에 있는지는 기록한 범위 안에서만 셉니다. `클래스.메서드` 심볼도 찾습니다.
 - Python 코드는 표준 라이브러리 `ast`로 읽고, 모듈 요약은 docstring에서 가져옵니다.
+- 0.1.0에서 만든 행이 git 병합으로 노드 없이 들어오면 `check.py`가 알려 주고 `migrate.py --ids`가 옮김 표를 보고 새 id로 옮깁니다. 표에 없으면 해당 행을 알려 주고 멈춥니다.
+- 현재 Python이 읽지 못하는 파일의 행은 옮기지 않고 그대로 둡니다.
+- `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다.
 - `scripts/map.py`(읽기 전용 미리 보기)를 더했습니다. TypeScript의 HTTP 호출을 Spring·Laravel 라우트와 잇고, 잇지 못한 것은 목록으로 보여 줍니다.
 
 ## 0.1.0

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from kagkit.application.code_rows import CodeRows, extract_code_rows, resolve_source
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.migrate_uc import listed_held
+from kagkit.application.migrate_uc import listed_held, listed_reviews
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
@@ -78,7 +78,7 @@ def extract_sources(
             errors=[fresh.message],
         )
 
-    stray, _ = pending_old_ids(rows, pack, listed_held(fs, kb_dir))
+    stray, _ = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
     if stray:
         return ExtractOutcome(
             ok=False,
@@ -86,7 +86,7 @@ def extract_sources(
             nodes_written=0,
             edges_written=0,
             errors=[
-                f"{len(stray)} node id(s) are in the pre-0.2.0 form, e.g. {', '.join(stray[:3])}; "
+                f"{len(stray)} pre-0.2.0 id(s) need migrating, e.g. {', '.join(stray[:3])}; "
                 "run: uv run scripts/migrate.py --ids --apply --kb <dir>"
             ],
         )
