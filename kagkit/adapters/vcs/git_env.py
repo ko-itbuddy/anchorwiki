@@ -419,7 +419,7 @@ def _odd_places(top: Path, git_dir: Path, common: Path) -> list[str]:
             continue
         odd += [f"objects/info/{name} leads to {line}" for line in lines if line and not line.startswith("#")]
     for place in {real, common}:
-        odd += [f".git/{link.relative_to(place).as_posix()} leads to {link.resolve()}" for link in _links_out(place)]
+        odd += [f".git/{link.relative_to(place).as_posix()} leads to {target}" for link, target in _links_out(place)]
     return odd
 
 
@@ -436,17 +436,28 @@ def _points_back(git_dir: Path, entry: Path) -> bool:
     return bool(said) and (git_dir / said).resolve() == entry.parent.resolve()
 
 
-def _links_out(git_dir: Path) -> list[Path]:
-    """Links below the git folder that lead out of it. Git would read and write through them."""
+def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
+    """Links below the git folder that lead out of it, and where to. Git would read and write through them.
+
+    Other commands add and remove worktrees meanwhile: a folder that is gone holds no link. Any other
+    error is raised, since then nobody knows what lies there.
+    """
     found, waiting = [], [git_dir]
     while waiting:
         folder = waiting.pop()
-        for entry in os.scandir(folder):
+        try:
+            entries = list(os.scandir(folder))
+        except FileNotFoundError:
+            if folder == git_dir:
+                raise
+            continue
+        for entry in entries:
+            path = Path(entry.path)
             if entry.is_symlink():
-                if not Path(entry.path).resolve().is_relative_to(git_dir):
-                    found.append(Path(entry.path))
+                if not (target := path.resolve()).is_relative_to(git_dir):
+                    found.append((path, target))
             elif entry.is_dir(follow_symlinks=False) and not (folder == git_dir and entry.name == "modules"):
-                waiting.append(Path(entry.path))
+                waiting.append(path)
     return sorted(found)
 
 
