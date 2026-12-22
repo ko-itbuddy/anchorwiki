@@ -1094,6 +1094,7 @@ class TsCallReader:
     name = "ts-calls"
     version = f"1+{grammar_version('tree-sitter-typescript')}"
     side = "call"
+    servers: tuple[str, ...] = ("typescript",)
 
     def __init__(self, servers: Servers | None = None) -> None:
         self._servers = servers

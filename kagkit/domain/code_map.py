@@ -90,7 +90,7 @@ class SourceIndex:
     commit: str
     analyzers: Mapping[str, str] = field(default_factory=dict)  # name -> version
     coverage: Mapping[str, str] = field(default_factory=dict)  # kind -> full | partial | none
-    methods: Mapping[str, str] = field(default_factory=dict)  # kind -> server | parse | none
+    methods: Mapping[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     unread: frozenset[str] = frozenset()  # files that could not be read or parsed: their rows stay
 
 
