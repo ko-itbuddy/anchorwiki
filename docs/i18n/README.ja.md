@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識グラフに統合する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
+AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識ベースに集めてまとめて検索する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
 
 静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、KB とは別の、`origin` リモートを持つ Git リポジトリ内のソースは、コマンドのたびに fetch してリモートの最新状態を読み、省略できません（到達できない場合は終了コード 4。未コミット・未プッシュの変更は読みません）。KB と同じリポジトリのソース（ネットワークなしでローカルを読み、KB が upstream より遅れていれば警告）と `origin` のないソースは、既定で 30 分以内は再確認しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。 `answer.py` と `query.py` はダンプを書き換えません。変更・削除された原文は結果の表から除外されます（`--include-stale` でラベル付き表示）。
 
@@ -43,7 +43,7 @@ RAG は似て見える断片を持ってきて、もっともらしく作り話�
 
 ## 標準で読めるものと、他のツールのつなぎ方
 
-最初から読めるのは、Git のコード、文書、法令・規程、論文、Web ページの保存版です。Figma、Confluence、Jira のコネクタも入っています。
+最初から読めるのは、Git のコード(Python)、文書、法令・規程、論文、Web ページの保存版です。Figma、Confluence、Jira のコネクタも入っています。
 
 このプロジェクトはヘキサゴナル構成で、本体と外部ツールは決まった接続仕様(ポート)でつながります。他のツールは、その仕様に合うアダプタを作って使います。仕様は `kagkit/ports/protocols.py` にあります。現状ではアダプタのファイルだけでは足りず、登録するファイルの修正も必要です。
 

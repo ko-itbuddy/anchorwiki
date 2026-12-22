@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档统一到六边形 SQLite FTS5 + 知识图谱中。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。
+AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档汇集到同一个六边形 SQLite FTS5 + 知识图谱中，可一起检索。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。
 
 静态 Python 工具（`sync.py` / `answer.py`）检查 **Git 仓库与文档文件夹**的变化（零 AI 调用；`answer.py` 在回答前自动执行，位于与 KB 不同、带 `origin` 远程的 Git 仓库中的来源，每个命令都会先 fetch 并读取远程最新状态，无法跳过（无法访问时退出码 4；未提交或未推送的改动不会被读取）；与 KB 同一仓库的来源（离线读取本地 checkout，KB 落后于上游时给出警告）和没有 `origin` 的来源默认 30 分钟内不重复检查；Figma、Confluence、Jira 用 `connect.py <name> sync` 更新），先输出标准化证据表（`AnswerPacket`），再由 AI 用最少 Token 进行解释。 `answer.py` 和 `query.py` 从不写入转储文件；已更改或删除的原文不会出现在结果表中（`--include-stale` 可带标记显示）。
 
@@ -43,7 +43,7 @@ RAG 常常拿来看似相似的片段,然后编得像模像样。把资料整个
 
 ## 内置支持的内容与接入其他工具
 
-开箱即可读取 Git 代码、文档、法规、论文和网页快照,并附带 Figma、Confluence、Jira 连接器。
+开箱即可读取 Git 代码(Python)、文档、法规、论文和网页快照,并附带 Figma、Confluence、Jira 连接器。
 
 本项目采用六边形架构:核心与外部工具通过固定接口(端口)对接。接入其他工具时,编写符合端口的适配器即可使用。端口定义在 `kagkit/ports/protocols.py`。目前仅有适配器文件还不够,注册用的文件也要修改。
 

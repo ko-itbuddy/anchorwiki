@@ -6,9 +6,9 @@
 
 이전 이름은 KAG Wiki Harness입니다.
 
-**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG 하네스 AnchorWiki입니다.
+**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 지식 베이스 하나에 모아, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG 하네스 AnchorWiki입니다.
 
-- **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 연결해 멀티홉 관계를 추적합니다.
+- **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 모아 함께 검색합니다. 저장소 간 호출 연결은 Python 함수 이름이 전체 소스에서 하나뿐일 때만 생기며, HTTP·큐·DB 테이블 연결은 아직 없습니다.
 - **정적 도구로 AI 호출 최소화**: `sync.py`(Git 해시·문서 폴더 내용 확인)와 `answer.py`(SQLite FTS5/그래프 원천 결과표 생성)는 **AI 호출 0회**로 동작합니다.
 - **서버·벡터 DB·API 키 0개**: Python 3.11+ stdlib, SQLite(FTS5), Git만 있으면 macOS · Linux · Windows에서 실행됩니다.
 - **헥사고날 아키텍처**: 저장소·코덱·커넥터·읽기 모델(`haiku` ↔ `ollama`)·협업 오케스트레이터(`herdr-core` · `herdr` · `orca`)를 자유롭게 교체합니다.
@@ -52,7 +52,7 @@ RAG는 비슷해 보이는 조각을 가져다 그럴듯하게 지어내곤 했�
 
 ## 기본으로 읽는 것과 다른 도구 연결하기
 
-처음부터 읽을 수 있는 것은 Git 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본입니다. Figma, Confluence, Jira 커넥터(연결 부품)도 들어 있습니다.
+처음부터 읽을 수 있는 것은 Git 코드(Python), 문서, 법령·규정, 논문, 웹 페이지 저장본입니다. Figma, Confluence, Jira 커넥터(연결 부품)도 들어 있습니다.
 
 이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `kagkit/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
 
@@ -129,7 +129,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 | 항목 | 벡터 RAG | 장기 컨텍스트 CAG | **AnchorWiki** |
 |---|---|---|---|
-| **Cross-Git-Repo 관계 추적** | 청크 경계에서 단절 | 레포 증가 시 비용·품질 저하 | `Expand`/`Path` **멀티홉 그래프 경로** |
+| **Cross-Git-Repo 관계 추적** | 청크 경계에서 단절 | 레포 증가 시 비용·품질 저하 | 여러 저장소를 한 KB에서 검색 · `Expand`/`Path`는 기록·추출된 연결만 따라감 |
 | **변경 감지** | 구버전 청크 혼입 위험 | 매번 전체 재주입 필요 | **Git 해시 · 문서 내용 해시** 정적 감지 (AI 0회) |
 | **근거 정밀도** | 대략적 문서 참조 | 환각 검증 어려움 | **`파일:라인` + `git:<sha>` / `rev:<n>`** 필수 표기 |
 | **인프라** | 벡터 DB + 임베딩 API | 고가 대용량 캐시 API | **SQLite FTS5 + 로컬 파일** (API 키 0개) |

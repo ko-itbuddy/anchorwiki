@@ -4,7 +4,7 @@
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that unifies multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs in a hexagonal SQLite FTS5 + knowledge graph store. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections.
+AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that collects multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs into one hexagonal SQLite FTS5 + knowledge graph store that you search together. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections.
 
 Static Python tools (`sync.py` & `answer.py`) check **Git repositories and document folders** for changes (`answer.py` does so before answering, sources in a Git repository other than the KB's, with an `origin` remote, are fetched and read from their latest remote state on every command, with no way to skip it (exit 4 if unreachable; uncommitted or unpushed changes are not read); sources in the KB's own repository (read offline from the local checkout, with a warning when the KB is behind its upstream) or without `origin` are re-checked at most every 30 minutes by default; Figma, Confluence and Jira are refreshed with `connect.py <name> sync`), producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens. `answer.py` and `query.py` never write the dumps; changed or removed originals are left out of the result tables (`--include-stale` shows them, labelled).
 
@@ -43,7 +43,7 @@ Vector search, a dedicated planning model and PageRank-style ranking were not ta
 
 ## What Is Built In and How to Connect Another Tool
 
-Out of the box it reads Git code, documents, laws and regulations, papers and web page snapshots. Connectors for Figma, Confluence and Jira are included.
+Out of the box it reads Git code (Python), documents, laws and regulations, papers and web page snapshots. Connectors for Figma, Confluence and Jira are included.
 
 The project is hexagonal: the core meets outside tools through fixed interfaces (ports). For another tool, you write an adapter that fits the port and use it. The ports are in `kagkit/ports/protocols.py`. Today the adapter file alone is not enough; the registration files need an edit too.
 
