@@ -23,6 +23,8 @@ from kagkit.domain.alignment import (
     rank,
     tokenize_question,
 )
+from kagkit.application.record_dates_uc import date_records
+from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
@@ -32,6 +34,8 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Loc
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.record_date import RecordDate, describe_record
+from kagkit.domain.source_date import CHANGED, SourceDate, describe
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -40,6 +44,8 @@ from kagkit.ports.protocols import (
     SourceCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 
 FOUND, NOTHING = "found", "nothing"
@@ -257,6 +263,9 @@ def execute_query(
     check_store_fresh: bool = True,
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
+    with_dates: bool = False,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
@@ -711,6 +720,32 @@ def execute_query(
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
     bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
+    dates: dict[Cited, SourceDate] = {}
+    written: dict[str, RecordDate] = {}
+    if with_dates:
+        shown: list[Mapping[str, Any]] = []
+        for vdata in bundle.values():
+            items = vdata.get("items", [])
+            if vdata.get("kind") in ("nodes", "graph"):
+                shown += [ev for n in items[:20] for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
+            elif vdata.get("kind") == "sources":
+                shown += [ev for s in items if s.get("row_key") for ev in ev_by_key.get(s["row_key"], []) if ev["seq"] == s["seq"]]
+                shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
+            elif vdata.get("kind") == "chunks":
+                shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
+        dates = date_citations(shown, pack, src_map, evidence_adapters)
+        listed = [n["id"] for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
+        written = date_records(
+            [("node", node_by_id[i], ev_by_key.get(format_row_key("node", (i,)), [])) for i in listed if i in node_by_id],
+            codec, records, kept_records,
+        )
+
+    def written_at(key: str) -> str:
+        return f"; {describe_record(written[key])}" if key in written else ""
+
+    def when(key: str, seq: int) -> str:
+        return f" · {describe(dates[key, seq], clock.now())}" if (key, seq) in dates else ""
+
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
         items = vdata.get("items", [])
@@ -719,15 +754,15 @@ def execute_query(
             for n in items[:20]:
                 rk = format_row_key("node", (n["id"],))
                 ev_cites = [
-                    _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1]
+                    _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"]))
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}{' [undecided]' if n['id'] in undecided else ''}")
+                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{written_at(rk)}{marks.get(rk, '')}")
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
-                lines.append(f"  - {grade_badge(s)} {s['citation']} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}")
+                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(s.get('row_key') or s['id'], s.get('seq', 0))} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {s['read_error']}>")
                 else:
@@ -747,7 +782,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {cite}{marks.get(ch['chunk_id'], '')}: {first_line[:100]}")
+                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}: {first_line[:100]}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
@@ -760,6 +795,9 @@ def execute_query(
                 lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{mark}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
+
+    if any(d.meaning == CHANGED and d.at for d in dates.values()):
+        lines.append("dates: when the cited lines last changed in this repository; copied code may be older")
 
     return QueryOutcome(
         ok=True,

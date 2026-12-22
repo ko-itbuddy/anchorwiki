@@ -111,7 +111,7 @@ class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
             ans_json = _run_script("answer.py", ["--kb", str(kb), "--format", "json", "verify_token"])
             self.assertEqual(ans_json.returncode, 0, ans_json.stderr)
             pkt = json.loads(ans_json.stdout)
-            self.assertEqual(pkt["schema_version"], 2)
+            self.assertEqual(pkt["schema_version"], 3)
             self.assertTrue(any(f["evidence"] and c_auth[:12] in f["evidence"][0]["version"] for f in pkt["facts"]))
             self.assertTrue(c_order)
 

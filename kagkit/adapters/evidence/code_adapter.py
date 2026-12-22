@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 from typing import Any
 
@@ -22,7 +24,9 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import COMMIT_GONE, SourceDate, since_missing, unknown
 
+_AT_ONCE = 4
 _PARSE_RE = re.compile(
     r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
 )
@@ -243,6 +247,44 @@ class CodeEvidenceAdapter:
             return Drift(status=DriftStatus.UNCHECKED, detail=f"could not check: {exc}")
 
         return Drift(status=DriftStatus.CHANGED, detail=f"content differs at {rel_path}:{line}")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """A cited range holds at the commit of its anchor, so that is where it is asked for."""
+        places = []
+        for loc, anc in cited:
+            line = int(loc.data.get("line", 1))
+            span = (line, max(line, int(loc.data.get("line_end") or line)))
+            places.append((str(anc.data.get("commit") or ""), str(loc.data.get("path") or ""), span))
+        ranges: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for commit, path, span in places:
+            if commit and path:
+                ranges.setdefault((commit, path), []).append(span)
+        dated = {}
+        asked = []
+        for (commit, path), spans in ranges.items():
+            # A commit that a force push dropped may still lie in the clone; it is no history.
+            if self.vcs.ancestry(src, commit) is False:
+                dated[commit, path] = dict.fromkeys(spans, unknown(COMMIT_GONE))
+            else:
+                asked.append((commit, path))
+        # One git process per file, a few at a time. Each thread sees what the command read so far.
+        with ThreadPoolExecutor(_AT_ONCE) as pool:
+            jobs = [pool.submit(copy_context().run, self.vcs.line_dates, src, c, p, ranges[c, p]) for c, p in asked]
+            dated |= {place: job.result() for place, job in zip(asked, jobs, strict=True)}
+        return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
+
+    def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        """The day of the commit since which the cited lines are nowhere in the file."""
+        path, sha = str(loc.data.get("path") or ""), str(anc.data.get("sha256") or "")
+        line = int(loc.data.get("line", 1))
+        span = max(1, int(loc.data.get("line_end") or line) - line + 1)
+
+        def has_it(text: str) -> bool:
+            lines = text.replace("\r\n", "\n").split("\n")
+            blocks = ("\n".join(lines[at : at + span]) for at in range(max(1, len(lines) - span + 1)))
+            return any(sha in (_sha256_text(b), _sha256_text(b.strip("\n"))) for b in blocks)
+
+        return since_missing(self.vcs.dated_versions(src, self.vcs.head(src), path), has_it) if path and sha else ""
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

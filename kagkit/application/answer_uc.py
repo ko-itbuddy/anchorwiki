@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
+from kagkit.application.record_dates_uc import Said, date_records
+from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
@@ -29,6 +31,8 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,8 @@ def produce_answer(
     unverified_badge: str = "미확인",
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
     notes: tuple[str, ...] = (),
     about: tuple[str, ...] = (),
     include_stale: bool = False,
@@ -157,7 +163,32 @@ def produce_answer(
     else:
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
+    cited: list[dict[str, Any]] = []
+    for vdata in qres.bundle.values():
+        items = vdata.get("items", [])
+        if vdata.get("kind") in ("nodes", "graph"):
+            cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+        elif vdata.get("kind") == "chunks":
+            cited += [chunk_as_cited(ch, src_map) for ch in items]
+        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
+        cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
+
+    node_by_id = {str(n["id"]): n for n in rows.table("node")}
+    said: list[Said] = []
+    for vdata in qres.bundle.values():
+        items = vdata.get("items", [])
+        if vdata.get("kind") in ("nodes", "graph"):
+            said += [("node", node_by_id[i], ev_by_key.get(f"node:{i}", [])) for n in items if (i := str(n.get("id"))) in node_by_id]
+        for e in items if vdata.get("kind") == "edges" else vdata.get("edges", []):
+            ends = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
+            if ends in edge_by_key:
+                stored = {k: v for k, v in edge_by_key[ends].items() if k != "confirmed_by"}
+                said.append(("edge", stored, ev_by_key.get("edge:" + "|".join(ends), [])))
+
     packet = build_answer_packet(
+        record_by_key=date_records(said, codec, records, kept_records),
+        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters),
+        answered_at=clock.now().isoformat(),
         question=qres.question,
         kb=kb_label,
         bundle=qres.bundle,
