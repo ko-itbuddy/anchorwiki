@@ -594,9 +594,9 @@ class TestTellingOfAPrivateKB(NamingCase):
             self.assertEqual(self.write(home, self.one(summary=text))[1], "", text)
 
     def test_names_that_every_program_has_identify_nothing(self) -> None:
-        shared = ("src/main/java/com/example/user/UserController.java", "docs/architecture.md", "docker-compose.yml")
-        names = ("getCustomerById", "GlobalExceptionHandler", "test_get_user_by_id", "handleSubmit")
-        own = ("src/fraud/chargeback.py", "compute_chargeback_risk_score", "UserTurbineController")
+        shared = ("src/main/java/UserController.java", "lib/middleware/http.py", "docs/config.yml")
+        names = ("parseJsonRequest", "ApiExceptionHandler", "test_get_user_repository", "handleSubmit")
+        own = ("getCustomerById", "net_asset_value", "src/fraud/chargeback.py", "compute_chargeback_risk_score", "UserTurbineController")
         rows = Rows.empty()
         for number, name in enumerate((*names, *own)):
             rows.upsert("node", a_node(f"fn.store-api/x::{number}", label=name))
@@ -631,9 +631,10 @@ class TestTellingOfAPrivateKB(NamingCase):
 
 class TestCommonWords(unittest.TestCase):
     def test_one_word_of_its_own_makes_a_name(self) -> None:
-        for name in ("getUserById", "src/utils/date.py", "HTTPServerError2", "cachedValues", "x", "42", "test_create_users_table"):
+        for name in ("parseJsonRequest", "src/utils/http.py", "HTTPServerError2", "UserRepositories", "x", "42", "test_create_users"):
             self.assertTrue(only_common(name), name)
-        for name in ("compute_chargeback_risk_score", "CustomsManifestParser", "calculate_demurrage_fee", "src/fraud/rules.py", "환불_api", "getuserbyid"):
+        for name in ("compute_chargeback_risk_score", "CustomsManifestParser", "calculate_demurrage_fee", "src/fraud/rules.py", "환불_api", "parsejsonrequest",
+                     "net_asset_value", "OpenPositionLimit", "ReturnToSender", "costCenterOwner", "time_to_fill_rate"):
             self.assertFalse(only_common(name), name)
 
 
