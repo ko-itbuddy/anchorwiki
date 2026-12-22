@@ -223,6 +223,7 @@ uv run scripts/security_audit.py --include-git-history
 
 - **`build.py` 가 DB 를 바꾸지 않고 멈춤**: 빌드 뒤에 누가 `kb.db` 를 직접 고친 경우입니다. 메시지에 나온 복사본 파일과 행을 확인해 `record.py` 로 다시 남기거나, 버려도 되면 `build.py --discard-db-changes` 를 실행합니다. SQL 덤프가 원본이고 `kb.db` 는 거기서 만들어집니다.
 - **종료코드 `4` (원격 확인 실패)**: `origin` 이 있는 소스를 fetch 하지 못했거나 브랜치·경로가 원격에 없습니다. 메시지의 소스와 원격 접속을 확인하고 다시 실행하세요. 로컬 내용으로 대신 답하지 않습니다.
+- **종료코드 `4` (`git was not started`)**: 그 폴더의 git 설정에 다른 프로그램을 실행하는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 그대로 쓰지 말고 원격에서 새로 clone 하세요. 직접 넣은 설정이라면 메시지에 나온 폴더를 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄로 적습니다. 이 목록은 사람이 직접 고칩니다.
 - **종료코드 `4` (최신화 필요)**: `uv run scripts/fetch.py --kb <dir>` 또는 `uv run scripts/answer.py --sync auto ...`
 - **종료코드 `1` (`empty input`)**: 새 KB 직후 또는 문서 전용 소스(`doc`)에서 `C3`/`C7–C10` 또는 `extract.py`가 `empty input`으로 실패하는 것은 **정상**입니다. `add_source.py` → `fetch.py` → `ingest.py` → `extract.py`/`record.py node --evidence` → `record.py concept_rel` (`isA`) → `review.py add` + `promote.py` → `build.py` → `check.py` 순서로 해소됩니다.
 - **`UnknownIssuer` 오류**: TLS 검사 프록시 환경에서 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.

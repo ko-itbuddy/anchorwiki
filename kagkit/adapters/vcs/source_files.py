@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.inside import inside
 
 
 def sha256_text(text: str) -> str:
@@ -78,7 +79,7 @@ def files_under(base: Path, *patterns: str) -> tuple[Path, ...]:
     """The file itself, or every file below the folder, one pattern after the other."""
 
     def walk() -> tuple[Path, ...]:
-        found = [base] if base.is_file() else [p for pattern in patterns for p in sorted(base.rglob(pattern))]
+        found = [base] if base.is_file() else [p for pattern in patterns for p in sorted(inside(base, base.rglob(pattern)))]
         return tuple(p for p in found if p.is_file())
 
     return once(("files", str(base), patterns), walk)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
 
@@ -29,7 +30,7 @@ class NoneVersionControl:
             h.update(b"\0")
             h.update(base.read_bytes())
         else:
-            for p in sorted(base.rglob("*")):
+            for p in sorted(inside(base, base.rglob("*"))):
                 if p.is_file() and "__pycache__" not in p.parts and p.name != ".git":
                     h.update(p.relative_to(base).as_posix().encode("utf-8"))
                     h.update(b"\0")
@@ -68,6 +69,6 @@ class NoneVersionControl:
             return []
         return sorted(
             p.relative_to(base).as_posix()
-            for p in base.rglob("*")
+            for p in inside(base, base.rglob("*"))
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
         )

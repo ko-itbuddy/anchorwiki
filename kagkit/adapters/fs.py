@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.inside import inside, is_inside
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 
@@ -23,6 +24,8 @@ class LocalFS:
 
     def write_text(self, path: str, text: str) -> None:
         target = Path(path)
+        if target.is_symlink():
+            raise ValueError(f"{target} is a link; not writing to what it points at")
         target.parent.mkdir(parents=True, exist_ok=True)
         normalized = text.replace("\r\n", "\n")
         target.write_text(normalized, encoding="utf-8", newline="\n")
@@ -44,11 +47,14 @@ class LocalFS:
             return [str(base)]
         return sorted(
             str(p)
-            for p in base.rglob(pattern)
+            for p in inside(base, base.rglob(pattern))
             if p.is_file() and "__pycache__" not in p.parts
         )
 
     def read_kb_config(self, kb_dir: str) -> KBConfig:
+        for name in ("dumps", "snapshots", ".state"):
+            if not is_inside(Path(kb_dir), Path(kb_dir) / name):
+                raise ValueError(f"{Path(kb_dir) / name} is a link that leads out of the knowledge base")
         cfg_path = Path(kb_dir) / "kb.toml"
         data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
         fallback = data.get("fallback_ok", {})

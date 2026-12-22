@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
+from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.model import Source, unsafe_relpath
 
 
@@ -46,15 +46,7 @@ class GitVersionControl:
         return git_facts.once(("git", str(cwd), *args), lambda: self._spawn(cwd, args))
 
     def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["git", *SAFE_CONFIG, *args],
-            cwd=str(cwd),
-            env=git_env(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        return run_git(cwd, args, text=True, encoding="utf-8", errors="replace")
 
     def _repo_and_prefix(self, src: Source) -> tuple[Path, str]:
         return git_facts.once(("repo", src.location), lambda: self._locate(src))
@@ -159,6 +151,11 @@ class GitVersionControl:
         if rev.returncode != 0:
             return False, f"branch/commit {branch!r} not found in {repo_root}"
         return True, rev.stdout.strip()
+
+    def tracked(self, folder: str) -> bool:
+        """Whether git keeps any file of this folder. False outside a repository."""
+        place = Path(folder)
+        return place.is_dir() and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
 
     def head(self, src: Source, branch: str | None = None) -> str:
         repo_root, _ = self._repo_and_prefix(src)
@@ -338,9 +335,7 @@ class GitVersionControl:
 
     @staticmethod
     def _bytes(cwd: Path, args: list[str], given: bytes = b"") -> bytes:
-        cp = subprocess.run(
-            ["git", *SAFE_CONFIG, *args], cwd=str(cwd), env=git_env(), input=given, capture_output=True, check=False
-        )
+        cp = run_git(cwd, args, input=given)
         if cp.returncode != 0:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
@@ -348,10 +343,10 @@ class GitVersionControl:
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, sha)
-        args = ["git", *SAFE_CONFIG, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", ref]
+        args = ["ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        cp = subprocess.run(args, cwd=str(repo_root), env=git_env(), capture_output=True, check=False)
+        cp = run_git(repo_root, args)
         if cp.returncode != 0:
             raise RuntimeError(f"git ls-tree {ref} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         files: list[str] = []

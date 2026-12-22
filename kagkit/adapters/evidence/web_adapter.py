@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.inside import inside, is_inside
 from kagkit.adapters.vcs.source_files import content_state, read_text, text_sha256
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
@@ -49,13 +50,15 @@ class WebEvidenceAdapter:
         snap_name = str(anc.data.get("snapshot") or loc.data.get("snapshot") or src.settings.get("snapshot", ""))
         if snap_name and self.snapshots_dir is not None and not unsafe_relpath(snap_name):
             cand = self.snapshots_dir / snap_name
-            if cand.is_file():
+            if cand.is_file() and is_inside(self.snapshots_dir, cand):
                 return cand
         base = Path(src.location)
         if base.is_file():
             return base
         if self.snapshots_dir is not None and self.snapshots_dir.is_dir():
-            files = sorted(self.snapshots_dir.glob("*.txt")) + sorted(self.snapshots_dir.glob("*.md"))
+            files = [
+                p for pattern in ("*.txt", "*.md") for p in sorted(inside(self.snapshots_dir, self.snapshots_dir.glob(pattern)))
+            ]
             if files:
                 return files[0]
         raise FileNotFoundError(f"web snapshot not found for {src.name}")

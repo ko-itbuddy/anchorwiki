@@ -15,18 +15,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
-from kagkit.domain.model import SourceUnreachableError
+from kagkit.adapters.vcs.git_env import run_git
+from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
 
 _TIMEOUT_SECONDS = 120
-# No auto gc/maintenance (it prunes worktrees), no user hooks, full checkout.
-_GIT_SAFE_CONFIG = (
-    *SAFE_CONFIG,
-    "-c", "gc.auto=0",
-    "-c", "maintenance.auto=false",
-    "-c", f"core.hooksPath={os.devnull}",
-    "-c", "core.sparseCheckout=false",
-)
 
 
 class GitWorktreeSnapshotter:
@@ -39,17 +31,9 @@ class GitWorktreeSnapshotter:
         self._kb_repo: Path | None = None
 
     def _git(self, repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-        env = git_env()
         try:
-            return subprocess.run(
-                ["git", *_GIT_SAFE_CONFIG, *args],
-                cwd=str(repo),
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=_TIMEOUT_SECONDS,
+            return run_git(
+                repo, list(args), text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(args), 127, "", str(exc))
@@ -102,6 +86,8 @@ class GitWorktreeSnapshotter:
         unchecked = "KB repository: the remote could not be checked; the KB may be out of date"
         try:
             repo = self._repo_root("KB", Path(kb_dir).resolve())
+        except UntrustedRepositoryError:
+            raise
         except SourceUnreachableError:
             return unchecked
         self._kb_repo = repo

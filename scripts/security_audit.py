@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     commits_scanned = 0
     if args.include_git_history:
         log_cp = subprocess.run(
-            ["git", "log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"],
+            ["git", "log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color", "--no-ext-diff", "--no-textconv"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
