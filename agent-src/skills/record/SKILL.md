@@ -9,6 +9,10 @@ description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남�
 2. Call `uv run scripts/record.py <table> --kb <dir> --json '{...}' --evidence '<place>'` with `confidence: "heuristic"` and `origin: "agent"`.
    A place is `<source>:<path>:<line>` or `<source>:<path>:<first>-<last>` in code, `<source>:<document>:<heading>` in a document. Repeat `--evidence` for more than one.
    A relation that tools draw (`calls`, `imports`, `requests`, `routes`) is refused unless `--gap "<gap id>"` names the open gap it fills: use the `map` skill for those.
-3. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
-4. Verify with `uv run scripts/check.py --kb <dir>`.
-5. Hand the row to `review` before treating it as `confirmed`.
+3. A decision is a node of type `decision` with a state in `attrs_json`. Name the **role** that decides, never a person. When the user did not say one of the fields, ask; do not make it up.
+   - Not decided yet: `{"state": "open", "question": "...", "owner": "<role that decides>", "default": "<what is used until then, or none>"}`.
+   - Decided: `{"state": "valid", "decided_on": "YYYY-MM-DD", "decided_by": "<role>"}`, with `--evidence` of the passage that states it. From minutes or a note, give the place as `{"kind": "minutes", "source": "...", "locator_json": {"doc_id": "...", "section": "<heading> > <heading below it>", "paragraph": 1}}` (`minutes` or `note`): of two decisions that contradict each other, minutes are shown first and notes last. A proposal or an opinion in the text is not a decision.
+   - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
+4. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
+5. Verify with `uv run scripts/check.py --kb <dir>`.
+6. Hand the row to `review` before treating it as `confirmed`.

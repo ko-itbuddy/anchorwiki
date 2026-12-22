@@ -34,6 +34,16 @@ The marks above say whether what is written matches the original. The marks belo
 
 A row without these marks may still not be the answer. Always read whether the cited original answers your question.
 
+## Marks on decisions
+
+| Mark | Meaning | How to use it |
+|---|---|---|
+| `[valid since ...]` | Decided on that date and in force now. | Look at the review mark above as well. |
+| `[replaced by ...]` | An old decision that a newer one replaced. | Go to the newer decision named in the mark. |
+| `[conflicts with ...]` | It contradicts another decision on the same subject. | Ask the person in charge which one is right. |
+| `what holds now is not certain` | Something is wrong with the newer decision, so nobody can tell what holds now. | Ask the person in charge. |
+| `[state not recorded]` | An older record that does not say whether it was decided. | Do not take it as decided; check the original. |
+
 ## What is left out of the table
 
 - **Evidence whose original changed:** appears only under "4b. 바뀐 원본" (changed originals).
@@ -42,3 +52,5 @@ A row without these marks may still not be the answer. Always read whether the c
 ## Version marks
 
 The characters after `git:`, `sha:` and `blob:` are numbers that identify which content was read, not dates. `git:` is the commit that was read, `sha:` is the number of the document content, and `blob:` is the number of the file content.
+
+There are two dates. The one beside the number is **when the cited original last changed**. `위키에 ... 커밋` (committed to the wiki) after the summary is **when the row was written into the knowledge base**. A recent row can cite an old original. `또는 그 이전` (or earlier) means that it may really be older.

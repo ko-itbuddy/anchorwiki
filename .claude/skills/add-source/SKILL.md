@@ -11,4 +11,4 @@ description: Add a repo, folder, document or web page. "이 저장소도 넣어�
    A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. The rest is stored. Pass on every other line under `NOT UP TO DATE` too.
 
 3. For a code repository that calls or serves HTTP APIs, continue with the `map` skill to see what it connects to.
-4. On a brand-new KB, the check at the end is expected to report `empty input` on `C3` and `C7-C10` until at least one node with evidence, one `isA` `concept_rel`, and one reviewed+promoted row (`review.py add` + `promote.py`) exist.
+4. On a brand-new KB, `update.py` prints `NOT YET` for `C9` and `C10` and ends with 0: nothing was checked there, so do not call it passed. That takes documents and code. With documents only, or code only, it still ends with 1 and `empty input` on `C3` and others, and so does `check.py`, until a document was read and at least one node with evidence, one `isA` `concept_rel`, and one reviewed+promoted row (`review.py add` + `promote.py`) exist.
