@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.record_dates_uc import date_records
+from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import (
     OWN_WORDS,
     LEADS,
@@ -27,8 +29,6 @@ from kagkit.domain.alignment import (
     standing_for,
     tokenize_question,
 )
-from kagkit.application.record_dates_uc import date_records
-from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.decision import Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
@@ -880,7 +880,8 @@ def execute_query(
     written: dict[str, RecordDate] = {}
     if with_dates:
         shown: list[Mapping[str, Any]] = []
-        for vdata in bundle.values():
+        dated = [*bundle.values(), {"kind": "nodes", "items": led_rows}]
+        for vdata in dated:
             items = vdata.get("items", [])
             if vdata.get("kind") in ("nodes", "graph"):
                 shown += [ev for n in items[:20] for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
@@ -889,10 +890,8 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
-        shown += [ev for n in led_rows for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
-        listed = [format_row_key("node", (n["id"],)) for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
-        listed += [format_row_key("node", (n["id"],)) for n in led_rows]
+        listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
         written = date_records(listed, codec, records, clock.now(), kept_records)
 
     def written_at(key: str) -> str:
@@ -961,12 +960,11 @@ def execute_query(
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 
-    if any(d.meaning == CHANGED and d.at for d in dates.values()):
-        lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
-
     if led_rows:
         lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
         lines.extend(node_line(n) for n in led_rows)
+    if any(d.meaning == CHANGED and d.at for d in dates.values()):
+        lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 
     return QueryOutcome(
         ok=True,

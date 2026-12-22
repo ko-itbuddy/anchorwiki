@@ -168,23 +168,17 @@ def produce_answer(
     else:
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
-    parts = [*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}]
     cited: list[dict[str, Any]] = []
-    for vdata in parts:
+    said: list[str] = []
+    for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
             cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+            said += [format_row_key("node", (n["id"],)) for n in items]
         elif vdata.get("kind") == "chunks":
             cited += [chunk_as_cited(ch, src_map) for ch in items]
         edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
-
-    said: list[str] = []
-    for vdata in parts:
-        items = vdata.get("items", [])
-        if vdata.get("kind") in ("nodes", "graph"):
-            said += [format_row_key("node", (n["id"],)) for n in items]
-        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
         said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
     now = clock.now()
 

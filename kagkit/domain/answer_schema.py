@@ -35,9 +35,11 @@ class EvidencePin:
     superseded_by: str = ""
     read_error: str = ""
     when: SourceDate = SourceDate()
+    kb: str = ""  # the KB that has the row
 
     def to_dict(self) -> dict[str, str]:
         return {
+            "kb": self.kb,
             "source": self.source,
             "kind": self.kind,
             "locator": self.locator,
@@ -65,6 +67,7 @@ class CitedFact:
     weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
     undecided: tuple[str, ...] = ()  # for a passage: the open decisions that brought it
+    kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
     @property
@@ -73,6 +76,7 @@ class CitedFact:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "kb": self.kb,
             "id": self.id,
             "type": self.node_type,
             "label": self.label,
@@ -105,13 +109,14 @@ class AnswerPacket:
     drifts: tuple[dict[str, Any], ...] = ()
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
+    answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
     result: str = "found"  # or "weak", "nothing", "undecided"
     near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
-    answered_at: str = ""
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
+    kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -119,6 +124,7 @@ class AnswerPacket:
             "question": self.question,
             "answered_at": self.answered_at,
             "kb": self.kb,
+            "kbs": [dict(k) for k in self.kbs],
             "sync": {
                 "mode": self.sync_mode,
                 "synced_at": self.synced_at,
@@ -294,6 +300,7 @@ def build_answer_packet(
     answered_at: str = "",
     decisions: Mapping[str, Mapping[str, Any]] | None = None,
     leads: Sequence[dict[str, Any]] = (),
+    kbs: Sequence[Mapping[str, str]] = (),
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -302,6 +309,7 @@ def build_answer_packet(
     drifts_map = drift_by_ev or {}
     dates = date_by_ev or {}
     records = record_by_key or {}
+    home = str(kbs[0].get("name") or "") if kbs else ""
 
     seen_ids: set[str] = set()
     facts: list[CitedFact] = []
@@ -315,6 +323,7 @@ def build_answer_packet(
         erow = edges_lookup.get(ekey) or {}
         rk = f"edge:{src}|{rel}|{dst}"
         info: dict[str, Any] = {
+            "kb": home,
             "src": src,
             "rel": rel,
             "dst": dst,
@@ -371,6 +380,7 @@ def build_answer_packet(
                     superseded_by=sup_by if d_status == "superseded" else "",
                     read_error=errors.get(ev_id, ""),
                     when=dates.get(ev_id, SourceDate()),
+                    kb=home,
                 )
             )
         return CitedFact(
@@ -386,6 +396,7 @@ def build_answer_packet(
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
+            kb=home,
         )
 
     for vdata in bundle.values():
@@ -461,12 +472,13 @@ def build_answer_packet(
         edges=tuple(edges),
         warnings=tuple(warnings or []),
         unverified_badge=unverified_badge,
-        counts=tuple(counts),
-        drifts=tuple(drifts_out),
-        stale=tuple(stale or []),
+        counts=tuple({"kb": home, **c} for c in counts),
+        drifts=tuple({"kb": home, **d} for d in drifts_out),
+        stale=tuple({"kb": home, **s} for s in stale or []),
         gone=gone,
         answered_at=answered_at,
         leads=tuple(_fact(n) for n in leads),
+        kbs=tuple(kbs),
     )
 
 
@@ -634,7 +646,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         if packet.gone:
             lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
 
-    dates = [ev.when for f in packet.facts for ev in f.evidence]
+    dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
     if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
         lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
 
