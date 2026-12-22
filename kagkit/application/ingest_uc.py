@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import (
@@ -18,6 +18,7 @@ from kagkit.domain.chunking import (
     glob_matches,
 )
 from kagkit.domain.model import Rows, Anchor, Locator, Source, canonical_json
+from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -28,6 +29,37 @@ class IngestOutcome:
     ok: bool
     chunks_written: int
     errors: list[str]
+    refused: tuple[Refusal, ...] = ()
+
+
+def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
+    """Leave out the chunks of one file that hold a sensitive value, citing the file line."""
+    code = is_code_path(path)
+    # A multi-line private key may be split over chunks: match its long lines too.
+    pieces = {
+        line.strip(): finding
+        for finding in find_values(text, code=code)
+        if finding.kind == "private_key"
+        for line in text[finding.start : finding.end].split("\n")
+        if len(line.strip()) >= 16
+    }
+    kept = []
+    for chunk in chunks:
+        inside = [f for piece, f in pieces.items() if piece in chunk.text]
+        own = find_values(chunk.text, code=code)
+        if not inside and not own:
+            kept.append(chunk)
+            continue
+        if inside:
+            line, kind = inside[0].line, inside[0].kind
+        else:
+            at = text.find(chunk.text[own[0].start : own[0].end])
+            line = text.count("\n", 0, at) + 1 if at >= 0 else own[0].line
+            kind = own[0].kind
+        entry = Refusal("chunk", "chunk", source, f"{path}:{line}", kind)
+        if entry not in refused:
+            refused.append(entry)
+    return kept
 
 
 def _sha256_text(text: str) -> str:
@@ -76,6 +108,8 @@ def chunk_rows(
 
     new_chunks: list[dict[str, object]] = []
     errors: list[str] = []
+    refused: list[Refusal] = []
+    refused_sources: set[str] = set()
 
     for raw in sources:
         src = _resolve_source(raw, kb_dir, fs)
@@ -105,7 +139,16 @@ def chunk_rows(
                     retrieved_at = str(meta.get("retrieved_at", ""))
                     url = str(meta.get("url", url))
                 sha = _sha256_text(text)
-                for rc in chunk_web_sections(src.name, url, text):
+                name = "snapshots/" + fpath.replace("\\", "/").rsplit("/", 1)[-1]
+                split = chunk_web_sections(src.name, url, text)
+                if find_values(url):
+                    refused.append(Refusal("chunk", "chunk", src.name, f"{name}.meta.json:1", "url_credential"))
+                    safe = []
+                else:
+                    safe = _safe_chunks(src.name, name, text, split, refused)
+                if len(safe) != len(split):
+                    refused_sources.add(src.name)
+                for rc in safe:
                     anc = Anchor(kind="web", data={"retrieved_at": retrieved_at, "sha256": sha})
                     new_chunks.append(
                         {
@@ -157,7 +200,10 @@ def chunk_rows(
                 )
                 continue
 
-            for rc in raw_chunks:
+            safe = _safe_chunks(src.name, rel, text, raw_chunks, refused)
+            if len(safe) != len(raw_chunks):
+                refused_sources.add(src.name)
+            for rc in safe:
                 loc = Locator(kind=adapter_name, data=dict(rc.locator))
                 if adapter_name == "code":
                     anc_data = {
@@ -200,8 +246,8 @@ def chunk_rows(
                 )
 
     if errors:
-        return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors)
-    if not new_chunks and not only_if_changed:
+        return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
+    if not new_chunks and not only_if_changed and not refused:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
 
     # Identical blocks under identical headings would share an id: number the repeats.
@@ -213,7 +259,7 @@ def chunk_rows(
             c["chunk_id"] = stable_chunk_id(str(c["source"]), f"{cid}#{seen[cid]}", str(c["text"]))
 
     # Replace chunks for ingested sources cleanly (preserving other sources).
-    affected_sources = {str(c["source"]) for c in new_chunks}
+    affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
     if only_if_changed:
         affected_sources = {str(s["name"]) for s in sources}
 
@@ -228,7 +274,7 @@ def chunk_rows(
         kept_old = _reviewed_chunk_ids(rows)
         old = [c for c in rows.table("chunk") if not (c["chunk_id"] in kept_old and c["chunk_id"] not in new_ids)]
         if identity(old) == identity(new_chunks):
-            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[])
+            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=tuple(refused))
     kept_chunks = [c for c in rows.table("chunk") if c["source"] not in affected_sources]
     # A chunk that carries a reviewed or evidenced link is never deleted: its evidence
     # and review history would dangle. It reads as changed and is filtered at search.
@@ -250,7 +296,7 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[])
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused))
 
 
 @locks_dumps
@@ -276,6 +322,12 @@ def ingest_sources(
         source_filter=source_filter,
         only_if_changed=only_if_changed,
     )
-    if outcome.ok and outcome.chunks_written:
-        codec.write(dump_dir, rows)
+    if outcome.ok and (outcome.chunks_written or outcome.refused):
+        late = codec.write(dump_dir, rows)
+        if late:
+            outcome = replace(
+                outcome,
+                chunks_written=outcome.chunks_written - sum(r.table == "chunk" for r in late),
+                refused=outcome.refused + late,
+            )
     return outcome

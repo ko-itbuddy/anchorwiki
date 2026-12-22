@@ -20,6 +20,7 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
+from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.validator import check_referential_integrity
 
 _INSERT_RE = re.compile(
@@ -244,10 +245,15 @@ class SqlDumpCodec:
             tables[table] = rows_list
         return Rows(tables)
 
-    def write(self, dump_dir: str, rows: Rows) -> None:
-        """Validate, then atomically replace only the table files whose content changed."""
+    def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
+        """Validate, then atomically replace only the table files whose content changed.
+
+        Every dump write passes here: rows bringing in a sensitive value are left out and returned.
+        """
         with self.locked(dump_dir):
+            rows, refused = refuse_rows(rows, self.read(dump_dir))
             self._write_locked(Path(dump_dir), rows)
+        return refused
 
     def _write_locked(self, base: Path, rows: Rows) -> None:
         base.mkdir(parents=True, exist_ok=True)

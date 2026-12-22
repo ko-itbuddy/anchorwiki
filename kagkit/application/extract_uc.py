@@ -15,6 +15,7 @@ from kagkit.domain.extraction import extract_code_file
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -26,6 +27,7 @@ class ExtractOutcome:
     nodes_written: int
     edges_written: int
     errors: list[str]
+    refused: tuple[Refusal, ...] = ()
 
 
 def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -657,11 +659,12 @@ def extract_sources(
         working.upsert("evidence", new_ev_row)
         edges_added += 1
 
-    codec.write(dump_dir, working)
+    refused = codec.write(dump_dir, working)
     return ExtractOutcome(
         ok=True,
         exit_code=0,
         nodes_written=nodes_added,
         edges_written=edges_added,
         errors=[],
+        refused=refused,
     )

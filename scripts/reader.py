@@ -23,6 +23,7 @@ from kagkit.adapters.reader.cli_reader import (  # noqa: E402
 )
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
 from kagkit.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
+from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
 
 
@@ -102,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL reader summarize {exc}", file=sys.stderr)
             return 1
-        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        print(json.dumps(mask_tree(result), ensure_ascii=False, indent=2, sort_keys=True))
         return 0
 
     return 2

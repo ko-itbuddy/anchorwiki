@@ -193,6 +193,7 @@ def sync_kb(
             only_if_changed=True,
         )
         errors.extend(ires.errors)
+        errors.extend(r.format() for r in ires.refused)
 
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint()

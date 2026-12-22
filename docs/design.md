@@ -427,6 +427,7 @@ Sources:
 | C11 | Projection current | `project.py --check` fails |
 | C12 | Dump format | not one row per line, or not sorted by primary key |
 | C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
+| C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 
 Each prints `ok <name> <count>` or `FAIL <name> <reason>`; any `FAIL` → exit 1. An empty input set prints `FAIL <name> empty input`.
 

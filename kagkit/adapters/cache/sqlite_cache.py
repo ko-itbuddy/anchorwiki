@@ -178,7 +178,7 @@ class SqliteSourceCache:
                 conn.execute("DELETE FROM cache_entry WHERE key = ?", (key,))
                 conn.commit()
                 return None
-            if has_secret_content(text):
+            if has_secret_content(text, stored_path):
                 self._inc(conn, "refused_secret")
                 conn.execute("DELETE FROM cache_entry WHERE key = ?", (key,))
                 conn.commit()
@@ -235,7 +235,7 @@ class SqliteSourceCache:
             return False, f"file exceeds {MAX_CACHE_BYTES} bytes"
 
         # Filter 3: whole-file secret scan (never log matched text).
-        if has_secret_content(scan_blob):
+        if has_secret_content(scan_blob, locator_path):
             conn = self._connect()
             try:
                 self._inc(conn, "refused_secret")

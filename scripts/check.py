@@ -18,7 +18,7 @@ from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_ada
 
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C13.")
+    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C14.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 

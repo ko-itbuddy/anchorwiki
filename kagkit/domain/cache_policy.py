@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from kagkit.domain.redaction import find_values, is_code_path
+
 MAX_CACHE_BYTES = 2 * 1024 * 1024  # 2 MiB
 DEFAULT_CACHE_CAP_BYTES = 512 * 1024 * 1024  # 512 MiB
 
@@ -45,22 +47,6 @@ _DENY_BASENAME_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"secret", re.IGNORECASE),
     re.compile(r"credential", re.IGNORECASE),
 )
-
-_SECRET_BLOB_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(
-        r"""(?i)\b(?:password|passwd|secret|token|api_key)\b\s*[:=]\s*['"][^'"\n]{4,}['"]"""
-    ),
-    re.compile(r"""(?i)\bIDENTIFIED\s+BY\s+['"][^'"\n]+['"]"""),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}\b"),
-    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\bfigd_[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\bATATT[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"https?://[^/\s:@]+:[^/\s@]+@"),
-)
-
 
 def _basename(path: str) -> str:
     norm = path.replace("\\", "/")
@@ -108,9 +94,6 @@ def check_cache_path_admission(
     return True, "ok"
 
 
-def has_secret_content(text: str) -> bool:
+def has_secret_content(text: str, path: str = "") -> bool:
     """Filter 3: scan complete file content for secrets. Never returns matched text."""
-    for pat in _SECRET_BLOB_PATTERNS:
-        if pat.search(text):
-            return True
-    return False
+    return bool(find_values(text, code=is_code_path(path)))

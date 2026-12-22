@@ -47,7 +47,9 @@ def main(argv: list[str] | None = None) -> int:
         for err in res.errors:
             print(f"FAIL extract {err}", file=sys.stderr)
         return res.exit_code
-    print(f"ok extract nodes={res.nodes_written} edges={res.edges_written}")
+    for entry in res.refused:
+        print(f"WARN extract {entry.format()}", file=sys.stderr)
+    print(f"ok extract nodes={res.nodes_written} edges={res.edges_written} refused={len(res.refused)}")
     return 0
 
 

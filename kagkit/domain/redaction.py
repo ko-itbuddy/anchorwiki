@@ -1,0 +1,338 @@
+"""Pure sensitive-value detection: find, mask, and keep such values out of dump rows.
+
+Only values are refused. A note that says where a credential lives (variable name,
+store kind, store path, environment, owner) is accepted. Matched text is never put in a message.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+
+MASK = "[masked]"
+
+_CODE_EXTENSIONS = (
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".go", ".rs", ".rb",
+    ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".html",
+)
+
+# A key ends with the keyword: `db_password` counts, `password_path` and `max_tokens` do not.
+_KEY = (
+    r"[\w.-]{0,60}?(?:password|passwd|pwd|secret|token|api[_.-]?key|secret[_.-]?key"
+    r"|access[_.-]?key|private[_.-]?key)\d{0,3}(?![\w.-])"
+)
+
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)",
+    re.DOTALL,
+)
+_TOKEN = re.compile(
+    r"\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    r"|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}"
+    r"|figd_[A-Za-z0-9_-]{20,}|ATATT[A-Za-z0-9_=-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+    r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
+)
+_URL_CREDENTIAL = re.compile(
+    r"""\b[a-zA-Z][a-zA-Z0-9+.-]{1,30}://[^/\s:@'"`<>]*:(?P<value>[^/\s@'"`]+)@"""
+)
+_SQL_IDENTIFIED = re.compile(r"""(?i)\bIDENTIFIED\s+BY\s+['"](?P<value>[^'"\n]+)['"]""")
+_QUOTED = re.compile(
+    r"(?i)(?<![\w.-])" + _KEY + r"""["'`]?\]?"""
+    r"(?:\s*:\s*(?:str|String|Optional\[str\]|str \| None))?"
+    r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:(?!(?P=quote))[^\n]){4,})"""
+)
+# yaml / properties / env lines: the rest of the line is one bare word.
+_UNQUOTED_LINE = re.compile(
+    r"(?im)^[ \t]*(?P<lead>(?:(?:[-*+>]|\#+|//)[ \t]*)*)(?:(?:export|set)[ \t]+)?" + _KEY
+    + r"""[ \t]*[:=][ \t]*(?P<value>[^\s"'`#]+)[ \t]*(?:[ \t]\#.*)?\r?$"""
+)
+# `PASSWORD=abc123` inside a command line or query string.
+_UNQUOTED_INLINE = re.compile(
+    r"(?i)(?<![\w.-])" + _KEY
+    + r"""=(?P<value>(?=[^\s"'&;,]*\d)(?=[^\s"'&;,]*[A-Za-z])[^\s"'&;,()\[\]{}]{8,})"""
+)
+
+_PLACEHOLDER = re.compile(r"^(?:\$|\{|<|%|\[|\*{3}|\.{3}|…)")
+_DUMMY = re.compile(
+    r"(?i)^(?:x+|\*+|\.+|(?:your|my)[-_].*"
+    r"|(?:dummy|example|sample|fake|changeme|change[-_]?me|placeholder|redacted|masked|test)"
+    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d{1,4})*"
+    r"|none|null|nil|true|false|undefined|required|optional|string|str|empty|unset|hidden"
+    r"|password|passwd|pass|pwd|secret|token)$"
+)
+# Where the credential lives, not the credential itself.
+_REFERENCE = re.compile(
+    r"^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
+    r"|(?:op|vault|ssm|ref|arn|k8s|keyring|aws-sm|gcp-sm|secretsmanager):.*"
+    r"|/?[a-z0-9_.-]+(?:/[a-z0-9_.-]+){2,}/?|(?:/[a-z0-9_.-]+){2,})$"
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    start: int
+    end: int
+    line: int
+    kind: str
+
+
+@dataclass(frozen=True)
+class Refusal:
+    table: str
+    item: str
+    source: str
+    where: str
+    kind: str
+
+    def format(self) -> str:
+        return f"refused sensitive value ({self.kind}) source={self.source} at {self.where} item={self.item}"
+
+
+def is_code_path(path: str) -> bool:
+    return path.lower().endswith(_CODE_EXTENSIONS)
+
+
+def _is_value(value: str) -> bool:
+    value = value.strip().rstrip("\\")
+    return not (_PLACEHOLDER.match(value) or _DUMMY.match(value) or _REFERENCE.match(value))
+
+
+def _is_bare_literal(value: str) -> bool:
+    value = value.rstrip(",;")
+    if len(value) < 4 or not value.isascii() or not _is_value(value):
+        return False
+    if any(ch in value for ch in "()[]{}") or re.fullmatch(r"-?[\d_.]+", value):
+        return False
+    return not re.match(r"(?:self|this|os|process|env|config|settings|args|ctx)\.", value)
+
+
+def find_values(text: str, *, code: bool = False) -> list[Finding]:
+    """Sensitive spans in `text`. In code a bare word is a variable, so only comments count."""
+    spans: list[tuple[int, int, str]] = []
+    for match in _PRIVATE_KEY.finditer(text):
+        spans.append((match.start(), match.end(), "private_key"))
+    for match in _TOKEN.finditer(text):
+        found_token = match.group(0)
+        if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):
+            spans.append((match.start(), match.end(), "token_prefix"))
+    for pattern, kind in ((_URL_CREDENTIAL, "url_credential"), (_SQL_IDENTIFIED, "sql_password")):
+        for match in pattern.finditer(text):
+            if _is_value(match.group("value")):
+                spans.append((*match.span("value"), kind))
+    for match in _QUOTED.finditer(text):
+        if _is_value(match.group("value")):
+            spans.append((*match.span("value"), "assignment"))
+    for match in _UNQUOTED_LINE.finditer(text):
+        lead = match.group("lead")
+        if code and "#" not in lead and "//" not in lead:
+            continue
+        if _is_bare_literal(match.group("value")):
+            spans.append((*match.span("value"), "assignment"))
+    if not code:
+        for match in _UNQUOTED_INLINE.finditer(text):
+            if _is_bare_literal(match.group("value")):
+                spans.append((*match.span("value"), "assignment"))
+
+    found: list[Finding] = []
+    for start, end, kind in sorted(spans):
+        if found and start < found[-1].end:
+            last = found[-1]
+            found[-1] = Finding(last.start, max(last.end, end), last.line, last.kind)
+            continue
+        found.append(Finding(start, end, text.count("\n", 0, start) + 1, kind))
+    return found
+
+
+def mask_values(text: str, *, code: bool = False) -> str:
+    for finding in reversed(find_values(text, code=code)):
+        text = text[: finding.start] + MASK + text[finding.end :]
+    return text
+
+
+def _path_of(data: dict[str, Any]) -> str:
+    for key in ("path", "doc_id", "file", "snapshot", "url"):
+        if data.get(key):
+            return str(data[key])
+    return ""
+
+
+def _load(text: str) -> dict[str, Any]:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _keyed(key: str, value: str) -> bool:
+    """A structured pair such as {"password": "..."} whose value alone looks harmless."""
+    return "\n" not in value and '"' not in value and bool(find_values(f'{key}="{value}"'))
+
+
+def mask_tree(value: Any, *, code: bool = False, key: str = "") -> Any:
+    """A copy of a JSON-like value with every sensitive value masked."""
+    if isinstance(value, dict):
+        locator = value.get("locator_json")
+        path = _path_of(value)
+        if isinstance(locator, str):
+            path = _path_of(_load(locator)) or path
+        code = code or is_code_path(path) or str(value.get("citation", "")).startswith("code:")
+        return {k: mask_tree(v, code=code, key=str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(mask_tree(v, code=code, key=key) for v in value)
+    if not isinstance(value, str):
+        return value
+    masked = mask_values(value, code=code)
+    if masked == value and key and _keyed(key, value):
+        return MASK
+    return masked
+
+
+def _json_hits(value: Any, key: str = "") -> list[tuple[str, str]]:
+    if isinstance(value, dict):
+        return [hit for k, v in value.items() for hit in _json_hits(v, str(k))]
+    if isinstance(value, list):
+        return [hit for v in value for hit in _json_hits(v, key)]
+    if not isinstance(value, str):
+        return []
+    hits = [(value[f.start : f.end], f.kind) for f in find_values(value)]
+    if not hits and key and _keyed(key, value):
+        hits = [(value, "assignment")]
+    return hits
+
+
+def column_values(row: dict[str, Any], column: str) -> list[tuple[str, str, int]]:
+    """(sensitive value, kind, line inside the column) for one column of one row."""
+    text = row.get(column)
+    if not isinstance(text, str):
+        return []
+    if column.endswith("_json"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = text
+        return [(value, kind, 1) for value, kind in _json_hits(data)]
+    code = column == "text" and is_code_path(_path_of(_load(str(row.get("locator_json", "")))))
+    return [(text[f.start : f.end], f.kind, f.line) for f in find_values(text, code=code)]
+
+
+def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) -> Refusal:
+    """Say where a sensitive value sits without repeating it."""
+    pk = row_pk_tuple(table, row)
+    item = mask_values(f"{table}:{'|'.join(str(p) for p in pk)}")
+    holder = row
+    if "locator_json" not in row:
+        key = str(row.get("row_key") or "")
+        if table in ("node", "edge", "chunk_node", "node_concept", "concept_rel"):
+            key = row_key_for_row(table, row)
+        cited = [e for e in rows.table("evidence") if e["row_key"] == key]
+        holder = cited[0] if cited else row
+    locator = _load(str(holder.get("locator_json", "")))
+    path = mask_values(_path_of(locator))
+    source = str(holder.get("source") or (row.get("name") if table == "source" else "") or "-")
+    if path:
+        start = locator.get("line")
+        where = f"{path}:{start + line - 1 if isinstance(start, int) else line}"
+    else:
+        where = f"dumps/{table}.sql"
+    return Refusal(table, item, source, where, kind)
+
+
+def _parents(table: str, row: dict[str, Any]) -> list[tuple[str, tuple[Any, ...]]]:
+    if table == "edge":
+        return [("node", (row["src"],)), ("node", (row["dst"],))]
+    if table == "chunk_node":
+        return [("chunk", (row["chunk_id"],)), ("node", (row["node_id"],))]
+    if table == "node_concept":
+        return [("node", (row["node_id"],)), ("concept", (row["concept"],))]
+    if table == "concept_rel":
+        return [("concept", (row["src"],)), ("concept", (row["dst"],))]
+    if table == "term":
+        return [("concept", (row["concept"],))]
+    if table in ("evidence", "review"):
+        try:
+            return [parse_row_key(str(row["row_key"]))]
+        except ValueError:
+            return []
+    return []
+
+
+def refuse_rows(rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
+    """Rows safe to write: a row bringing in a new value keeps its stored version or is left out.
+
+    A value already on disk is not deleted here (check reports it); it only may not spread.
+    """
+    before = {t: {row_pk_tuple(t, r): r for r in stored.table(t)} for t in TABLE_ORDER}
+    after = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in TABLE_ORDER}
+    refusals: list[Refusal] = []
+    bad: list[tuple[str, tuple[Any, ...]]] = []
+    for table in TABLE_ORDER:
+        for pk, row in after[table].items():
+            old = before[table].get(pk)
+            if row == old:
+                continue
+            for column in TABLE_SPECS[table][0]:
+                new = column_values(row, column)
+                if new and old:
+                    known = {v for v, _, _ in column_values(old, column)}
+                    new = [hit for hit in new if hit[0] not in known]
+                if new:
+                    _, kind, line = new[0]
+                    refusals.append(describe(rows, table, row, line, kind))
+                    bad.append((table, pk))
+                    break
+    if not bad:
+        return rows, ()
+
+    def revert(table: str, pk: tuple[Any, ...]) -> None:
+        if pk in before[table]:
+            after[table][pk] = before[table][pk]
+        else:
+            after[table].pop(pk, None)
+
+    for table, pk in bad:
+        row = after[table].get(pk)
+        revert(table, pk)
+        if table == "evidence" and row is not None:
+            # A fact must not stay without the evidence it arrived with.
+            target_table, target_pk = parse_row_key(str(row["row_key"]))
+            revert(target_table, target_pk)
+            target = format_row_key(target_table, target_pk)
+            for ev_pk, ev in list(after["evidence"].items()):
+                if ev["row_key"] == target:
+                    revert("evidence", ev_pk)
+
+    changed = True
+    while changed:
+        changed = False
+        for table in TABLE_ORDER:
+            for pk, row in list(after[table].items()):
+                if pk in before[table]:
+                    continue
+                if any(parent not in after[t] for t, parent in _parents(table, row)):
+                    del after[table][pk]
+                    changed = True
+    return Rows({t: list(after[t].values()) for t in TABLE_ORDER}), tuple(refusals)
+
+
+def stored_values(rows: Rows) -> list[str]:
+    """Locations (never values) of sensitive values already present in dump rows."""
+    places: list[str] = []
+    for table in TABLE_ORDER:
+        for number, row in enumerate(rows.table(table), start=1):
+            for column in TABLE_SPECS[table][0]:
+                hits = column_values(row, column)
+                if hits:
+                    _, kind, line = hits[0]
+                    found = describe(rows, table, row, line, kind)
+                    places.append(
+                        f"dumps/{table}.sql:{number} {column} ({kind}) source={found.source} at {found.where}"
+                    )
+                    break
+    return places

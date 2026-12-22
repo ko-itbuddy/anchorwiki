@@ -191,14 +191,14 @@ def refresh_evidence(
         updated_ev.append(ev)
 
     working.set_table("evidence", updated_ev)
-    codec.write(dump_dir, working)
+    refused = codec.write(dump_dir, working)
     return RefreshOutcome(
         ok=True,
         exit_code=0,
         moved=moved,
         downgraded=sorted(set(downgraded)),
         superseded=superseded,
-        errors=[],
+        errors=[r.format() for r in refused],
         skipped_docs=skipped_docs,
         refetched_docs=refetched_docs,
     )

@@ -17,6 +17,7 @@ from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -186,8 +187,8 @@ def build_view(
                     "locator": where,
                     "status": status.value,
                     "detail": detail,
-                    "recorded": recorded,
-                    "current": current,
+                    "recorded": mask_values(recorded, code=adapter_name == "code"),
+                    "current": mask_values(current, code=adapter_name == "code"),
                     "current_version": version,
                 }
             )

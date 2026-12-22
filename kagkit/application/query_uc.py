@@ -14,6 +14,7 @@ from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key
 from kagkit.ports.protocols import (
     Clock,
@@ -585,6 +586,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
+    bundle = mask_tree(bundle)
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
         items = vdata.get("items", [])

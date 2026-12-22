@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, next_review_item  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
             "evidence": item.evidence,
             "checklist_version": ctx.pack.checklist_version,
         }
-        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+        print(json.dumps(mask_tree(payload), ensure_ascii=False, indent=2, sort_keys=True))
         return 0
 
     if args.cmd == "add":

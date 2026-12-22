@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
@@ -204,5 +204,7 @@ def apply_pending_migrations(
     rows = codec.read(dump_dir)
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
-        codec.write(dump_dir, working)
+        refused = codec.write(dump_dir, working)
+        if refused:
+            return replace(status, ok=False, errors=[r.format() for r in refused])
     return status

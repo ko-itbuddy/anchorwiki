@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, normalize_row  # noqa: E402
@@ -111,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         ev_list,
     )
     if not res.ok:
-        print(f"FAIL record {res.error}", file=sys.stderr)
+        print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
     return 0

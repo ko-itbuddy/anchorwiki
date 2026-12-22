@@ -138,7 +138,9 @@ def init_kb(
                 "confidence": "heuristic",
             },
         )
-    codec.write(dump_dir, rows)
+    refused = codec.write(dump_dir, rows)
+    if refused:
+        raise ValueError("; ".join(r.format() for r in refused))
 
 
 @locks_dumps
@@ -187,5 +189,7 @@ def record_row(
     if not result.ok:
         return result
     # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
-    codec.write(dump_dir, updated)
+    refused = codec.write(dump_dir, updated)
+    if refused:
+        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
     return result

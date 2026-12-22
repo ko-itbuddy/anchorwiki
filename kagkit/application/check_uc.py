@@ -1,4 +1,4 @@
-"""Verification checks C1-C13. Every check fails on empty input."""
+"""Verification checks C1-C14. Every check fails on empty input."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
+from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.ports.protocols import (
@@ -39,7 +40,7 @@ class CheckResult:
 
     def format(self) -> str:
         status = "ok" if self.ok else "FAIL"
-        return f"{status} {self.name} {self.detail}"
+        return f"{status} {self.name} {mask_values(self.detail)}"
 
 
 def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
@@ -393,5 +394,20 @@ def run_checks(
     else:
         mod_count = sum(len(v) for v in layer_sources.values())
         results.append(CheckResult("C13_layers", True, str(mod_count)))
+
+    # C14: no sensitive value is stored in the dumps or the committed web snapshots
+    places = stored_values(rows)
+    snap_dir = fs.join_path(kb_dir, "snapshots")
+    for path in fs.list_files(snap_dir, "*.txt") + fs.list_files(snap_dir, "*.md"):
+        name = path.replace("\\", "/").rsplit("/", 1)[-1]
+        places += [f"snapshots/{name}:{f.line} ({f.kind})" for f in find_values(fs.read_text(path))]
+    total_rows = sum(rows.counts().values())
+    if places:
+        more = f"; +{len(places) - 20} more" if len(places) > 20 else ""
+        results.append(CheckResult("C14_stored_values", False, "; ".join(places[:20]) + more))
+    elif not total_rows:
+        results.append(CheckResult("C14_stored_values", False, "empty input"))
+    else:
+        results.append(CheckResult("C14_stored_values", True, str(total_rows)))
 
     return results
