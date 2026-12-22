@@ -14,6 +14,7 @@ from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
+    make_code_analyzers,
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
@@ -40,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         ctx.pack,
         make_vcs_by_kind(),
         make_evidence_adapters(ctx.kb_dir),
+        analyzers=make_code_analyzers(ctx.pack),
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         source_filter=args.source,
@@ -49,7 +51,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL extract {err}", file=sys.stderr)
         return res.exit_code
     status = "FAIL" if res.refused else "ok"
-    print(f"{status} extract nodes={res.nodes_written} edges={res.edges_written} refused={len(res.refused)}")
+    print(
+        f"{status} extract nodes={res.nodes_written} edges={res.edges_written} refused={len(res.refused)}"
+        f" unresolved={res.unresolved} redefined={res.redefined} unparsed={len(res.unparsed)}"
+        f" downgraded={len(res.downgraded)} stranded={len(res.stranded)}"
+    )
+    for label, items in (("unparsed", res.unparsed), ("downgraded", res.downgraded), ("stranded", res.stranded)):
+        for item in items:
+            print(f"{label}: {item}")
+    if res.stranded:
+        print("hint: the file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
     return report_refused(res.refused)
 
 

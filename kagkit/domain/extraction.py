@@ -1,12 +1,16 @@
-"""Pure data-driven symbol/call/import/article extractor driven by pack `extract.toml`."""
+"""Pure mapping from analyzer facts to node and edge candidates (current id form)."""
 
 from __future__ import annotations
 
-import re
+import ast
 from dataclasses import dataclass
+from typing import Any
 
 from kagkit.domain.chunking import glob_matches
-from kagkit.domain.pack_schema import ExtractorRule
+from kagkit.domain.code_facts import FileFacts, SymbolFact
+from kagkit.domain.model import canonical_json
+from kagkit.domain.node_id import new_id
+from kagkit.domain.pack_schema import Pack
 
 _PY_KEYWORDS = frozenset(
     {
@@ -46,31 +50,6 @@ _PY_KEYWORDS = frozenset(
         "RuntimeError",
     }
 )
-
-
-@dataclass(frozen=True)
-class ExtractedSymbol:
-    node_id: str
-    node_type: str
-    label: str
-    summary: str
-    attrs: dict[str, object]
-    rel_path: str
-    line: int
-    line_end: int
-    symbol: str
-
-
-@dataclass(frozen=True)
-class ExtractedEdge:
-    src: str
-    rel: str
-    dst: str
-
-
-def _module_stem(rel_path: str) -> str:
-    base = rel_path.replace("\\", "/").rsplit("/", 1)[-1]
-    return base.rsplit(".", 1)[0]
 
 
 def _language_for(rel_path: str) -> str:
@@ -119,101 +98,149 @@ def _symbol_block_end(lines: list[str], start_idx: int) -> int:
     return end
 
 
-def extract_code_file(
-    rel_path: str,
-    text: str,
-    rules: tuple[ExtractorRule, ...],
-    *,
-    namespace: str = "",
-) -> tuple[ExtractedSymbol, list[ExtractedSymbol], list[tuple[str, str, str]]]:
-    """Extract module node, symbol nodes, and raw (src_id, rel, target_name) tuples."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    stem = _module_stem(rel_path)
-    ns_clean = re.sub(r"[^A-Za-z0-9_.-]+", "-", namespace.strip()).strip(".-") if namespace else ""
-    scoped_stem = f"{ns_clean}.{stem}" if ns_clean else stem
-    mod_id = f"mod.{scoped_stem}"
-    summary = ""
-    if lines and lines[0].strip().startswith(('"""', "'''")):
-        summary = lines[0].strip().strip("\"' ")
-    module_sym = ExtractedSymbol(
-        node_id=mod_id,
-        node_type="module",
-        label=rel_path.rsplit("/", 1)[-1],
-        summary=summary or f"Module {rel_path}",
-        attrs={"path": rel_path, "language": _language_for(rel_path)},
-        rel_path=rel_path,
-        line=1,
-        line_end=max(1, len(lines)),
-        symbol=stem,
+@dataclass(frozen=True)
+class Candidate:
+    row: dict[str, Any]
+    locator: dict[str, Any]
+    source_path: str
+
+
+@dataclass(frozen=True)
+class CodeCandidates:
+    nodes: list[Candidate]
+    edges: list[Candidate]
+    unresolved: int  # calls whose target could not be confirmed
+    redefined: int  # names defined again; the first definition is used
+    unparsed: list[str]
+
+
+def rule_relation(pack: Pack, path: str, kind: str) -> str:
+    """The relation the pack wants for `call` or `import` references of `path` ("" = none)."""
+    return next(
+        (
+            r.rel
+            for r in pack.extractors
+            if r.source_kind == "code" and r.kind == kind and r.rel and any(glob_matches(path, g) for g in r.globs)
+        ),
+        "",
     )
 
-    symbols: list[ExtractedSymbol] = []
-    raw_edges: list[tuple[str, str, str]] = []  # (src_id, rel, target_sym_or_mod)
-    sym_ranges: list[tuple[str, int, int]] = []
 
-    active_rules = [
-        r
-        for r in rules
-        if r.source_kind == "code" and any(glob_matches(rel_path, g) for g in r.globs)
-    ]
+def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCandidates:
+    """Node and edge rows for one source. References with no confirmed target make no edge."""
+    nodes: list[Candidate] = []
+    edges: dict[tuple[str, str, str], Candidate] = {}
+    ids: dict[tuple[str, str], str] = {}  # (path, qualified name) -> node id; "" is the module
+    kinds: dict[tuple[str, str], str] = {}
+    parsed = [f for f in files if not f.error]
+    redefined = unresolved = 0
 
-    # Pass 1: symbols (functions / classes)
-    for r in active_rules:
-        if r.kind != "symbol":
-            continue
-        pat = re.compile(r.pattern)
-        for idx, line in enumerate(lines):
-            m = pat.match(line)
-            if not m:
-                continue
-            name = m.group(1)
-            prefix = "fn" if r.node_type == "function" else r.node_type[:3]
-            nid = f"{prefix}.{scoped_stem}.{name}"
-            line_no = idx + 1
-            end_no = _symbol_block_end(lines, idx)
-            doc = _first_doc_line(lines, idx) or f"{r.node_type} {name} in {rel_path}"
-            symbols.append(
-                ExtractedSymbol(
-                    node_id=nid,
-                    node_type=r.node_type,
-                    label=name,
-                    summary=doc,
-                    attrs={
-                        "path": rel_path,
-                        "symbol": name,
-                        "language": _language_for(rel_path),
-                    },
-                    rel_path=rel_path,
-                    line=line_no,
-                    line_end=end_no,
-                    symbol=name,
-                )
+    def node(node_id: str, node_type: str, label: str, summary: str, attrs: dict[str, object], locator: dict[str, Any]) -> None:
+        row = {
+            "id": node_id,
+            "type": node_type,
+            "label": label,
+            "summary": summary,
+            "attrs_json": canonical_json(attrs),
+            "origin": "extract",
+            "confidence": "heuristic",
+        }
+        nodes.append(Candidate(row, locator, locator["path"]))
+
+    def edge(src: str, rel: str, dst: str, locator: dict[str, Any]) -> None:
+        if src != dst and rel in pack.rels:
+            row = {"src": src, "rel": rel, "dst": dst, "origin": "extract", "confidence": "heuristic"}
+            edges.setdefault((src, rel, dst), Candidate(row, locator, locator["path"]))
+
+    for facts in parsed:
+        path = facts.path
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        language = _language_for(path)
+        module_id = new_id("module", source, path)
+        ids[(path, "")] = module_id
+        if "module" in pack.node_types:
+            node(
+                module_id,
+                "module",
+                path.rsplit("/", 1)[-1],
+                facts.doc or f"Module {path}",
+                {"path": path, "language": language},
+                {"path": path, "line": 1, "line_end": max(1, facts.line_count), "symbol": stem},
             )
-            sym_ranges.append((nid, line_no, end_no))
-            raw_edges.append((mod_id, "contains", nid))
+        seen: set[tuple[str, str]] = set()
+        symbols: list[SymbolFact] = []
+        for symbol in facts.symbols:
+            if (symbol.kind, symbol.qualname) in seen:
+                redefined += 1
+                continue
+            seen.add((symbol.kind, symbol.qualname))
+            if symbol.kind not in pack.node_types:
+                continue
+            symbols.append(symbol)
+            node_id = new_id(symbol.kind, source, path, symbol.qualname)
+            ids.setdefault((path, symbol.qualname), node_id)
+            kinds.setdefault((path, symbol.qualname), symbol.kind)
+            node(
+                node_id,
+                symbol.kind,
+                symbol.qualname,
+                symbol.doc or f"{symbol.kind} {symbol.qualname} in {path}",
+                {"path": path, "symbol": symbol.qualname, "language": language},
+                {"path": path, "line": symbol.line, "line_end": symbol.line_end, "symbol": symbol.qualname},
+            )
+        contains = pack.rels.get("contains")
+        for symbol in symbols:
+            parent = symbol.qualname.rpartition(".")[0]
+            owner = module_id
+            if parent and contains and kinds.get((path, parent)) in contains.src:
+                owner = ids[(path, parent)]
+            header = {
+                "path": path,
+                "line": symbol.line,
+                "line_end": max(symbol.line, symbol.signature_end),
+                "symbol": symbol.qualname,
+            }
+            edge(owner, "contains", new_id(symbol.kind, source, path, symbol.qualname), header)
 
-    # Pass 2: imports and calls
-    for r in active_rules:
-        pat = re.compile(r.pattern)
-        if r.kind == "import" and r.rel:
-            for line in lines:
-                m = pat.match(line.strip())
-                if not m:
-                    continue
-                target = next((g for g in m.groups() if g), "")
-                if target and target != "__future__":
-                    raw_edges.append((mod_id, r.rel, f"mod.{target.split('.')[0]}"))
-        elif r.kind == "call" and r.rel:
-            for nid, start_no, end_no in sym_ranges:
-                # Skip the def header line itself.
-                body_lines = lines[start_no:end_no]
-                for b_line in body_lines:
-                    stripped = b_line.strip()
-                    if stripped.startswith("#"):
-                        continue
-                    for m in pat.finditer(b_line):
-                        callee = m.group(1)
-                        if callee not in _PY_KEYWORDS:
-                            raw_edges.append((nid, r.rel, callee))
+    for facts in parsed:
+        path = facts.path
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        relations = {"calls": rule_relation(pack, path, "call"), "imports": rule_relation(pack, path, "import")}
+        for ref in facts.refs:
+            rel = relations.get(ref.rel, "")
+            if not rel:
+                continue
+            if ref.target is None:
+                unresolved += ref.rel == "calls"
+                continue
+            src_id = ids.get((path, ref.from_qualname))
+            if ref.rel == "imports":
+                src_id = ids.get((path, ""))
+            dst_id = ids.get(ref.target)
+            if src_id and dst_id:
+                locator = {"path": path, "line": ref.line, "line_end": ref.line_end, "symbol": ref.from_qualname or stem}
+                edge(src_id, rel, dst_id, locator)
 
-    return module_sym, symbols, raw_edges
+    unparsed = [f.path for f in files if f.error]
+    return CodeCandidates(nodes, list(edges.values()), unresolved, redefined, unparsed)
+
+
+def definition_span(text: str, qualname: str) -> tuple[int, int] | None:
+    """(first, last) line of the Python definition with this dotted name, if `text` has it."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+    def walk(node: ast.AST, scope: str) -> tuple[int, int] | None:
+        for child in ast.iter_child_nodes(node):
+            name = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                name = f"{scope}.{child.name}" if scope else child.name
+                if name == qualname:
+                    return child.lineno, child.end_lineno or child.lineno
+            if found := walk(child, name):
+                return found
+        return None
+
+    return walk(tree, "")

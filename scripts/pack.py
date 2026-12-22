@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.pack_service import create_pack, lint_pack_at  # noqa: E402
+from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"FAIL pack lint {err}")
             return 1
+        for warning in pack_warnings_at(loader, args.path):
+            print(f"WARN pack lint {warning}")
         print(f"ok pack lint {args.path}")
         return 0
 

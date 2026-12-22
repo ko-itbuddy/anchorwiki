@@ -31,7 +31,6 @@ name = "py-call"
 source_kind = "code"
 globs = ["*.py"]
 node_type = "function"
-pattern = "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*\\("
 kind = "call"
 rel = "calls"
 

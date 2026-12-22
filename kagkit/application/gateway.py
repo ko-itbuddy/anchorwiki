@@ -94,7 +94,7 @@ def init_kb(
     pack_rel: str,
     pack_abs: str,
     store_name: str = "sqlite",
-    codec_name: str = "sqldump",
+    codec_name: str = "sqldump-2",
     cache_name: str = "sqlite-cache",
 ) -> None:
     pack = pack_loader.load(pack_abs)

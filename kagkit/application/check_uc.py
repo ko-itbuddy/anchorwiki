@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
-from kagkit.application.migrate_uc import check_migrations
+from kagkit.application.migrate_uc import check_migrations, listed_held
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
@@ -16,12 +16,12 @@ from kagkit.domain.model import (
     Anchor,
     DriftStatus,
     Locator,
-    Rows,
     Source,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
+from kagkit.domain.node_id import pending_old_ids
+from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.ports.protocols import (
     DumpCodec,
@@ -75,20 +75,6 @@ def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _evidence_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for ev in rows.table("evidence"):
-        grouped[ev["row_key"]].append(ev)
-    return grouped
-
-
-def _reviews_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for rv in rows.table("review"):
-        grouped[rv["row_key"]].append(rv)
-    return grouped
-
-
 def _source_obj(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
     loc = raw["location"]
     resolved = fs.resolve_path(kb_dir, loc)
@@ -137,10 +123,17 @@ def run_checks(
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
+    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir))
+    if stray:
+        mig_errs.append(
+            f"{len(stray)} node id(s) in the pre-0.2.0 form, e.g. {', '.join(stray[:3])}; "
+            "run: uv run scripts/migrate.py --ids --apply --kb <dir>"
+        )
     if mig_errs:
         results.append(CheckResult("C2_migrations", False, "; ".join(mig_errs)))
     else:
-        results.append(CheckResult("C2_migrations", True, f"{len(pack.migrations)}"))
+        detail = f"{len(pack.migrations)}" + (f" (held={len(held)})" if held else "")
+        results.append(CheckResult("C2_migrations", True, detail))
 
     # C3: Inputs present
     n_sources = len(rows.table("source"))
@@ -310,8 +303,6 @@ def run_checks(
 
     # C9 & C10: Confirmed reviewed & no isA cycles (enabled from Step 6)
     if enable_review_checks:
-        ev_map = _evidence_by_key(rows)
-        rv_map = _reviews_by_key(rows)
         confirmed_items: list[tuple[str, dict[str, Any]]] = []
         for table in REVIEWABLE_TABLES:
             for r in rows.table(table):
@@ -326,20 +317,7 @@ def run_checks(
                 )
             )
         else:
-            c9_fails: list[str] = []
-            for table, r in confirmed_items:
-                rk = row_key_for_row(table, r)
-                revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
-                if not revs:
-                    c9_fails.append(f"{rk}: missing review")
-                    continue
-                latest = revs[-1]
-                if latest["verdict"] != "pass":
-                    c9_fails.append(f"{rk}: latest verdict is {latest['verdict']!r}")
-                    continue
-                cur_sha = compute_row_sha256(table, r, ev_map.get(rk, []))
-                if latest["row_sha256"] != cur_sha:
-                    c9_fails.append(f"{rk}: row_sha256 mismatch")
+            c9_fails = [f"{key}: {why}" for key, why in confirmed_problems(rows).items()]
             if c9_fails:
                 results.append(CheckResult("C9_confirmed_reviewed", False, "; ".join(c9_fails[:5])))
             else:

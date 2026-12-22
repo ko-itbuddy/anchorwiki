@@ -44,6 +44,7 @@ class _Module(ast.NodeVisitor):
 
     def __init__(self, tree: ast.Module, lines: list[str]) -> None:
         self.lines = lines
+        self.doc = (ast.get_docstring(tree) or "").strip().split("\n")[0].strip()
         self.root = _Scope("module")
         self.scope = self.root
         self.scopes = [self.root]
@@ -81,9 +82,9 @@ class _Module(ast.NodeVisitor):
         outer = self.scope
         qualname = f"{outer.qualname}.{node.name}" if outer.qualname else node.name
         outer.bind(node.name, ("def", qualname, kind))
-        self.symbols.append(
-            SymbolFact(kind, qualname, node.lineno, node.end_lineno or node.lineno, self._doc(node))
-        )
+        end = node.end_lineno or node.lineno
+        header_end = max(node.lineno, node.body[0].lineno - 1)
+        self.symbols.append(SymbolFact(kind, qualname, node.lineno, end, self._doc(node), header_end))
         inner = _Scope("class" if kind == "class" else "function", qualname, outer)
         self.scopes.append(inner)
         return inner
@@ -382,7 +383,13 @@ class _Source:
             ref = RefFact("calls", scope.qualname, resolved[0], call.lineno, end, resolved[1])
             found.append((call.lineno, call.col_offset, ref))
         found.sort(key=lambda item: item[:2])
-        return FileFacts(path, tuple(module.symbols), tuple(item[2] for item in found))
+        return FileFacts(
+            path,
+            tuple(module.symbols),
+            tuple(item[2] for item in found),
+            doc=module.doc,
+            line_count=len(module.lines),
+        )
 
 
 class PythonAstAnalyzer:

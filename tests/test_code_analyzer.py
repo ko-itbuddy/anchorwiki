@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -13,8 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.pack_schema import ExtractorRule, lint_warnings  # noqa: E402
 from scripts._wiring import make_code_analyzers  # noqa: E402
 
 STORE = """\
@@ -213,10 +216,18 @@ class PythonAstAnalyzerTest(_Repo):
 
 class RegexRulesAnalyzerTest(_Repo):
     def test_definitions_are_nested_and_no_reference_gets_a_target(self) -> None:
-        facts = self.analyze("rules", ["pkg/store.py"])[0]
+        calls = ExtractorRule("call", "code", ("*.py",), "function", r"(\w+)\(", "call", "calls")
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        analyzer = RegexRulesAnalyzer(self.analyzers["rules"].vcs, (*pack.extractors, calls))
+        src = Source("app", "code", str(self.repo), "main", "{}")
+        facts = analyzer.analyze(src, self.sha, ["pkg/store.py"])[0]
         self.assertIn("Dog.save", {s.qualname for s in facts.symbols})
         self.assertTrue(facts.refs)
         self.assertEqual({r.target for r in facts.refs}, {None})
+        self.assertEqual(lint_warnings(pack), [])
+        warned = lint_warnings(dataclasses.replace(pack, extractors=(calls,)))
+        self.assertEqual(len(warned), 1)
+        self.assertIn("makes no connections", warned[0])
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ class SymbolFact:
     line: int
     line_end: int
     doc: str = ""
+    signature_end: int = 0  # last line of the header; 0 means `line`
 
 
 @dataclass(frozen=True)
@@ -38,3 +39,5 @@ class FileFacts:
     symbols: tuple[SymbolFact, ...] = ()
     refs: tuple[RefFact, ...] = ()
     error: str = ""  # the file could not be read or parsed; keep what is already recorded
+    doc: str = ""  # first line of the module's own docstring
+    line_count: int = 0

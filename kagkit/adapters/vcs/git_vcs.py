@@ -162,6 +162,44 @@ class GitVersionControl:
             raise FileNotFoundError(f"blob not found: {sha}:{full_rel}")
         return cp.stdout.strip()
 
+    def _read(self, cwd: Path, args: list[str]) -> str:
+        cp = self._run(cwd, args)
+        if cp.returncode != 0:
+            raise RuntimeError(f"git {args[0]} failed: {cp.stderr.strip()}")
+        return cp.stdout
+
+    def has_commit(self, src: Source, sha: str) -> bool:
+        repo_root, _ = self._repo_and_prefix(src)
+        return self._run(repo_root, ["cat-file", "-e", f"{sha}^{{commit}}"]).returncode == 0
+
+    def is_shallow(self, src: Source) -> bool:
+        repo_root, _ = self._repo_and_prefix(src)
+        return self._read(repo_root, ["rev-parse", "--is-shallow-repository"]).strip() != "false"
+
+    def paths_ever(self, src: Source) -> list[str]:
+        repo_root, prefix = self._repo_and_prefix(src)
+        args = ["log", "--full-history", "-m", "--no-renames", "--name-only", "-z", "--format=%x00"]
+        out = self._read(repo_root, [*args, self._ref(repo_root, src), "--", prefix or "."])
+        cut = len(prefix) + 1 if prefix else 0
+        return sorted({part.strip("\n")[cut:] for part in out.split("\0") if part.strip("\n")})
+
+    def commits_of(self, src: Source, rel_path: str) -> list[str]:
+        repo_root, prefix = self._repo_and_prefix(src)
+        full_rel = self._full_repo_path(prefix, rel_path)
+        args = ["log", "--full-history", "-m", "--no-renames", "--format=%H", self._ref(repo_root, src)]
+        commits = dict.fromkeys(self._read(repo_root, [*args, "--", full_rel]).split())
+        by_content: dict[str, str] = {}
+        for commit in commits:
+            if blob := self.blob_at(src, commit, rel_path):
+                by_content.setdefault(blob, commit)
+        return list(by_content.values())
+
+    def blob_at(self, src: Source, sha: str, rel_path: str) -> str | None:
+        repo_root, prefix = self._repo_and_prefix(src)
+        spec = f"{sha}:{self._full_repo_path(prefix, rel_path)}"
+        cp = self._run(repo_root, ["rev-parse", "--verify", "--quiet", spec])
+        return cp.stdout.strip() if cp.returncode == 0 else None
+
     def versions(self, src: Source, rel_path: str) -> list[str]:
         try:
             repo_root, prefix = self._repo_and_prefix(src)

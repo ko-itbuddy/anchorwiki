@@ -47,8 +47,8 @@ def _references(lines: list[str], rules: list[ExtractorRule], symbols: list[Symb
         inside = [s for s in symbols if s.line <= number <= s.line_end]
         owner = inside[-1] if inside else None
         for rule in rules:
-            if not rule.rel:
-                continue
+            if not rule.rel or not rule.pattern:
+                continue  # an empty pattern only names the relation
             if rule.kind == "import" and (m := re.match(rule.pattern, stripped)):
                 if any(m.groups()):
                     found.append(
@@ -80,4 +80,6 @@ class RegexRulesAnalyzer:
             refs = _references(lines, rules, symbols)
         except (OSError, ValueError, re.error) as exc:
             return FileFacts(path, error=f"{type(exc).__name__}: {exc}")
-        return FileFacts(path, tuple(symbols), tuple(refs))
+        first = lines[0].strip() if lines else ""
+        doc = first.strip("\"' ") if first.startswith(('"""', "'''")) else ""
+        return FileFacts(path, tuple(symbols), tuple(refs), doc=doc, line_count=len(lines))

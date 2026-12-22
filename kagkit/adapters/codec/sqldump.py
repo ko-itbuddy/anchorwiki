@@ -245,6 +245,10 @@ class SqlDumpCodec:
             tables[table] = rows_list
         return Rows(tables)
 
+    def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
+        """Rows of one table file's content, such as an earlier version from git."""
+        return [_parse_line(line, table) for line in _lines(text) if line]
+
     def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 

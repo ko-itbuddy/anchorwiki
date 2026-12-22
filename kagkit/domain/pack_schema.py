@@ -238,3 +238,13 @@ def lint_pack(pack: Pack) -> list[str]:
         errors.append("examples/eval.json missing")
 
     return errors
+
+
+def lint_warnings(pack: Pack) -> list[str]:
+    """Things that load fine but do not do what the pack author may expect."""
+    return [
+        f"extractor {r.name!r}: a regex call rule makes no connections (the pattern cannot confirm a target); "
+        "for *.py files the syntax tree finds calls and the rule only names the relation, so drop 'pattern'"
+        for r in pack.extractors
+        if r.kind == "call" and r.pattern
+    ]

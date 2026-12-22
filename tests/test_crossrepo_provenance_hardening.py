@@ -50,7 +50,7 @@ from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Locator, Source  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key  # noqa: E402
 from kagkit.domain.yaml_config import parse_simple_yaml, validate_kag_config  # noqa: E402
-from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import make_code_analyzers, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def _git_init_commit(repo_dir: Path, files: dict[str, str], msg: str) -> str:
@@ -140,7 +140,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             vcs_map = make_vcs_by_kind()
             ads = make_evidence_adapters(kb_dir)
             self.assertTrue(fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_dir), dump_dir=dump_dir).ok)
-            ext = extract_sources(fs, codec, clock, pack, vcs_map, ads, kb_dir=str(kb_dir), dump_dir=dump_dir)
+            ext = extract_sources(fs, codec, clock, pack, vcs_map, ads, analyzers=make_code_analyzers(pack), kb_dir=str(kb_dir), dump_dir=dump_dir)
             self.assertTrue(ext.ok, ext.errors)
 
             rows = codec.read(dump_dir)
@@ -158,7 +158,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             subprocess.run(["git", "add", "."], cwd=str(auth), check=True)
             subprocess.run(["git", "commit", "-m", "change"], cwd=str(auth), check=True, capture_output=True)
             self.assertTrue(fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_dir), dump_dir=dump_dir).ok)
-            ext2 = extract_sources(fs, codec, clock, pack, vcs_map, ads, kb_dir=str(kb_dir), dump_dir=dump_dir)
+            ext2 = extract_sources(fs, codec, clock, pack, vcs_map, ads, analyzers=make_code_analyzers(pack), kb_dir=str(kb_dir), dump_dir=dump_dir)
             self.assertTrue(ext2.ok, ext2.errors)
             after_node = codec.read(dump_dir).get("node", (target["id"],))
             self.assertEqual(after_node["confidence"], "heuristic")

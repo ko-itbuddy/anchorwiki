@@ -1,37 +1,135 @@
-"""Tests for data-driven symbol/edge extraction."""
+"""Extraction: ids, confirmed call targets, evidence lines and what re-extraction keeps."""
 
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for entry in (str(ROOT), str(ROOT / "tests")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
 
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.extraction import extract_code_file  # noqa: E402
+from old_form import commit  # noqa: E402
+from test_id_migration import _KB, evidence  # noqa: E402
+
+from kagkit.application.view_uc import _current  # noqa: E402
+from kagkit.domain.model import Locator  # noqa: E402
+from kagkit.domain.node_id import new_id, search_text  # noqa: E402
+from scripts._wiring import make_evidence_adapters  # noqa: E402
+
+STORE = '''"""Invented store."""
+
+
+def write_row(row):
+    return row
+
+
+class Cat:
+    def save(self):
+        write_row("cat")
+
+    def rename(self):
+        self.save()
+
+
+class Dog:
+    def save(self, obj):
+        obj.save()
+        write_row("dog")
+        send_note()
+
+
+async def later():
+    # purge(
+    write_row("purge(")
+'''
+CAT = "fn.alpha/store.py::Cat.save"
 
 
 class TestExtract(unittest.TestCase):
-    def test_extracts_shop_refunds_symbols_and_calls(self) -> None:
-        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-        text = (ROOT / "examples" / "shop" / "code" / "refunds.py").read_text(encoding="utf-8")
-        mod, syms, raw_edges = extract_code_file("refunds.py", text, pack.extractors)
-        self.assertEqual(mod.node_id, "mod.refunds")
-        sym_names = {s.label for s in syms}
-        self.assertEqual(
-            sym_names,
-            {"check_refund_window", "compute_refundable_amount", "request_refund"},
+    maxDiff = None
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.repo = self.tmp / "alpha"
+        commit(self.repo, {"store.py": STORE})
+        self.kb = _KB(self.tmp)
+        self.kb.source("alpha", self.repo)
+
+    def test_methods_get_their_own_ids_and_only_certain_calls_are_stored(self) -> None:
+        outcome = self.kb.extract()
+        self.assertEqual((outcome.ok, outcome.unresolved, outcome.redefined), (True, 2, 0), outcome.errors)
+        rows = self.kb.rows()
+        ids = {n["id"] for n in rows.table("node")}
+        self.assertLessEqual({CAT, "fn.alpha/store.py::Dog.save", "fn.alpha/store.py::later"}, ids)
+        calls = sorted(
+            evidence(rows, f"edge:{e['src']}|calls|{e['dst']}")[0][3]
+            for e in rows.table("edge")
+            if e["rel"] == "calls"
         )
-        # request_refund calls check_refund_window, compute_refundable_amount, refund_payment
-        calls = {(src, dst) for src, rel, dst in raw_edges if rel == "calls"}
-        self.assertIn(("fn.refunds.request_refund", "check_refund_window"), calls)
-        self.assertIn(("fn.refunds.request_refund", "refund_payment"), calls)
-        # Line numbers match real file.
-        check_sym = next(s for s in syms if s.label == "check_refund_window")
-        self.assertGreater(check_sym.line, 1)
+        self.assertEqual(calls, [10, 13, 19, 25])
+
+    def test_ids_do_not_depend_on_other_sources_or_files(self) -> None:
+        self.kb.extract()
+        before = {n["id"] for n in self.kb.rows().table("node")}
+        other = self.tmp / "beta"
+        commit(other, {"store.py": "def write_row(row):\n    return row\n"})
+        commit(self.repo, {"sub/store.py": "def write_row(row):\n    return row\n"})
+        self.kb.source("beta", other)
+        self.kb.extract()
+        after = {n["id"] for n in self.kb.rows().table("node")}
+        self.assertLessEqual(before, after)
+        self.assertEqual(
+            after - before,
+            {
+                "mod.alpha/sub/store.py",
+                "fn.alpha/sub/store.py::write_row",
+                "mod.beta/store.py",
+                "fn.beta/store.py::write_row",
+            },
+        )
+
+    def test_reextraction_keeps_hand_edits_and_lowers_only_changed_confirmed_rows(self) -> None:
+        self.kb.extract()
+        rows = self.kb.rows()
+        later = "fn.alpha/store.py::later"
+        self.kb.record("node", dict(rows.get("node", (later,)), summary="hand", origin="agent"))
+        self.kb.review(f"node:{CAT}")
+        self.kb.promote(f"node:{CAT}")
+        commit(self.repo, {"store.py": STORE.replace('write_row("purge(")', 'write_row("x")')})
+        self.assertEqual(self.kb.extract().downgraded, ())
+        rows = self.kb.rows()
+        self.assertEqual(rows.get("node", (later,))["summary"], "hand")
+        self.assertEqual(rows.get("node", (CAT,))["confidence"], "confirmed")
+        commit(self.repo, {"store.py": STORE.replace('write_row("cat")', 'write_row("lion")')})
+        self.assertEqual(self.kb.extract().downgraded, (f"node:{CAT}",))
+        self.assertEqual(self.kb.rows().get("node", (CAT,))["confidence"], "heuristic")
+
+    def test_a_syntax_error_keeps_the_recorded_rows(self) -> None:
+        self.kb.extract()
+        commit(self.repo, {"good.py": "x = 1\n"})
+        before = self.kb.rows().table("edge")
+        commit(self.repo, {"store.py": "def oops(:\n"})
+        self.assertEqual(self.kb.extract().unparsed, ("alpha:store.py",))
+        self.assertEqual(self.kb.rows().table("edge"), before)
+
+    def test_the_viewer_finds_a_method_by_its_full_name(self) -> None:
+        source = self.kb.rows().table("source")[0]
+        from kagkit.application.code_rows import resolve_source
+
+        src = resolve_source(source, str(self.kb.dir), self.kb.fs)
+        loc = Locator("code", {"path": "store.py", "line": 1, "line_end": 1, "symbol": "Dog.save"})
+        text, _ = _current(make_evidence_adapters(self.kb.dir)["code"], src, loc, "")
+        self.assertTrue(text.startswith("    def save(self, obj):"), text)
+
+    def test_ids_escape_separators_and_search_only_file_and_name(self) -> None:
+        self.assertEqual(new_id("function", "a/b|c", "d:e.py", "f"), "fn.a%2Fb%7Cc/d%3Ae.py::f")
+        self.assertEqual(search_text("fn.alpha/src/store.py::Cat.save"), "store Cat.save")
 
 
 if __name__ == "__main__":

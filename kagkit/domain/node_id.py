@@ -1,0 +1,126 @@
+"""Code node ids.
+
+Current form: `<kind>.<source>/<path>::<qualified name>` (`mod.<source>/<path>` for a module),
+made of nothing but the source name, the path and the full name. Ids written before 0.2.0 have
+no `/` and depended on which other sources and files existed; `old_ids` lists what that old
+rule could have produced, so leftovers are recognised from the rows themselves.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from kagkit.domain.model import Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_hash import format_row_key, row_key_for_row
+
+KIND_PREFIX = {"function": "fn", "class": "cla", "module": "mod"}
+# Tables whose rows point at nodes, with the columns that do.
+NODE_REFERENCES = {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}
+
+
+def _escape(text: str, extra: str = "") -> str:
+    return re.sub(r"[%|:\x00-\x1f\x7f" + extra + "]", lambda m: "%%%02X" % ord(m.group()), text)
+
+
+def new_id(node_type: str, source: str, path: str, qualname: str = "") -> str:
+    head = f"{KIND_PREFIX.get(node_type, node_type)}.{_escape(source, '/')}/{_escape(path)}"
+    return f"{head}::{_escape(qualname)}" if qualname else head
+
+
+def search_text(node_id: str) -> str:
+    """The part of an id worth searching: the file name and the full name, not the source."""
+    if "/" not in node_id:
+        return node_id
+    path, _, qualname = node_id.partition("::")
+    stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    return f"{stem} {qualname}".strip()
+
+
+def old_ids(node_type: str, source: str, path: str, name: str) -> set[str]:
+    """Every id the pre-0.2.0 rule could give the definition `name` of `source`'s `path`."""
+    stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    clean_source = re.sub(r"[^A-Za-z0-9_-]+", "-", source).strip("-") or "src"
+    parent = ""
+    if "/" in path:
+        parent = re.sub(r"[^A-Za-z0-9_.-]+", "-", path.rsplit("/", 1)[0].replace("/", ".")).strip(".-")
+    found: set[str] = set()
+    for first in ("", clean_source):
+        for second in ("", parent):
+            scope = ".".join(p for p in (first, second) if p)
+            scope = re.sub(r"[^A-Za-z0-9_.-]+", "-", scope).strip(".-")
+            base = f"{scope}.{stem}" if scope else stem
+            if node_type == "module":
+                found.add(f"mod.{base}")
+            else:
+                prefix = "fn" if node_type == "function" else node_type[:3]
+                found.add(f"{prefix}.{base}.{name}")
+    return found
+
+
+def is_code_evidence(evidence: dict[str, Any], pack: Pack) -> bool:
+    spec = pack.evidence_kinds.get(str(evidence["kind"]))
+    return (spec.adapter if spec else evidence["kind"]) == "code"
+
+
+def evidence_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for evidence in rows.table("evidence"):
+        grouped.setdefault(str(evidence["row_key"]), []).append(evidence)
+    for items in grouped.values():
+        items.sort(key=lambda e: int(e["seq"]))
+    return grouped
+
+
+def old_form_nodes(rows: Rows, pack: Pack) -> dict[str, dict[str, Any]]:
+    """Node id -> its first evidence, for every node still named by the pre-0.2.0 rule."""
+    evidence = evidence_by_key(rows)
+    found: dict[str, dict[str, Any]] = {}
+    for node in rows.table("node"):
+        node_id = str(node["id"])
+        if "/" in node_id:
+            continue
+        first = next(
+            (e for e in evidence.get(format_row_key("node", (node_id,)), []) if int(e["seq"]) == 1),
+            None,
+        )
+        if first is None or not is_code_evidence(first, pack):
+            continue
+        path = str(json.loads(first["locator_json"]).get("path", ""))
+        name = str(json.loads(node["attrs_json"] or "{}").get("symbol", ""))
+        if path and node_id in old_ids(str(node["type"]), str(first["source"]), path, name):
+            found[node_id] = first
+    return found
+
+
+def pending_old_ids(rows: Rows, pack: Pack, listed_held: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
+    """Old ids as (to be migrated, kept on purpose).
+
+    An old id is kept while a hand-written or reviewed row needs it, or when a migration
+    table lists it as held.
+    """
+    old = set(old_form_nodes(rows, pack))
+    if not old:
+        return [], []
+    evidence = evidence_by_key(rows)
+    reviewed = {str(r["row_key"]) for r in rows.table("review")}
+    needed = {
+        str(n["id"])
+        for n in rows.table("node")
+        if n["id"] in old
+        and (n["origin"] != "extract" or row_key_for_row("node", n) in reviewed or row_key_for_row("node", n) in listed_held)
+    }
+    for table, columns in NODE_REFERENCES.items():
+        for row in rows.table(table):
+            key = row_key_for_row(table, row)
+            if (
+                table == "node_concept"
+                or row["origin"] != "extract"
+                or key in reviewed
+                or key in listed_held
+                or len(evidence.get(key, [])) > 1
+            ):
+                needed.update(str(row[c]) for c in columns)
+    return sorted(old - needed), sorted(old & needed)

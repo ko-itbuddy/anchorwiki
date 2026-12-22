@@ -140,16 +140,16 @@ class RemoteFindingsTest(GitKBCase):
         before = self.dumps()
         answer = self.ok("answer", "apply_refund")
         tables = answer.split("## 4b.")[0]
-        self.assertNotIn("fn.app.apply_refund` (function)", tables)
+        self.assertNotIn("fn.app/app.py::apply_refund` (function)", tables)
         self.assertNotIn("--`contains`-->", tables)
         changed = answer.split("## 4b.")[1]
-        self.assertIn("node:fn.app.apply_refund", changed)
+        self.assertIn("node:fn.app/app.py::apply_refund", changed)
         self.assertIn("app.py:1-2", changed)
         included = self.ok("answer", "apply_refund", "--include-stale").split("## 4. ")[0]
-        self.assertIn("fn.app.apply_refund` (function)", included)
+        self.assertIn("fn.app/app.py::apply_refund` (function)", included)
         self.assertIn("[changed]", included)
         query = self.ok("query", "apply_refund").split("[Changed originals]")[0]
-        self.assertNotIn("fn.app.apply_refund (function)", query)
+        self.assertNotIn("fn.app/app.py::apply_refund (function)", query)
         self.assertIn("[changed]", self.ok("query", "apply_refund", "--include-stale"))
 
         git(self.author, "rm", "-q", "code/app.py")

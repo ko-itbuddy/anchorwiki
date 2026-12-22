@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from kagkit.domain.model import Rows
+from kagkit.domain.node_id import search_text
 from kagkit.domain.pack_schema import Pack
 
 _WORD_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
@@ -43,7 +44,7 @@ def tokenize_text(text: str) -> list[str]:
 
 
 def node_id_tokens(node_id: str) -> str:
-    return " ".join(split_identifier(node_id))
+    return " ".join(split_identifier(search_text(node_id)))
 
 
 def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
@@ -57,7 +58,7 @@ def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
             terms: list[str] = []
             if rule.kind == "identifier_split":
                 terms.extend(split_identifier(node["label"]))
-                terms.extend(split_identifier(node["id"]))
+                terms.extend(split_identifier(search_text(node["id"])))
             elif rule.kind == "title_words":
                 for tok in tokenize_text(node["label"]):
                     if len(tok) >= 2:

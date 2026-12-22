@@ -113,9 +113,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
 
 
 def make_codec(name: str) -> Any:
-    if name == "sqldump":
+    if name in ("sqldump", "sqldump-2"):
         return SqlDumpCodec()
-    raise ValueError(f"unknown codec adapter: {name!r} (supported: 'sqldump')")
+    raise ValueError(f"unknown codec adapter: {name!r} (supported: 'sqldump', 'sqldump-2')")
 
 
 def make_store(name: str, kb_dir: Path) -> Any:
@@ -188,7 +188,7 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
 
 
 def make_code_analyzers(pack: Pack) -> dict[str, Any]:
-    """`python` for *.py, `rules` for everything else. Extraction does not use them yet."""
+    """`python` for *.py, `rules` for everything else. Used by extraction and by the id migration."""
     git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
     return {
         "python": PythonAstAnalyzer(git_vcs),

@@ -6,7 +6,14 @@ import hashlib
 import json
 from typing import Any
 
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, canonical_json, row_pk_tuple
+from kagkit.domain.model import (
+    JSON_COLUMNS,
+    REVIEWABLE_TABLES,
+    TABLE_SPECS,
+    Rows,
+    canonical_json,
+    row_pk_tuple,
+)
 
 KEY_SEP = "|"
 OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
@@ -85,3 +92,27 @@ def compute_row_sha256(
     payload = {"table": table, "row": filtered_row, "evidence": normalized_ev}
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def confirmed_problems(rows: Rows) -> dict[str, str]:
+    """Row key -> why a `confirmed` row is not backed by its latest review (C9)."""
+    evidence: dict[str, list[dict[str, Any]]] = {}
+    for item in rows.table("evidence"):
+        evidence.setdefault(str(item["row_key"]), []).append(item)
+    latest: dict[str, dict[str, Any]] = {}
+    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
+        latest[str(review["row_key"])] = review
+    problems: dict[str, str] = {}
+    for table in sorted(REVIEWABLE_TABLES):
+        for row in rows.table(table):
+            if row.get("confidence") != "confirmed":
+                continue
+            key = row_key_for_row(table, row)
+            last = latest.get(key)
+            if last is None:
+                problems[key] = "missing review"
+            elif last["verdict"] != "pass":
+                problems[key] = f"latest verdict is {last['verdict']!r}"
+            elif last["row_sha256"] != compute_row_sha256(table, row, evidence.get(key, [])):
+                problems[key] = "row_sha256 mismatch"
+    return problems

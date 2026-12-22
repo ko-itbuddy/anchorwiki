@@ -14,6 +14,7 @@ from kagkit.application.sync_uc import needs_fetch
 from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
@@ -103,6 +104,8 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str)
         full = adapter.read(src, whole, bare)
         version = f"git:{adapter.anchor(src, whole).data['commit'][:12]}"
         symbol = loc.data.get("symbol")
+        if symbol and "." in str(symbol) and (span := definition_span(full, str(symbol))):
+            return "\n".join(full.split("\n")[span[0] - 1 : span[1]]), version
         for chunk in chunk_code_symbols(src.name, path, full):
             if symbol and chunk.locator.get("symbol") == symbol:
                 return chunk.text, version

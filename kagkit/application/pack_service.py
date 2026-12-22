@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from kagkit.domain.pack_schema import lint_pack
+from kagkit.domain.pack_schema import lint_pack, lint_warnings
 from kagkit.ports.protocols import PackLoader
 
 
@@ -13,6 +13,10 @@ def lint_pack_at(loader: PackLoader, path: str) -> tuple[bool, list[str]]:
         return False, [f"failed to load pack at {path}: {exc}"]
     errors = lint_pack(pack)
     return len(errors) == 0, errors
+
+
+def pack_warnings_at(loader: PackLoader, path: str) -> list[str]:
+    return lint_warnings(loader.load(path))
 
 
 def create_pack(loader: PackLoader, name: str, dest: str) -> None:

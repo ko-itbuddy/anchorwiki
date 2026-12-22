@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tomllib
 from pathlib import Path
@@ -71,7 +72,13 @@ class LocalFS:
 
     def write_json(self, path: str, data: Any) -> None:
         text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        self.write_text(path, text)
+        self.replace_text(path, text)
+
+    def replace_text(self, path: str, text: str) -> None:
+        """Write through a temporary file and a rename: the old content or the new, never half."""
+        temporary = f"{path}.tmp"
+        self.write_text(temporary, text)
+        os.replace(temporary, path)
 
     def resolve_path(self, base: str, rel: str) -> str:
         p = Path(rel)

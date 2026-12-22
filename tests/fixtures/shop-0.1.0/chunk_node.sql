@@ -1,0 +1,14 @@
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.0b2f8bbf67fad4c0', 'fn.payments.charge', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.5434475677ca1e22', 'fn.refunds.request_refund', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.6a0029dc65707dc5', 'cla.orders.Order', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.897bea049989458b', 'rule.refund_window', 'owner', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.8c57841750d0f96d', 'fn.refunds.check_refund_window', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.9212eb6a49e7680a', 'fn.refunds.compute_refundable_amount', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.95cea5b62e83bb2f', 'fn.coupons.get_coupon_discount', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.9cd34d0c1b455b3c', 'fn.coupons.apply_coupon', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.af1e9db6d62129cd', 'fn.payments.refund_payment', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.b2590d59e6be4377', 'rule.cancel_before_ship', 'owner', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.c07e3660e215421f', 'fn.orders.cancel_order', 'extract', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.ca500de82c519248', 'rule.partial_refund', 'owner', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.da4200939ba23801', 'rule.free_shipping', 'owner', 'heuristic');
+INSERT INTO "chunk_node" ("chunk_id", "node_id", "origin", "confidence") VALUES ('chk.de74c26719fca482', 'fn.orders.create_order', 'extract', 'heuristic');

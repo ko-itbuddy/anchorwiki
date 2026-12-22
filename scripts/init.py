@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
     parser.add_argument("--kb", default="kb", help="KB directory to create/initialize")
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
-    parser.add_argument("--codec", default="sqldump", choices=["sqldump"])
+    parser.add_argument("--codec", default="sqldump-2", choices=["sqldump-2", "sqldump"])
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])
     args = parser.parse_args(argv)
 
