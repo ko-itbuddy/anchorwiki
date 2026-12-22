@@ -1,0 +1,85 @@
+"""What cited lines must show: the host of a base address, and whose method is called."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.domain.proof import Host, Lines, host_of, missing_receiver, names_host, receivers_of  # noqa: E402
+
+
+class TestHost(unittest.TestCase):
+    def test_which_bases_name_a_host(self) -> None:
+        for base, host in (
+            ("https://api.example.org/api", Host("api.example.org", "")),
+            ("https://user@API.example.org:8443", Host("api.example.org", "")),
+            ("http://orders/api", Host("orders", "")),
+            ("http://localhost:8080/x", Host("localhost", "8080")),
+            ("https://127.0.0.1", Host("127.0.0.1", "443")),
+            ("http://[::1]:9000", Host("[::1]", "9000")),
+            ("mq:amqp://broker.example.org:5672", Host("broker.example.org", "")),
+            ("db:mysql://db.example.org/shop", Host("db.example.org", "")),
+        ):
+            self.assertEqual(host_of(base), host, base)
+        for base in ("API_URL", "environment.apiUrl", "/api", "db:default", "mq:kafka", "https://${HOST}/api", "http://{host}"):
+            self.assertIsNone(host_of(base), base)
+
+    def test_a_line_names_the_whole_host(self) -> None:
+        host = host_of("https://api.example.org")
+        for line in ("url=https://api.example.org", "server_name api.example.org;", "url: 'https://API.example.org:443/x'", "at api.example.org."):
+            self.assertTrue(names_host(host, line), line)
+        for line in ("url=https://my-api.example.org", "url=https://api.example.org.test", "x.api.example.org", "example.org",
+                     "# api.example.org", "  // https://api.example.org", " * api.example.org", "<!-- api.example.org -->", ""):
+            self.assertFalse(names_host(host, line), line)
+
+    def test_this_machine_is_known_by_its_port(self) -> None:
+        host = host_of("http://localhost:8080")
+        for line in ("server.port=8080", "  port: 8080", "EXPOSE 8080", "url=http://localhost:8080/", "app.listen(8080)"):
+            self.assertTrue(names_host(host, line), line)
+        for line in ("server.port=18080", "server.port=80801", "url=http://localhost", "timeout=8080", "# port 8080"):
+            self.assertFalse(names_host(host, line), line)
+
+
+class TestReceiver(unittest.TestCase):
+    def test_what_stands_before_a_call(self) -> None:
+        for text, found in (
+            ("save(x)", []), ("return run(save(1), ...save(2))", []), ("new save()", []),
+            ("mail.save(x)", ["mail"]), ("$this->mail->save()", ["mail"]), ("Mail::save()", ["Mail"]), ("a?.save()", ["a"]),
+            ("this.mailer().save()", ["mailer"]), ("this.save()", ["this"]), ("a()()\n  .save()", [""]), ("x['save']()", ["x"]),
+            ("save(mail.save())", ["mail"]), ("$user?->save()", ["$user"]), ("saveAll()", None), ("", None),
+        ):
+            self.assertEqual(receivers_of("save", text), found, text)
+
+    AT, TARGET = Lines("s", "a.ts", 9, 9), Lines("s", "lib/mail.ts", 20, 30)
+
+    def problem(self, statement: str, *cited: tuple[str, int, str], target: Lines | None = None, name: str = "Mail.save") -> str:
+        lines = [(Lines("s", path, line, line), text) for path, line, text in cited]
+        return missing_receiver("save", statement, self.AT, target or self.TARGET, name, lines)
+
+    def test_only_a_plain_call_inside_one_file_needs_no_line(self) -> None:
+        near = Lines("s", "a.ts", 1, 3)
+        self.assertEqual(self.problem("save(x)", target=near, name="save"), "")
+        self.assertIn("'this.save'", self.problem("this.save(x)", target=near))
+        self.assertIn("'mail.save'", self.problem("mail.save(x)", target=near))
+        self.assertIn("'save' at a.ts:9", self.problem("save(x)", name="save"))
+        other = Lines("t", "a.ts", 1, 3)  # the same path in another source
+        self.assertTrue(self.problem("save(x)", target=other, name="save"))
+        self.assertTrue(self.problem("aliased(x)", target=near, name="save"))
+
+    def test_which_line_counts(self) -> None:
+        call = "mail.save(x)"
+        for cited in (("a.ts", 2, "private mail: Sender;"), ("b.ts", 1, "bind(Sender, Mail);"), ("a.ts", 1, "import x from './mail'")):
+            self.assertEqual(self.problem(call, cited), "", cited)
+        for cited in (("a.ts", 9, call), ("lib/mail.ts", 21, "class Mail {"), ("a.ts", 3, "private mails: Mails;"), ("a.ts", 4, "other.save()")):
+            self.assertTrue(self.problem(call, cited), cited)
+        self.assertEqual(self.problem("save(x)", ("a.ts", 1, "import { save } from '~/m'"), name="save"), "")
+        self.assertTrue(self.problem("this.save(x)", ("a.ts", 1, "this.x = 1")))
+
+
+if __name__ == "__main__":
+    unittest.main()

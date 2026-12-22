@@ -17,6 +17,7 @@ from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
+from kagkit.application.proof_uc import CitedCode, host_problem  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -126,12 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         vcs, adapter = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"]
         try:
             found, problem = prepare_call_fill(
-                ctx.fs, rows, ctx.pack, vcs, adapter, str(ctx.kb_dir), args.gap, row_data,
+                ctx.fs, rows, ctx.pack, vcs, adapter, str(ctx.kb_dir), args.gap, row_data, ev_list or [],
             )
             if args.table == "node" and row_data.get("type") == "binding" and not problem:
                 stated = binding_evidence(ctx.fs, rows, vcs, adapter, str(ctx.kb_dir), row_data)
                 ev_list = [*(ev_list or []), *stated] or None
-                unproven = binding_problem(ctx.fs, rows, str(ctx.kb_dir), row_data)
+                cited = [*(ev_list or []), *(e for e in rows.table("evidence") if e["row_key"] == f"node:{row_data.get('id')}")]
+                host = host_problem(row_data, cited, CitedCode(ctx.fs, rows, ctx.pack, adapter, str(ctx.kb_dir)))
+                unproven = binding_problem(ctx.fs, rows, str(ctx.kb_dir), row_data, host=host)
         except (RuntimeError, OSError) as exc:
             problem = str(exc)
         if problem:

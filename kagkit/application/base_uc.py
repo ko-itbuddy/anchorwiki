@@ -85,19 +85,21 @@ def _routes(rows: Rows) -> dict[str, list[Route]]:
 
 
 def binding_problem(
-    fs: WorkspaceFS, rows: Rows, kb_dir: str, row: Mapping[str, Any] | None, by_person: bool = False
+    fs: WorkspaceFS, rows: Rows, kb_dir: str, row: Mapping[str, Any] | None, by_person: bool = False, host: str = ""
 ) -> str:
     """Why this binding cannot be confirmed; "" when it can, or when the row is no binding of an address.
 
     A model's review is enough only when every call fits and no other address fits as many. A person
     can also decide a tie or a partial fit, but not for an address when another one fits more calls.
+    `host` says why nothing shows that the host in the address is this server: that needs a person too.
     """
     if row is None or row.get("type") != "binding":
         return ""
     attrs = attrs_of(dict(row))
     client, base, server, prefix = (str(attrs.get(k) or "") for k in ("client", "base", "server", "prefix"))
+    unknown_host = f"{host}, or it {_FOR_A_PERSON}" if host and not by_person else ""
     if base.startswith(_OTHER_BASES):
-        return ""
+        return unknown_host
     if not any(n["type"] == INDEX and attrs_of(n)["source"] == server for n in rows.table("node")):
         return f"server {server!r} is not indexed, so nothing shows that {base!r} leads to it; run map.py first"
     listed = _usable(rows, load_requests(fs, kb_dir)).get(client)
@@ -126,8 +128,8 @@ def binding_problem(
             return f"{said}, and no other prefix would match either"
         where, better = max(others, key=lambda x: x[1].calls)
         return f"{said}; {named(where, better)} fits more ({better.calls} of {len(calls)})"
-    if by_person:
-        return ""
+    if by_person or unknown_host:
+        return unknown_host
     rival = next((x for x in others if x[1].calls > this.calls or x[1].calls == this.calls and x[1].exact >= this.exact), None)
     if rival:
         return f"{said}; {named(*rival)} fits as well ({rival[1].calls} of {len(calls)}), and that {_FOR_A_PERSON}"
