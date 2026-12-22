@@ -488,10 +488,20 @@ def execute_query(
                 def with_rows(holding: Collection[str]) -> set[str]:
                     return {*holding, *(n for c in holding for n in chunk_to_nodes.get(c, ()))}
 
-                total, held = store.holders(subject, asked, said)
+                strong, weak = weigh(ids, named, said, asked, with_rows, whole=True)
+                if any(len(w) == 1 for w in subject):
+                    # `비` in `배송비` may still be what was meant, so such a row is shown, but as a weak one.
+                    loose, faint = weigh(ids, named, said, asked, with_rows, whole=False)
+                    weak = {i: words for i, words in {**dict.fromkeys(loose, []), **faint, **weak}.items() if i not in strong}
+                return strong, weak
+
+            def weigh(
+                ids: Collection[str], named: Collection[str], said: bool, asked: list[str], with_rows: Callable[[Collection[str]], set[str]], whole: bool
+            ) -> tuple[dict[str, float], dict[str, list[str]]]:
+                total, held = store.holders(subject, asked, said, whole)
                 ways: dict[str, list[tuple[int, Collection[str]]]] = {w: [(n, with_rows(keys))] for w, (n, keys) in held.items()}
                 for group in words.means:
-                    parts = store.holders(sorted({w for phrase in group.phrases for w in phrase}), asked)[1]
+                    parts = store.holders(sorted({w for phrase in group.phrases for w in phrase}), asked, whole=whole)[1]
                     keys = set(group.nodes)
                     for phrase in group.phrases:
                         keys |= with_rows(set.intersection(*(parts.get(w, (0, set()))[1] for w in phrase)))

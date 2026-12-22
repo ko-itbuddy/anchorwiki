@@ -6,13 +6,15 @@ import hashlib
 import json
 import sqlite3
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.bigram import index_text, match_expr
+from kagkit.adapters.store.bigram import alone, index_text, match_expr
+from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS
 from kagkit.domain.derived import (
     row_words,
     chunk_title,
@@ -338,7 +340,7 @@ class SqliteStore:
                 out.append(d)
             return out
 
-    def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+    def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         out: dict[str, tuple[int, set[str]]] = {}
         if not self.db_path.is_file():
             return 0, out
@@ -355,9 +357,32 @@ class SqliteStore:
                     if not (expr := match_expr([word])):
                         continue
                     found = [r[0] for r in conn.execute(f"SELECT rowid FROM {name} WHERE {name} MATCH ?{also}", (expr, expr) if also else (expr,))]
+                    if whole and found and len(word) == 1 and "가" <= word <= "힣":
+                        texts = self._texts(conn, name, found, bool(also))
+                        own = alone(word, KOREAN_PARTICLES)
+                        found = [d for d in found if own.search(unicodedata.normalize("NFC", texts.get(d, "")))]
                     count, holding = out.get(word, (0, set()))
                     out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out
+
+    @staticmethod
+    def _texts(conn: sqlite3.Connection, index: str, found: list[int], said: bool) -> dict[int, str]:
+        """What was indexed of each of these rows of a search table, which itself keeps no text."""
+        these = " IN (SELECT value FROM json_each(?))"
+        docs = json.dumps(found)
+        if index == "chunk_fts":
+            chunks = conn.execute(f"SELECT k.docid, c.* FROM chunk_fts_key k JOIN chunk c ON c.chunk_id = k.chunk_id WHERE k.docid{these}", (docs,))
+            return {r["docid"]: f"{chunk_title(dict(r))}\n{r['text']}" for r in chunks}
+        nodes = conn.execute(f"SELECT k.docid, n.id, n.label, n.summary FROM node_fts_key k JOIN node n ON n.id = k.id WHERE k.docid{these}", (docs,))
+        texts = {r["docid"]: f"{node_id_tokens(r['id'])}\n{r['label']}\n{r['summary']}" for r in nodes}
+        own: dict[str, list[str]] = {}  # read once: no index leads from a concept to its terms
+        for r in conn.execute("SELECT term, concept FROM term WHERE substr(concept, 1, ?) = ? AND (? OR confidence = 'confirmed')", (len(OWN_WORDS), OWN_WORDS, said)):
+            own.setdefault(r["concept"], []).append(r["term"])
+        if own:
+            for r in conn.execute("SELECT k.docid, c.concept FROM node_concept c JOIN node_fts_key k ON k.id = c.node_id WHERE substr(c.concept, 1, ?) = ?", (len(OWN_WORDS), OWN_WORDS)):
+                if r["docid"] in texts:
+                    texts[r["docid"]] = "\n".join([texts[r["docid"]], *own.get(r["concept"], ())])
+        return texts
 
     def neighbours(
         self,
