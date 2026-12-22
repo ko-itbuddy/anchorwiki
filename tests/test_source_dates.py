@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,14 @@ def git(repo: Path, *args: str, at: str = "2020-01-01T12:00:00+09:00") -> str:
     env = {**os.environ, "GIT_AUTHOR_DATE": "2001-01-01T00:00:00Z", "GIT_COMMITTER_DATE": at}
     who = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
     return subprocess.run(["git", *who, *args], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def rezone(repo: Path, zone: str) -> str:
+    """Give the last commit a time zone, as old tools wrote it."""
+    text = re.sub(r"(?m)^(committer .* \d+) [+-]\d+$", rf"\1 {zone}", git(repo, "cat-file", "commit", "HEAD")) + "\n"
+    (repo.parent / "commit").write_bytes(text.encode())
+    git(repo, "update-ref", "HEAD", git(repo, "hash-object", "-t", "commit", "-w", "--literally", str(repo.parent / "commit")))
+    return git(repo, "rev-parse", "HEAD")
 
 
 class WordingTest(unittest.TestCase):
@@ -112,6 +121,15 @@ class LineDatesTest(RepoCase):
                     self.assertEqual(self.dates(self.second, (4, 4)), [last])
                     if named == "skipped":
                         self.assertEqual(self.dates(self.second, (2, 2)), [("2020-01-01", OR_EARLIER)])
+
+    def test_a_time_zone_that_no_clock_has(self) -> None:
+        self.commit({"a.py": "zero\none\ntwo\r\nFOUR\n"}, "2023-01-01T00:00:00Z")
+        for zone in ("+5117", "-7530", "+0075"):
+            with self.subTest(zone):
+                odd = rezone(self.repo, zone)
+                self.assertEqual(self.dates(odd, (4, 4), (2, 2)), [("2023-01-01", EXACT), ("2020-01-01", OR_EARLIER)])
+                versions = list(self.vcs.dated_versions(self.src, odd, "a.py"))
+                self.assertEqual(datetime.fromisoformat(versions[0][0]), datetime(2023, 1, 1, tzinfo=timezone.utc))
 
     def test_a_range_outside_the_file_does_not_hide_the_others(self) -> None:
         self.assertEqual(self.dates(self.second, (4, 4), (90, 91)), [("2022-05-06", EXACT), ("", UNREADABLE)])

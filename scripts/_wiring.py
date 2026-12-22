@@ -103,6 +103,7 @@ def make_history() -> GitVersionControl:
 # holds the list against the imports), so that an update of the program does not read it all again.
 RECORD_READERS = (
     "kagkit/adapters/codec/sqldump.py",
+    "kagkit/adapters/vcs/commit_date.py",
     "kagkit/adapters/vcs/dump_history.py",
     "kagkit/adapters/vcs/git_env.py",
     "kagkit/application/record_dates_uc.py",
