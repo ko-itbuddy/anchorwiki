@@ -84,12 +84,13 @@ class Update:
         self.known = {} if full else load_states(ctx.fs, self.kb_dir)
         self.stale = 0
 
-    def _states(self) -> dict[str, str]:
+    def _states(self, known: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
         ctx = self.ctx
-        return source_states(ctx.fs, ctx.pack, ctx.codec.read(self.dump_dir), self.vcs, self.kb_dir, self.program)
+        return source_states(ctx.fs, ctx.pack, ctx.codec.read(self.dump_dir), self.vcs, self.kb_dir, self.program, known)
 
     def _changed(self) -> list[str]:
-        return sorted(name for name, state in self._states().items() if self.known.get(name) != state)
+        now = self._states(self.known)
+        return sorted(name for name, (state, _) in now.items() if self.known.get(name, ("",))[0] != state)
 
     def fetch(self) -> tuple[int, str]:
         ctx = self.ctx
@@ -191,7 +192,7 @@ class Update:
             if not res.ok:
                 return 1, ""
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
-        save_states(ctx.fs, self.kb_dir, self._states())
+        save_states(ctx.fs, self.kb_dir, self._states({}))
         return 0, what
 
     def check(self) -> tuple[int, str]:

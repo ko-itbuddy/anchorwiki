@@ -7,6 +7,7 @@ import json
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 
+from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import (
     chunk_code_symbols,
@@ -321,18 +322,21 @@ def ingest_sources(
     only_if_changed: bool = False,
     may_be_empty: bool = False,
 ) -> IngestOutcome:
+    stored = codec.read(dump_dir)
     rows, outcome = chunk_rows(
         fs,
         pack,
         vcs_by_kind,
         evidence_adapters,
-        codec.read(dump_dir),
+        stored,
         kb_dir=kb_dir,
         source_filter=source_filter,
         only_if_changed=only_if_changed,
         may_be_empty=may_be_empty,
     )
     if outcome.ok and (outcome.chunks_written or outcome.refused or may_be_empty):
+        sources = {str(raw["name"]): _resolve_source(raw, kb_dir, fs) for raw in stored.table("source")}
+        rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
         late = codec.write(dump_dir, rows)
         if late:
             outcome = replace(

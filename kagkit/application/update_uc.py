@@ -2,7 +2,8 @@
 
 After a complete run `<kb>/.state/update.json` holds one hash per source: of its content, its
 registration, the pack, this program, and the rows the KB has from it. A source whose hash is still
-the same would give the same rows, so it is not read again. Rows that came another way (a merge, a
+the same would give the same rows, so it is not read again. Beside it is the commit that was read: when
+that one left the history, the commits the rows cite may have left it too, and the source is read again. Rows that came another way (a merge, a
 fact written by hand) change the hash too. The file stays on this machine; without it everything is read.
 """
 
@@ -15,7 +16,7 @@ from typing import Any
 
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_kb_uc import ddl_setting
-from kagkit.application.index_uc import INDEX, SourceStatus
+from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.review_uc import count_review_items
 from kagkit.domain.model import Rows, canonical_json
 from kagkit.domain.node_id import new_id
@@ -31,17 +32,28 @@ def _digest(*parts: object) -> str:
     return hashlib.sha256(canonical_json(parts).encode("utf-8")).hexdigest()
 
 
-def _content(raw: Mapping[str, Any], pack: Pack, vcs_by_kind: Mapping[str, VersionControl], fs: WorkspaceFS, kb_dir: str) -> str:
-    """Names what the source holds now; reading it is not needed for a git source."""
+def _content(
+    raw: Mapping[str, Any], pack: Pack, vcs_by_kind: Mapping[str, VersionControl], fs: WorkspaceFS, kb_dir: str, before: str
+) -> tuple[str, str]:
+    """(what the source holds now, its commit or ""); reading it is not needed for a git source."""
     kind = pack.evidence_kinds.get(str(raw["kind"]))
     adapter = kind.adapter if kind else str(raw["kind"])
     if adapter == "web":
         folder = fs.join_path(kb_dir, "snapshots")
-        return _digest([[path, fs.read_text(path)] for path in sorted(fs.list_files(folder, "*"))])
+        return _digest([[path, fs.read_text(path)] for path in sorted(fs.list_files(folder, "*"))]), ""
     src = resolve_source(dict(raw), kb_dir, fs)
     vcs = vcs_by_kind.get(adapter) or vcs_by_kind["none"]
     head = vcs.head(src)
-    return vcs.blob_sha(src, head, "") if adapter == "code" else head
+    if adapter != "code":
+        return head, ""
+    kept = not before or before == head or vcs.is_ancestor(src, before)
+    return vcs.blob_sha(src, head, "") if kept else f"history without {before}", head
+
+
+def _own_index(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Without the hashes of what the map read beside this source: they change with every other source."""
+    attrs = attrs_of(dict(row))
+    return {**row, "attrs_json": canonical_json({**attrs, "inputs": sorted(index_inputs(attrs))})}
 
 
 def _stored(rows: Rows) -> dict[str, list[Any]]:
@@ -62,36 +74,39 @@ def _stored(rows: Rows) -> dict[str, list[Any]]:
             names = set(of_key.get(key, ()))
             if table == "chunk_node" and row["chunk_id"] in of_chunk:
                 names.add(of_chunk[row["chunk_id"]])
+            if row.get("type") == INDEX:
+                row = _own_index(row)
             for name in names:
                 found.setdefault(name, []).append(row)
     return found
 
 
 def source_states(
-    fs: WorkspaceFS, pack: Pack, rows: Rows, vcs_by_kind: Mapping[str, VersionControl], kb_dir: str, program: str
-) -> dict[str, str]:
+    fs: WorkspaceFS, pack: Pack, rows: Rows, vcs_by_kind: Mapping[str, VersionControl], kb_dir: str, program: str,
+    known: Mapping[str, tuple[str, str]],
+) -> dict[str, tuple[str, str]]:
+    """source -> (hash, commit); a source is unchanged when its hash is the one in `known`."""
     stored = _stored(rows)
-    return {
-        str(raw["name"]): _digest(
-            program, pack.raw_fingerprint, _content(raw, pack, vcs_by_kind, fs, kb_dir),
-            sorted(canonical_json(row) for row in stored[str(raw["name"])]),
-        )
-        for raw in rows.table("source")
-    }
+    found = {}
+    for raw in rows.table("source"):
+        name = str(raw["name"])
+        content, commit = _content(raw, pack, vcs_by_kind, fs, kb_dir, known.get(name, ("", ""))[1])
+        found[name] = (_digest(program, pack.raw_fingerprint, content, sorted(canonical_json(row) for row in stored[name])), commit)
+    return found
 
 
-def load_states(fs: WorkspaceFS, kb_dir: str) -> dict[str, str]:
+def load_states(fs: WorkspaceFS, kb_dir: str) -> dict[str, tuple[str, str]]:
     path = fs.join_path(kb_dir, STATE_REL)
     try:
         data = fs.read_json(path) if fs.exists(path) else {}
-    except (OSError, ValueError):
+        return {str(name): (str(state), str(commit)) for name, (state, commit) in data.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
         return {}
-    return data if isinstance(data, dict) else {}
 
 
-def save_states(fs: WorkspaceFS, kb_dir: str, states: Mapping[str, str]) -> None:
+def save_states(fs: WorkspaceFS, kb_dir: str, states: Mapping[str, tuple[str, str]]) -> None:
     if load_states(fs, kb_dir) != states:
-        fs.write_json(fs.join_path(kb_dir, STATE_REL), dict(states))
+        fs.write_json(fs.join_path(kb_dir, STATE_REL), {name: list(state) for name, state in states.items()})
 
 
 def map_reason(

@@ -1,0 +1,105 @@
+"""What the cited lines of a hand-written relation must show (pure text rules, no reading).
+
+They do not decide whether a claim is true, a reviewer does. They make sure that the line it rests
+on is cited, so that the reviewer reads it and the row goes stale when it changes.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+_URL = re.compile(r"[A-Za-z][\w+.-]*://(?:[^/@\s]*@)?(\[[^\]]*\]|[^:/?#\s]*)(?::(\d+))?")
+_THIS_MACHINE = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1", "host.docker.internal"})
+_USUAL_PORT = {"http": "80", "https": "443"}
+_COMMENT = re.compile(r"\s*(?:#|//|/\*|\*|--|<!--|;)")
+_IDENTIFIER = r"[A-Za-z_$][\w$]*"
+_ACCESS = r"(?:\?\.|(?<!\.)\.|\?->|->|::)"
+_OWN = frozenset({"this", "self", "static", "super", "parent", "cls"})
+
+
+@dataclass(frozen=True)
+class Host:
+    name: str
+    port: str  # only for this machine, where the name says nothing
+
+    @property
+    def said(self) -> str:
+        return f"the port {self.port} of this machine" if self.port else f"the host {self.name!r}"
+
+
+def host_of(base: str) -> Host | None:
+    """The host that an absolute base address names; None when it names none or a variable part."""
+    found = _URL.search(base)
+    if found is None or not found[1] or any(c in found[1] for c in "{}$<>%"):
+        return None
+    name = found[1].lower()
+    if name in _THIS_MACHINE:
+        return Host(name, found[2] or _USUAL_PORT.get(base[found.start():].partition(":")[0].lower(), "?"))
+    return Host(name, "")
+
+
+def names_host(host: Host, text: str) -> bool:
+    """A line that is no comment has the whole host name, or sets the port of this machine."""
+    for line in text.splitlines():
+        if _COMMENT.match(line):
+            continue
+        if not host.port:
+            if re.search(rf"(?<![\w.-]){re.escape(host.name)}(?![\w-]|\.\w)", line, re.IGNORECASE):
+                return True
+        elif re.search(rf"(?<!\d){host.port}(?!\d)", line) and re.search(
+            rf"port|listen|expose|bind|:{host.port}(?!\d)", line, re.IGNORECASE
+        ):
+            return True
+    return False
+
+
+def receivers_of(name: str, statement: str) -> list[str] | None:
+    """What stands before the called name wherever the statement has it; [] = it is called alone.
+
+    None when the statement does not show the name. A receiver without a name of its own is "".
+    """
+    found, seen = [], False
+    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(?![\w$])", statement):
+        seen = True
+        before = statement[: match.start()].rstrip()
+        if re.search(rf"(?:{_ACCESS}|\[['\"])$", before):
+            word = re.search(rf"({_IDENTIFIER})\s*(?:\([^()]*\))?\s*(?:{_ACCESS}|\[['\"])$", before)
+            found.append(word[1] if word else "")
+    return found if seen else None
+
+
+@dataclass(frozen=True)
+class Lines:
+    source: str
+    path: str
+    first: int
+    last: int
+
+    def within(self, other: Lines) -> bool:
+        return (self.source, self.path) == (other.source, other.path) and other.first <= self.first and self.last <= other.last
+
+
+def missing_receiver(
+    name: str, statement: str, at: Lines, target: Lines, target_name: str, cited: Iterable[tuple[Lines, str]]
+) -> str:
+    """Why the cited lines do not show whose `name` is called; "" when one does or none is needed."""
+    receivers = receivers_of(name, statement)
+    if receivers == [] and (at.source, at.path) == (target.source, target.path):
+        return ""
+    words = {w for w in receivers or () if w and w not in _OWN} | set(target_name.split(".")[:-1])
+    words.add(target.path.rpartition("/")[2].partition(".")[0])
+    if not receivers:
+        words.add(name)
+    for lines, text in cited:
+        if lines == at or lines.within(target):
+            continue  # the call and its target are always cited, and do not say how they belong together
+        if any(re.search(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text, re.IGNORECASE) for w in words):
+            return ""
+    called = f"{next((w for w in receivers or () if w), 'something')}.{name}" if receivers else name
+    return (
+        f"no cited line shows that {called!r} at {at.path}:{at.first} is {target_name!r} of {target.path}; add --evidence with the"
+        " line that decides it (the declaration, assignment, import or setting that names"
+        f" {' or '.join(repr(w) for w in sorted(words))}), or leave the gap open"
+    )

@@ -100,10 +100,31 @@ class EvidenceAdapter(Protocol):
         ...
 
 
+class PartedEvidence(Protocol):
+    """Optional for an adapter whose `is_current` reads one part (a file) of a source."""
+
+    part_key: str
+    """The locator field that names the part."""
+
+    def part_states(
+        self, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
+    ) -> dict[str, str]:
+        """A value per part. While it stays equal, evidence with these anchors that was "same" is "same".
+
+        `since` is the source state at the earlier check, None when the check is being made now.
+        A part for which this cannot be shown is left out.
+        """
+        ...
+
+
 class ViewCache(Protocol):
     """Keeps the files and findings of the last checked view between commands."""
 
     program: str
+
+    def last(self) -> dict[str, Any] | None:
+        """The findings kept last, whatever key they have."""
+        ...
 
     def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None: ...
     def keep(self, key: str, meta: dict[str, Any]) -> None: ...
@@ -145,6 +166,10 @@ class VersionControl(Protocol):
     def fetch(self, src: Source) -> tuple[bool, str]: ...
     def head(self, src: Source, branch: str | None = None) -> str: ...
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool: ...
+    def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
+        """Like `is_ancestor`, with None when that cannot be decided."""
+        ...
+
     def show(self, src: Source, sha: str, rel_path: str) -> str: ...
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str: ...
     def list_files(self, src: Source, sha: str | None = None) -> list[str]: ...
