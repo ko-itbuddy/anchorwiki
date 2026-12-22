@@ -81,6 +81,7 @@ from scripts._wiring import (  # noqa: E402
     read_at_origin,
     report_refused,
 )
+from scripts.ddl import draw_tables_into_kb  # noqa: E402
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
@@ -94,7 +95,7 @@ def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
 
 # Commands that store relations of their own after the map did, each `(ctx, sources, dry_run, full)
 # -> exit code`. One is called on every run, also when the map had nothing to read.
-AFTER_DRAW: tuple[Callable[[KBContext, list[str], bool, bool], int], ...] = ()
+AFTER_DRAW: tuple[Callable[[KBContext, list[str], bool, bool], int], ...] = (draw_tables_into_kb,)
 
 
 def make_servers(choice: str) -> Servers | None:
