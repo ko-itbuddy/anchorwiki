@@ -137,8 +137,6 @@ def produce_answer(
         warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
     elif qres.result == UNDECIDED:
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
-    if qres.only_led:
-        warnings.append("검토 안 된 일상어로만 찾은 행입니다. 질문과 관계있는 내용인지 먼저 확인하세요.")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -178,8 +176,9 @@ def produce_answer(
         sync_fetched=fetched,
         stale=result.changed,
         gone=len({e["id"] for e in result.gone}),
+        leads=qres.leads,
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)
