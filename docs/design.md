@@ -317,11 +317,13 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 | `Expand` | `var`, `rel?`, `dir`, `depth` ≤ 2 | Neighbours by BFS, with edge evidence |
 | `Path` | `a`, `b`, `max` ≤ 4 | Shortest edge path |
 | `Chunks` | `var` | Linked chunks; falls back to chunk search on the labels |
-| `Filter` | `var`, `field`, `op`, `value` | Subset (fields from the pack, e.g. `effective_from <= 2026-01-01`) |
-| `Sort` / `Count` | `var`, `field` / `by?` | Ordered rows / counts |
+| `Filter` | `var`, `field`, `op`, `value` | Subset (fields from the pack, e.g. `effective_from <= 2026-01-01`). `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains` |
+| `Sort` / `Count` | `var`, `field` / `by?` | Ordered rows / counts. Numbers are ordered as numbers |
 | `Source` | `var`, `context` | The real cited text through the evidence adapter and the cache |
 | `Drift` | `var` | `is_current` for each evidence row |
 | `Output` | `vars` | Final evidence bundle |
+
+A `Filter`, `Sort` or `Count` on a field that no row in hand has fails (exit 1) and names the fields there are; so does a comparison of unlike values, such as a number with a text. A row without a value for the field matches only `== null` and `!= <value>`. With no row in hand the step gives an empty result.
 
 `Deduce` is not code: the agent writes the answer from the printed outputs and cites them. Default plan for `query.py "question"`: `Seed → Expand(2) → Chunks → Source(top 5) → Output`. Reflection: at most 3 plans; the third answer must state what stayed unverified.
 
