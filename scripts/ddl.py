@@ -113,11 +113,11 @@ def as_text(found: DbSchema) -> str:
 
 def _make_readers():
     """The parsers are imported only when there is something to read."""
-    from kagkit.adapters.ddl.mysql_sqlglot import MySqlDdlReader
+    from kagkit.adapters.ddl.by_file import DefinitionReader
     from kagkit.adapters.table_access.java import JavaTableReader
     from kagkit.adapters.table_access.php import PhpTableReader
 
-    return MySqlDdlReader(), (JavaTableReader(), PhpTableReader())
+    return DefinitionReader(), (JavaTableReader(), PhpTableReader())
 
 
 def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bool) -> int:
@@ -180,6 +180,9 @@ def _as_path_text(found: TouchReport) -> str:
         for step in touch.steps:
             mark = "" if step.current else "  CHANGED since it was read: not verified"
             lines.append(f"  {step.src} -{step.rel}-> {step.dst}  [{step.confidence}] {step.at}{mark}")
+            if step.named_at:
+                rule = f" (the framework's default name for {step.default_name_of})" if step.default_name_of else ""
+                lines.append(f"    table named at {step.named_at}{rule}")
     if not found.touches:
         lines.append("no table was found")
     if found.gaps:

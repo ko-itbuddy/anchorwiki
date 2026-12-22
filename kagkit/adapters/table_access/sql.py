@@ -18,7 +18,7 @@ if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
 logging.getLogger("sqlglot").setLevel(logging.CRITICAL)  # its warnings quote the statement
 
-VERSION = f"1+{PINNED}"
+VERSION = f"2+{PINNED}"
 HOLE = "anc_hole_"  # stands for a part of the text that is not a literal
 _LOOKS = re.compile(
     r"\s*(?:select\b.+\bfrom\b|insert\s+(?:ignore\s+)?into\b|replace\s+into\b|update\b.+\bset\b|delete\s+from\b"
@@ -33,6 +33,14 @@ Use = tuple[str, TableName]
 class SqlUse:
     uses: tuple[Use, ...] = ()
     unsure: str = ""  # why more tables than `uses` may be involved; "" when that is all
+
+
+# What a value may follow; anywhere else a variable part can hold more of the statement.
+_VALUE_AFTER = re.compile(r"(?:[=<>(,+\-*/%'\"]|\b(?:like|in|by|limit|offset|and|between|select|values?|is|not))\s*['\"%]*$", re.IGNORECASE)
+
+
+def holes_are_values(text: str) -> bool:
+    return all(_VALUE_AFTER.search(text[: m.start()]) for m in re.finditer(HOLE, text))
 
 
 def looks_like_sql(text: str) -> bool:
@@ -78,6 +86,10 @@ def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Tab
 def read_sql(text: str) -> SqlUse:
     """Every table of the statement, with what is done to it."""
     given = re.sub(r"^\s*replace\s+into\b", "INSERT INTO", text, flags=re.IGNORECASE)
+    tail = re.search(rf"\s+{HOLE}\d*\s*$", given)
+    if tail and not holes_are_values(given):  # `"... WHERE a = 1 " + more`: the start can still be read
+        start = read_sql(given[: tail.start()])
+        return SqlUse(start.uses, start.unsure or "a part of the statement from a variable")
     try:
         parsed = [s for s in sqlglot.parse(given, read="mysql") if s is not None]
     except (SqlglotError, RecursionError):
@@ -113,4 +125,6 @@ def read_sql(text: str) -> SqlUse:
             if HOLE in table.alias:
                 unsure = "a part of the statement from a variable"
             uses[(WRITE if any(table is x for x in written) else READ, _name(table))] = None
+    if parsed and not unsure and not holes_are_values(text):
+        unsure = "a part of the statement from a variable"
     return SqlUse(tuple(uses), unsure if parsed else UNREADABLE)

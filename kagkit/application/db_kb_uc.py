@@ -53,6 +53,9 @@ class SqlFiles:
     """What the definition reader wants from a source."""
 
     def language(self, rel_path: str) -> str | None:
+        """SQL files, and PHP files in a `migrations` folder."""
+        if rel_path.endswith(".php") and "migrations" in rel_path.split("/")[:-1]:
+            return "migration"
         return "sql" if rel_path.lower().endswith(".sql") else None
 
 

@@ -23,10 +23,12 @@ from kagkit.adapters.table_access.java_types import (
 )
 from kagkit.adapters.table_access.mybatis_xml import Mappers, MapperStatement, Texts, XmlUnread, parse_xml
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
+from kagkit.adapters.table_access.sql import HOLE, holes_are_values
 from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, Spot, TableUse, Unsure
+from kagkit.domain.framework_names import spring_physical
+from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 
 def _names(prefixes: str, words: str) -> frozenset[str]:
@@ -64,7 +66,21 @@ _NO_TABLE = frozenset({"flush"})
 _DERIVED_READ = re.compile(r"(find|read|get|query|search|stream|count|exists)(?=[A-Z]|$)")
 _DERIVED_WRITE = re.compile(r"(delete|remove)(?=[A-Z]|$)")
 _JPQL_NAME = re.compile(r"\b(?:from|join(?:\s+fetch)?|update|into)\s+([A-Za-z_][\w.]*)|,\s*([A-Z][\w.]*)\s+(?:as\s+)?\w+", re.IGNORECASE)
+_JPQL_ALIAS = re.compile(r"(?:\b(?:from|update|join(?:\s+fetch)?)|,)\s+([A-Za-z_][\w.]*)\s+(?:as\s+)?([A-Za-z_]\w*)", re.IGNORECASE)
+_JPQL_WORDS = frozenset("where join left right inner outer on set order group fetch with having".split())
 _SITES = re.compile(r"extends\s+\w*Repository\b|@(?:Select|Insert|Update|Delete)\s*\(|\bEntityManager\b|\bJdbc(?:Template|Client)\b")
+_SETTINGS = re.compile(r"(^|/)((application|bootstrap)[^/]*\.(properties|ya?ml)|(hibernate|jpa)[^/]*\.properties)$")
+# Who decides about table names. The JSON property naming strategy is another thing.
+_STRATEGY = re.compile(
+    r"(?:(?:physical|implicit)[-_]?(?:naming[-_]?)?strategy|(?<!property-)(?<!property_)naming[-_]strategy)[\"']?"
+    r"(?:\s*[:=]\s*|\s+value\s*=\s*)[\"']?([\w.$]+)", re.IGNORECASE)
+_OWN_STRATEGY = re.compile(r"\b(?:Physical|Implicit)NamingStrategy|(?:physical|implicit)_naming_strategy|\bLocalContainerEntityManagerFactoryBean\b|\bLocalSessionFactoryBean\b")
+_SNAKE = frozenset({"SpringPhysicalNamingStrategy", "CamelCaseToUnderscoresNamingStrategy"})
+_AS_WRITTEN = frozenset({"PhysicalNamingStrategyStandardImpl"})
+_NEUTRAL = frozenset({"SpringImplicitNamingStrategy", "ImplicitNamingStrategyJpaCompliantImpl"})  # a class keeps its own name
+_INSERT = _names("org.springframework.jdbc.core.simple", "SimpleJdbcInsert SimpleJdbcInsertOperations")
+_JOIN_TABLE = _names(_JPA, "JoinTable")
+_TO_MANY = {n: n.rpartition(".")[2] for n in _names(_JPA, "OneToMany ManyToMany OneToOne ManyToOne")}
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "s": " ", "\n": ""}
 
 
@@ -90,11 +106,13 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"1+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"2+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
+        if _SETTINGS.search(rel_path):
+            return "settings"
         return "mapper-config" if rel_path.endswith(".xml") and rel_path.rsplit("/", 1)[-1] != "pom.xml" else None
 
     def count_sites(self, files: dict[str, str]) -> int:
@@ -106,12 +124,30 @@ class JavaTableReader:
         return _Source(files).use
 
 
+def _naming(files: dict[str, str]) -> str:
+    """How JPA table names are made: `snake` | `as written`, or why that is not known."""
+    code = [t for n, t in files.items() if n.endswith(".java")]
+    if any(_OWN_STRATEGY.search(t) for t in code):
+        return "the code sets its own naming strategy"
+    settings = "\n".join(re.sub(r"(?m)^\s*#.*$", "", t) for n, t in files.items() if not n.endswith(".java"))
+    chosen = {v.rpartition(".")[2] for v in _STRATEGY.findall(settings)} - _NEUTRAL
+    if len(chosen) > 1 or chosen - _SNAKE - _AS_WRITTEN:
+        return "a naming strategy is configured that is not known here"
+    if chosen:
+        return "snake" if chosen <= _SNAKE else "as written"
+    boot = any("org.springframework.boot" in t for t in code)
+    return "snake" if boot else "without Spring Boot its naming rule is not known"
+
+
 class _Source:
     def __init__(self, files: dict[str, str]) -> None:
         self.use = TableUse()
         self.types = JavaTypes()
         self.mappers = Mappers()
+        self.naming = _naming(files)
         for name, source in sorted(files.items()):
+            if _SETTINGS.search(name):
+                continue
             try:
                 if name.endswith(".java"):
                     self.types.load(name, parse("java", source))
@@ -125,7 +161,9 @@ class _Source:
             except (ParseFailed, XmlUnread) as error:
                 self.use.unread[name] = f"parse_error: {error}"
         self.used_text: set[tuple[str, int]] = set()  # literals a rule has read
+        self.path_of_root = {f.root.id: f.path for f in self.types.files.values()}
         self.connections = self._connections()
+        self.named: dict[str, NamedAt] = {}
         self.entities: dict[str, TableName | str] = {
             t.full_name: self._table_of(t) for t in self.types.all() if self._marked(t, t.node, _ENTITY | _ROW_TABLE)
         }
@@ -134,6 +172,7 @@ class _Source:
         }
         for kind in self.types.all():
             self._type(kind)
+        self._generated()
         self._xml()
         self._left_over()
 
@@ -172,8 +211,22 @@ class _Source:
         if mark is None and (mark := self._marked(kind, kind.node, _ROW_TABLE)) is not None:
             value = argument(mark, "value") or argument(mark, "name")
         name = self._constant(value, kind) if value is not None else None
+        at = lines(mark) if mark is not None and name else (kind.node.start_point.row + 1, child(kind.node, "name").end_point.row + 1)
+        self.named[kind.full_name] = NamedAt(kind.file.path, *at, "" if name else kind.qualname)
+        if value is not None and not name:
+            return f"{kind.qualname} names its table with a variable"
+        is_jpa = self._marked(kind, kind.node, _ENTITY) is not None
         if not name:
-            return f"{kind.qualname} names no table"  # the naming strategy decides; it is configuration
+            entity = self._marked(kind, kind.node, _ENTITY)
+            given = argument(entity, "name") if entity is not None else None
+            name = self._constant(given, kind) if given is not None else kind.qualname.rpartition(".")[2]
+            if not is_jpa or not name or self.naming not in ("snake", "as written"):
+                return f"{kind.qualname} names no table; {self.naming if is_jpa else 'its naming rule is not known'}"
+        name = name.strip("`\"")
+        if is_jpa and self.naming == "snake" and not (name := spring_physical(name)):
+            return f"{kind.qualname}: the default name differs between versions"
+        if mark is None:
+            return TableName("", name)
         holder = argument(mark, "catalog") or argument(mark, "schema")
         schema = self._constant(holder, kind) if holder is not None else ""
         return TableName(schema, name) if schema is not None else f"{kind.qualname} names its schema with a variable"
@@ -211,7 +264,7 @@ class _Source:
         table = self.entities.get(entity)
         base = self._base(package)
         if isinstance(table, TableName) and base:
-            self.use.accesses.append(Access(spot, rel, table, base))
+            self.use.accesses.append(Access(spot, rel, table, base, self.named[entity]))
         elif entity in self.types.types and table is None and not self._is_entity_like(entity):
             return  # a document or another store: no table of a database
         else:
@@ -234,11 +287,18 @@ class _Source:
     def _jpql_use(self, spot: Spot, value: str, package: str, own: str = "") -> None:
         plain = re.sub(r"'(?:[^']|'')*'", "''", value.replace("#{#entityName}", "anc_own_entity"))
         rel = WRITE if re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE) else READ
+        aliases = {b.lower(): a for a, b in _JPQL_ALIAS.findall(plain) if b.lower() not in _JPQL_WORDS}
+        if not holes_are_values(plain):
+            self.use.unsure.append(Unsure(spot, rel, "a part of the query from a variable"))
         names = [a or b for a, b in _JPQL_NAME.findall(re.sub(r"\bdelete\s+(?!from\b)", "delete from ", plain, flags=re.IGNORECASE))]
         if not names:
             self.use.unsure.append(Unsure(spot, rel, "unreadable JPQL"))
         for number, name in enumerate(names):
             how = rel if number == 0 else READ
+            if HOLE in name:
+                continue
+            if "." in name and self._joined(spot, name, aliases, own, package):
+                continue
             if name == "anc_own_entity":
                 self._entity_use(spot, how, own, package)
                 continue
@@ -261,7 +321,7 @@ class _Source:
     def _path_of(self, node: Node) -> str:
         while node.parent is not None:
             node = node.parent
-        return next(f.path for f in self.types.files.values() if f.root.id == node.id)
+        return self.path_of_root[node.id]
 
     def _constant(self, node: Node, kind: JavaType) -> str | None:
         found = self._text(node, _Around(kind, kind.qualname, "class", lines(kind.node), {}, set()), 0)
@@ -346,9 +406,45 @@ class _Source:
                 elif node.type == "method_reference":
                     self._reference(node, around)
 
-    def _declared(self, kind: JavaType, method: Node, around: _Around, entity: str | None) -> None:
+    def _generated(self) -> None:
+        """Methods that a repository inherits from an interface of this source: Spring Data makes them too,
+        unless a class named `<interface>Impl` or `<repository>Impl` has them."""
+        found: dict[tuple[str, int], list[tuple[JavaType, Node, str, str]]] = {}
+        for name, entity in self.repositories.items():
+            owner = self.types.get(name)
+            if owner is None:
+                continue
+            above = self._interfaces(owner)
+            custom = {
+                text(child(m, "name"))
+                for label in [owner.qualname, *(k.qualname for k in above)]
+                for t in self.types.all() if t.qualname.rpartition(".")[2] == f"{label.rpartition('.')[2]}Impl" for m in t.methods
+            }
+            own = {text(child(m, "name")) for m in owner.methods}
+            for kind in above:
+                for method in kind.methods if kind.full_name not in self.repositories else ():
+                    if child(method, "body") is None and text(child(method, "name")) not in own | custom:
+                        item = (kind, method, entity, owner.file.package)
+                        found.setdefault((kind.full_name, method.start_byte), []).append(item)
+        for items in found.values():
+            kind, method, entity, package = items[0]
+            around = _Around(kind, f"{kind.qualname}.{text(child(method, 'name'))}", "function", lines(method), *declared_inside(method))
+            if len({(e, p) for _, _, e, p in items}) > 1:
+                self.use.unsure.append(Unsure(self._spot(around, method), READ, "several repositories have this method"))
+            else:
+                self._declared(kind, method, around, entity, package)
+
+    def _interfaces(self, kind: JavaType, depth: int = 0) -> list[JavaType]:
+        found: list[JavaType] = []
+        for parent in kind.parents() if depth < 6 else ():
+            own = self.types.get(self.types.full_name(kind.file, split_generic(parent)[0], kind))
+            if own is not None and own.is_interface:
+                found += [own, *self._interfaces(own, depth + 1)]
+        return found
+
+    def _declared(self, kind: JavaType, method: Node, around: _Around, entity: str | None, package: str = "") -> None:
         """An interface method without a body: a repository query or a mapper statement."""
-        name, package = text(child(method, "name")), kind.file.package
+        name, package = text(child(method, "name")), package or kind.file.package
         spot = self._spot(around, method)
         for mark in annotations(method):
             if full := self._annotation(kind, mark, frozenset(_MYBATIS)):
@@ -381,6 +477,14 @@ class _Source:
                 self._sql_use(spot, re.sub(r"[:?]?#\{[^}]*\}", "?", found.value), package, READ)
             else:
                 self._jpql_use(spot, found.value, package, entity)
+            if (count := argument(query, "countQuery")) is not None:
+                counted = self._text(count, around)
+                if counted is None:
+                    self.use.unsure.append(Unsure(spot, READ, "query from a variable or by name"))
+                elif native is not None and text(native) == "true":
+                    self._sql_use(spot, counted.value, package, READ)
+                else:
+                    self._jpql_use(spot, counted.value, package, entity)
         elif self._marked(kind, method, _PROCEDURE) is not None:
             self.use.unsure.append(Unsure(spot, WRITE, "stored procedure"))
         elif name in _INHERITED:
@@ -418,8 +522,13 @@ class _Source:
     def _receiver(self, node: Node | None, around: _Around) -> tuple[str, bool]:
         """(full name of the declared type, is it settled) of what a method is called on."""
         name = ""
+        within = around.type
         if node is not None and node.type == "identifier":
             name = text(node)
+        elif node is not None and node.type == "field_access" and text(child(node, "object")).endswith(".this"):
+            name, wanted = text(child(node, "field")), text(child(node, "object")).removesuffix(".this")
+            while within.outer is not None and within.qualname.rpartition(".")[2] != wanted:
+                within = within.outer
         elif node is not None and node.type == "field_access" and child(node, "object").type == "this":
             name = text(child(node, "field"))
         if not name:
@@ -429,7 +538,7 @@ class _Source:
             if len(kinds) != 1 or kinds[0][0] is None:
                 return "", False
             return self._known(kinds[0][0], around.type)
-        scope: JavaType | None = around.type
+        scope: JavaType | None = within
         while scope is not None:
             owner: JavaType | None = scope
             for _ in range(6):  # the type itself, then the classes it extends
@@ -443,7 +552,7 @@ class _Source:
         return "", False
 
     def _known(self, node: Node, around: JavaType) -> tuple[str, bool]:
-        library = self.types.could_be(around.file, node, _MANAGER | _JDBC, around)
+        library = self.types.could_be(around.file, node, _MANAGER | _JDBC | _INSERT, around)
         full = library or self.types.full_name(around.file, node, around)
         return full, bool(full)
 
@@ -471,9 +580,100 @@ class _Source:
                     self.use.unsure.append(Unsure(spot, READ, "SQL from a variable"))
                 else:
                     self._sql_use(spot, found.value, "", READ)
+        elif kind in _INSERT:
+            if method.startswith("execute"):
+                self._insert(holder, spot, around)
+        elif holder.type == "identifier" and text(holder)[:1].isupper() and not settled:
+            return  # a static method of a class
         elif not settled and self.repositories and method in _INHERITED and method not in ("count", "exists", "delete") \
                 and holder.type in ("identifier", "field_access"):
             self.use.unsure.append(Unsure(spot, _INHERITED[method], f"{text(holder)[:60]}.{method}"))
+
+    def _insert(self, holder: Node, spot: Spot, around: _Around) -> None:
+        """`new SimpleJdbcInsert(x).withTableName("t")` is given to a field, most often in the constructor."""
+        name = text(child(holder, "field")) if holder.type == "field_access" else text(holder)
+        outer = around.type
+        while outer.outer is not None:
+            outer = outer.outer
+        tables: set[str | None] = set()
+        for node in walk(outer.node):
+            if node.type == "method_invocation" and text(child(node, "name")) == "withTableName":
+                if re.search(rf"\b{re.escape(name)}\s*(=|\.)", text(self._statement_of(node))):
+                    given = named(child(node, "arguments"))
+                    tables.add(self._constant(given[0], around.type) if given else None)
+        table = tables.pop() if len(tables) == 1 else None
+        if table and self._base(""):
+            self.use.accesses.append(Access(spot, WRITE, TableName("", table)))
+        else:
+            self.use.unsure.append(Unsure(spot, WRITE, f"{name}: table of the insert is not settled"))
+
+    @staticmethod
+    def _statement_of(node: Node) -> Node:
+        while node.parent is not None and not node.type.endswith(("_statement", "_declaration")):
+            node = node.parent
+        return node
+
+    def _instance(self, node: Node, around: _Around, depth: int = 0) -> str:
+        """Full name of the class of an object given to the entity manager; "" when it is not settled."""
+        if depth > 5:
+            return ""
+        if node.type == "parenthesized_expression":
+            return self._instance(named(node)[0], around, depth + 1)
+        if node.type == "object_creation_expression":
+            return self.types.full_name(around.type.file, child(node, "type"), around.type)
+        if node.type == "ternary_expression":
+            both = {self._instance(child(node, side), around, depth + 1) for side in ("consequence", "alternative")}
+            return both.pop() if len(both) == 1 else ""
+        if node.type == "method_invocation":
+            given = named(child(node, "arguments"))
+            if given and self._receiver(child(node, "object"), around)[0] in _MANAGER:
+                if text(child(node, "name")) == "merge":
+                    return self._instance(given[0], around, depth + 1)
+                if text(child(node, "name")) in ("find", "getReference") and given[0].type == "class_literal":
+                    return self.types.full_name(around.type.file, named(given[0])[0], around.type)
+            return ""
+        return self._receiver(node, around)[0]
+
+    def _joined(self, spot: Spot, path: str, aliases: dict[str, str], own: str, package: str) -> bool:
+        """`o.items` in a query: the entity that the field holds, and the table between the two."""
+        first, *steps = path.split(".")
+        for _ in range(5):  # an alias may stand for another path
+            if "." not in (target := aliases.get(first.lower(), "")):
+                break
+            first, *more = target.split(".")
+            steps = [*more, *steps]
+        found = [own] if target == "anc_own_entity" else [e for e in self.entities if e == target or e.rpartition(".")[2] == target]
+        entity = found[0] if len(found) == 1 else ""
+        between: list[tuple[str, str]] = []
+        for step in steps:
+            owner = self.types.get(entity)
+            while owner is not None and owner.field_of(step) is None:
+                parent = next((c for c in owner.node.named_children if c.type == "superclass"), None)
+                owner = self.types.get(self.types.full_name(owner.file, named(parent)[0], owner)) if parent is not None else None
+            if owner is None:
+                return False
+            declaration = owner.field_of(step)[0]  # type: ignore[index]
+            raw, arguments = split_generic(child(declaration, "type"))
+            entity = self.types.full_name(owner.file, arguments[-1] if arguments else raw, owner)
+            if entity not in self.entities:
+                return False
+            mark = next((a for a in annotations(declaration) if self._annotation(owner, a, frozenset(_TO_MANY))), None)
+            relation = _TO_MANY.get(self._annotation(owner, mark, frozenset(_TO_MANY)), "") if mark is not None else ""
+            table = self._marked(owner, declaration, _JOIN_TABLE)
+            mapped = mark is not None and argument(mark, "mappedBy") is not None
+            joined_by_column = any(text(child(a, "name")).endswith(("JoinColumn", "JoinColumns")) for a in annotations(declaration))
+            if table is not None:
+                between.append((self._constant(argument(table, "name"), owner) or "" if argument(table, "name") is not None else "", step))
+            elif relation == "ManyToMany" or relation == "OneToMany" and not mapped and not joined_by_column or not relation:
+                between.append(("", step))
+        self._entity_use(spot, READ, entity, package)
+        for name, step in between:
+            name = spring_physical(name) if self.naming == "snake" else name
+            if name and self._base(package):
+                self.use.accesses.append(Access(spot, READ, TableName("", name), self._base(package)))
+            else:
+                self.use.unsure.append(Unsure(spot, READ, f"{path}: the table between the two entities"))
+        return True
 
     def _reference(self, node: Node, around: _Around) -> None:
         parts = named(node)
@@ -487,10 +687,7 @@ class _Source:
             entity = self.types.full_name(around.type.file, named(given[0])[0], around.type) if given[0].type == "class_literal" else ""
             self._entity_use(spot, READ, entity, package)
         elif method in ("persist", "merge", "remove", "saveOrUpdate", "save", "update", "delete") and given:
-            entity, _ = self._receiver(given[0], around)
-            if given[0].type == "object_creation_expression":
-                entity = self.types.full_name(around.type.file, child(given[0], "type"), around.type)
-            self._entity_use(spot, WRITE, entity, package)
+            self._entity_use(spot, WRITE, self._instance(given[0], around), package)
         elif method in ("createQuery", "createNativeQuery", "createNamedQuery", "createStoredProcedureQuery", "createMutationQuery") and given:
             found = self._text(given[0], around) if method in ("createQuery", "createNativeQuery", "createMutationQuery") else None
             if found is None:
@@ -499,8 +696,6 @@ class _Source:
                 self._sql_use(spot, found.value, package, READ)
             else:
                 self._jpql_use(spot, found.value, package)
-                if not found.whole:
-                    self.use.unsure.append(Unsure(spot, READ, "a part of the query from a variable"))
 
     # mapper files and what is left
 

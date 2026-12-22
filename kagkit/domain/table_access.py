@@ -37,11 +37,22 @@ class Spot:
 
 
 @dataclass(frozen=True)
+class NamedAt:
+    """Where the code says which table a class stands for."""
+
+    file: str
+    line: int
+    line_end: int
+    by_default: str = ""  # the class, when it names no table and the framework's rule gives the name
+
+
+@dataclass(frozen=True)
 class Access:
     spot: Spot
     rel: str  # reads | writes
     table: TableName
     base: str = DEFAULT_BASE  # which connection of the application
+    named: NamedAt | None = None  # None: the statement itself holds the name
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.table_access import READ, WRITE
 from kagkit.domain.table_paths import Hop, reach
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
@@ -24,6 +25,8 @@ class Step:
     at: str  # source:path:line
     confidence: str
     current: bool  # the cited lines are still what they were
+    named_at: str = ""  # for a table that a class stands for: where the code says so
+    default_name_of: str = ""  # the class, when the framework's rule gives the table its name
 
 
 @dataclass(frozen=True)
@@ -65,9 +68,11 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
 
     def step(hop: Hop) -> Step:
         proof = evidence.get(format_row_key("edge", hop.edge), [])
+        named = json.loads(str(proof[1]["locator_json"])) if len(proof) > 1 and hop.rel in (READ, WRITE) else None
         return Step(
             hop.src, hop.rel, hop.dst, _place(proof[0]) if proof else "no evidence", str(edges[hop.edge]["confidence"]),
-            bool(proof) and all(_is_current(e, sources, adapter) for e in proof))
+            bool(proof) and all(_is_current(e, sources, adapter) for e in proof),
+            _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "")
 
     touches = tuple(Touch(rel, table, tuple(map(step, hops))) for (rel, table), hops in sorted(found.items()))
     # The gap of a missing binding has no function of its own: it stands for all uses of its source.

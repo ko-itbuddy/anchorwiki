@@ -192,7 +192,10 @@ class _Drawer:
             for link in links:
                 src, dst = self._function(source, link.access.spot), table_id(link.table)
                 proof = self._statement(source, link.access.spot)
-                self._put("edge", {"src": src, "rel": link.access.rel, "dst": dst}, [proof], link.exact)
+                at = link.access.named
+                # A cited class name says that the table has the framework's default name for it.
+                why = [self._evidence(source, at.file, at.line, at.line_end, at.by_default)] if at else []
+                self._put("edge", {"src": src, "rel": link.access.rel, "dst": dst}, [proof, *why], link.exact)
                 self.joined.setdefault((src, link.access.rel, _hash(proof)), set()).add(dst)
 
     def gaps(self) -> None:
@@ -380,6 +383,7 @@ def write_db(
     for source in facts.sources:
         spots = [x.access.spot for x in facts.links.get(source, ())] + [g.spot for g in facts.gaps.get(source, ())]
         paths = {f for s in spots for f in (s.file, s.at_file) if f} | cited.get(source, set())
+        paths |= {x.access.named.file for x in facts.links.get(source, ()) if x.access.named}
         vcs.prefetch(sources[source], facts.sources[source].commit, sorted(paths))
     drawer = _Drawer(sources, facts, adapter)
     try:

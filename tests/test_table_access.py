@@ -161,7 +161,69 @@ class TestJava(unittest.TestCase):
     def test_an_entity_without_a_table_name_is_unsure(self) -> None:
         use = self.read(Order=ENTITY.replace('@Table(name = "orders")', ""), OrderRepository=REPOSITORY)
         self.assertEqual(self.found(use), {("OrderRepository.raw", READ, "orders"), ("OrderRepository.raw", READ, "order_item")})
-        self.assertIn(("OrderRepository.findByState", "Order names no table"), self.unsure(use))
+        self.assertIn(("OrderRepository.findByState", "Order names no table; without Spring Boot its naming rule is not known"), self.unsure(use))
+
+    BOOT = "package shop;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication class App {}\n"
+
+    def with_naming(self, entity: str, settings: str = "", *, boot: bool = True, code: str = "") -> tuple[set[str], set[str]]:
+        from kagkit.adapters.table_access.java import JavaTableReader
+
+        files = {"Order.java": ENTITY.replace('@Table(name = "orders")\npublic class Order', entity), "R.java": HEAD + (
+            "interface R extends JpaRepository<OrderLine, Long> { OrderLine findByState(String s); }"), "application.yml": settings}
+        use = JavaTableReader().read(files | ({"App.java": self.BOOT} if boot else {}) | ({"X.java": code} if code else {}))
+        return {a.table.name for a in use.accesses}, {u.raw for u in use.unsure}
+
+    def test_the_default_name_of_spring_boot(self) -> None:
+        self.assertEqual(self.with_naming("class OrderLine")[0], {"order_line"})
+        self.assertEqual(self.with_naming('@Table(name = "ORDERS") class OrderLine')[0], {"orders"})
+        as_written = "spring:\n  jpa:\n    hibernate:\n      naming:\n        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl\n"
+        self.assertEqual(self.with_naming("class OrderLine", as_written)[0], {"OrderLine"})
+        self.assertEqual(self.with_naming("class OrderLine", "spring.jackson.property-naming-strategy: SNAKE_CASE")[0], {"order_line"})
+
+    def test_a_default_name_that_something_overrides_stays_unsure(self) -> None:
+        for more in (
+            {"boot": False}, {"settings": "naming:\n  physical-strategy: shop.OurStrategy"},
+            {"code": "class X { LocalContainerEntityManagerFactoryBean b() { return null; } }"},
+            {"code": "class X implements PhysicalNamingStrategy {}"},
+        ):
+            with self.subTest(more):
+                found, unsure = self.with_naming("class OrderLine", **more)
+                self.assertEqual((found, len(unsure)), (set(), 1))
+
+    def test_a_default_name_cites_its_class(self) -> None:
+        use = self.read(Order=ENTITY, OrderRepository=REPOSITORY)
+        named = {a.named for a in use.accesses if a.spot.qualname.endswith("findByState")}
+        self.assertEqual({(n.file, n.line, n.by_default) for n in named}, {("Order.java", 4, "")})
+
+    def test_joins_through_a_mapping(self) -> None:
+        order = HEAD + """@Entity @Table(name = "orders") class Order {
+  @OneToMany(mappedBy = "order") Set<Item> items;
+  @ManyToMany @JoinTable(name = "order_tag") Set<Tag> tags;
+  @ManyToMany Set<Tag> others;
+  String note;
+}
+"""
+        def entity(name: str) -> str:
+            return HEAD + f'@Entity @Table(name = "{name.lower()}s") class {name} {{}}\n'
+
+        def query(text: str) -> tuple[set[str], int]:
+            code = HEAD + f'interface R extends JpaRepository<Order, Long> {{ @Query("{text}") Object q(); }}'
+            use = self.read(Order=order, Item=entity("Item"), Tag=entity("Tag"), R=code)
+            return {a.table.name for a in use.accesses}, len(use.unsure)
+
+        self.assertEqual(query("select o from Order o left join fetch o.items i where i.x = 1"), ({"orders", "items"}, 0))
+        self.assertEqual(query("select o from Order o join o.tags"), ({"orders", "tags", "order_tag"}, 0))
+        self.assertEqual(query("select o from Order o join o.others"), ({"orders", "tags"}, 1))
+        self.assertEqual(query("select o from Order o join o.nothing"), ({"orders"}, 1))
+
+    def test_methods_that_spring_data_inherits(self) -> None:
+        port = HEAD + "public interface Orders { void save(Order o); Order findById(Long id); void remove(Order o); }\n"
+        repo = HEAD + "interface SpringOrders extends Orders, Repository<Order, Long> {}\n"
+        repo = repo.replace("import org.springframework.data.jpa", "import org.springframework.data.repository.Repository;\nimport org.springframework.data.jpa")
+        own = HEAD + "class SpringOrdersImpl { void remove(Order o) {} }\n"
+        use = self.read(Order=ENTITY, Orders=port, SpringOrders=repo, SpringOrdersImpl=own)
+        self.assertEqual(self.found(use), {("Orders.save", WRITE, "orders"), ("Orders.findById", READ, "orders")})
+        self.assertEqual(self.unsure(use), set())
 
     def test_two_connections_need_their_package(self) -> None:
         def config(name: str, package: str) -> str:
@@ -188,6 +250,8 @@ class TestJava(unittest.TestCase):
             ('log.print("DELETE FROM a WHERE id = 1");', set(), 1),
             ('log.print("select an option");', set(), 0),
             ("jdbc.query(build(id));", set(), 1),
+            ('jdbc.query("SELECT * FROM a WHERE x = 1 " + more);', {(READ, "a")}, 1),
+            ("new Object() { void in() { Service.this.jdbc.query(ALL); } };", {(READ, "a")}, 0),
         ):
             with self.subTest(body):
                 use = self.service(body, jdbc if "ALL" in body else jdbc.partition("static")[0])
@@ -201,9 +265,17 @@ class TestJava(unittest.TestCase):
             ('em.createQuery("select o from Missing o");', set(), 1),
             ('em.createNativeQuery("DELETE FROM a");', {(WRITE, "a")}, 0),
             ("em.persist(build());", set(), 1),
+            ("em.remove(em.contains(given) ? given : em.merge(given));", {(WRITE, "orders")}, 0),
+            ('em.createQuery("DELETE FROM Order o WHERE id=" + id);', {(WRITE, "orders")}, 0),
+            ('em.createQuery("DELETE FROM " + id);', set(), 1),
         ):
             with self.subTest(body):
                 self.assertEqual(self.of_service(self.service(body, "EntityManager em;")), (wanted, unsure))
+
+    def test_simple_jdbc_insert(self) -> None:
+        fields = "private org.springframework.jdbc.core.simple.SimpleJdbcInsert add; Service(X d) { this.add = new SimpleJdbcInsert(d).withTableName(%s); }"
+        self.assertEqual(self.of_service(self.service("add.execute(given);", fields % '"orders"')), ({(WRITE, "orders")}, 0))
+        self.assertEqual(self.of_service(self.service("add.execute(given);", fields % "d.name()")), (set(), 1))
 
     MAPPER = "package shop.item;\npublic interface ItemMapper { Item find(long id); int save(Item i); int move(long id); Item any(String t); }\n"
     XML = """<?xml version="1.0"?>
@@ -258,6 +330,7 @@ use Illuminate\\Database\\Eloquent\\Model;
 class Order extends Model { protected $table = 'orders'; public static function open() { return static::where('open', 1)->get(); } }
 class Report extends Model { protected $connection = 'warehouse'; protected $table = 'reports'; }
 class Category extends Model { public function items() { return $this->hasMany(Item::class); } }
+class Quiz extends Model {}
 class Special extends Order {}
 class Plain { protected $table = 'plain'; }
 """
@@ -269,7 +342,7 @@ class TestPhp(unittest.TestCase):
         from kagkit.adapters.table_access.php import PhpTableReader
 
         code = (
-            "<?php\nnamespace App\\Http;\nuse App\\Models\\{Order, Report, Category, Special, Plain};\n"
+            "<?php\nnamespace App\\Http;\nuse App\\Models\\{Quiz, Order, Report, Category, Special, Plain};\n"
             f"use Illuminate\\Support\\Facades\\DB;\n{head}\nclass C {{ function run(Order $given, $id) {{ {body} }} }}\n"
         )
         use = PhpTableReader().read({"app/Models.php": MODELS.replace("\\\\", "\\"), "app/C.php": code})
@@ -313,8 +386,58 @@ class TestPhp(unittest.TestCase):
                 self.assertEqual(found, set())
                 self.assertTrue(unsure)
 
-    def test_the_conventional_name_is_only_a_hint(self) -> None:
-        self.assertEqual(self.use("Category::all();"), (set(), ["Category has no $table; by convention categories"]))
+    def shop(self, body: str, head: str = "", **config: str) -> tuple[set[tuple[str, str]], list[str]]:
+        """Models without $table, with relations and a trait."""
+        from kagkit.adapters.table_access.php import PhpTableReader
+
+        models = """<?php
+namespace App;
+use Illuminate\\Database\\Eloquent\\Model;
+trait Likes { public function likes() { return $this->belongsToMany(Post::class, 'likes'); } public function like($p) { $this->likes()->attach($p); } }
+class User extends Model { use Likes; public function posts() { return $this->hasMany(Post::class); } }
+class Post extends Model { public function tags() { return $this->belongsToMany(Tag::class); } public function parent() { return $this->morphTo(); } }
+class Tag extends Model {}
+class Moved extends Model { public function getTable() { return config('x'); } }
+"""
+        code = f"<?php\nnamespace App;\nuse Illuminate\\Database\\Eloquent\\Builder;\n{head}\nclass C {{ function run(Post $post, User $user, Builder $query, $any) {{ {body} }} }}\n"
+        auth = "<?php return ['providers' => ['users' => ['model' => App\\User::class]]];"
+        use = PhpTableReader().read({"app/M.php": models, "app/C.php": code, "config/auth.php": auth} | {f"config/{k}.php": v for k, v in config.items()})
+        self.assertEqual(use.unread, {})
+        self.trait = {(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "Likes.like"}
+        return {(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "C.run"}, [u.raw for u in use.unsure if u.spot.qualname == "C.run"]
+
+    def test_default_names_and_relations(self) -> None:
+        for body, wanted in (
+            ("Post::all();", {(READ, "posts")}),
+            ("$post->tags()->attach(1);", {(WRITE, "post_tag")}),
+            ("$post->tags()->get();", {(READ, "tags"), (READ, "post_tag")}),
+            ("$user->posts()->create([]);", {(WRITE, "posts")}),
+            ("$u = auth()->user(); $p = $u->posts()->create([]); $p->tags()->sync([1]);", {(WRITE, "posts"), (WRITE, "post_tag")}),
+            ("User::find(1)->posts()->delete();", {(READ, "users"), (WRITE, "posts")}),
+            ("$user->likes()->detach(1);", {(WRITE, "likes")}),
+            ("$p = Post::where('a', 1)->first(); $p->tags()->pluck('id')->toArray();", {(READ, "posts"), (READ, "tags"), (READ, "post_tag")}),
+            ("$post->tags->pluck('name');", {(READ, "tags"), (READ, "post_tag")}),
+            ("$post->title; $any->tags;", set()),
+            ("$user->like($post);", set()),  # its own row says what it writes
+        ):
+            with self.subTest(body):
+                self.assertEqual(self.shop(body), (wanted, []))
+        self.assertEqual(self.trait, {(WRITE, "likes")})
+
+    def test_what_overrides_or_hides_the_name_is_unsure(self) -> None:
+        prefix = "<?php return ['connections' => ['mysql' => ['prefix' => 'shop_']], 'redis' => ['prefix' => '']];"
+        for body, config in (
+            ("Moved::all();", {}), ("$any->posts()->create([]);", {}), ("$query->get();", {}), ("Post::all();", {"database": prefix}),
+            ("DB::table('posts')->get();", {"database": prefix}), ("$post->tags()->attach(1);", {"database": prefix}),
+        ):
+            with self.subTest(body):
+                found, unsure = self.shop(body, "use DB;", **config)
+                self.assertEqual((found, len(unsure)), (set(), 1), unsure)
+        no_prefix = "<?php return ['connections' => ['mysql' => ['prefix' => env('P', '')]], 'redis' => ['prefix' => 'r_']];"
+        self.assertEqual(self.shop("Post::all();", database=no_prefix), ({(READ, "posts")}, []))
+
+    def test_a_plural_with_exceptions_is_unsure(self) -> None:
+        self.assertEqual(self.use("Quiz::all();"), (set(), ["Quiz has no $table; the plural of its name is not settled"]))
 
     def test_another_class_called_db_or_order(self) -> None:
         self.assertEqual(self.use("Db2::table('carts')->get(); Other::all();", "use Shop\\Order as Other; use Shop\\DB as Db2;"), (set(), []))

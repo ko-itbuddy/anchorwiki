@@ -1,7 +1,8 @@
 """Tables used by PHP code: Eloquent models, Laravel's `DB` and the SQL text given to it.
 
 A class name is resolved by its namespace and `use` lines. A model counts only when it extends
-Eloquent's and names its `$table`: the plural that Laravel would derive is shown, not used.
+Eloquent's. One without `$table` has the plural that Laravel documents, unless a method or a
+table prefix in the source says otherwise or the plural of the word has exceptions.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, Spot, TableUse, Unsure
+from kagkit.domain.framework_names import laravel_pivot, laravel_table
+from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _MODELS = frozenset({
     "Illuminate\\Database\\Eloquent\\Model", "Illuminate\\Database\\Eloquent\\Relations\\Pivot",
@@ -28,7 +30,7 @@ _SQL_CALLS = {
 }
 _WRITES = frozenset("""insert insertOrIgnore insertGetId insertUsing update upsert updateOrInsert delete forceDelete truncate
     increment decrement incrementEach decrementEach create createQuietly createMany forceCreate destroy restore save saveQuietly
-    saveOrFail updateQuietly touch push""".split())
+    saveOrFail saveMany updateQuietly touch push""".split())
 _BOTH = frozenset("firstOrCreate updateOrCreate createOrFirst".split())
 _READS = frozenset("""get first firstOrFail firstWhere firstOr firstOrNew find findOrFail findMany findOr findOrNew all pluck
     value sole count exists doesntExist max min sum avg average paginate simplePaginate cursorPaginate cursor chunk chunkById
@@ -37,6 +39,12 @@ _READS = frozenset("""get first firstOrFail firstWhere firstOr firstOrNew find f
 _NO_ROWS = frozenset("""factory observe withoutEvents unguard reguard preventLazyLoading shouldBeStrict withoutTimestamps
     creating created updating updated saving saved deleting deleted retrieved booted boot addGlobalScope morphMap make
     resolveRelationUsing preventsLazyLoading getModel""".split())
+_RELATIONS = "hasOne hasMany belongsTo belongsToMany morphOne morphMany morphToMany morphedByMany hasManyThrough hasOneThrough".split()
+_PIVOT_WRITES = frozenset("attach detach sync syncWithoutDetaching syncWithPivotValues toggle updateExistingPivot".split())
+_NO_QUERY = frozenset("associate dissociate make".split())
+_MAKES = frozenset("create createMany createQuietly forceCreate save saveMany saveQuietly firstOrCreate updateOrCreate createOrFirst".split())
+_ONE = frozenset("find findOrFail first firstOrFail firstWhere create firstOrCreate updateOrCreate sole".split())
+_BUILDERS = frozenset({"Illuminate\\Database\\Eloquent\\Builder", "Illuminate\\Database\\Query\\Builder"})
 _JOINS = frozenset("join leftJoin rightJoin crossJoin from".split())
 _SUBQUERIES = frozenset("joinSub leftJoinSub rightJoinSub fromSub fromRaw union unionAll whereHas orWhereHas with load joinRelationship".split())
 _SITES = re.compile(r"\bDB::(?:table|select|insert|update|delete|statement|connection)\b|extends\s+(?:Model|Authenticatable|Pivot)\b")
@@ -80,6 +88,16 @@ class _Model:
     table: TableName | None
     base: str = DEFAULT_BASE
     why: str = ""
+    named: NamedAt | None = None
+
+
+@dataclass(frozen=True)
+class _Relation:
+    """What `$model->items()` leads to; `pivot` is the table between two models."""
+
+    related: str  # full name of a model
+    pivot: TableName | None = None
+    unsure: str = ""
 
 
 @dataclass
@@ -108,17 +126,9 @@ def _given(call: Node) -> list[Node]:
     return [named(a)[-1] for a in named(holder) if a.type == "argument" and named(a)] if holder is not None else []
 
 
-def plural_guess(name: str) -> str:
-    """The table Laravel would most likely derive: a hint for whoever decides, never a link."""
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
-    if re.search(r"[^aeiou]y$", words):
-        return words[:-1] + "ies"
-    return words + ("es" if re.search(r"(s|x|z|ch|sh)$", words) else "s")
-
-
 class PhpTableReader:
     name = "php-tables"
-    version = f"1+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
+    version = f"2+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -134,6 +144,7 @@ class _Source:
     def __init__(self, files: dict[str, str]) -> None:
         self.use = TableUse()
         self.files: list[_File] = []
+        self.by_path: dict[str, _File] = {}
         self.classes: dict[str, list[_Class]] = {}
         self.used_text: set[tuple[str, int]] = set()
         for name, source in sorted(files.items()):
@@ -142,7 +153,13 @@ class _Source:
                 self.use.files += 1
             except ParseFailed as error:
                 self.use.unread[name] = f"parse_error: {error}"
+        self.prefix = self._prefix()
+        self.user = self._user_model()
         self.models = {n: self._model(c[0]) for n, c in self.classes.items() if len(c) == 1 and self._is_model(n)}
+        self.relation_names = {
+            text(child(n, "name")) for f in self.files for n in walk(f.root)
+            if n.type == "method_declaration" and re.search(r"\$this\s*->\s*(?:" + "|".join(_RELATIONS) + r")\s*\(", text(n))
+        }
         for file in self.files:
             for around in self._routines(file):
                 self._routine(around)
@@ -154,6 +171,7 @@ class _Source:
     def _load(self, path: str, root: Node) -> None:
         file = _File(path, root)
         self.files.append(file)
+        self.by_path[path] = file
         for node in walk(root):
             if node.type == "namespace_definition" and child(node, "name") is not None:
                 file.namespace = _parts(child(node, "name"))
@@ -194,9 +212,62 @@ class _Source:
     def _is_model(self, name: str) -> bool:
         return any(c.parent in _MODELS for c in self._chain(name))
 
+    def _with_traits(self, name: str) -> Iterator[_Class]:
+        """The class chain, each class followed by the traits of this source that it uses."""
+        for kind in self._chain(name):
+            yield kind
+            waiting = [kind]
+            for _ in range(20):
+                if not waiting:
+                    break
+                current = waiting.pop()
+                file = self.by_path[current.path]
+                for member in named(child(current.node, "body")):
+                    if member.type == "use_declaration":
+                        for used in named(member):
+                            found = self.classes.get(self._full(file, used), []) if used.type in ("name", "qualified_name") else []
+                            if len(found) == 1:
+                                yield found[0]
+                                waiting.append(found[0])
+
+    def _entry(self, node: Node, key: str) -> Iterator[Node]:
+        """Values of `'key' => value` anywhere below a node."""
+        for item in walk(node):
+            if item.type == "array_element_initializer" and len(named(item)) == 2 and _string(named(item)[0]) == key:
+                yield named(item)[1]
+
+    def _config(self, name: str) -> Node | None:
+        return next((f.root for f in self.files if f.path.endswith(f"config/{name}.php")), None)
+
+    def _prefix(self) -> bool:
+        """A database connection puts something before every table name."""
+        root = self._config("database")
+        for connections in self._entry(root, "connections") if root is not None else ():
+            for value in self._entry(connections, "prefix"):
+                given = _given(value) if value.type == "function_call_expression" else [value]
+                if len(given) > 1 and text(child(value, "function")) == "env":
+                    given = given[1:]
+                elif value.type == "function_call_expression":
+                    given = []  # `env('DB_PREFIX')`: nothing in the source sets one
+                if any(_string(g) != "" for g in given):
+                    return True
+        return False
+
+    def _user_model(self) -> str:
+        """The model that `auth()->user()` returns, by config/auth.php."""
+        file = next((f for f in self.files if f.path.endswith("config/auth.php")), None)
+        found = {
+            self._full(file, named(node)[0])
+            for value in (self._entry(file.root, "model") if file else ())
+            for node in walk(value) if node.type == "class_constant_access_expression"
+        }
+        return found.pop() if len(found) == 1 else ""
+
     def _model(self, kind: _Class) -> _Model:
         base = DEFAULT_BASE
-        for item in self._chain(kind.full_name):
+        if self.prefix:
+            return _Model(None, why="a table prefix is configured")
+        for item in self._with_traits(kind.full_name):
             if item.has_method("getTable") or item.has_method("getConnectionName"):
                 return _Model(None, why=f"{kind.qualname} computes its table")
         connection = next((p for c in self._chain(kind.full_name) if (p := c.property("connection")) is not None), None)
@@ -207,9 +278,16 @@ class _Source:
             base = f"db:{name}"
         declared = next((p for c in self._chain(kind.full_name) if (p := c.property("table")) is not None), None)
         if declared is None:
-            return _Model(None, base, f"{kind.qualname} has no $table; by convention {plural_guess(kind.qualname)}")
+            pivot = any(c.parent.endswith("\\Pivot") for c in self._chain(kind.full_name))
+            name = "" if pivot else laravel_table(kind.qualname)
+            if not name:
+                why = "it is a pivot model" if pivot else "the plural of its name is not settled"
+                return _Model(None, base, f"{kind.qualname} has no $table; {why}")
+            head = kind.node.start_point.row + 1
+            return _Model(TableName("", name), base, named=NamedAt(kind.path, head, child(kind.node, "name").end_point.row + 1, kind.qualname))
         name = _string(child(declared, "default_value"))
-        return _Model(self._table(name), base) if name else _Model(None, base, f"{kind.qualname} has a $table that is no literal")
+        owner = next(c for c in self._chain(kind.full_name) if c.property("table") is declared or c.property("table") == declared)
+        return _Model(self._table(name), base, named=NamedAt(owner.path, *lines(declared))) if name else _Model(None, base, f"{kind.qualname} has a $table that is no literal")
 
     @staticmethod
     def _table(name: str) -> TableName:
@@ -269,6 +347,8 @@ class _Source:
             if node.type in ("scoped_call_expression", "member_call_expression", "nullsafe_member_call_expression") \
                     and not self._inside_chain(node):
                 self._chain_call(node, around)
+            elif node.type in ("member_access_expression", "nullsafe_member_access_expression"):
+                self._property(node, around)
         for node in nodes:
             if node.type in ("string", "encapsed_string", "heredoc", "nowdoc") and (around.file.path, node.start_byte) not in self.used_text:
                 body = "".join(text(c) for c in walk(node) if c.type in ("string_content", "nowdoc_string"))
@@ -320,13 +400,34 @@ class _Source:
         if node.type == "variable_name":
             name = text(node)
             if name == "$this":
-                return around.owner.full_name if around.owner else ""
+                if around.owner is None or around.owner.node.type != "trait_declaration":
+                    return around.owner.full_name if around.owner else ""
+                users = [m for m in self.models if any(c is around.owner for c in self._with_traits(m))]
+                return users[0] if len(users) == 1 else ""
             values = self.assigned.get(name, [])
             if name in self.typed:
                 return "" if values else self.typed[name]
             if len(values) == 1 and values[0].type == "assignment_expression" and depth < 3:
                 return self._kind_of(child(values[0], "right"), around, depth + 1)
             return ""
+        if self._is_current_user(node, around):
+            return self.user
+        if node.type in ("member_call_expression", "scoped_call_expression"):
+            call, start = node, node
+            while start.type == "member_call_expression":
+                start = child(start, "object")
+            if start is not node and start.type == "scoped_call_expression" and text(child(node, "name")) in ("first", "firstOrFail", "sole"):
+                # `Order::where(...)->first()`: one order, unless a relation comes in between.
+                model, between = self._full(around.file, child(start, "scope")), text(node)
+                if model in self.models and not any(re.search(rf"->\s*{n}\(", between) for n in self.relation_names):
+                    return model
+            if text(child(call, "name")) in ("create", "find", "findOrFail", "first", "firstOrFail", "save") and call.type == "member_call_expression":
+                holder = child(call, "object")
+                if holder.type == "member_call_expression" and depth < 3:
+                    owner = self._kind_of(child(holder, "object"), around, depth + 1)
+                    relation = self._relation(owner, text(child(holder, "name"))) if owner in self.models else None
+                    if relation is not None and text(child(call, "name")) in ("create", "first", "firstOrFail"):
+                        return relation.related
         if node.type == "scoped_call_expression" and text(child(node, "name")) in ("find", "findOrFail", "firstOrFail", "create", "firstOrCreate", "updateOrCreate", "make"):
             scope = child(node, "scope")
             if scope.type in ("name", "qualified_name") and text(scope) not in ("self", "static"):
@@ -335,13 +436,98 @@ class _Source:
                 return "" if many else self._full(around.file, scope)
         return ""
 
+    def _property(self, node: Node, around: _Around) -> None:
+        """`$order->items` without a call reads the related rows."""
+        parent, name = node.parent, text(child(node, "name"))
+        if name not in self.relation_names or parent.type == "assignment_expression" and child(parent, "left") == node:
+            return
+        kind = self._kind_of(child(node, "object"), around)
+        relation = self._relation(kind, name) if kind in self.models else None
+        if relation is not None:
+            self._through(relation, [("get", [])], self._spot(around, node), around)
+
+    def _is_current_user(self, node: Node, around: _Around) -> bool:
+        if not self.user or not node.type.endswith("call_expression") or node.type == "function_call_expression" or text(child(node, "name")) != "user":
+            return False
+        if node.type == "scoped_call_expression":
+            return self._full(around.file, child(node, "scope")) in ("Illuminate\\Support\\Facades\\Auth", "Auth")
+        holder = child(node, "object")
+        if holder.type == "function_call_expression":
+            return text(child(holder, "function")) in ("auth", "request")
+        kind = self.typed.get(text(holder), "") if holder.type == "variable_name" and text(holder) not in self.assigned else ""
+        return any(k == "Illuminate\\Http\\Request" or k.startswith("Illuminate\\Foundation\\Http\\") for k in (kind, *(c.parent for c in self._chain(kind))))
+
+    def _relation(self, model: str, name: str) -> _Relation | None:
+        """The relation that a method of a model defines with one `return $this->hasMany(...)`."""
+        for kind in self._with_traits(model):
+            method = next((m for m in named(child(kind.node, "body")) if m.type == "method_declaration" and text(child(m, "name")) == name), None)
+            if method is None:
+                continue
+            file = self.by_path[kind.path]
+            calls = [
+                n for n in walk(method)
+                if n.type == "member_call_expression" and text(child(n, "object")) == "$this" and text(child(n, "name")) in _RELATIONS
+            ]
+            returns = [n for n in walk(method) if n.type == "return_statement"]
+            if len(calls) != 1 or len(returns) != 1:
+                return None
+            how, given = text(child(calls[0], "name")), _given(calls[0])
+            if not given or given[0].type != "class_constant_access_expression" or not text(given[0]).endswith("::class"):
+                return _Relation("", unsure=f"{name} leads to a model from a variable")
+            related = self._full(file, named(given[0])[0])
+            if how in ("hasManyThrough", "hasOneThrough", "morphToMany", "morphedByMany"):
+                return _Relation(related, unsure=f"{name} goes through another table")
+            if how != "belongsToMany":
+                return _Relation(related)
+            if len(given) > 1 and given[1].type != "null":
+                table = _string(given[1])
+                return _Relation(related, self._table(table)) if table else _Relation(related, unsure=f"{name}: the table between is no literal")
+            return _Relation(related, TableName("", laravel_pivot(related.rpartition("\\")[2], model.rpartition("\\")[2])))
+        return None
+
+    def _through(self, relation: _Relation, links: list[tuple[str, list[Node]]], spot: Spot, around: _Around) -> None:
+        """What `$model->items()->...` does."""
+        names = [n for n, _ in links]
+        model = self.models.get(relation.related)
+        if any(n in _PIVOT_WRITES for n in names):
+            rels = [WRITE]
+        elif any(n in _NO_QUERY for n in names):
+            return
+        else:
+            if model is None:
+                self.use.unsure.append(Unsure(spot, READ, relation.unsure or "a relation to a class that is no model here"))
+                return
+            self._builder(model, links, spot, around)
+            if not any(n in _WRITES | _READS | _BOTH for n in names):
+                return
+            # Making a related row also makes the one between; changing rows only reads it.
+            rels = [WRITE] if any(n in _MAKES for n in names) else [READ]
+        base = model.base if model else DEFAULT_BASE
+        for rel in rels:
+            if relation.unsure or relation.pivot is None and any(n in _PIVOT_WRITES for n in names):
+                self.use.unsure.append(Unsure(spot, rel, relation.unsure or "a table between two models"))
+            elif relation.pivot is not None and self.prefix:
+                self.use.unsure.append(Unsure(spot, rel, "a table prefix is configured"))
+            elif relation.pivot is not None:
+                self.use.accesses.append(Access(spot, rel, relation.pivot, base))
+
     def _instance(self, root: Node, links: list[tuple[str, list[Node]]], spot: Spot, around: _Around) -> None:
         method = links[0][0]
         kind = self._kind_of(root, around)
-        if kind in self.models:
-            own = next((c for c in self._chain(kind) if c.has_method(method)), None)
+        if kind in self.models and (relation := self._relation(kind, method)) is not None:
+            if len(links) > 1:
+                self._through(relation, links[1:], spot, around)
+        elif kind in _BUILDERS or method == "newQuery" and kind not in self.models:
+            if any(n in _READS | _WRITES | _BOTH for n, _ in links):
+                self.use.unsure.append(Unsure(spot, WRITE if any(n in _WRITES for n, _ in links) else READ, "a query that is built elsewhere"))
+        elif kind in self.models:
+            own = next((c for c in self._with_traits(kind) if c.has_method(method)), None)
             if own is None and (method in _WRITES | _READS | _BOTH or method in ("newQuery", "query")):
                 self._query(kind, links, spot, around)
+        elif not kind and method in self.relation_names and (
+                done := next((n for n, _ in links[1:] if n in _WRITES | _READS | _BOTH | _PIVOT_WRITES), "")):
+            write = done in _WRITES | _PIVOT_WRITES
+            self.use.unsure.append(Unsure(spot, WRITE if write else READ, f"{text(root)[:60]}->{method}()->{done}"))
         elif not kind and self.models and method in ("save", "forceDelete", "saveOrFail") and root.type == "variable_name" and text(root) != "$this":
             self.use.unsure.append(Unsure(spot, WRITE, f"{text(root)[:60]}->{method}"))
 
@@ -349,7 +535,14 @@ class _Source:
         first = links[0][0]
         if first in _NO_ROWS:
             return
-        own = next((c for c in self._chain(kind) if c.has_method(first)), None)
+        # `Order::find(1)->items()->create()`: one model, then a relation of it.
+        for index, (name, _) in enumerate(links[:-1]):
+            if name in _ONE and (relation := self._relation(kind, links[index + 1][0])) is not None:
+                self._query(kind, links[: index + 1], spot, around)
+                if len(links) > index + 2:
+                    self._through(relation, links[index + 2:], spot, around)
+                return
+        own = next((c for c in self._with_traits(kind) if c.has_method(first)), None)
         if own is not None:
             return  # a method of this source; its own row says what it uses
         model = self.models[kind]
@@ -366,7 +559,7 @@ class _Source:
             if model.table is None:
                 self.use.unsure.append(Unsure(spot, rel, model.why))
             else:
-                self.use.accesses.append(Access(spot, rel, model.table, model.base))
+                self.use.accesses.append(Access(spot, rel, model.table, model.base, model.named))
         for name, given in links:
             if name in _JOINS and given:
                 other = _string(given[0])
@@ -392,6 +585,8 @@ class _Source:
             name = _string(given[0])
             if name is None:
                 self.use.unsure.append(Unsure(spot, WRITE if any(n in _WRITES for n, _ in rest) else READ, "table from a variable"))
+            elif self.prefix:
+                self.use.unsure.append(Unsure(spot, READ, "a table prefix is configured"))
             else:
                 self._builder(_Model(self._table(name), base), rest[1:], spot, around)
         elif method in _SQL_CALLS and given:
