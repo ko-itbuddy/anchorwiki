@@ -16,6 +16,7 @@ from typing import Any
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import DECISION, REPLACES, SAME_SUBJECT, Pack
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.refuted import without
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 
@@ -293,6 +294,16 @@ def not_in_force(item: Mapping[str, Any] | None) -> str:
     if item["state"] in (OPEN, REPLACED):
         return REFUTED if item["problem"] == REFUTED else str(item["state"])
     return str(item["problem"])
+
+
+def back_in_force(rows: Rows, pack: Pack, keys: Collection[str]) -> list[str]:
+    """Decisions that are replaced now and would be valid without the rows of these keys and what rests on them."""
+    gone = {*keys, *(
+        key for edge in rows.table("edge")
+        if not {f"node:{edge['src']}", f"node:{edge['dst']}"}.isdisjoint(keys) and (key := row_key_for_row("edge", edge)))}
+    left = without(rows, gone)
+    now, then = (standing(r, pack, refuted=refuted_directly(r)) for r in (rows, left))
+    return sorted(i for i, item in then.items() if item["state"] == VALID and now[i]["state"] == REPLACED)
 
 
 def place(item: Mapping[str, Any] | None) -> int:

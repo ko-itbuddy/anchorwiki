@@ -37,10 +37,6 @@ class RecordHistory(Protocol):
         """Does everything after this commit build on the dumps as they were in it?"""
         ...
 
-    def ever_held(self, table: str, value: str = "") -> bool:
-        """Did a commit up to the latest one add or remove a row of this table, or one with this text value?"""
-        ...
-
     def now(self, wanted: dict[str, set[str]]) -> Iterator[DumpLine]:
         """The lines of the dumps as they are now, committed or not, in the form of `changes`."""
         ...

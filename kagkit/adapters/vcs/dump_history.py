@@ -39,15 +39,6 @@ class GitDumpHistory:
         # A branch that began earlier is fine as long as the dumps were the same there.
         return not any(self._lines(["rev-list", "-1", "--full-history", f"{start}..{commit}", *_PATHS]) for start in begun_before)
 
-    def ever_held(self, table: str, value: str = "") -> bool:
-        wanted = re.escape(f"'{value}'") if value else "."
-        args = ["log", "-1", "--full-history", "--no-renames", "--text", "--no-textconv", "--format=%H", f"-G{wanted}", self.head()[0]]
-        with git_stream(self.dump_dir, [*args, "--", f":(glob){table}.*"]) as stream:
-            found = stream.out.read().strip()
-        if stream.failed:
-            raise RuntimeError("git log over the dumps failed")
-        return bool(found)
-
     def _lines(self, args: list[str]) -> list[str]:
         with git_stream(self.dump_dir, args) as stream:
             found = [raw.lstrip(b"\x01").decode("ascii") for raw in stream.out]
