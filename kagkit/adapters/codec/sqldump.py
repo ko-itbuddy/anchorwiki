@@ -18,12 +18,14 @@ from kagkit.domain.disclosure import Guard, RowKey
 from kagkit.domain.model import (
     DUMP_FORMATS,
     INT_COLUMNS,
+    SIDE_SPECS,
     TABLE_SPECS,
     DumpState,
     Rows,
     row_pk_tuple,
 )
 from kagkit.domain.redaction import Refusal, refuse_rows
+from kagkit.domain.row_time import line_problem
 from kagkit.domain.validator import check_referential_integrity
 
 _INSERT_RE = re.compile(
@@ -257,17 +259,27 @@ def _parse_files(
                 if not line:
                     raise ValueError("blank line not allowed in dump")
                 row = parse_line(line, table)
+                if table in SIDE_SPECS and (problem := line_problem(table, row)):
+                    raise ValueError(problem)
             except ValueError as exc:
                 if strict:
                     raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
                 errors.append(f"{table}.sql:{lineno}: {exc}")
                 continue
+            rows.append(row)
+            if table in SIDE_SPECS:
+                continue  # git may have joined the lines of two sides
             key = row_pk_tuple(table, row)
             if previous is not None and key <= previous:
                 errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK")
             previous = key
-            rows.append(row)
-    return tables, errors if any(tables.values()) else ["empty input"]
+    return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
+
+
+def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
+    """The rows of another KB, whatever its format is."""
+    tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True)[0]
+    return {table: rows for table, rows in tables.items() if table not in SIDE_SPECS}
 
 
 def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
@@ -283,8 +295,8 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
         raise ValueError(f"{base} is not there")
     journal = _journal_dir(base)
     waiting = _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
-    tables = _parse_files(_files(base), strict=True)[0]
-    for table, rows in _parse_files(waiting, strict=True)[0].items():
+    tables = _parse_apart(_files(base))
+    for table, rows in _parse_apart(waiting).items():
         tables.setdefault(table, []).extend(rows)
     return tables
 
@@ -328,7 +340,8 @@ class SqlDumpCodec:
         with self.locked(dump_dir):
             files = _files(base)
         tables, errors = _parse_files(files, self.tables, strict=True)
-        return DumpState(Rows(tables), _fingerprint(files, self.tables), errors)
+        times, notes = (tuple(tables.pop(side, ())) for side in ("row_time", "note"))
+        return DumpState(Rows(tables), _fingerprint(files, self.tables), errors, times, notes)
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -366,7 +379,7 @@ class SqlDumpCodec:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
         contents: dict[str, bytes] = {}
-        for table in self.tables:
+        for table in (t for t in self.tables if t not in SIDE_SPECS):
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
             col_list = ", ".join(f'"{c}"' for c in cols)

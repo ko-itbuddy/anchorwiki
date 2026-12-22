@@ -9,6 +9,7 @@ from typing import Any
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.model import (
+    DUMP_FORMATS,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     TOOL_CHECKED,
@@ -24,6 +25,7 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.row_time import MERGE_ATTRIBUTES
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
@@ -143,6 +145,9 @@ def init_kb(
     ignored = fs.read_text(ignore).splitlines() if fs.exists(ignore) else []
     if missing := [line for line in (".state/", "kb.db", "kb.db-*") if line not in ignored]:
         fs.write_text(ignore, "\n".join([*ignored, *missing]) + "\n")
+
+    if "row_time" in DUMP_FORMATS.get(codec_name, ()):
+        fs.write_text(fs.join_path(dump_dir, ".gitattributes"), MERGE_ATTRIBUTES)
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()

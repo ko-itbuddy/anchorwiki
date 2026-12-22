@@ -88,7 +88,16 @@ TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
 _TABLES_2: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
 )
-DUMP_FORMATS: dict[str, tuple[str, ...]] = {"sqldump": _TABLES_2, "sqldump-2": _TABLES_2}
+# What the dumps say about rows. These tables are no part of `Rows`: nobody can hand one to a write,
+# and the rows themselves keep their bytes. Git may keep the lines of both sides of a merge
+# (`merge=union`), so there can be several for one key, in any order.
+SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "row_time": (("row_key", "created_at", "updated_at", "deleted_at", "restored_at", "reason", "after_round"), ("row_key",)),
+    "note": (("kind", "subject", "reason", "noticed_at"), ("kind", "subject")),
+}
+DUMP_FORMATS: dict[str, tuple[str, ...]] = {
+    "sqldump": _TABLES_2, "sqldump-2": _TABLES_2, "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
+}
 
 # Tables that carry a confidence column and can be reviewed/promoted.
 REVIEWABLE_TABLES: frozenset[str] = frozenset(
@@ -99,7 +108,7 @@ JSON_COLUMNS: frozenset[str] = frozenset(
     {"settings_json", "attrs_json", "locator_json", "anchor_json"}
 )
 
-INT_COLUMNS: frozenset[str] = frozenset({"seq", "round"})
+INT_COLUMNS: frozenset[str] = frozenset({"seq", "round", "after_round"})
 
 
 def canonical_json(value: Any) -> str:
@@ -538,6 +547,8 @@ class DumpState:
     rows: Rows
     fingerprint: str
     format_errors: list[str]
+    times: tuple[dict[str, Any], ...] = ()  # the lines of `row_time`, as they stand in the file
+    notes: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
