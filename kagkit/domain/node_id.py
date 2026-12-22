@@ -14,11 +14,13 @@ from typing import Any
 
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 
 KIND_PREFIX = {"function": "fn", "class": "cla", "module": "mod"}
 # Tables whose rows point at nodes, with the columns that do.
 NODE_REFERENCES = {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}
+# Where the node ids sit in the primary key of a node or of a row that points at one.
+NODE_POSITIONS = {"node": (0,), "edge": (0, 2), "node_concept": (0,), "chunk_node": (1,)}
 
 
 def _escape(text: str, extra: str = "") -> str:
@@ -95,32 +97,64 @@ def old_form_nodes(rows: Rows, pack: Pack) -> dict[str, dict[str, Any]]:
     return found
 
 
-def pending_old_ids(rows: Rows, pack: Pack, listed_held: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
+def absent_old_refs(rows: Rows, pack: Pack) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
+    """(links, history keys) naming an old-form code node that has no node row.
+
+    `links` are (row key, row); history keys have evidence or reviews but no row.
+    """
+    present = {str(n["id"]) for n in rows.table("node")}
+    kinds = [r.node_type for r in pack.extractors if r.source_kind == "code" and r.node_type]
+    prefixes = {*KIND_PREFIX.values(), *(KIND_PREFIX.get(k, k) for k in kinds)}
+
+    def absent(node_id: str) -> bool:
+        prefix, dot, _ = node_id.partition(".")
+        return bool(dot) and "/" not in node_id and node_id not in present and prefix in prefixes
+
+    links = [
+        (row_key_for_row(table, row), row)
+        for table, columns in NODE_REFERENCES.items()
+        for row in rows.table(table)
+        if any(absent(str(row[c])) for c in columns)
+    ]
+    linked = {key for key, _ in links}
+    history: set[str] = set()
+    for table in ("evidence", "review"):
+        for item in rows.table(table):
+            key = str(item["row_key"])
+            if key in linked:
+                continue
+            try:
+                target, parts = parse_row_key(key)
+            except ValueError:
+                continue
+            positions = NODE_POSITIONS.get(target, ())
+            if any(absent(parts[p]) for p in positions) and rows.get(target, parts) is None:
+                history.add(key)
+    return links, sorted(history)
+
+
+def pending_old_ids(
+    rows: Rows,
+    pack: Pack,
+    listed_held: frozenset[str] = frozenset(),
+    listed_reviews: frozenset[tuple[str, int]] = frozenset(),
+) -> tuple[list[str], list[str]]:
     """Old ids as (to be migrated, kept on purpose).
 
-    An old id is kept while a hand-written or reviewed row needs it, or when a migration
-    table lists it as held.
+    An old node is kept only while a migration table lists it, or a row pointing at it, as
+    held. Links and reviews on an absent old id are pending until a table has listed them.
     """
     old = set(old_form_nodes(rows, pack))
-    if not old:
-        return [], []
-    evidence = evidence_by_key(rows)
-    reviewed = {str(r["row_key"]) for r in rows.table("review")}
-    needed = {
-        str(n["id"])
-        for n in rows.table("node")
-        if n["id"] in old
-        and (n["origin"] != "extract" or row_key_for_row("node", n) in reviewed or row_key_for_row("node", n) in listed_held)
-    }
-    for table, columns in NODE_REFERENCES.items():
-        for row in rows.table(table):
-            key = row_key_for_row(table, row)
-            if (
-                table == "node_concept"
-                or row["origin"] != "extract"
-                or key in reviewed
-                or key in listed_held
-                or len(evidence.get(key, [])) > 1
-            ):
-                needed.update(str(row[c]) for c in columns)
-    return sorted(old - needed), sorted(old & needed)
+    needed: set[str] = set()
+    for key in listed_held:
+        table, parts = parse_row_key(key)
+        needed.update(parts[p] for p in NODE_POSITIONS.get(table, ()))
+    links, history = absent_old_refs(rows, pack)
+    stray = {key for key, _ in links if key not in listed_held}
+    orphaned = set(history) - listed_held
+    stray.update(
+        str(r["row_key"])
+        for r in rows.table("review")
+        if r["row_key"] in orphaned and (str(r["row_key"]), int(r["round"])) not in listed_reviews
+    )
+    return sorted(old - needed) + sorted(stray), sorted(old & needed)

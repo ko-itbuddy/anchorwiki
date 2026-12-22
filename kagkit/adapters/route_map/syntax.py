@@ -1,0 +1,72 @@
+"""Pinned tree-sitter grammars (extra `map`). Only the route map adapters import this."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Iterator
+from typing import Any
+
+Node = Any  # tree_sitter.Node
+
+
+class MissingParsers(RuntimeError):
+    pass
+
+
+class ParseFailed(ValueError):
+    pass
+
+
+@functools.cache
+def _parser(grammar: str) -> Any:
+    try:
+        import tree_sitter
+        import tree_sitter_java
+        import tree_sitter_php
+        import tree_sitter_typescript
+    except ImportError as error:
+        raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
+    language = {
+        "java": tree_sitter_java.language,
+        "php": tree_sitter_php.language_php,
+        "typescript": tree_sitter_typescript.language_typescript,
+        "tsx": tree_sitter_typescript.language_tsx,
+    }[grammar]
+    return tree_sitter.Parser(tree_sitter.Language(language()))
+
+
+def require_parsers() -> None:
+    _parser("java")
+
+
+def parse(grammar: str, text: str) -> Node:
+    """Root node; a file with any syntax error is not read at all."""
+    root = _parser(grammar).parse(text.encode("utf-8")).root_node
+    if root.has_error:
+        raise ParseFailed("syntax error")
+    return root
+
+
+def walk(node: Node) -> Iterator[Node]:
+    """`node` and every named node below it, in source order."""
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(reversed(current.named_children))
+
+
+def text(node: Node) -> str:
+    return node.text.decode("utf-8", "replace")
+
+
+def line(node: Node) -> int:
+    return node.start_point.row + 1
+
+
+def field(node: Node, name: str) -> Node | None:
+    return node.child_by_field_name(name)
+
+
+def named(node: Node) -> list[Node]:
+    return [child for child in node.named_children if child.type != "comment"]

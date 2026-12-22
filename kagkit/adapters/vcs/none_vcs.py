@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
 
 
@@ -44,7 +45,7 @@ class NoneVersionControl:
         target = base if base.is_file() else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
-        return target.read_text(encoding="utf-8")
+        return read_text(target)
 
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         text = self.show(src, sha, rel_path)

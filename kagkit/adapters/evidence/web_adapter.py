@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.source_files import read_text, text_sha256
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
@@ -21,10 +21,6 @@ from kagkit.domain.model import (
 )
 
 _PARSE_RE = re.compile(r"^(?P<url>https?://[^#]+)#(?P<fragment>.+)$")
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 class WebEvidenceAdapter:
@@ -66,7 +62,7 @@ class WebEvidenceAdapter:
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path = self._snapshot_path(src, loc, anc)
-        raw = path.read_text(encoding="utf-8")
+        raw = read_text(path)
         fragment = str(loc.data.get("fragment", ""))
         for c in chunk_web_sections(src.name, str(loc.data.get("url", "")), raw):
             if fragment and fragment in c.text:
@@ -81,11 +77,11 @@ class WebEvidenceAdapter:
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         path = self._snapshot_path(src, loc, Anchor(kind=self.kind, data={}))
-        raw = path.read_text(encoding="utf-8")
+        raw = read_text(path)
         ret = str(src.settings.get("retrieved_at", "2026-12-21"))
         return Anchor(
             kind=self.kind,
-            data={"retrieved_at": ret, "snapshot": path.name, "sha256": _sha256_text(raw)},
+            data={"retrieved_at": ret, "snapshot": path.name, "sha256": text_sha256(raw)},
         )
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
@@ -93,10 +89,10 @@ class WebEvidenceAdapter:
             path = self._snapshot_path(src, loc, anc)
         except FileNotFoundError:
             return Drift(status=DriftStatus.GONE, detail="snapshot missing")
-        raw = path.read_text(encoding="utf-8")
+        raw = read_text(path)
         expected_sha = str(anc.data.get("sha256", ""))
         fragment = str(loc.data.get("fragment", ""))
-        if expected_sha and _sha256_text(raw) != expected_sha:
+        if expected_sha and text_sha256(raw) != expected_sha:
             if fragment and fragment in raw:
                 return Drift(
                     status=DriftStatus.MOVED,
@@ -104,7 +100,7 @@ class WebEvidenceAdapter:
                     new_locator=loc,
                     new_anchor=Anchor(
                         kind=self.kind,
-                        data={**anc.data, "sha256": _sha256_text(raw)},
+                        data={**anc.data, "sha256": text_sha256(raw)},
                     ),
                 )
             return Drift(status=DriftStatus.CHANGED, detail="fragment absent from updated snapshot")

@@ -33,16 +33,19 @@ def build_kb(
     *,
     discard_db_changes: bool = False,
 ) -> BuildResult:
-    mig_res = apply_pending_migrations(codec, clock, dump_dir, pack)
+    dumps = codec.load(dump_dir)
+    mig_res = apply_pending_migrations(codec, clock, dump_dir, pack, dumps.rows)
     if not mig_res.ok:
         return BuildResult(ok=False, errors=mig_res.errors)
 
-    rows = codec.read(dump_dir)
+    if mig_res.applied:
+        dumps = codec.load(dump_dir)
+    rows = dumps.rows
     val_errors = validate_rows(rows, pack)
     if val_errors:
         return BuildResult(ok=False, errors=val_errors)
 
-    fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
+    fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     try:
         warning = store.rebuild(rows, pack, fp, discard=discard_db_changes)
     except StoreDivergedError as exc:
