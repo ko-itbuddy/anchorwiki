@@ -163,7 +163,7 @@ class SpringQueues:
             else:
                 self._to_topic(file, spot, name, given)
         except _Unsure as reason:
-            self.result.gaps.append(message_gap(RABBITMQ if rabbit else KAFKA, spot, str(reason)))
+            self.result.gaps.append(message_gap(PUBLISHES, RABBITMQ if rabbit else KAFKA, spot, str(reason)))
 
     def _to_exchange(self, file: str, spot: Spot, given: list[Node]) -> None:
         if len(given) < 2:
@@ -223,7 +223,7 @@ class SpringQueues:
                     for name in names:
                         self._add(CONSUMES, broker, spot, name)
                 except _Unsure as reason:
-                    self.result.gaps.append(message_gap(broker, spot, str(reason)))
+                    self.result.gaps.append(message_gap(CONSUMES, broker, spot, str(reason)))
 
     def _listened(self, file: str, mark: Node, broker: str) -> list[str]:
         found: list[str] = []
@@ -287,7 +287,7 @@ class SpringQueues:
                 key = self._text(file, args(after)[0])
             self._bind(exchange, _EXCHANGES[kind], key, queue)
         except _Unsure as reason:
-            self.result.gaps.append(message_gap(RABBITMQ, spot, f"binding_{reason}"))
+            self.result.gaps.append(message_gap(CONSUMES, RABBITMQ, spot, f"binding_{reason}"))
 
     def _made(self, file: str, node: Node, wanted: tuple[str, ...], depth: int = 0) -> tuple[str, str]:
         """(type, name) of a queue or an exchange: made here, by a bean method, or injected."""

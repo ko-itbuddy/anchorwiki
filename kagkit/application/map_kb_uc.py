@@ -17,6 +17,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
+from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
@@ -29,7 +30,7 @@ from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
-from kagkit.ports.route_map import RouteMapReader, SourceTree
+from kagkit.ports.route_map import Readings, RouteMapReader, SourceTree
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
@@ -572,6 +573,7 @@ def draw_map(
     callers: tuple[CallReader, ...] = (),
     full: bool = False,
     dry_run: bool = False,
+    readings: Readings | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all)."""
@@ -589,6 +591,7 @@ def draw_map(
     found = build_route_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
+        Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
     )
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs)
     if not drawn.balanced:
