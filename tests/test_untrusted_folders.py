@@ -367,6 +367,18 @@ class TestSettingsOfTheFolder(Case):
 
 
 @POSIX
+class TestSettingsGitCannotRead(unittest.TestCase):
+    def test_the_message_says_what_git_said(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "broken"
+            broken.write_text("[user\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(broken)):
+                git_facts.forget()
+                with self.assertRaisesRegex(SourceUnreachableError, r"\(exit \d+\): .*broken.*; git 2\.30 or newer"):
+                    git_env.run_git(tmp, ["rev-parse", "HEAD"])
+            git_facts.forget()
+
+
 class TestTrustList(Case):
     def test_the_line_from_the_message_lets_this_folder_with_these_settings_through(self) -> None:
         git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
