@@ -76,17 +76,24 @@ class HonestEmptyTest(unittest.TestCase):
         self.assertIn("RESULT nothing", shown)
         self.assertNotIn("  - ", shown)
         packet = json.loads(self.ask(answer, "우주선 연료 어디서 사요?", "--format", "json"))
-        self.assertEqual(packet["facts"], [])
+        self.assertEqual((packet["facts"], packet["result"], packet["near"]), ([], "nothing", []))
         self.assertTrue(packet["warnings"][0].startswith("맞는 기록이 없습니다"), packet["warnings"])
         kept = json.loads(self.missed.read_text(encoding="utf-8"))
         self.assertEqual([(q["question"], q["times"]) for q in kept], [("우주선 연료 어디서 사요?", 2)])
         self.assertEqual((self.missed.parent / ".gitignore").read_text(encoding="utf-8"), "*\n")
+
+    def test_known_words_that_look_alike_are_named(self) -> None:
+        packet = json.loads(self.ask(answer, "재환불신청", "--format", "json"))
+        self.assertEqual(packet["result"], "nothing")
+        self.assertIn("환불", " ".join(packet["near"]))
+        self.assertIn(packet["near"][0], packet["warnings"][0])
 
     def test_a_found_answer_says_what_was_widened_and_is_not_kept(self) -> None:
         shown = self.ask(query, "부분환불은 어떻게 계산해?")
         self.assertIn('searched "부분환불" as ', shown)
         self.assertNotIn("RESULT", shown)
         packet = json.loads(self.ask(answer, "부분환불은 어떻게 계산해?", "--format", "json"))
+        self.assertEqual((packet["result"], packet["near"]), ("found", []))
         self.assertEqual(packet["warnings"], [])  # a warning would hide what the grades mean
         self.assertEqual([line.split(":")[0] for line in packet["about"]], ["넓혀 찾은 말", "읽은 원본"])
         self.assertFalse(self.missed.exists())
@@ -118,6 +125,7 @@ class HonestEmptyTest(unittest.TestCase):
         self.assertIn("RESULT undecided", shown)
         self.assertRegex(shown, rf"{SHIP} .*\[undecided\]")
         self.assertIn("정해지지 않은", self.ask(answer, "미정인 것은?"))
+        self.assertEqual(json.loads(self.ask(answer, "미정인 것은?", "--format", "json"))["result"], "undecided")
 
 
 class MissedListTest(unittest.TestCase):

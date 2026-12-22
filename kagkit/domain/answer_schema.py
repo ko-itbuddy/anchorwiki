@@ -83,6 +83,8 @@ class AnswerPacket:
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
     about: tuple[str, ...] = ()  # what was searched and read; no warning
+    result: str = "found"  # or "nothing", or "undecided"
+    near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +105,8 @@ class AnswerPacket:
             "gone": self.gone,
             "warnings": list(self.warnings),
             "about": list(self.about),
+            "result": self.result,
+            "near": list(self.near),
             "unverified_badge": self.unverified_badge,
         }
 

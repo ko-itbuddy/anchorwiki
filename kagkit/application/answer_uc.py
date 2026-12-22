@@ -177,5 +177,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *about))
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)
