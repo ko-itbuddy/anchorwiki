@@ -8,6 +8,9 @@ version = "0.2.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]
+ddl = [
+    { name = "sqlglot" },
+]
 map = [
     { name = "tree-sitter" },
     { name = "tree-sitter-java" },
@@ -17,12 +20,22 @@ map = [
 
 [package.metadata]
 requires-dist = [
+    { name = "sqlglot", marker = "extra == 'ddl'", specifier = "==30.41.0" },
     { name = "tree-sitter", marker = "extra == 'map'", specifier = "==0.27.0" },
     { name = "tree-sitter-java", marker = "extra == 'map'", specifier = "==0.23.5" },
     { name = "tree-sitter-php", marker = "extra == 'map'", specifier = "==0.25.2" },
     { name = "tree-sitter-typescript", marker = "extra == 'map'", specifier = "==0.23.2" },
 ]
-provides-extras = ["map"]
+provides-extras = ["map", "ddl"]
+
+[[package]]
+name = "sqlglot"
+version = "30.41.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/81/f3df947b2da58b47e6e69d6af742d801e6152ab97a599a9ade13320319d7/sqlglot-30.41.0.tar.gz", hash = "sha256:82c34854caa8a70e8d7eb0527fed35a093a0625caa88537dee4ef9bee3d82fec", size = 6391389 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/22/c0e526d34dfbc370daf1813558f023c412b71b0d088a6fee375cb58b289d/sqlglot-30.41.0-py3-none-any.whl", hash = "sha256:fe974bf4560d68a748c2defe14eba2873af6308a16fb43aa482d7539d86ae502", size = 900607 },
+]
 
 [[package]]
 name = "tree-sitter"
