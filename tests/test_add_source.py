@@ -41,10 +41,27 @@ class TestAddSource(unittest.TestCase):
                     self.assertIn(f"add_source.py api <folder> --kind {kind}", out)
         self.assertEqual(self._sources(), before)
 
-    def test_a_token_in_the_address_is_not_printed(self) -> None:
-        address = "https://user" + ":invented-token" + "@git.example.invalid/api"  # in parts, for security_audit.py
-        _, out = run(add_source, "api", address, "--kind", "code", "--kb", str(self.kb))
-        self.assertNotIn("invented-token", out)
+    def test_a_token_in_the_location_is_not_printed(self) -> None:
+        token = "invented" + "-token"
+        host = "git.example.invalid"
+        for location in (
+            "https://user" + f":{token}@{host}/api",  # in parts, for security_audit.py
+            f" https://{token}@{host}/api",
+            f"'https://{token}@{host}/api'",
+            f"{token}@{host}/api",
+            f"https:/{token}@{host}/api",
+            f"{host}:api?t={token}",
+        ):
+            for kind in ("code", "doc"):
+                with self.subTest(location=location, kind=kind):
+                    code, out = run(add_source, "api", location, "--kind", kind, "--kb", str(self.kb))
+                    self.assertEqual(code, 1)
+                    self.assertNotIn(token, out)
+
+    def test_a_missing_folder_is_named(self) -> None:
+        code, out = run(add_source, "api", "../no-such-folder", "--kind", "code", "--kb", str(self.kb))
+        self.assertEqual(code, 1)
+        self.assertIn("../no-such-folder", out)
 
     def test_folders_are_accepted(self) -> None:
         (self.kb / "me@home").mkdir()

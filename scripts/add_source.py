@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and _ADDRESS.match(args.location):
+    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and _ADDRESS.match(args.location.strip(" '\"")):
         # The address is not repeated: it can hold a token.
         print(
             f"FAIL add_source {args.name!r}: a {args.kind} source is read from a folder on this machine, not from an address. "
@@ -58,7 +58,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.location.startswith(("http://", "https://")):
         resolved = Path(ctx.fs.resolve_path(str(ctx.kb_dir), args.location))
         if not resolved.exists():
-            print(f"FAIL add_source location missing: {args.location}", file=sys.stderr)
+            # Not repeated when it could be an address: that can hold a token.
+            named = "" if any(mark in args.location for mark in ("@", ":/", "?")) else f": {args.location}"
+            print(f"FAIL add_source {args.name!r}: no such folder or file{named}", file=sys.stderr)
             return 1
 
     try:
