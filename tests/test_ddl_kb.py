@@ -261,6 +261,32 @@ class TestTablesInKb(unittest.TestCase):
         shown = self.ddl("--touched-by", "fn.api/app/f.php::all")
         self.assertIn("table named at api:app/M.php:4 (the framework's default name for Parcel)", shown)
 
+    def test_postgres_tables_and_the_python_and_prisma_code_that_uses_them(self) -> None:
+        commit(self.root / "db", {"V1__start.sql": """CREATE TABLE Orders (id bigserial PRIMARY KEY, note text);
+CREATE TABLE "Tag" (id int, order_id bigint REFERENCES orders ON DELETE CASCADE);
+COMMENT ON TABLE orders IS 'what was sold';
+"""})
+        done = run(add_source.main, "db", "../db", "--kb", str(self.kb), "--kind", "code", "--branch", "main",
+                   "--settings", json.dumps({"ddl": {"dialect": "postgres"}}))
+        self.assertEqual(done[0], 0, done)
+        commit(self.root / "api", {
+            "app/repo.py": "import psycopg\ndef put(c):\n    c.execute('INSERT INTO ORDERS (note) VALUES (%s)', ('a',))\n    c.execute('SELECT * FROM Tag')\n",
+            "prisma/schema.prisma": "model Tag {\n  id Int @id\n}\nmodel Ghost {\n  id Int @id\n}\n",
+            "web/tag.ts": 'import { PrismaClient } from "@prisma/client";\nconst db = new PrismaClient();\n'
+                          "export function tags() { db.ghost.count(); return db.tag.findMany(); }\n"})
+        self.ddl()
+        self.assertEqual({k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}, set())
+        self.assertEqual(len(self.edges("references")), 1)
+        self.bind()
+        self.ddl()
+        links = {k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}
+        self.assertEqual(links, {
+            ("fn.api/app/repo.py::put", "writes", "table.db/public/orders"),
+            ("fn.api/web/tag.ts::tags", "reads", "table.db/public/Tag")})
+        # `Tag` without quotes is `tag` to PostgreSQL, and no such table exists; nor is there one for Ghost.
+        self.assertLessEqual({"Tag", "Ghost"}, {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
+        self.assertIn("api:prisma/schema.prisma:1", self.ddl("--touched-by", "fn.api/web/tag.ts::tags"))
+
     def test_without_definitions_nothing_happens(self) -> None:
         kb = self.root / "other"
         self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)

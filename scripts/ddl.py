@@ -120,8 +120,10 @@ def _make_readers():
     from kagkit.adapters.ddl.by_file import DefinitionReader
     from kagkit.adapters.table_access.java import JavaTableReader
     from kagkit.adapters.table_access.php import PhpTableReader
+    from kagkit.adapters.table_access.python import PythonTableReader
+    from kagkit.adapters.table_access.typescript import TypeScriptTableReader
 
-    return DefinitionReader(), (JavaTableReader(), PhpTableReader())
+    return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
 
 
 def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bool) -> int:
