@@ -65,7 +65,7 @@ https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv 
 
 언어 서버는 지도를 그릴 때만 필요합니다. `uv run scripts/anc.py install <설치 이름>`은 출처와 크기를 먼저 보여 주고, `--yes`를 붙여야 내려받습니다.
 
-| 읽을 코드 | 설치 이름 | 크기 | 먼저 있어야 하는 것 |
+| 읽을 코드 | 설치 이름 | 설치된 크기 | 먼저 있어야 하는 것 |
 |---|---|---|---|
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 이상 |
 | Java | `java` | 51 MB(내려받는 크기) | Java 21 이상 |
@@ -77,7 +77,7 @@ https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv 
 
 메모리는 Java 쪽이 가장 많이 씁니다. 공개 예제 두 개(Spring 서버와 Angular 화면, 코드 파일 335개)의 지도를 처음 그릴 때 43.5초가 걸렸고 메모리를 약 1.7 GB까지 썼습니다. 12코어, 메모리 36 GB인 Mac에서 한 번 잰 값입니다. 바뀐 것이 없으면 다시 그리는 데 1.4초, 질문 하나에 1초쯤 걸렸습니다.
 
-macOS, Linux, Windows에서 자동 시험을 돌립니다. 큰 회사 저장소에서 얼마나 걸리는지는 아직 재지 못했습니다.
+Linux와 Windows에서는 바뀔 때마다, macOS에서는 풀 리퀘스트와 버전 태그마다 자동 시험을 돌립니다. 큰 회사 저장소에서 얼마나 걸리는지는 아직 재지 못했습니다.
 
 ## 어디까지 확인했나
 

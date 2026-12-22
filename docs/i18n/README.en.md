@@ -69,7 +69,7 @@ Pages 1 to 5 follow on from each other and use a made-up bookshop as the example
 
 Language servers are needed only to draw the map. `uv run scripts/anc.py install <install name>` first shows the source and size, and downloads only when you add `--yes`.
 
-| Code to read | Install name | Size | What you need first |
+| Code to read | Install name | Installed size | What you need first |
 |---|---|---|---|
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 or later |
 | Java | `java` | 51 MB (download size) | Java 21 or later |
@@ -81,7 +81,7 @@ Language servers are needed only to draw the map. `uv run scripts/anc.py install
 
 The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
 
-Automated tests run on macOS, Linux and Windows. How long it takes on a large company repository has not been measured yet.
+Automated tests run on Linux and Windows after every change, and on macOS for pull requests and version tags. How long it takes on a large company repository has not been measured yet.
 
 ## How Far It Has Been Checked
 
@@ -112,7 +112,9 @@ It reads code, documents, laws and regulations, papers and web page snapshots fr
 
 ## Further Reading
 
-- [Detailed settings and specifications](../reference.md) (Korean): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
+These documents are in Korean.
+
+- [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
 - [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../diagrams/kag-schema-erd.html) · [Conventions for external material](../conventions.md)
 - [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
 

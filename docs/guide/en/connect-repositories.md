@@ -24,7 +24,7 @@ If that is fine, add `--yes` to download. Together they are about 165 MB, and yo
 uv run scripts/anc.py install typescript java spring --yes
 ```
 
-They are installed only under `~/.local/share/anchorwiki/` in your home folder. To remove one, use `uv run scripts/anc.py uninstall <이름>` (`<이름>` means "name").
+They are installed only under `~/.local/share/anchorwiki/` in your home folder. To remove one, use `uv run scripts/anc.py uninstall <name>`.
 
 ## 2. Register the repositories
 

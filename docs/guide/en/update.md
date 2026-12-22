@@ -18,17 +18,12 @@ Only one person should do this at a time. If two people update at once, you can 
 Tell the agent "Bring the KB up to date. The KB folder is ../team-wiki/kb.", or run the commands yourself.
 
 ```bash
-uv run scripts/fetch.py --kb ../team-wiki/kb
-uv run scripts/ingest.py --kb ../team-wiki/kb
-uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run scripts/check.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
 ```
 
-- `fetch.py` checks for new commits on the remote.
-- `ingest.py` reads the documents again. If you have not registered any document, it ends with exit code 1, so leave this line out.
-- `map.py` draws the map again. If nothing changed, it does not read again.
-- `check.py` checks whether the evidence matches the current originals.
+It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add `--no-map`.
+
+At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. On a new knowledge base it can end with 1 because of `empty input`. If it stops in the middle, as in `STOPPED at map`, solve the reason printed just above and run the same command again.
 
 When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
 

@@ -11,10 +11,8 @@ If your team already has a knowledge base, do only what is below and skip steps 
 
    ```bash
    git clone https://github.com/ko-itbuddy/anchorwiki.git
-   git clone <팀 저장소 주소> team-wiki
+   git clone <team repository address> team-wiki
    ```
-
-   `<팀 저장소 주소>` means "team repository address".
 
 3. Also clone every code repository registered in the knowledge base. They must sit in the same relative positions as for the person who built the knowledge base, so ask your team about the folder layout. If a repository is not where it should be, `answer.py` stops with `FAIL ... not a git repository`.
 4. [Ask your question](ask.md) from the `anchorwiki` folder. You need neither `build.py` nor a language server. Get new knowledge with `git -C ../team-wiki pull`, and new versions of AnchorWiki with `git pull`. Upgrade versions together as a team. If there is something to do after upgrading, it is written in the [changelog](../../../CHANGELOG.md).
@@ -98,7 +96,7 @@ git -C ../team-wiki commit -m "Start the team wiki"
 Make an empty repository on the Git server your team uses and push to its address.
 
 ```bash
-git -C ../team-wiki remote add origin <팀 저장소 주소>
+git -C ../team-wiki remote add origin <team repository address>
 git -C ../team-wiki push -u origin main
 ```
 

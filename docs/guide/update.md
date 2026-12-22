@@ -18,17 +18,12 @@
 에이전트에게 "KB 최신으로 맞춰 줘. KB 폴더는 ../team-wiki/kb 야."라고 하거나, 직접 실행합니다.
 
 ```bash
-uv run scripts/fetch.py --kb ../team-wiki/kb
-uv run scripts/ingest.py --kb ../team-wiki/kb
-uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run scripts/check.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
 ```
 
-- `fetch.py`는 원격의 새 커밋을 확인합니다.
-- `ingest.py`는 문서를 다시 읽습니다. 문서를 하나도 등록하지 않았으면 종료코드 1로 끝나니 이 줄은 빼세요.
-- `map.py`는 지도를 다시 그립니다. 바뀐 것이 없으면 다시 읽지 않습니다.
-- `check.py`는 근거가 지금 원본과 맞는지 검사합니다.
+새 커밋 확인부터 문서 읽기, 지도 그리기, 검색 준비, 검사까지 차례로 하고, 단계마다 결과를 한 줄씩 보여 줍니다. 지도를 다시 그릴 때 언어 서버가 필요합니다. 지도를 그대로 두려면 `--no-map`을 붙이세요.
+
+마지막에는 사람이나 AI가 할 일이 몇 개 남았는지 나옵니다. 아무 문제가 없으면 종료코드가 0입니다. 새 지식 베이스에서는 `empty input` 때문에 1로 끝날 수 있습니다. `STOPPED at map`처럼 중간에 멈추면, 바로 위에 나온 이유를 해결하고 같은 명령을 다시 실행하세요.
 
 근거로 든 원본이 바뀌면 확정했던 답은 `미확인`으로 내려갑니다. 사람이 확인한 답도 같습니다. [빈 곳 채우기](fill-gaps.md)에 나온 말로 AI에게 다시 맡기고, 사람의 확인도 다시 남기세요.
 
