@@ -17,9 +17,11 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.trust import how_to_trust, is_trusted, settings_dir, shown
@@ -43,6 +45,8 @@ _SAFE_CONFIG = {
     "gc.auto": "0",  # it also prunes worktrees
     "maintenance.auto": "false",
     "log.showSignature": "false",  # starts gpg
+    "log.follow": "false",
+    "log.diffMerges": "separate",  # what `log -m` means
     # Settings given here do not reach git inside a submodule, and its own settings are not checked.
     "submodule.recurse": "false",
     "fetch.recurseSubmodules": "false",
@@ -52,14 +56,14 @@ _PROTOCOLS = "file:git:http:https:ssh"
 # Command -> (options always given, further options that may be given). An option that is not here
 # is refused, so no value can turn into one.
 _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
-    "cat-file": ((), frozenset({"-e", "blob", "--batch"})),
+    "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-check=%(objecttype) %(objectname)"})),
     "config": ((), frozenset({"--get"})),
     "fetch": (("--no-recurse-submodules",), frozenset({"--quiet", "--no-prune", "--no-tags", "--refmap="})),
     "log": (
         ("--no-ext-diff", "--no-textconv"),
         frozenset({
             "-1", "-n30", "-m", "-p", "-z", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
-            "--format=%H", "--format=%x00", "--pretty=format:__COMMIT__%h",
+            "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%x00", "--pretty=format:__COMMIT__%h",
         }),
     ),
     "ls-files": ((), frozenset({"-z"})),
@@ -200,6 +204,25 @@ def _checked(args: list[str]) -> list[str]:
 
 def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None, **how: Any) -> subprocess.CompletedProcess[Any]:
     """Run git in `cwd`, unless that repository holds something the user has not accepted."""
+    command, given = _prepared(cwd, args)
+    return subprocess.run(command, cwd=str(cwd), env={**given, **(env or {})}, capture_output=True, check=False, **how)
+
+
+@contextmanager
+def stream_git(cwd: Path | str, args: list[str]) -> Iterator[IO[bytes]]:
+    """The same for a long answer: its output as it comes. Git is stopped when the block ends."""
+    command, given = _prepared(cwd, args)
+    with subprocess.Popen(
+        command, cwd=str(cwd), env=given, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as process:
+        assert process.stdout is not None
+        try:
+            yield process.stdout
+        finally:
+            process.kill()
+
+
+def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, str]]:
     command = _command(_checked(args))
     repo = git_facts.once(("git-trust", str(cwd)), lambda: _examine(Path(cwd)))
     given = git_env()
@@ -208,7 +231,7 @@ def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None,
             given.setdefault("GIT_ALLOW_PROTOCOL", _PROTOCOLS)
         if repo.lazy or args[0] in ("fetch", "ls-remote"):
             _tell_first_contact(repo)
-    return subprocess.run(command, cwd=str(cwd), env={**given, **(env or {})}, capture_output=True, check=False, **how)
+    return command, given
 
 
 def _examine(cwd: Path) -> _Repository | None:

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.ingest_uc import chunk_rows
 from kagkit.application.migrate_uc import migrate_rows
+from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
@@ -46,6 +47,8 @@ class View:
     rows: Rows
     stale: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     superseded: dict[tuple[str, int], str] = field(default_factory=dict)
+    same: dict[Key, Group] = field(default_factory=dict)
+    carried: dict[Key, tuple[str, str]] = field(default_factory=dict)
     downgraded: list[str] = field(default_factory=list)
     refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
     by_person: frozenset[str] = frozenset()
@@ -192,14 +195,14 @@ def open_view(
     if include_refuted:
         cache = None
 
-    def key_of(fingerprint: str, program: str) -> str:
+    def view_key(fingerprint: str, program: str) -> str:
         parts = json.dumps([fingerprint, program, sorted(latest_sources)])
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
         named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")}
         kept = cache.restore(
-            key_of(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program),
+            view_key(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program),
             lambda meta: all(
                 n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]
             ),
@@ -232,9 +235,16 @@ def open_view(
         ]
 
     before = states() if cache is not None else []
+    rules = ""
+    proven = None
+    if cache is not None:
+        rules = hashlib.sha256(json.dumps([pack.raw_fingerprint, cache.program]).encode("utf-8")).hexdigest()
+        proven = read_note(cache.last(), rules)
+    known = {(str(n), str(a)): state for n, a, state in before}
     view, errors = build_view(
         fs, dump.rows, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+        proven=proven, states=known,
     )
     if errors:
         return None, errors
@@ -244,6 +254,7 @@ def open_view(
         current = stores("current")
         current.rebuild(without_stale(view), pack, fingerprint)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
+    same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (
         cache is not None
         and not unsure
@@ -252,8 +263,10 @@ def open_view(
         and not refuse_rows(view.rows, dump.rows)[1]  # text that may not enter the dumps is not kept either
     ):
         cache.keep(
-            key_of(fingerprint, cache.program),
+            view_key(fingerprint, cache.program),
             {
+                "rules": rules,
+                "same": same,
                 "inputs": before,
                 "stale": view.stale,
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
@@ -278,13 +291,19 @@ def build_view(
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
     include_refuted: bool = False,
+    proven: Proven | None = None,
+    states: Mapping[tuple[str, str], str | None] | None = None,
 ) -> tuple[View, list[str]]:
+    """Check every piece of evidence, except what is certain to be the same as in `proven`.
+
+    `states` are the source states taken before this check started.
+    """
     rows, migration = migrate_rows(stored, pack, clock.now().isoformat())
     errors = list(migration.errors)
     # A migration may change what a row says, but not that review refuted it.
     refuted = refuted_rows(stored) | refuted_rows(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without(rows, refuted - shown).copy()
+    rows = without(rows, refuted - shown)
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
         rows, outcome = chunk_rows(
             fs, pack, vcs_by_kind, evidence_adapters, rows,
@@ -295,12 +314,15 @@ def build_view(
     sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
 
-    def inspect(item: str, seq: int, kind: str, record: dict) -> dict:
+    def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
         adapter_name = _adapter_name(pack, kind)
         adapter = evidence_adapters.get(adapter_name)
         src = sources.get(str(record["source"]))
         readable = adapter is not None and src is not None
+        key = key_of(adapter, adapter_name, table, record)
+        if key in view.carried:
+            return record
         loc = anc = None
         try:
             loc = Locator(kind=adapter_name, data=json.loads(str(record["locator_json"])))
@@ -311,6 +333,8 @@ def build_view(
             status, detail = drift.status, drift.detail
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
+        if status != DriftStatus.SAME:
+            view.same.pop(key, None)
         if status == DriftStatus.MOVED and drift and drift.new_locator and drift.new_anchor:
             again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
             if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
@@ -344,15 +368,27 @@ def build_view(
     code = {
         n: s for n, s in sources.items() if _adapter_name(pack, s.kind) == "code"
     }
-    if (code_vcs := vcs_by_kind.get("code")) is not None:
-        prefetch_cited(code_vcs, code, [*rows.table("evidence"), *rows.table("chunk")])
-    checked = [inspect(str(e["row_key"]), int(e["seq"]), str(e["kind"]), e) for e in rows.table("evidence")]
-    rows.set_table("evidence", checked)
-    chunks = [
-        inspect(str(c["chunk_id"]), 0, sources[str(c["source"])].kind if str(c["source"]) in sources else "", c)
-        for c in rows.table("chunk")
+    kind_of = {name: src.kind for name, src in sources.items()}
+    found = {
+        "evidence": [(str(e["row_key"]), int(e["seq"]), str(e["kind"]), e) for e in rows.table("evidence")],
+        "chunk": [(str(c["chunk_id"]), 0, kind_of.get(str(c["source"]), ""), c) for c in rows.table("chunk")],
+    }
+    keyed = [
+        (key_of(evidence_adapters.get(name), name, table, record), record)
+        for table, items in found.items()
+        for _, _, kind, record in items
+        if (name := _adapter_name(pack, kind)) in evidence_adapters and str(record["source"]) in sources
     ]
-    rows.set_table("chunk", chunks)
+    view.same = group(keyed, {str(s["name"]): s for s in rows.table("source")})
+    if proven is not None:
+        kept = still_same(proven, view.same, sources, evidence_adapters, states or {})
+        view.carried = {key: proven.parts[key] for key in kept}
+    if (code_vcs := vcs_by_kind.get("code")) is not None:
+        prefetch_cited(code_vcs, code, [record for key, record in keyed if key not in view.carried])
+    for table, items in found.items():
+        checked = [inspect(table, *item) for item in items]
+        if any(new is not item[3] for new, item in zip(checked, items, strict=True)):
+            rows.set_table(table, checked)
     for item in view.stale:
         if ":" not in item:
             continue

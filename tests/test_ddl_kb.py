@@ -139,6 +139,17 @@ class TestTablesInKb(unittest.TestCase):
         row = {"id": f"bind.{client}/{base.replace(':', '%3A')}", "type": "binding", "label": base, "summary": "", "attrs_json": json.dumps(attrs)}
         self.record("node", row, gap)
 
+    def test_an_unrelated_commit_rewrites_no_evidence(self) -> None:
+        self.ddl()
+        before = self.bytes()
+        for name in ("db", "api"):
+            commit(self.root / name, {"UNRELATED.txt": "x\n"})
+        self.ddl()
+        after = self.bytes()
+        self.assertEqual({name for name in after if after[name] != before[name]}, {"node.sql"})
+        new = set(after["node.sql"].splitlines()) - set(before["node.sql"].splitlines())
+        self.assertTrue(new and all(b"source_index" in line for line in new), new)
+
     def test_the_definitions_are_stored_with_their_lines(self) -> None:
         self.ddl()
         rows = self.rows()

@@ -279,10 +279,9 @@ def record_row(
             evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
         if evidence_list:
             rk = row_key_for_row(table, norm_row)
-            existing_seqs = [
-                int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk
-            ]
-            next_seq = (max(existing_seqs) + 1) if existing_seqs else 1
+            # The same lines cited again keep their number: they are no new evidence.
+            stored = {(e["kind"], e["source"], e["locator_json"]): int(e["seq"]) for e in rows.table("evidence") if e["row_key"] == rk}
+            next_seq = max(stored.values(), default=0) + 1
             for ev in evidence_list:
                 ev_row = normalize_row(
                     "evidence",
@@ -295,7 +294,11 @@ def record_row(
                         "anchor_json": ev["anchor_json"],
                     },
                 )
-                next_seq = max(next_seq + 1, ev_row["seq"] + 1)
+                again = stored.get((ev_row["kind"], ev_row["source"], ev_row["locator_json"]))
+                if again is not None and "seq" not in ev:
+                    ev_row["seq"] = again
+                else:
+                    next_seq = max(next_seq + 1, ev_row["seq"] + 1)
                 changes.append(Change(op="upsert", table="evidence", row=ev_row))
     except (ValueError, KeyError, TypeError) as exc:
         return ApplyResult(ok=False, error=str(exc))

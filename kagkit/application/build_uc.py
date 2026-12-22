@@ -33,7 +33,10 @@ def build_kb(
     *,
     discard_db_changes: bool = False,
 ) -> BuildResult:
-    dumps = codec.load(dump_dir)
+    try:
+        dumps = codec.load(dump_dir)
+    except ValueError as exc:
+        return BuildResult(ok=False, errors=[str(exc)])
     mig_res = apply_pending_migrations(codec, clock, dump_dir, pack, dumps.rows)
     if not mig_res.ok:
         return BuildResult(ok=False, errors=mig_res.errors)

@@ -8,6 +8,7 @@ remote content is never committed to git or dumps.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date
@@ -77,6 +78,7 @@ class FixtureRevisionedDocAdapter:
 
 class DocEvidenceAdapter:
     kind = "doc"
+    part_key = "doc_id"
 
     def __init__(
         self,
@@ -313,3 +315,22 @@ class DocEvidenceAdapter:
             return None  # the revisions live elsewhere
         base = Path(src.location).resolve()
         return content_state(base, *([base.parent / ".revisions.json"] if base.is_file() else []))
+
+    def part_states(
+        self, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
+    ) -> dict[str, str]:
+        """`is_current` reads the document and the list of revisions, nothing else."""
+        if self.revision_port is not None:
+            return {}
+        base = Path(src.location).resolve()
+        manifest = (base.parent if base.is_file() else base) / ".revisions.json"
+        revisions = content_state(manifest)
+        found: dict[str, str] = {}
+        for doc_id in parts:
+            try:
+                content = self._doc_path(src, doc_id).read_bytes()
+            except (OSError, ValueError):
+                continue
+            if revisions is not None:
+                found[doc_id] = f"{hashlib.sha256(content).hexdigest()}:{revisions}"
+        return found

@@ -93,13 +93,13 @@ class SqliteStore:
         for v in VERDICT_VALUES:
             conn.execute("INSERT INTO vocab_verdict (key) VALUES (?)", (v,))
 
-    def _insert_row(self, conn: sqlite3.Connection, table: str, row: dict[str, Any]) -> None:
+    def _insert_rows(self, conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> None:
         cols, _ = TABLE_SPECS[table]
         placeholders = ", ".join("?" for _ in cols)
         col_sql = ", ".join(f'"{c}"' for c in cols)
-        conn.execute(
+        conn.executemany(
             f'INSERT INTO "{table}" ({col_sql}) VALUES ({placeholders})',
-            tuple(row[c] for c in cols),
+            (tuple(row[c] for c in cols) for row in rows),
         )
 
     def _copy_aside(self, label: str) -> Path:
@@ -173,8 +173,7 @@ class SqliteStore:
             self._populate_vocab(conn, pack)
 
             for table in TABLE_ORDER:
-                for row in rows.table(table):
-                    self._insert_row(conn, table, row)
+                self._insert_rows(conn, table, rows.table(table))
 
             # Derived tables
             searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
