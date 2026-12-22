@@ -51,6 +51,8 @@ _SAFE_CONFIG = {
     "color.ui": "false",  # "always" would put colours into what is read here
     "color.diff": "false",
     "diff.algorithm": "default",  # the same on every machine
+    "diff.indentHeuristic": "true",  # with it, which of two equal lines is the new one: `blame` follows it
+    "blame.showRoot": "false",  # "true" hides that the lines may be older than the first commit
     # Settings given here do not reach git inside a submodule, and its own settings are not checked.
     "submodule.recurse": "false",
     "fetch.recurseSubmodules": "false",
@@ -61,14 +63,21 @@ _PROTOCOLS = "file:git:http:https:ssh"
 # Command -> (options always given, further options that may be given). An option that is not here
 # is refused, so no value can turn into one.
 _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
+    # The last option empties the user's list of commits to skip.
+    "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset()),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-check=%(objecttype) %(objectname)"})),
-    "config": ((), frozenset({"--get"})),
+    "config": ((), frozenset({"--get", "--get-all", "--type=path"})),
+    "diff-tree": (
+        ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text"),
+        frozenset({"--stdin", "--root", "-m", "-r", "-p", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H"}),
+    ),
     "fetch": (("--no-recurse-submodules",), frozenset({"--quiet", "--no-prune", "--no-tags", "--refmap="})),
     "log": (
         ("--no-ext-diff", "--no-textconv"),
         frozenset({
             "-1", "-n30", "-m", "-p", "-z", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
             "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%cI", "--format=%x00", "--pretty=format:__COMMIT__%h",
+            "--reverse", "--topo-order", "--parents", "--format=%H %cI", "--format=%x01%H %cI %P",
         }),
     ),
     "ls-files": ((), frozenset({"-z"})),
@@ -78,13 +87,14 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "remote": ((), frozenset()),
     # rev-parse repeats `--end-of-options` in its answer unless it has to verify one name.
     "rev-parse": (("--verify",), frozenset({"--quiet", "--is-shallow-repository", "--symbolic-full-name"})),
-    "rev-list": ((), frozenset({"--count"})),
+    "rev-list": ((), frozenset({"-1", "--count", "--full-history"})),
     # Git would run the filters of a submodule by the settings of that submodule.
     "status": (("--ignore-submodules=all",), frozenset({"--porcelain"})),
     "symbolic-ref": ((), frozenset({"--quiet", "--short"})),
     "worktree add": ((), frozenset({"--quiet", "--detach"})),
     "worktree remove": ((), frozenset({"--force"})),
 }
+_LINES = re.compile(r"-L[0-9]+,[0-9]+")  # the only option with a value of its own, and only for `blame`
 _ASKS_ALONE = {("rev-parse", "--show-toplevel"), ("rev-parse", "--git-common-dir"), ("rev-parse", "--is-shallow-repository")}
 
 _NAME = r"(?!-)[^\0-\x20\x7f~^:?*\[\\]+"  # of a remote or a branch, in any script: never an option
@@ -226,12 +236,13 @@ def _checked(args: list[str]) -> list[str]:
         raise ValueError(f"git {name}: a value holds a zero byte")
     cut = rest.index("--") if "--" in rest else len(rest)
     options = 0
-    while options < cut and rest[options] in known:
+    while options < cut and (rest[options] in known or name == "blame" and _LINES.fullmatch(rest[options])):
         options += 1
     values, paths = rest[options:cut], rest[cut:]
     if any(value.startswith("-") for value in values):
         raise ValueError(f"git {name}: {shown(next(v for v in values if v.startswith('-')))!r} is not a value")
-    end = ["--end-of-options"] if values else []
+    # `blame` does not know the marker; what looks like an option was refused above.
+    end = ["--end-of-options"] if values and name != "blame" else []
     return [*args[:words], *always, *rest[:options], *end, *values, *paths]
 
 
@@ -241,16 +252,30 @@ def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None,
     return subprocess.run(command, cwd=str(cwd), env={**given, **(env or {})}, capture_output=True, check=False, **how)
 
 
+@dataclass(frozen=True)
+class Answer:
+    out: IO[bytes]
+    _process: subprocess.Popen[bytes]
+
+    @property
+    def failed(self) -> bool:
+        """Ask only after reading `out` to its end: an answer that git broke off looks like a short one."""
+        return self._process.wait() != 0
+
+
 @contextmanager
-def stream_git(cwd: Path | str, args: list[str]) -> Iterator[IO[bytes]]:
-    """The same for a long answer: its output as it comes. Git is stopped when the block ends."""
-    command, given = _prepared(cwd, args)
+def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None) -> Iterator[Answer]:
+    """The same for a long answer: its output as it comes. Git is stopped when the block ends.
+
+    `given` is an open file for its standard input, written by the caller itself.
+    """
+    command, env = _prepared(cwd, args)
     with subprocess.Popen(
-        command, cwd=str(cwd), env=given, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        command, cwd=str(cwd), env=env, stdin=given or subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as process:
         assert process.stdout is not None
         try:
-            yield process.stdout
+            yield Answer(process.stdout, process)
         finally:
             process.kill()
 

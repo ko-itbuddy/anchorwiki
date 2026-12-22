@@ -548,7 +548,10 @@ class TestValues(Case):
 
     def test_only_known_commands_and_options_are_started(self) -> None:
         for args in (["log", "--output=x", "HEAD"], ["log", "HEAD", "--output=x"], ["fetch", "--upload-pack=x", "origin"],
-                     ["fetch", "origin", "--upload-pack=x"], ["push", "origin"], ["worktree", "prune"], ["show", "HEAD"]):
+                     ["fetch", "origin", "--upload-pack=x"], ["push", "origin"], ["worktree", "prune"], ["show", "HEAD"],
+                     ["blame", "-L:name:file", "HEAD", "--", "a"], ["blame", "-L1,2x", "HEAD", "--", "a"], ["blame", "--contents=x", "HEAD", "--", "a"],
+                     ["blame", "--ignore-revs-file=x", "HEAD", "--", "a"], ["diff-tree", "--output=x", "HEAD"], ["diff-tree", "-O", "x", "HEAD"],
+                     ["log", "-L1,2", "HEAD"]):
             with self.subTest(args), self.assertRaises(ValueError):
                 git_env.run_git(self.user, args)
 

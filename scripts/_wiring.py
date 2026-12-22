@@ -105,7 +105,6 @@ RECORD_READERS = (
     "kagkit/adapters/codec/sqldump.py",
     "kagkit/adapters/vcs/dump_history.py",
     "kagkit/adapters/vcs/git_env.py",
-    "kagkit/adapters/vcs/git_stream.py",
     "kagkit/application/record_dates_uc.py",
     "kagkit/domain/model.py",
     "kagkit/domain/record_date.py",
