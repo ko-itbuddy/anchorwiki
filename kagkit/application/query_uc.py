@@ -709,5 +709,5 @@ def execute_query(
         citations=citations,
         bundle=bundle,
         errors=[],
-        rendered_text="\n".join(lines),
+        rendered_text="\n".join(" ".join(line.splitlines()) for line in lines),  # a name with a line end forges no line
     )

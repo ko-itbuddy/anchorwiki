@@ -13,8 +13,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for place in (str(ROOT), str(ROOT / "tests")):
+    if place not in sys.path:
+        sys.path.insert(0, place)
+
+from hosted import HOST, use_host  # noqa: E402
 
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
@@ -352,9 +355,10 @@ class TestCommand(unittest.TestCase):
         subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
 
     def test_source_with_origin_is_read_from_the_pushed_state(self) -> None:
+        use_host(self, self.folder)
         origin, work = self.folder / "origin.git", self.folder / "work"
         self.git(self.folder, "init", "--quiet", "--bare", "-b", "main", str(origin))
-        self.git(self.folder, "clone", "--quiet", str(origin), str(work))
+        self.git(self.folder, "clone", "--quiet", f"{HOST}origin.git", str(work))
         write(work, {"a.ts": "fetch('/pushed');"})
         self.git(work, "add", ".")
         self.git(work, "commit", "--quiet", "-m", "one")

@@ -5,8 +5,11 @@ All folders are invented and made in a temporary place; "a program ran" is an em
 
 from __future__ import annotations
 
+import ast
 import io
+import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -22,36 +25,33 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.vcs import git_facts  # noqa: E402
+from kagkit.adapters.vcs import git_env, git_facts, trust  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.adapters.vcs.inside import write_unit  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import files_under  # noqa: E402
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
 from kagkit.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError  # noqa: E402
 
+LINE = re.compile(r"^  ([0-9a-f]{64} .+)$", re.MULTILINE)
 POSIX = unittest.skipUnless(os.name == "posix", "the markers are written by a POSIX shell")
 
 
 class Case(GitKBCase):
-    """`self.user` is the folder that came from someone else."""
+    """`self.user` is the folder that came from someone else; `self.settings` holds the user's own lists."""
 
     def setUp(self) -> None:
         super().setUp()
         self.marks = self.tmp / "marks"
         self.marks.mkdir()
-        self.settings = self.tmp / "settings"
-        self.settings.mkdir()
-        self.global_config = self.tmp / "global-gitconfig"
-        self.global_config.write_text("[core]\n\tautocrlf = false\n", encoding="utf-8")
-        env = {"KAG_CONFIG_DIR": str(self.settings), "GIT_CONFIG_GLOBAL": str(self.global_config), "GIT_CONFIG_NOSYSTEM": "1"}
-        patched = mock.patch.dict(os.environ, env)
-        patched.start()
-        self.addCleanup(patched.stop)
+        self.settings = self.global_config.parent
+        self.list = self.settings / "trusted-folders.txt"
 
     def mark(self, name: str, then: str = "") -> str:
         return f"touch '{self.marks / name}'; {then or 'true'}"
@@ -59,23 +59,27 @@ class Case(GitKBCase):
     def ran(self) -> list[str]:
         return sorted(p.name for p in self.marks.iterdir())
 
-    def use(self) -> str:
+    def own_setting(self, key: str, value: str) -> None:
+        git(self.tmp, "config", "--file", str(self.global_config), "--add", key, value)
+
+    def use(self, folder: Path | None = None, branch: str = "main") -> str:
         """All that a command does with a source: snapshot, fetch, list, read. Returns the refusal."""
-        source = Source("app", "code", str(self.user / "code"), "main")
-        snapshotter = GitWorktreeSnapshotter(lambda message: None)
-        said = []
+        source = Source("app", "code", str(folder or self.user / "code"), branch)
+        said: list[str] = []
+        snapshotter = GitWorktreeSnapshotter(lambda message: said.append(f"WARN {message}"))
         try:
             for step in (
-                lambda: snapshotter.snapshot("app", source.location, "main", kb_dir="", require_path=True),
+                lambda: snapshotter.snapshot("app", source.location, branch, kb_dir="", require_path=True),
                 lambda: self.read_all(source),
             ):
                 try:
-                    step()
+                    with redirect_stderr(io.StringIO()):
+                        step()
                 except (SourceUnreachableError, RuntimeError) as exc:
                     said.append(str(exc))
         finally:
             snapshotter.close()
-        return " | ".join(said)
+        return "\n | ".join(said)
 
     @staticmethod
     def read_all(source: Source) -> None:
@@ -84,17 +88,46 @@ class Case(GitKBCase):
         if not ok:
             raise RuntimeError(info)
         sha = vcs.head(source)
-        vcs.list_files(source, sha)
-        vcs.show(source, sha, "app.py")
-        vcs.read_files(source, sha, ["app.py"])
-        vcs.versions(source, "app.py")
-        vcs.commits_of(source, "app.py")
+        paths = [p for p in vcs.list_files(source, sha) if p.endswith(("app.py", "a.py"))]
+        vcs.show(source, sha, paths[0])
+        vcs.read_files(source, sha, paths)
+        vcs.versions(source, paths[0])
+        vcs.commits_of(source, paths[0])
         vcs.paths_ever(source)
+
+    def accept(self, said: str) -> str:
+        """What the user does after such a message: add the line it shows."""
+        line = LINE.findall(said)[0]
+        with self.list.open("a", encoding="utf-8") as out:
+            out.write(line + "\n")
+        self.list.chmod(0o600)
+        return line
+
+    def with_submodule(self) -> Path:
+        """The checkout of a submodule in `self.user`, whose repository has a newer commit."""
+        part = self.tmp / "part.git"
+        git(self.tmp, "init", "-q", "-b", "main", str(part))
+        (part / "a.py").write_text("a = 1\n", encoding="utf-8")
+        (part / ".gitattributes").write_text("*.py filter=x\n", encoding="utf-8")
+        git(part, "add", ".")
+        git(part, "commit", "-qm", "part")
+        allow = ("-c", "protocol.file.allow=always")
+        git(self.author, *allow, "submodule", "--quiet", "add", f"{HOST}part.git", "code/part")
+        for key, value in (("fetchRecurseSubmodules", "true"), ("ignore", "none")):
+            git(self.author, "config", "-f", ".gitmodules", f"submodule.code/part.{key}", value)
+        commit_push(self.author, {}, "with a part")
+        git(self.user, *allow, "pull", "-q")
+        git(self.user, *allow, "submodule", "--quiet", "update", "--init")
+        (part / "a.py").write_text("a = 2\n", encoding="utf-8")
+        git(part, "commit", "-qam", "newer")
+        git(self.author / "code" / "part", *allow, "pull", "-q", "origin", "main")
+        commit_push(self.author, {}, "newer part")
+        return self.user / "code" / "part"
 
 
 @POSIX
 class TestSettingsOfTheFolder(Case):
-    def test_a_setting_that_names_a_program_stops_git_and_is_named(self) -> None:
+    def test_any_setting_a_clone_does_not_have_stops_git_and_is_named(self) -> None:
         commit_push(self.author, {".gitattributes": "*.py filter=x diff=x\n"}, "attributes")
         git(self.user, "pull", "-q")
         run = self.mark("RAN")
@@ -103,29 +136,46 @@ class TestSettingsOfTheFolder(Case):
             "core.gitProxy": run,
             "core.askPass": run,
             "core.alternateRefsCommand": run,
-            "credential.helper": f"!{run}",
-            "credential.https://git.example.invalid.helper": "/opt/x",
+            "core.fsmonitor": run,
+            "core.pager": run,
+            "core.editor": run,
+            "core.attributesFile": "/opt/x",
+            "alias.fetch": f"!{run}",
+            "credential.helper": "store",
+            "credential.https://git.example.invalid.helper": f"!{run}",
             "diff.external": run,
             "diff.x.textconv": run,
-            "diff.x.command": run,
             "filter.x.smudge": self.mark("RAN", "cat"),
             "filter.x.clean": self.mark("RAN", "cat"),
             "filter.x.process": run,
             "filter.lfs.smudge": self.mark("RAN", "cat"),
-            "gc.recentObjectsHook": run,
             "gpg.program": run,
-            "gpg.ssh.defaultKeyCommand": run,
             "hook.x.command": run,
+            "http.proxy": "http://127.0.0.1:9",
+            "http.sslVerify": "false",
+            "http.https://git.example.invalid.extraHeader": "X: 1",
             "http.saveCookies": "true",
-            "http.https://git.example.invalid.cookieFile": "/opt/x",
+            "include.path": "/opt/x",
             "includeIf.gitdir:/tmp/**.path": "/opt/x",
-            "lfs.customtransfer.x.path": "/opt/x",
+            "lfs.url": "https://other.example.invalid/x",
+            "lfs.storage": "/opt/x",
+            "merge.x.driver": run,
             "protocol.ext.allow": "always",
+            "remote.origin.proxy": "http://127.0.0.1:9",
+            "remote.origin.lfsurl": "https://other.example.invalid/x",
             "remote.origin.uploadpack": self.mark("RAN", "git-upload-pack"),
-            "remote.origin.receivepack": run,
             "remote.origin.vcs": "x",
             "remote.other.url": f"ext::sh -c {run}",
+            "remote.two.url": str(self.tmp / "author"),
+            "remote.three.url": (self.tmp / "author").as_uri(),
+            "remote.four.url": "-oProxyCommand=x:y",
+            "remote.five.url": "ssh://-oProxyCommand=x@git.example.invalid/y",
+            "remote.--upload-pack=x.fetch": "+refs/heads/*:refs/remotes/x/*",
+            "branch.main.pushRemote": "--upload-pack=x",
+            "submodule.x.update": f"!{run}",
             "url.ext::sh .insteadOf": "https://",
+            "url.https://other.example.invalid/.insteadOf": "https://git.example.invalid/",
+            "some.new": "setting",
         }.items():
             with self.subTest(key):
                 git(self.user, "config", key, value)
@@ -133,7 +183,7 @@ class TestSettingsOfTheFolder(Case):
                     said = self.use()
                     self.assertEqual(self.ran(), [])
                     self.assertIn(key.lower(), said.lower())
-                    self.assertIn(str(self.settings / "trusted-folders.txt"), said)
+                    self.assertIn(str(self.list), said)
                     self.assertNotIn("touch", said)  # the key, never the value
                 finally:
                     git(self.user, "config", "--unset", key)
@@ -141,94 +191,61 @@ class TestSettingsOfTheFolder(Case):
                         left.unlink()
         self.assertEqual(self.use(), "")
 
-    def test_what_our_commands_do_not_need_is_off_without_a_refusal(self) -> None:
-        run = self.mark("RAN", "false")
+    def test_a_checkout_that_lies_elsewhere(self) -> None:
+        git(self.user, "config", "core.worktree", str(self.author))
+        self.assertIn("not started", self.use())
+
+    def test_what_is_switched_off_needs_no_question(self) -> None:
         hooks = self.user / "own-hooks"
         for folder in (hooks, self.user / ".git" / "hooks"):
             folder.mkdir(exist_ok=True)
             for name in ("post-checkout", "reference-transaction", "post-index-change", "pre-auto-gc"):
                 (folder / name).write_text(f"#!/bin/sh\n{self.mark('RAN')}\n", encoding="utf-8")
                 (folder / name).chmod(0o755)
-        for key, value in {
-            "core.fsmonitor": run, "core.pager": run, "core.editor": run, "pager.log": run, "pager.show": run,
-            "alias.fetch": f"!{run}", "alias.show": f"!{run}", "merge.ours.driver": "true", "core.hooksPath": str(hooks),
-            "submodule.x.update": f"!{run}", "log.showSignature": "true", "gc.auto": "1",
-        }.items():
-            git(self.user, "config", key, value)
+        git(self.user, "config", "core.hooksPath", str(hooks))  # husky does this
+        git(self.user, "config", "gc.auto", "1")
         commit_push(self.author, {"code/more.py": "x = 1\n"}, "something to fetch")
         for left in self.marks.iterdir():
             left.unlink()  # our own set-up ran git with these settings
         self.assertEqual(self.use(), "")
         self.assertEqual(self.ran(), [])
 
-    def test_a_hidden_setting_is_found(self) -> None:
-        (self.user / "more.cfg").write_text(f"[core]\n\tsshCommand = {self.mark('RAN')}\n", encoding="utf-8")
-        git(self.user, "config", "include.path", "../more.cfg")
-        self.assertIn("core.sshcommand", self.use())
-        git(self.user, "config", "--unset", "include.path")
+    def test_a_setting_for_one_worktree_only_is_found(self) -> None:
         git(self.user, "config", "extensions.worktreeConfig", "true")
         git(self.user, "config", "--worktree", "core.sshCommand", self.mark("RAN"))
         self.assertIn("core.sshcommand", self.use())
 
-    def test_git_inside_a_submodule_is_not_started(self) -> None:
-        part = self.tmp / "part"
-        git(self.tmp, "init", "-q", "-b", "main", str(part))
-        (part / "a.py").write_text("a = 1\n", encoding="utf-8")
-        git(part, "add", ".")
-        git(part, "commit", "-qm", "part")
-        allow = ("-c", "protocol.file.allow=always")
-        git(self.author, *allow, "submodule", "--quiet", "add", str(part), "code/part")
-        git(self.author, "config", "-f", ".gitmodules", "submodule.code/part.fetchRecurseSubmodules", "true")
-        git(self.author, "config", "-f", ".gitmodules", "submodule.code/part.ignore", "none")
-        git(self.author, "add", "-A")
-        git(self.author, "commit", "-qm", "with a part")
-        git(self.author, "push", "-q", "origin", "HEAD:main")
-        git(self.user, "pull", "-q")
-        git(self.user, *allow, "submodule", "--quiet", "update", "--init")
-        inner = self.user / "code" / "part"
-        git(inner, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
-        git(inner, "config", "core.fsmonitor", self.mark("RAN", "false"))
-        (part / "a.py").write_text("a = 2\n", encoding="utf-8")
-        git(part, "commit", "-qam", "newer")
-        git(self.author / "code" / "part", *allow, "pull", "-q", "origin", "main")
-        git(self.author, "commit", "-qam", "newer part")
-        git(self.author, "push", "-q", "origin", "HEAD:main")
-        with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}):
-            self.assertEqual(self.use(), "")
+    def test_the_names_in_the_settings_are_no_options(self) -> None:
+        """The remote of the KB's branch is what the folder says; it reached `git fetch` as an option."""
+        evil = f"--upload-pack={self.mark('RAN', 'false')}"
+        with (self.user / ".git" / "config").open("a", encoding="utf-8") as out:
+            out.write(
+                f'[branch "main"]\n\tremote = "{evil}"\n\tmerge = refs/heads/main\n'
+                f'[remote "{evil}"]\n\turl = .\n\tfetch = +refs/heads/*:refs/remotes/x/*\n'
+            )
+        git(self.user, "update-ref", "refs/remotes/x/main", "HEAD")
+        with self.assertRaises(SourceUnreachableError):
+            GitWorktreeSnapshotter(lambda message: None).check_kb_repo(str(self.user))
         self.assertEqual(self.ran(), [])
 
-    def test_a_folder_the_user_listed_is_used(self) -> None:
-        git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
-        listed = self.settings / "trusted-folders.txt"
-        for content in ("", f"# {self.user}\n", f"{self.tmp}\n", f"{self.user}/code\n", "user\n"):
-            listed.write_text(content, encoding="utf-8")
-            self.assertIn("remote.origin.uploadpack", self.use(), content)
-        listed.write_text(f"# mine\n{self.user}\n", encoding="utf-8")
-        listed.chmod(0o666)
-        self.assertIn("remote.origin.uploadpack", self.use(), "others may have written this list")
+    def test_git_inside_a_submodule_is_not_started(self) -> None:
+        inner = self.with_submodule()
+        for key, value in (("remote.origin.uploadpack", "git-upload-pack"), ("filter.x.clean", "cat")):
+            git(inner, "config", key, self.mark("RAN", value))
+        os.utime(inner / "a.py", (1, 1))
+        self.assertNotIn("not started", self.use())
         self.assertEqual(self.ran(), [])
-        listed.chmod(0o600)
-        self.assertEqual(self.use(), "")
-        self.assertEqual(self.ran(), ["RAN"])
+        self.assertIn("filter.x.clean", self.use(inner))  # as a source of its own it is looked at
+        self.assertEqual(self.ran(), [])
 
     def test_the_settings_of_the_user_go_on_working(self) -> None:
         commit_push(self.author, {".gitattributes": "*.py filter=mine\n"}, "attributes")
-        git(self.tmp, "config", "--file", str(self.global_config), "filter.mine.smudge", self.mark("MINE", "cat"))
-        git(self.tmp, "config", "--file", str(self.global_config), "credential.helper", f"!{self.mark('X')}")
-        git(self.tmp, "config", "--file", str(self.global_config), "core.sshCommand", "ssh -v")
-        git(self.tmp, "config", "--file", str(self.global_config), "url.https://a.invalid/.insteadOf", "a:")
+        self.own_setting("filter.mine.smudge", self.mark("MINE", "cat"))
+        self.own_setting("credential.helper", f"!{self.mark('X')}")
+        self.own_setting("core.sshCommand", "ssh -v")
+        self.own_setting("http.proxy", "http://127.0.0.1:9")
         self.assertEqual(self.use(), "")
         self.assertEqual(self.ran(), ["MINE"])
-
-    def test_usual_settings_of_a_repository_are_no_reason_to_stop(self) -> None:
-        for key, value in {
-            "filter.lfs.smudge": "git-lfs smudge -- %f", "filter.lfs.clean": "git-lfs clean -- %f",
-            "filter.lfs.process": "git-lfs filter-process", "filter.lfs.required": "true", "credential.helper": "store",
-            "url.https://git.example.invalid/.insteadOf": "git@git.example.invalid:", "user.name": "t",
-            "branch.main.rebase": "true", "core.fsmonitor": "true", "lfs.repositoryformatversion": "0",
-        }.items():
-            git(self.user, "config", key, value)
-        self.assertEqual(self.use(), "")
 
     def test_a_command_says_it_and_ends_with_4(self) -> None:
         self.register()
@@ -237,14 +254,8 @@ class TestSettingsOfTheFolder(Case):
         self.assertEqual(done.returncode, 4, done.stderr)
         self.assertIn("core.sshcommand", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
-        self.assertEqual(self.ran(), [])
-
-    def test_the_repository_of_the_kb_is_not_passed_over(self) -> None:
-        home = self.tmp / "their-kb"
-        git(self.tmp, "init", "-q", "-b", "main", str(home))
-        git(home, "config", "core.sshCommand", self.mark("RAN"))
-        with self.assertRaisesRegex(SourceUnreachableError, "core.sshcommand"):
-            GitWorktreeSnapshotter(lambda message: None).check_kb_repo(str(home))
+        self.accept(done.stderr)
+        self.ok("answer", "refund")
 
     def test_the_settings_are_read_once_a_command(self) -> None:
         source = Source("app", "code", str(self.user), "main")
@@ -257,6 +268,305 @@ class TestSettingsOfTheFolder(Case):
             for name in ("code/app.py", "docs/guide.md"):
                 vcs.show(source, "HEAD", name)
         self.assertEqual(sum("--show-scope" in argv for argv in started), 1)
+
+
+@POSIX
+class TestTrustList(Case):
+    def test_the_line_from_the_message_lets_this_folder_with_these_settings_through(self) -> None:
+        git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
+        said = self.use()
+        self.assertEqual(self.ran(), [])
+        line = LINE.findall(said)[0]
+        self.assertTrue(line.endswith(f" {self.user}"))
+        for wrong in ("", f"# {line}", str(self.user), "z" + line[1:], f"{line}/code"):
+            self.list.write_text(wrong + "\n", encoding="utf-8")
+            self.assertIn("remote.origin.uploadpack", self.use(), wrong)
+        self.list.write_text(line + "\n", encoding="utf-8")
+        self.list.chmod(0o666)
+        self.assertIn("remote.origin.uploadpack", self.use(), "others may have written this list")
+        self.assertEqual(self.ran(), [])
+        self.list.chmod(0o600)
+        self.assertEqual(self.use(), "")
+        self.assertEqual(self.ran(), ["RAN"])
+
+    def test_another_folder_put_there_later_is_asked_about_again(self) -> None:
+        git(self.user, "config", "core.sshCommand", "ssh -i mine")
+        self.accept(self.use())
+        self.assertEqual(self.use(), "")
+        git(self.user, "config", "user.name", "someone")  # an ordinary change is no reason
+        self.assertEqual(self.use(), "")
+        git(self.user, "config", "core.sshCommand", self.mark("RAN"))
+        self.assertIn("core.sshcommand", self.use())
+        git(self.user, "config", "core.sshCommand", "ssh -i mine")
+        git(self.user, "config", "core.askPass", "x")
+        self.assertIn("core.askpass", self.use())
+
+    def test_a_name_that_cannot_be_shown_is_never_offered(self) -> None:
+        for name in ("a\nb", "a\x1b[2Kb", "a\u202eb"):
+            folder = self.tmp / name
+            shutil.copytree(self.user, folder)
+            git(folder, "config", "core.sshCommand", "x")
+            with self.subTest(name):
+                said = self.use(folder / "code")
+                self.assertIn("rename it first" if name != "a\nb" else "not started", said)
+                self.assertEqual(LINE.findall(said), [])
+                self.assertNotIn(name, said)
+
+
+@POSIX
+class TestOtherPlaces(Case):
+    def test_git_folders_that_lead_elsewhere(self) -> None:
+        mine = self.tmp / "mine"
+        git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(mine))
+        commit_push(mine, {"code/diary.txt": "MY OWN\n"}, "mine")
+        git(mine, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+        before = git(mine, "for-each-ref")
+        real = self.user / ".git"
+        kept = self.tmp / "kept"
+
+        def pointer() -> None:
+            real.write_text(f"gitdir: {mine}/.git\n", encoding="utf-8")
+
+        def link() -> None:
+            real.symlink_to(mine / ".git")
+
+        def common() -> None:
+            shutil.copytree(kept, real)
+            (real / "commondir").write_text(f"{mine}/.git\n", encoding="utf-8")
+
+        def borrowed() -> None:
+            shutil.copytree(kept, real)
+            (real / "objects" / "info" / "alternates").write_text(f"{mine}/.git/objects\n", encoding="utf-8")
+
+        def refs() -> None:
+            shutil.copytree(kept, real)
+            shutil.rmtree(real / "refs" / "remotes")
+            (real / "refs" / "remotes").symlink_to(mine / ".git" / "refs" / "remotes")
+
+        real.rename(kept)
+        for change, word in ((pointer, ".git leads to"), (link, ".git leads to"), (common, "commondir leads to"),
+                             (borrowed, "alternates leads to"), (refs, ".git/refs/remotes leads to")):
+            with self.subTest(change.__name__):
+                change()
+                said = self.use()
+                self.assertIn(word, said)
+                self.assertEqual(git(mine, "for-each-ref"), before)
+                if real.is_dir() and not real.is_symlink():
+                    shutil.rmtree(real)
+                else:
+                    real.unlink()
+
+    def test_a_pushed_link_in_the_place_of_the_source_folder(self) -> None:
+        own = self.tmp / "own"
+        own.mkdir()
+        (own / "app.py").write_text("MY_OWN = 1\n", encoding="utf-8")
+        shutil.rmtree(self.author / "code")
+        (self.author / "code").symlink_to(own)
+        commit_push(self.author, {}, "a link")
+        self.assertIn("leads out of the repository", self.use())
+
+    def test_a_source_or_a_pack_somewhere_else_on_the_machine(self) -> None:
+        """A KB from someone else must not read the user's folders, and their text must not get into it."""
+        own = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "own"
+        own.mkdir()
+        (own / "diary.md").write_text("# Mine\n\nmy own words\n", encoding="utf-8")
+        self.ok("add_source", "notes", str(own), "--kind", "doc")  # a command of the user names it: accepted
+        self.ok("ingest")
+        self.assertIn("my own words", self.dumps())
+        self.list.unlink()  # the same KB on another machine
+        for command, args in (("query", ("words",)), ("check", ()), ("fetch", ()), ("ingest", ())):
+            done = self.cli(command, *args)
+            self.assertEqual(done.returncode, 4, command + done.stderr)
+            self.assertIn(str(own), done.stderr)
+        self.accept(done.stderr)
+        self.ok("ingest")
+        self.list.unlink()
+        shutil.copytree(ROOT / "packs" / "code-repo", own / "pack")
+        SqlDumpCodec().write(str(self.kb / "dumps"), Rows.empty())
+        self._write_kb_toml(own / "pack")
+        self.assertEqual(self.cli("query", "words").returncode, 4)
+
+    def test_a_kb_in_the_home_folder_does_not_open_all_of_it(self) -> None:
+        self.assertTrue(trust.may_read(self.kb, self.tmp / "user"))
+        with mock.patch.object(Path, "home", return_value=self.tmp):
+            self.assertFalse(trust.may_read(self.kb, self.tmp / "user"))
+            self.assertTrue(trust.may_read(self.kb, self.kb / "notes"))
+
+    def test_the_address_is_shown_before_the_first_contact(self) -> None:
+        def said() -> str:
+            out = io.StringIO()
+            with redirect_stderr(out):
+                GitVersionControl().fetch(Source("app", "code", str(self.user), "main"))
+            return out.getvalue()
+
+        real = subprocess.run
+        seen: list[bool] = []
+
+        def run(argv, *args, **kwargs):
+            if "fetch" in argv:
+                seen.append((self.settings / "contacted-hosts.txt").exists())
+            return real(argv, *args, **kwargs)
+
+        with mock.patch("subprocess.run", run):
+            self.assertIn("first contact with git.example.invalid", said())
+        self.assertEqual(seen, [True])
+        self.assertEqual(said(), "")
+        git(self.user, "remote", "set-url", "origin", "git@other.example.invalid:x/y.git")
+        with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": "false"}):
+            self.assertIn("first contact with other.example.invalid", said())
+
+
+@POSIX
+class TestValues(Case):
+    def test_a_branch_or_commit_of_a_row_is_never_an_option(self) -> None:
+        own = self.tmp / "own.txt"
+        own.write_text("mine", encoding="utf-8")
+        vcs = GitVersionControl()
+        for bad in (f"--output={own}", "-x", "main:code/app.py", "main..HEAD", "@{-1}", "a b", ":/v1", "main\n"):
+            src = Source("app", "code", str(self.user), bad)
+            for call in (vcs.head, vcs.paths_ever, vcs.list_files, lambda s: vcs.commits_of(s, "code/app.py")):
+                with self.subTest(bad), self.assertRaises(RuntimeError):
+                    call(src)
+            src = Source("app", "code", str(self.user), "main")
+            for name in ("show", "blob_sha", "exists"):
+                with self.subTest(bad, call=name), self.assertRaises(RuntimeError):
+                    getattr(vcs, name)(src, bad, "code/app.py")
+            self.assertIsNone(vcs.blob_at(src, bad, "code/app.py"))
+            self.assertFalse(vcs.has_commit(src, bad))
+            self.assertIsNone(vcs.ancestry(src, bad))
+        self.assertEqual(own.read_text(encoding="utf-8"), "mine")
+
+    def test_a_planted_commit_in_the_evidence_writes_nothing(self) -> None:
+        self.register()
+        (self.marks / "planted:code").mkdir()  # `git show --output=<x>:code/app.py` wrote into it
+        codec = SqlDumpCodec()
+        rows = codec.read(str(self.kb / "dumps"))
+        for row in rows.table("evidence"):
+            anchor = json.loads(row["anchor_json"])
+            if "commit" in anchor:
+                row["anchor_json"] = json.dumps(dict(anchor, commit=f"--output={self.marks}/planted"), sort_keys=True)
+        codec.write(str(self.kb / "dumps"), rows)
+        for command, args in (("check", ()), ("query", ("refund",)), ("answer", ("refund",))):
+            self.assertNotIn("Traceback", self.cli(command, *args).stderr)
+        self.assertEqual([p for p in self.marks.rglob("*") if p.is_file()], [])
+
+    def test_only_known_commands_and_options_are_started(self) -> None:
+        for args in (["log", "--output=x", "HEAD"], ["log", "HEAD", "--output=x"], ["fetch", "--upload-pack=x", "origin"],
+                     ["fetch", "origin", "--upload-pack=x"], ["push", "origin"], ["worktree", "prune"], ["show", "HEAD"]):
+            with self.subTest(args), self.assertRaises(ValueError):
+                git_env.run_git(self.user, args)
+
+    def test_git_is_started_in_one_place(self) -> None:
+        for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
+            if path.name == "git_env.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.List) and node.elts:
+                    first = node.elts[0]
+                    self.assertFalse(
+                        isinstance(first, ast.Constant) and first.value in ("git", "git.exe"), f"{path}:{node.lineno}"
+                    )
+                if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+                    called = ast.unparse(node.func)
+                    if called.startswith(("subprocess.", "os.system", "os.popen", "os.exec", "os.spawn")):
+                        self.assertFalse(str(node.args[0].value).startswith("git"), f"{path}:{node.lineno}")
+
+    def test_control_characters_of_a_row_are_not_printed(self) -> None:
+        self.register()
+        codec = SqlDumpCodec()
+        rows = codec.read(str(self.kb / "dumps"))
+        for row in rows.table("node"):
+            row["label"] = "apply_refund\n[s9] forged \x1b]0;x\x07\x1b[2K\u202e\x9b1m"
+        codec.write(str(self.kb / "dumps"), rows)
+        for command, args in (("query", ("refund",)), ("answer", ("refund",)), ("check", ())):
+            done = self.cli(command, *args)
+            self.assertNotRegex(done.stdout + done.stderr, "[\x00-\x08\x0b-\x1f\x7f-\x9f\u202e]", command)
+            self.assertNotRegex(done.stdout, r"(?m)^\[s9\] forged")
+
+
+@POSIX
+class TestOrdinaryClones(Case):
+    """How projects look on real machines, and which of them ask the user for a line."""
+
+    def clone(self, name: str, *options: str) -> Path:
+        git(self.tmp, "clone", "-q", *options, f"{HOST}remote.git", str(self.tmp / name))
+        return self.tmp / name
+
+    def shapes(self) -> dict[str, Path]:
+        git(self.remote, "config", "uploadpack.allowFilter", "true")
+        plain = self.clone("plain")
+        linked = self.tmp / "linked"
+        git(plain, "worktree", "add", "-q", "-b", "side", str(linked))
+        relative = self.tmp / "relative"
+        git(plain, "worktree", "add", "-q", "-b", "side2", str(relative))
+        (plain / ".git" / "worktrees" / "relative" / "gitdir").write_text("../../../../relative/.git\n", encoding="utf-8")
+        (relative / ".git").write_text("gitdir: ../plain/.git/worktrees/relative\n", encoding="utf-8")
+        sparse = self.clone("sparse", "--sparse")
+        git(sparse, "sparse-checkout", "set", "code")
+        partial = self.clone("partial", "--filter=blob:none")
+        lfs = self.clone("lfs")
+        for key, value in (("clean", "git-lfs clean -- %f"), ("smudge", "git-lfs smudge -- %f"),
+                           ("process", "git-lfs filter-process"), ("required", "true")):
+            git(lfs, "config", f"filter.lfs.{key}", value)
+        git(lfs, "config", "lfs.repositoryformatversion", "0")
+        git(lfs, "config", "lfs.https://git.example.invalid/remote.git/info/lfs.access", "basic")
+        tools = self.clone("tools")
+        for key, value in {
+            "core.hooksPath": ".husky/_", "branch.main.vscode-merge-base": "origin/main", "submodule.active": ".",
+            "remote.origin.gh-resolved": "base", "user.email": "t@example.invalid", "pull.rebase": "true",
+            "branch.main.rebase": "true", "push.autoSetupRemote": "true", "core.autocrlf": "input", "commit.gpgsign": "true",
+            "branch.pr.remote": "https://github.example.invalid/a/b.git", "branch.pr.merge": "refs/pull/7/head",
+            "branch.기능/환불(1).merge": "refs/heads/기능/환불(1)", "branch.기능/환불(1).remote": "origin",
+        }.items():
+            git(tools, "config", key, value)
+        ssh = self.clone("ssh")
+        self.own_setting(f"url.{self.tmp.as_uri()}/.insteadOf", "git@git.example.invalid:")
+        git(ssh, "remote", "set-url", "origin", "git@git.example.invalid:remote.git")
+        shallow = self.clone("shallow", "--depth", "1")
+        part = self.with_submodule()
+        return {
+            "plain": plain, "linked worktree": linked, "relative worktree": relative, "sparse": sparse,
+            "partial": partial, "shallow": shallow, "one branch": self.clone("one", "--single-branch"), "LFS": lfs,
+            "tools": tools, "ssh address": ssh, "with a submodule": self.user, "the submodule": part,
+        }
+
+    def test_they_work_without_a_question(self) -> None:
+        for name, folder in self.shapes().items():
+            with self.subTest(name):
+                said = [s for s in self.use(folder).split("\n | ") if s and not s.startswith("WARN")]
+                self.assertEqual(said, [])
+        self.assertFalse(self.list.exists())
+
+    def test_what_starts_a_program_needs_one_line_once(self) -> None:
+        for name, settings in {
+            "deploy key": {"core.sshCommand": "ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes"},
+            "login helper": {"credential.helper": "!aws codecommit credential-helper $@", "credential.UseHttpPath": "true"},
+            "encrypted files": {"filter.crypt.smudge": "cat", "filter.crypt.clean": "cat", "diff.crypt.textconv": "cat"},
+            "proxy": {"http.proxy": "http://127.0.0.1:9"},
+        }.items():
+            with self.subTest(name):
+                folder = self.clone(name.replace(" ", "-"))
+                for key, value in settings.items():
+                    git(folder, "config", key, value)
+                said = self.use(folder)
+                for key in settings:
+                    self.assertIn(key.lower(), said.lower())
+                self.assertEqual(len(set(LINE.findall(said))), 1)
+                self.accept(said)
+                self.assertEqual(self.use(folder), "")
+
+    def test_lfs_addresses_in_the_repository_are_not_followed(self) -> None:
+        plain = "[lfs]\n\tfetchexclude = *.bin\n"
+        commit_push(self.author, {".lfsconfig": plain, ".gitattributes": "*.py filter=mine\n"}, "lfs")
+        self.own_setting("filter.mine.smudge", f"echo \"skip=$GIT_LFS_SKIP_SMUDGE\" >> '{self.marks}/env'; cat")
+        self.assertEqual(self.use(), "")
+        self.assertEqual((self.marks / "env").read_text(encoding="utf-8").split(), ["skip="])
+        commit_push(self.author, {".lfsconfig": f"{plain}\turl = https://other.example.invalid/x\n"}, "elsewhere")
+        said = self.use()
+        self.assertIn("other.example.invalid", said)
+        self.assertEqual((self.marks / "env").read_text(encoding="utf-8").split()[-1], "skip=1")
+        self.accept(said)
+        self.assertEqual(self.use(), "")
 
 
 def _source(name: str = "s1") -> dict[str, object]:
@@ -404,9 +714,30 @@ class TestLinksOutOfAFolder(Folder):
 
     def test_a_kb_whose_folders_lead_out_is_refused(self) -> None:
         (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\n', encoding="utf-8")
+        for name, target in (("snapshots", self.own), ("kb.db", self.own / "note.md")):
+            self.link(self.kb / name, target)
+            with self.assertRaisesRegex(ValueError, "leads out"):
+                LocalFS(ROOT).read_kb_config(str(self.kb))
+            (self.kb / name).unlink()
+
+    def test_a_folder_of_the_kb_the_user_keeps_elsewhere(self) -> None:
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\n', encoding="utf-8")
         self.link(self.kb / "snapshots", self.own)
-        with self.assertRaisesRegex(ValueError, "leads out"):
+        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")}):
+            with self.assertRaises(ValueError) as raised:
+                LocalFS(ROOT).read_kb_config(str(self.kb))
+            (self.tmp / "settings").mkdir(mode=0o700)
+            trust.trust_file().write_text(LINE.findall(str(raised.exception))[0] + "\n", encoding="utf-8")
+            trust.trust_file().chmod(0o600)
             LocalFS(ROOT).read_kb_config(str(self.kb))
+
+    def test_a_unit_file_is_not_written_through_a_link(self) -> None:
+        self.link(self.docs / "TEAM-1.unit.md", self.own / "note.md")
+        for folder, name in ((self.docs, "TEAM-1.unit.md"), (self.docs, "all/new.unit.md")):
+            with self.assertRaisesRegex(ValueError, "link"):
+                write_unit(folder, name, "x")
+        self.assertEqual((self.own / "note.md").read_text(encoding="utf-8"), "my own words")
+        self.assertEqual([p.name for p in self.own.iterdir()], ["note.md"])
 
     def test_nothing_is_written_through_a_link(self) -> None:
         stamp = self.kb / ".state" / "fetch-stamp.json"

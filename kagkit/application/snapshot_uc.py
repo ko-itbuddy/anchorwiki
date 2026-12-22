@@ -26,8 +26,12 @@ def snapshot_sources(
 ) -> SnapshotPlan:
     redirects: dict[str, str] = {}
     names: set[str] = set()
+    rows = codec.read_table(dump_dir, "source")
+    places = [str(raw["location"]) for raw in rows if not str(raw["location"]).startswith(("http://", "https://"))]
+    if refusal := fs.refusal_to_read(kb_dir, [fs.resolve_path(kb_dir, place) for place in places]):
+        raise SourceUnreachableError(refusal)
     note = snapshotter.check_kb_repo(kb_dir)
-    for raw in codec.read_table(dump_dir, "source"):
+    for raw in rows:
         name = str(raw["name"])
         location = str(raw["location"])
         if str(raw["kind"]) == "web" or location.startswith(("http://", "https://")):

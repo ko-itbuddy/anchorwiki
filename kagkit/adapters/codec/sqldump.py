@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.model import (
     INT_COLUMNS,
     TABLE_ORDER,
@@ -276,8 +277,8 @@ class SqlDumpCodec:
             yield
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        journal = path.parent / "dumps-journal"
-        if path.resolve() != path or journal.resolve() != journal:
+        refuse_kb_link(path.parent.parent, ".state")
+        if path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
             raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
         with path.open("a+b") as handle:  # closing the handle releases the lock
             _lock_file(handle)

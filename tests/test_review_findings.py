@@ -29,6 +29,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
+from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
 
 PACK = ROOT / "packs" / "code-repo"
@@ -101,7 +102,7 @@ class RemoteFindingsTest(GitKBCase):
 
     def test_06_another_repository_cloned_inside_the_kb_directory_is_snapshotted(self) -> None:
         git(self.kb, "init", "-q", "-b", "main")
-        git(self.kb, "clone", "-q", str(self.remote), str(self.kb / "vendor"))
+        git(self.kb, "clone", "-q", f"{HOST}remote.git", str(self.kb / "vendor"))
         self.ok("add_source", "vendored", str(self.kb / "vendor" / "docs"), "--kind", "doc")
         for script in ("fetch", "ingest", "build"):
             self.ok(script)
@@ -210,8 +211,9 @@ class LocalFindingsTest(unittest.TestCase):
     def test_07_shallow_clone_is_not_treated_as_rewritten_history(self) -> None:
         adapter, loc, anc = self.anchored("x = 1\n", 1, 1)
         self.write("y = 2\n", "other.py")
+        use_host(self, self.tmp)
         shallow = self.tmp / "shallow"
-        git(self.tmp, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow))
+        git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}repo", str(shallow))
         src = Source(name="app", kind="code", location=str(shallow), main_branch="main", settings_json="{}")
         self.assertIsNone(adapter.vcs.ancestry(src, anc.data["commit"], "main"))
         self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
