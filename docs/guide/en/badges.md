@@ -28,7 +28,7 @@ The marks above say whether what is written matches the original. The marks belo
 
 | Mark | Meaning | How to use it |
 |---|---|---|
-| `[weak: 질문의 일부만 맞음]` | It holds only some of the words of your question. | It is not the answer. Read it only as something recorded nearby. |
+| `[weak: 질문의 일부만 맞음]` | It holds only some of the words of your question. | It may be the answer or about something else. Read whether the original answers your question. |
 | `답이 아닌 단서` (part 6, leads) | Rows found only through everyday words that nobody has reviewed yet. They are not part of the answer or its counts, except a row marked `위의 표에도 있음` (also in the table above). | First check in the original whether it is about your question. |
 | `[undecided: 아직 정해지지 않음]` | It is recorded, but not decided yet. | Do not use it as a rule; ask the person in charge. |
 

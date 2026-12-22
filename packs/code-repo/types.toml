@@ -16,6 +16,17 @@ fields = { path = "text", symbol = "text", language = "text?" }
 label_ko = "정책 규칙"
 fields = { doc_id = "text", section = "text?" }
 
+# A decision is `open` or `valid`; that it was replaced follows from `replaces`. `owner` and
+# `decided_by` are roles, not names. `default` is what is used until it is decided, or "none".
+[types.decision]
+label_ko = "결정"
+fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?" }
+role = "decision"
+
+[types.option]
+label_ko = "선택지"
+fields = { rejected_because = "text?" }
+
 [types.route]
 label_ko = "라우트"
 fields = { method = "text", path = "text" }
@@ -157,6 +168,28 @@ dst = ["policy_rule"]
 label_ko = "설명"
 src = ["policy_rule"]
 dst = ["module", "function", "class"]
+
+[rels.replaces]
+label_ko = "대체"
+src = ["decision"]
+dst = ["decision"]
+role = "replaces"
+
+[rels.same_subject]
+label_ko = "같은 주제"
+src = ["decision"]
+dst = ["decision"]
+role = "same-subject"
+
+[rels.option_of]
+label_ko = "선택지"
+src = ["option"]
+dst = ["decision"]
+
+[rels.decides]
+label_ko = "정함"
+src = ["decision"]
+dst = ["policy_rule", "module", "function", "class", "table"]
 
 # Reason code -> who may close the gap: model (also a person), person, or tool (index or analyzer work).
 [gap_reasons]

@@ -6,5 +6,19 @@ settings = { allow_extensions = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".
 
 [kinds.doc]
 adapter = "doc"
-node_types = ["policy_rule", "module", "function", "binding"]
+node_types = ["policy_rule", "module", "function", "binding", "decision", "option"]
 locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 2
+
+# Agreed minutes outrank a document, a document outranks a chat note.
+[kinds.minutes]
+adapter = "doc"
+node_types = ["decision", "option"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 3
+
+[kinds.note]
+adapter = "doc"
+node_types = ["decision", "option"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 1
