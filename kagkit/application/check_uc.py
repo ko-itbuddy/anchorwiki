@@ -479,7 +479,8 @@ def run_checks(
     detail = "; ".join(unpaired[:5]) or str(n_hand)
     if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
         detail += (
-            ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
+            ". Is a relation right: cite the line of the call (record.py show --row '<this relation>' prints the row;"
+            " record.py edge --json '<that row>' --evidence <source>:<path>:<line>),"
             " then review.py add --verdict pass and promote.py; for a relation of a person (origin owner) cite the document that says so"
             " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:

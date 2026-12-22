@@ -134,20 +134,22 @@ class TestUpdate(KbCase):
         kept = codec.read(self.dumps)
         empty = {name: CheckResult(name, False, "empty input", empty=True) for name in (C9, C10)}
         key = row_key_for_row("node", next(n for n in kept.table("node") if n["type"] == "function"))
-        for verdict, waits in (("unresolved", {C9, C10}), ("pass", set())):
+        for verdict, waits in (("unresolved", {C9, C10}), ("pass", {C10})):
             with self.subTest(verdict):
                 codec.write(self.dumps, kept)
                 done = run(review.main, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
                 self.assertEqual(done[0], 0, done)
                 self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
-                out, _ = self.update(code=0 if waits else 1)
-                self.assertEqual("NOT YET" in out, bool(waits))
-        self.assertIn(f"FAIL {C10} empty input", out)  # it is shown as ever beside another failure
+                out, _ = self.update(code=0 if C9 in waits else 1)
+                self.assertEqual({name for name in (C9, C10) if f"NOT YET: {name}" in out}, waits)
+        self.assertIn(f"FAIL {C9} empty input", out)  # a review that passed is there, and no confirmed row
+        self.assertNotIn(f"FAIL {C10}", out)  # beside a failure, what has not begun is still no failure
+        self.assertRegex(self.step(out, "check"), "exit 1")
         rows = kept.copy()
         rows.set_table("concept_rel", [{"src": "a", "rel": "synonym", "dst": "b", "evidence": "", "confidence": "heuristic"}])
         self.assertEqual(not_begun(rows, empty.values(), self.records()), {})  # relations, but no isA among them
         self.assertEqual(set(not_begun(rows, [empty[C9]], self.records())), {C9})
-        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()), {})
+        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()).keys(), {C10})
         self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")], self.records()), {})
         self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)], self.records()), {})
 

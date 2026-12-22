@@ -499,6 +499,16 @@ class TestFillingUncertainCalls(KbCase):
         before = self.bytes()
         self.assertIn(f"FAIL C16_hand_relations {key}: no gap was filled by it", self.c16())
         self.assertIn("review.py add --verdict refuted", self.c16())
+        self.assertIn("record.py show --row", self.c16())
+        for shown in (old, {**old, "confidence": "confirmed"}):  # what it prints can be given back
+            rows.upsert("edge", shown)
+            SqlDumpCodec().write(self.dumps, rows)
+            done = run(record.main, "show", "--row", key, "--kb", str(self.kb))
+            self.assertEqual((done[0], json.loads(done[1])), (0, old), done)
+        self.assertEqual(run(record.main, "show", "--row", f"{key}x", "--kb", str(self.kb))[0], 1)
+        self.assertEqual(run(record.main, "show", "--row", "nonsense", "--kb", str(self.kb))[0], 1)
+        rows.upsert("edge", old)
+        SqlDumpCodec().write(self.dumps, rows)
         self.assertIn("(origin owner) cite the document", self.c16())  # its line alone is refused below
         self.assertIn("from a registered document", self.record(
             "edge", {**old, "origin": "owner"}, "", "--evidence", json.dumps(self.cite(5)))[2])
