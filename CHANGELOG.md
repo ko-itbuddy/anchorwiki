@@ -51,9 +51,10 @@
 
 `check.py`에서 C7이나 C15가 실패하면, 아래 [자세한 변경](#자세한-변경)에서 같은 이름의 폴더가 겹친 소스를 설명한 항목을 보세요.
 
+C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 있는 것입니다. KB의 다른 내용은 그대로 쓸 수 있습니다. 틀린 관계는 검토에서 `refuted`로 판정하면 통과합니다. 맞는 관계는 에이전트가 적은 것이면 호출하는 줄을, 사람의 기록(`owner`)이면 그렇게 적힌 문서를 `--evidence`로 붙여 다시 적습니다. 에이전트가 적은 것은 검토를 통과시켜 확정해야 합니다.
+
 ### 알려진 한계
 
-- **0.1.0에서 `record.py`로 적은 호출 관계:** 사람이 적었든 에이전트가 적었든, `update.py`와 `check.py`의 C16 검사가 실패로 나옵니다. KB의 다른 내용은 그대로 쓸 수 있습니다. 맞는 관계라면 그렇게 적힌 문서를 근거로 붙여 사람의 기록(`owner`)으로 다시 적습니다. 틀린 관계는 `refuted`로 판정하면 답에서는 빠지지만 C16은 계속 실패합니다.
 - **읽지 못하는 코드:** Kotlin, Go, C# 같은 언어, 실행 중에 만들어지는 SQL과 주소는 읽지 못합니다. 답에 없다고 해서 기능이 없는 것은 아닙니다.
 - **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
@@ -110,9 +111,10 @@ Confirmed rows and terms stay confirmed. There is no record that a person checke
 
 If C7 or C15 of `check.py` fails, your source may have nested folders of the same name whose content 0.1.0 stored under the wrong file. Run `uv run scripts/fetch.py`, `ingest.py`, `map.py` (with `--extra map --extra ddl`, only if the KB has a map or tables), `extract.py`, `build.py` and `check.py` in this order, each with `--kb <dir>`.
 
+If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everything else in the KB can be used as before. A wrong relation passes once a review gives it the verdict `refuted`. Record a right one again with `--evidence`: the line of the call when an agent wrote it, a document that says so when it is a person's row (`owner`). What an agent wrote also has to pass a review and be confirmed.
+
 **Known limits**
 
-- **Calls recorded with `record.py` in 0.1.0:** whether a person or an agent wrote them, check C16 fails in `update.py` and `check.py`. Everything else in the KB can be used as before. If the relation is right, record it again as a person's row (`owner`) with a document that says so as evidence. If it is wrong, a `refuted` verdict takes it out of the answers, but C16 keeps failing.
 - **Code it cannot read:** languages such as Kotlin, Go and C#, and SQL or addresses built at run time. Something missing from an answer may still exist.
 - **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.

@@ -79,7 +79,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         writer = (folder / "kb-writer.md").read_text(encoding="utf-8")
         self.assertIn("--gaps --fillable", writer)
         self.assertIn("leave the gap open", writer)
-        self.assertIn("with `--evidence`", writer)  # in a trial run 34 of 38 filled calls lacked the deciding line
+        self.assertIn("with `--evidence '", writer)  # in a trial run 34 of 38 filled calls lacked the deciding line
         for path in sorted(folder.glob("*.md")):
             with self.subTest(agent=path.stem):
                 self.assertFalse(guard.reads_code(path.read_text(encoding="utf-8").replace("cited source", "cited")))
@@ -99,7 +99,8 @@ class TestSkillStaticFirst(unittest.TestCase):
                          "agents/kb-writer.md", "agents/kb-reviewer.md")
         }
         for name in ("skills/map/SKILL.md", "agents/kb-writer.md"):
-            self.assertIn("record.py none --kb <dir> --gap", texts[name], name)
+            for command in re.findall(r"record\.py none [^`\n]*", texts[name]) or [""]:
+                self.assertIn("--gap '<id>' --evidence '<source>:<path>:<line>'", command, name)  # refused without it
             self.assertIn("`prefixes`", texts[name], name)
         self.assertIn('`state` is `none`', texts["agents/kb-reviewer.md"])
         for name in ("skills/review/SKILL.md", "agents/kb-reviewer.md"):
@@ -109,6 +110,11 @@ class TestSkillStaticFirst(unittest.TestCase):
         self.assertIn("[address reviewed by a model only:", texts["skills/ask/SKILL.md"])
         self.assertIn("no other entry fits as well", texts["skills/map/SKILL.md"])
         self.assertIn("in their own terminal", texts["skills/review/SKILL.md"])
+
+    def test_evidence_is_given_as_a_place(self) -> None:
+        for path in sorted((ROOT / "agent-src").rglob("*.md")):
+            with self.subTest(text=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"--evidence '[\[{]|anchor_json")
 
     def test_wrong_order_is_reported(self) -> None:
         bad = {
