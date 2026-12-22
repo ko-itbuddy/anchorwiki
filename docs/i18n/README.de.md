@@ -6,10 +6,49 @@
 
 Ein lokales **Cross-Git-Repo KAG Wiki Harness** ohne API-Schlüssel und ohne Vektordatenbank. Verbindet mehrere Git-Repositories, Figma-Einheiten, Confluence-Seiten, **Jira-Tickets** (`packs/jira-tickets`) und Richtlinien in einem hexagonalen SQLite-FTS5-Wissensgraphen — inklusive verpflichtender `origin_url`-Links und standardisierter Markdown-Vorlagen.
 
-Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Commit-Hashes und Dokumentrevisionen** vor dem Lesen/Schreiben mit **0 KI-Aufrufen** und liefern standardisierte `AnswerPacket`-Tabellen.
+Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Repositories und Dokumentordner** auf Änderungen mit **0 KI-Aufrufen** (`answer.py` tut das vor dem Antworten, standardmäßig höchstens alle 30 Minuten; Figma, Confluence und Jira werden mit `connect.py <name> sync` aktualisiert) und liefern standardisierte `AnswerPacket`-Tabellen.
 
 - **Archify-Diagramme**: [Architektur](../diagrams/kag-architecture.html) · [12-Tabellen-ERD](../diagrams/kag-schema-erd.html)
 - **Doku**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Konventionen](../conventions.md) · [Lizenzen](../../THIRD_PARTY_LICENSES.md) · [Mitwirken](../../CONTRIBUTING.md)
+
+## Was eingebaut ist und wie man ein anderes Werkzeug anbindet
+
+Von Haus aus liest es Git-Code, Dokumente, Gesetze und Vorschriften, Fachartikel und gespeicherte Webseiten. Connectoren für Figma, Confluence und Jira sind enthalten.
+
+Das Projekt ist hexagonal aufgebaut: Der Kern spricht mit externen Werkzeugen über feste Schnittstellen (Ports). Für ein weiteres Werkzeug schreibt man einen passenden Adapter und nutzt ihn. Die Ports stehen in `kagkit/ports/protocols.py`. Derzeit reicht die Adapterdatei allein nicht; auch die Registrierungsdateien müssen geändert werden.
+
+1. **Umsetzen**: `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) in `kagkit/adapters/connectors/<name>.py` implementieren.
+2. **Registrieren**: in `make_connector` in `scripts/_wiring.py` und in der Namensliste in `scripts/connect.py` ergänzen.
+3. **Prüfen**: die folgenden Befehle ausführen und kontrollieren, dass die letzte Antwort den Quelllink zeigt.
+
+```bash
+uv run scripts/connect.py <name> parse-url <URL>
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test "Frage"
+```
+
+Zu ändernde Dateien für ein neues Werkzeug (mit einem Dummy-Connector geprüft):
+
+- `kagkit/adapters/connectors/<name>.py` (neue Datei)
+- `scripts/_wiring.py`
+- `scripts/connect.py`
+
+Sollen Dokumente als neue Belegart gelten, wird zusätzlich `EvidenceAdapter` implementiert. Zu ändernde Dateien:
+
+- `kagkit/adapters/evidence/<name>_adapter.py` (neue Datei)
+- `kagkit/domain/pack_schema.py`
+- `scripts/_wiring.py`
+- `packs/<pack>/evidence.toml`
+- `packs/<pack>/extract.toml`
+
+Mit den obigen Dateien funktionieren Einlesen, Build und Antwort. Die automatische Extraktion von Einträgen greift für eine neue Belegart jedoch nicht. Für einen verpflichtenden Quelllink, eine eigene Vorlage, Ortsangabe oder Identitätsprüfung des Originals zusätzlich `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py` ändern.
 
 ## 1-Prompt-Installation
 ```text

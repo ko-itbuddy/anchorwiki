@@ -6,10 +6,49 @@
 
 A local, **zero-API-key, zero-vector Cross-Git-Repo KAG Wiki Harness** that unifies multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs in a hexagonal SQLite FTS5 + knowledge graph store. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections.
 
-Static Python tools (`sync.py` & `answer.py`) verify **Git commit hashes and document revisions** before reading or writing, producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens.
+Static Python tools (`sync.py` & `answer.py`) check **Git repositories and document folders** for changes (`answer.py` does so before answering, by default not again within 30 minutes; Figma, Confluence and Jira are refreshed with `connect.py <name> sync`), producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens.
 
 - **Interactive Archify Diagrams**: [Architecture](../diagrams/kag-architecture.html) · [12-Table ERD](../diagrams/kag-schema-erd.html)
 - **Deep Dives**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Architecture](../architecture.md) · [Figma / Confluence / Jira Conventions](../conventions.md) · [Third-Party Licenses](../../THIRD_PARTY_LICENSES.md) · [Contributing](../../CONTRIBUTING.md)
+
+## What Is Built In and How to Connect Another Tool
+
+Out of the box it reads Git code, documents, laws and regulations, papers and web page snapshots. Connectors for Figma, Confluence and Jira are included.
+
+The project is hexagonal: the core meets outside tools through fixed interfaces (ports). For another tool, you write an adapter that fits the port and use it. The ports are in `kagkit/ports/protocols.py`. Today the adapter file alone is not enough; the registration files need an edit too.
+
+1. **Implement**: write `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) in `kagkit/adapters/connectors/<name>.py`.
+2. **Register**: add it to `make_connector` in `scripts/_wiring.py` and to the name list in `scripts/connect.py`.
+3. **Verify**: run the commands below and check that the final answer shows the source link.
+
+```bash
+uv run scripts/connect.py <name> parse-url <URL>
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test "question"
+```
+
+Files to touch for a new tool (checked with a dummy connector):
+
+- `kagkit/adapters/connectors/<name>.py` (new file)
+- `scripts/_wiring.py`
+- `scripts/connect.py`
+
+To treat documents as a new evidence kind, also implement `EvidenceAdapter`. Files to touch:
+
+- `kagkit/adapters/evidence/<name>_adapter.py` (new file)
+- `kagkit/domain/pack_schema.py`
+- `scripts/_wiring.py`
+- `packs/<pack>/evidence.toml`
+- `packs/<pack>/extract.toml`
+
+The files above are enough for ingest, build and answering. Automatic item extraction does not work for a new evidence kind. For a mandatory source link, document template, location label or same-original check specific to your tool, also edit `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`.
 
 ## 1-Prompt Install
 

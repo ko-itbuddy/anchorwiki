@@ -4,15 +4,56 @@
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
 
-**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 커밋 해시와 문서 버전을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG Wiki 하네스입니다.
+**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG Wiki 하네스입니다.
 
 - **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 연결해 멀티홉 관계를 추적합니다.
-- **정적 도구로 AI 호출 최소화**: `sync.py`(Git 해시·문서 Revision 확인)와 `answer.py`(SQLite FTS5/그래프 원천 결과표 생성)는 **AI 호출 0회**로 동작합니다.
+- **정적 도구로 AI 호출 최소화**: `sync.py`(Git 해시·문서 폴더 내용 확인)와 `answer.py`(SQLite FTS5/그래프 원천 결과표 생성)는 **AI 호출 0회**로 동작합니다.
 - **서버·벡터 DB·API 키 0개**: Python 3.11+ stdlib, SQLite(FTS5), Git만 있으면 macOS · Linux · Windows에서 실행됩니다.
 - **헥사고날 아키텍처**: 저장소·코덱·커넥터·읽기 모델(`haiku` ↔ `ollama`)·협업 오케스트레이터(`herdr-core` · `herdr` · `orca`)를 자유롭게 교체합니다.
 
 > 인터랙티브 다이어그램 (Archify): [아키텍처](docs/diagrams/kag-architecture.html) · [12개 테이블 ERD](docs/diagrams/kag-schema-erd.html)  
 > 심화 문서: [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [아키텍처 상세](docs/architecture.md) · [Figma/Confluence 규격](docs/conventions.md) · [오픈소스 라이선스](THIRD_PARTY_LICENSES.md) · [기여 가이드](CONTRIBUTING.md)
+
+---
+
+## 기본으로 읽는 것과 다른 도구 연결하기
+
+처음부터 읽을 수 있는 것은 Git 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본입니다. Figma, Confluence, Jira 커넥터(연결 부품)도 들어 있습니다.
+
+이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `kagkit/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
+
+1. **만들기**: `kagkit/adapters/connectors/<name>.py`에 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)를 구현합니다.
+2. **등록하기**: `scripts/_wiring.py`의 `make_connector`와 `scripts/connect.py`의 이름 목록에 추가합니다.
+3. **확인하기**: 아래 명령을 차례로 실행해, 마지막 답에 원본 링크가 나오는지 봅니다.
+
+```bash
+uv run scripts/connect.py <name> parse-url <주소>
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py <name> sync <주소> --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test "질문"
+```
+
+새 도구를 연결할 때 손대는 파일 (가짜 커넥터를 붙여 확인):
+
+- `kagkit/adapters/connectors/<name>.py` (새 파일)
+- `scripts/_wiring.py`
+- `scripts/connect.py`
+
+문서를 새로운 근거 종류로 다루려면 `EvidenceAdapter`도 구현합니다. 이때 손대는 파일:
+
+- `kagkit/adapters/evidence/<name>_adapter.py` (새 파일)
+- `kagkit/domain/pack_schema.py`
+- `scripts/_wiring.py`
+- `packs/<pack>/evidence.toml`
+- `packs/<pack>/extract.toml`
+
+위 파일만 고치면 수집·빌드·답변까지 동작합니다. 다만 항목 자동 추출은 새 근거 종류에는 되지 않습니다. 그 도구 전용의 원본 링크 강제, 문서 양식, 위치 표기, 같은 원본인지 대조까지 원하면 `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`도 고칩니다.
 
 ---
 
@@ -55,7 +96,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 | 항목 | 벡터 RAG | 장기 컨텍스트 CAG | **KAG Wiki Harness** |
 |---|---|---|---|
 | **Cross-Git-Repo 관계 추적** | 청크 경계에서 단절 | 레포 증가 시 비용·품질 저하 | `Expand`/`Path` **멀티홉 그래프 경로** |
-| **변경 감지** | 구버전 청크 혼입 위험 | 매번 전체 재주입 필요 | **Git 해시 · 문서 Revision** 정적 감지 (AI 0회) |
+| **변경 감지** | 구버전 청크 혼입 위험 | 매번 전체 재주입 필요 | **Git 해시 · 문서 내용 해시** 정적 감지 (AI 0회) |
 | **근거 정밀도** | 대략적 문서 참조 | 환각 검증 어려움 | **`파일:라인` + `git:<sha>` / `rev:<n>`** 필수 표기 |
 | **인프라** | 벡터 DB + 임베딩 API | 고가 대용량 캐시 API | **SQLite FTS5 + 로컬 파일** (API 키 0개) |
 
@@ -63,7 +104,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 ## 4. DB 원천 쿼리 → 파이썬 표준 응답 → AI 해설
 
-AI가 추측해서 답하지 않도록, 항상 **정적 파이썬이 먼저 동기화 + DB 조회 결과를 표준 마크다운/JSON으로 출력**합니다.
+AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 자동으로 동기화합니다(기본값은 30분 안에 다시 하지 않음, [`kag.yaml`](kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
 
 ```bash
 # 읽기 전 자동 동기화(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
@@ -111,7 +152,7 @@ erDiagram
 모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.
 
 - **Figma 그룹 단위 규격**: `SECTION` / `FRAME` / `COMPONENT` / `COMPONENT_SET`만 허용, **`node-id=` 포함 `origin_url` 필수**, `<= 4096px`.
-- **Confluence 페이지 규격**: 표준 섹션(`개요` · `결정 및 규칙` · `연관 코드·화면`), **`origin_url` 및 라벨 필수**, 리비전 선확인.
+- **Confluence 페이지 규격**: 표준 섹션(`개요` · `결정 및 규칙` · `연관 코드·화면`), **`origin_url` 및 라벨 필수**, 리비전은 `connect.py confluence status`로 확인.
 - **Jira 티켓 규격**: 표준 섹션(`배경 및 목적` · `요구사항 및 완료 조건` · `연관 코드·문서·화면`), **`/browse/<KEY>` `origin_url` 필수**, 상태/라벨 키워드 자동 추출.
 - **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/kag-harness/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
 - 상세 규격: [docs/conventions.md](docs/conventions.md)

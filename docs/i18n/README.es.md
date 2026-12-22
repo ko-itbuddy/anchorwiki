@@ -6,10 +6,49 @@
 
 Un **KAG Wiki Harness local Cross-Git-Repo** sin claves API ni bases vectoriales. Unifica múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en SQLite FTS5 + grafo de conocimiento hexagonal, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa.
 
-Las herramientas estáticas de Python (`sync.py` y `answer.py`) verifican **hashes de commit Git y revisiones de documentos** con **0 llamadas a IA**, generando un `AnswerPacket` estandarizado para que la IA lo explique con el mínimo consumo de tokens.
+Las herramientas estáticas de Python (`sync.py` y `answer.py`) comprueban cambios en **repositorios Git y carpetas de documentos** con **0 llamadas a IA** (`answer.py` lo hace antes de responder, por defecto no más de una vez cada 30 minutos; Figma, Confluence y Jira se actualizan con `connect.py <name> sync`), generando un `AnswerPacket` estandarizado para que la IA lo explique con el mínimo consumo de tokens.
 
 - **Diagramas Archify**: [Arquitectura](../diagrams/kag-architecture.html) · [ERD de 12 tablas](../diagrams/kag-schema-erd.html)
 - **Guías**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Convenciones](../conventions.md) · [Licencias](../../THIRD_PARTY_LICENSES.md) · [Contribuir](../../CONTRIBUTING.md)
+
+## Qué viene incluido y cómo conectar otra herramienta
+
+De serie lee código Git, documentos, leyes y normas, artículos científicos y capturas de páginas web. Incluye conectores para Figma, Confluence y Jira.
+
+El proyecto es hexagonal: el núcleo se comunica con las herramientas externas mediante interfaces fijas (puertos). Para otra herramienta se escribe un adaptador que cumpla el puerto y se usa. Los puertos están en `kagkit/ports/protocols.py`. Hoy no basta con el archivo del adaptador; también hay que editar los archivos de registro.
+
+1. **Implementar**: escriba `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) en `kagkit/adapters/connectors/<name>.py`.
+2. **Registrar**: añádalo a `make_connector` en `scripts/_wiring.py` y a la lista de nombres de `scripts/connect.py`.
+3. **Verificar**: ejecute los comandos siguientes y compruebe que la respuesta final muestra el enlace al original.
+
+```bash
+uv run scripts/connect.py <name> parse-url <URL>
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test "pregunta"
+```
+
+Archivos que hay que tocar para una herramienta nueva (comprobado con un conector ficticio):
+
+- `kagkit/adapters/connectors/<name>.py` (archivo nuevo)
+- `scripts/_wiring.py`
+- `scripts/connect.py`
+
+Para tratar documentos como un nuevo tipo de evidencia, implemente también `EvidenceAdapter`. Archivos:
+
+- `kagkit/adapters/evidence/<name>_adapter.py` (archivo nuevo)
+- `kagkit/domain/pack_schema.py`
+- `scripts/_wiring.py`
+- `packs/<pack>/evidence.toml`
+- `packs/<pack>/extract.toml`
+
+Con los archivos anteriores funcionan la ingesta, la compilación y las respuestas. La extracción automática de elementos no funciona para un nuevo tipo de evidencia. Para exigir el enlace original, o tener plantilla, etiqueta de ubicación o comprobación de identidad del original propias de su herramienta, edite además `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`.
 
 ## Instalación en 1 prompt
 ```text
