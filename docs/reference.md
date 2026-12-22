@@ -91,7 +91,7 @@ KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속�
 - **`git was not started`, `is a folder on this computer`가 나올 때**: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 `git remote set-url <원격 이름> <서버 주소>`를 실행합니다. 일부러 폴더에서 clone 했다면 메시지에 나온 줄을 붙여 넣습니다.
 - **`names places outside its own repository`**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 괜찮으면 메시지에 나온 줄을 같은 목록에 붙여 넣습니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
 
-**GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
+**GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. `check.py`가 KB의 git 이력까지 보게 하려면 `fetch-depth: 0`도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
 
 ```yaml
 - run: git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
@@ -116,7 +116,7 @@ uv run scripts/peers.py list           # 목록 보기
 uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
 ```
 
-- `id`: 프로그램이 만드는 값입니다. 고치지 않습니다. `init.py --force`로 비워도 그대로입니다.
+- `id`: 프로그램이 만드는 값입니다. 고치지 않습니다. `init.py --force`로 비워도 그대로이지만, 그때 이름이나 공개 여부를 바꾸면 다른 KB로 보고 새로 만듭니다. `id`를 두고 바꾸려면 `peers.py name`을 씁니다.
 - `name`: 영어 소문자, 숫자, `-`만 씁니다.
 - `visibility`: `private` 또는 `public`입니다. 적지 않으면 다른 KB는 이 KB를 `private`으로 봅니다.
 
@@ -127,19 +127,26 @@ uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 �
 KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습니다. 그래서 `visibility`를 `private`으로 적지 않은 KB에는 아래 두 가지를 적을 수 없습니다. 막힌 행은 쓰지 않고, 무엇이 어느 KB의 내용인지 보여 준 뒤 종료코드 `1`로 끝납니다.
 
 - **다른 KB를 가리키는 행**: 상대 KB가 `public`이라고 적혀 있고, 내 목록에 있는 그 KB도 그렇게 말할 때만 적습니다.
-- **비공개 KB의 내용이 든 글**: 사람이나 AI가 쓴 행을 내 목록의 KB와 비교합니다. 상대 KB의 `id`, 노드 id, 폴더가 든 파일 경로, 커밋, 12자 이상인 이름이 그대로 들어 있으면 막습니다. 이 KB가 자기 소스에서 이미 아는 말은 막지 않습니다.
+- **비공개 KB의 내용이 든 글**: 사람이나 AI가 쓴 행을 내 목록의 KB와 비교합니다. 행에 붙인 근거의 모든 칸과 `design_unit.py`로 저장하는 글도 비교합니다. 상대 KB의 `id`, 노드 id, 폴더가 든 파일 경로, 커밋, 소스 저장소의 주소, 12자 이상인 이름이 그대로 들어 있으면 막습니다. 이 KB가 자기 소스에서 이미 아는 말은 막지 않습니다.
 
-`check.py`의 `C17_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 합치기나 직접 편집으로 들어온 행은 답에도 나오지 않습니다.
+비공개 KB를 복사해 공개용으로 만들 때는 원래 KB를 목록에 남겨 두세요. 원래 KB가 `private`이라고 적혀 있으면 `id`가 같아도 비교합니다.
+
+`check.py`의 `C18_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 합치기나 직접 편집으로 들어온 행은 답에도 나오지 않습니다.
 
 막힌 까닭이 `cannot be compared`이면 목록의 KB를 읽지 못한 것입니다. 메시지에 나온 폴더를 되살리거나 `peers.py remove <이름>`으로 목록에서 빼세요. 도구가 소스에서 읽어 쓰는 행은 그동안에도 그대로 써집니다.
 
+비교하는 시간은 목록에 있는 비공개 KB의 크기에 따라 늘어납니다. 노드 10만 개인 KB 하나를 읽는 데 바쁜 컴퓨터에서 10초쯤 걸렸습니다.
+
 이 검사가 찾지 못하는 것도 있습니다.
 
-- 비공개 KB가 목록에 없는 컴퓨터에서는 글을 비교하지 못합니다. CI와 다른 팀원의 컴퓨터가 보통 그렇습니다. C17은 이때 `text NOT compared`라고 말합니다.
+- 비공개 KB가 목록에 없는 컴퓨터에서는 글을 비교하지 못합니다. CI와 다른 팀원의 컴퓨터가 보통 그렇습니다. C18은 이때 `text NOT compared`라고 말합니다.
+- `getUserById`나 `src/utils/date.py`처럼 어느 프로그램에나 있는 낱말로만 된 이름과 경로는 비교하지 않습니다. `net_asset_value`처럼 흔한 낱말로만 된 업무 이름도 그래서 놓칠 수 있습니다. 반대로 비공개 KB에 있는 이름이면 `TwilioSmsClient`처럼 널리 쓰는 제품의 이름이라도 막힐 수 있습니다.
+- 비공개 KB의 이름(`name`)은 비교하지 않습니다. 흔한 낱말일 때가 많아서입니다.
+- Confluence, Jira, Figma에서 도구가 받아 온 글은 비교하지 않습니다. 소스에서 온 글이기 때문입니다.
 - 다른 말로 바꿔 쓴 내용, 12자보다 짧은 이름, 폴더 없이 적은 파일 이름은 찾지 못합니다.
-- 같은 이름을 다르게 표기하면 찾지 못합니다. `approve_refund_now`를 `approveRefundNow`로 쓰거나 경로의 `/`를 `%2F`로 쓴 경우입니다.
+- 같은 이름을 다르게 표기하면 찾지 못합니다. `approve_refund_now`를 `approveRefundNow`, `approve-refund-now`, `approve refund now`로 쓰거나, 끝에 복수형 `s`를 붙이거나, 경로의 `/`를 `%2F`로 쓴 경우입니다.
 - 비공개 KB의 이름이 이 KB의 소스에도 나오면 아는 말로 봅니다.
-- git 이력에서는 다른 KB의 이름과 `id`만 찾고, 지금 KB가 있는 폴더의 이력만 봅니다.
+- git 이력에서는 다른 KB의 이름과 `id`만 찾고, 지금 KB가 있는 폴더의 이력만 봅니다. 일부만 받은 저장소(shallow clone)에서는 `WARN`과 함께 이력을 보지 못했다고 말합니다.
 - `private`이나 `public`을 잘못 적어도 알아채지 못합니다.
 
 KB끼리 잇는 기능은 아직 없습니다.

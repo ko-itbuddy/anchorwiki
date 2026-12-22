@@ -18,7 +18,8 @@ from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
 from kagkit.domain.redaction import Refusal, describe, parents
 
 PEER_KIND = "kb"
-PEER_SOURCE = "kb."  # source `kb.<name>`
+PEER_SOURCE = "kb."  # source `kb.<name>` of that kind; an older KB may have an ordinary source of such a name
+PEER_EVIDENCE = "kb_item"
 STAND_IN = "ext.kb."  # node `ext.kb.<name>/<item id>`
 _NAMED_IN_TEXT = re.compile(r"ext\.kb\.([a-z0-9-]+)/")
 
@@ -50,11 +51,17 @@ class KnownPeers:
 
 
 def _of_id(node_id: str) -> str:
-    return node_id.removeprefix(STAND_IN).partition("/")[0] if node_id.startswith(STAND_IN) else ""
+    name, slash, _ = node_id.removeprefix(STAND_IN).partition("/")
+    return name if slash and node_id.startswith(STAND_IN) else ""
 
 
 def _of_source(name: str) -> str:
-    return name.removeprefix(PEER_SOURCE) if name.startswith(PEER_SOURCE) else ""
+    return name.removeprefix(PEER_SOURCE)
+
+
+def peer_sources(sources: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Names of the sources that are another KB: their kind says so, not their name."""
+    return {str(row["name"]) for row in sources if row["kind"] == PEER_KIND}
 
 
 def _of_row_key(row_key: str) -> Iterable[str]:
@@ -63,11 +70,13 @@ def _of_row_key(row_key: str) -> Iterable[str]:
     return (_of_id(part) for part in row_key.partition(":")[2].split("|"))
 
 
-def peers_named(table: str, row: Mapping[str, Any]) -> set[str]:
-    """The KBs a row names by its form. Text that happens to hold `kb.toml` or a source `app` names none."""
+def peers_named(table: str, row: Mapping[str, Any], others: Collection[str] = ()) -> set[str]:
+    """The KBs a row names by its form. Text that happens to hold `kb.toml` or a source `app` names none.
+
+    `others` are the sources of the same rows that are another KB.
+    """
     if table == "source":
-        name = str(row["name"])
-        found = {_of_source(name) or (name if row["kind"] == PEER_KIND else "")}
+        found = {_of_source(str(row["name"])) if row["kind"] == PEER_KIND else ""}
     elif table == "node":
         found = {_of_id(str(row["id"])), *_NAMED_IN_TEXT.findall(str(row["attrs_json"] or ""))}
     elif table in ("edge", "concept_rel"):
@@ -75,9 +84,10 @@ def peers_named(table: str, row: Mapping[str, Any]) -> set[str]:
     elif table in ("chunk_node", "node_concept"):
         found = {_of_id(str(row["node_id"]))}
     elif table == "chunk":
-        found = {_of_source(str(row["source"]))}
+        found = {_of_source(str(row["source"])) if row["source"] in others else ""}
     elif table == "evidence":
-        found = {_of_source(str(row["source"])), *_of_row_key(str(row["row_key"]))}
+        other = row["source"] in others or row["kind"] == PEER_EVIDENCE
+        found = {_of_source(str(row["source"])) if other else "", *_of_row_key(str(row["row_key"]))}
     elif table == "review":
         found = set(_of_row_key(str(row["row_key"])))
     else:
@@ -89,7 +99,8 @@ def claims(sources: Iterable[Mapping[str, Any]]) -> dict[str, tuple[str, str]]:
     """Peer name -> (id, visibility) as the rows of this KB state them."""
     found = {}
     for row in sources:
-        if name := _of_source(str(row["name"])):
+        if row["kind"] == PEER_KIND and str(row["name"]).startswith(PEER_SOURCE):
+            name = _of_source(str(row["name"]))
             try:
                 settings = json.loads(row["settings_json"] or "{}")
             except ValueError:
@@ -122,11 +133,12 @@ def closed_rows(rows: Rows, me: Identity, known: KnownPeers, only: Collection[Ro
     if me.visibility == PRIVATE:
         return {}
     claimed = claims(rows.table("source"))
+    others = peer_sources(rows.table("source"))
     reasons: dict[str, str] = {}
     found = {}
     for table in TABLE_ORDER:
         for row in rows.table(table):
-            for name in sorted(peers_named(table, row)):
+            for name in sorted(peers_named(table, row, others)):
                 if name not in reasons:
                     reasons[name] = why_closed(name, claimed, known)
                 if reasons[name] and (only is None or (table, row_pk_tuple(table, row)) in only):

@@ -69,8 +69,8 @@ class PeerGuard(Protocol):
         """`rows` without those that name a KB which this one may not name."""
         ...
 
-    def check(self, rows: Rows) -> tuple[list[str], str]:
-        """What breaks the rules in all rows and in the history, and what was looked at."""
+    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
         ...
 
 

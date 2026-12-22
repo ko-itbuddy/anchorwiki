@@ -1,4 +1,4 @@
-"""Verification checks C1-C17. Every check fails on empty input; C15 to C17 may have nothing to check."""
+"""Verification checks C1-C18. Every check fails on empty input; C15, C16 and C18 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -471,10 +471,10 @@ def run_checks(
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
 
-    # C17: nothing here tells of another KB what this one may not say
+    # C18 (C17 checks decisions): nothing here tells of another KB what this one may not say
     if peers is not None:
-        broken, looked = peers.check(rows)
+        broken, looked, cut = peers.check(rows)
         more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
-        results.append(CheckResult("C17_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked))
+        results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
     return results

@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec.sqldump import parse_line, read_apart
-from kagkit.adapters.vcs.git_env import run_git, stream_git
-from kagkit.adapters.vcs.inside import refuse_kb_link
-from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
+from kagkit.adapters.vcs.git_env import is_address, run_git, stream_git
+from kagkit.adapters.vcs.inside import is_inside, refuse_kb_link
+from kagkit.adapters.vcs.trust import may_read, only_mine, settings_dir, shown
 from kagkit.domain.disclosure import (
     KnownPeers,
     Peer,
@@ -27,15 +27,17 @@ from kagkit.domain.disclosure import (
     claims,
     closed_rows,
     leave_out,
+    peer_sources,
     peers_named,
     refuse_closed,
     why_closed,
 )
-from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.model import TABLE_ORDER, Rows, SourceUnreachableError
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
-from kagkit.domain.telling import Facts, facts_of, told, written_by_hand
+from kagkit.domain.telling import Facts, addresses_as_written, facts_of, texts_of, told, written_by_hand
 
+_IS_COMMIT = re.compile(r"[0-9a-f]{7,40}")
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
 
@@ -134,52 +136,78 @@ class PeersOfThisMachine:
         if self._me.visibility == PRIVATE:
             return {}
         changed = changed_rows(rows, stored)
-        hand = {key: row for key, row in written_by_hand(rows, by_hand).items() if key in changed}
+        hand = written_by_hand(rows, by_hand)
+        # Evidence that a tool brings up to date was looked at when it was given.
+        look = {k: row for k, row in hand.items() if k in changed and (k[0] != "evidence" or k in by_hand)}
         refused = {
-            key: describe(rows, key[0], hand[key], 1, said) for key, said in self.telling(rows, hand, by_hand).items()
+            key: describe(rows, key[0], look[key], 1, said)
+            for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in look.items()}, hand).items()
         }
         return refused | refuse_closed(rows, changed, self._me, self.known)
 
-    def telling(self, rows: Rows, hand: Mapping[RowKey, dict[str, Any]], by_hand: Collection[RowKey] = ()) -> dict[RowKey, str]:
-        """The hand-written rows that must not stand here, and why. What cannot be compared must not either."""
-        if self._me.visibility == PRIVATE or not hand:
+    def telling(
+        self, rows: Rows, texts: Mapping[RowKey, Iterable[str]], hand: Collection[RowKey] | None = None
+    ) -> dict[RowKey, str]:
+        """The hand-written texts that must not stand here, and why. What cannot be compared must not either.
+
+        `hand` are all hand-written rows, when the caller has them already.
+        """
+        if self._me.visibility == PRIVATE or not texts:
             return {}
         if blind := self.blind():
-            return {key: blind for key in hand}
+            return {key: blind for key in texts}
+        if hand is None:
+            hand = written_by_hand(rows)
         found: dict[RowKey, str] = {}
         for peer in self._closed:
-            for key, what in told(rows, hand, self._facts(peer)[0], by_hand).items():
+            for key, what in told(rows, texts, self._facts(peer)[0], hand, lambda text: self._in_own_source(rows, text)).items():
                 found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
         return found
 
-    def check(self, rows: Rows) -> tuple[list[str], str]:
-        """What breaks the rules in all rows and in the history, and what was looked at."""
+    def refuse_unit(self, rows: Rows, source: str, unit_id: str, texts: Iterable[str]) -> Refusal | None:
+        """The same for a unit that a person or a model writes into a folder of this KB: `ingest` makes chunks of it."""
+        said = self.telling(rows, {("unit", (unit_id,)): list(texts)}).values()
+        return next((Refusal("unit", unit_id, source, unit_id, why) for why in said), None)
+
+    def _in_own_source(self, rows: Rows, text: str) -> bool:
+        """Whether a source of this KB itself has this file, commit or address."""
+        folders = _folders(self._kb_dir, rows.table("source"))
+        if _IS_COMMIT.fullmatch(text):
+            return any(_git_says(folder, ["cat-file", "-e", text]) is not None for folder in folders)
+        if "\0" not in text and len(text) < 1000 and any(is_inside(f, f / text) and (f / text).is_file() for f in folders):
+            return True
+        return any(text.casefold() == form.casefold() for a in _addresses(folders) for form in addresses_as_written(a))
+
+    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
         problems = list(self._problems)
         if self._me.visibility == PRIVATE:
-            return problems, "private, so it may name other knowledge bases"
+            return problems, "private, so it may name other knowledge bases", False
         closed = closed_rows(rows, self._me, self.known)
         problems += [f"{_shown_key(key)} names the knowledge base {name}, and {why}" for key, (name, why) in closed.items()]
         hand = written_by_hand(rows)
         if blind := self.blind():
             problems.append(f"{len(hand)} hand-written row(s) {blind}")
         else:
-            problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, hand).items()]
+            problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in hand.items()}, hand).items()]
         if self._closed and not blind:
             said = f"{len(hand)} hand-written row(s) compared with {', '.join(p.name for p in self._closed)}"
         else:
             said = "names checked, text NOT compared: no private knowledge base is on the list of this machine"
-        named = any(peers_named(table, row) for table in TABLE_ORDER for row in rows.table(table))
+        others = peer_sources(rows.table("source"))
+        cut = False
+        named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table))
         if self._closed or named or self._me.visibility == PUBLIC:
-            found, looked = self._in_history(claims(rows.table("source")))
+            found, looked, cut = self._in_history(claims(rows.table("source")))
             problems += found
             said += f"; {looked}"
-        return problems, said
+        return problems, said, cut
 
-    def _in_history(self, claimed: dict[str, tuple[str, str]]) -> tuple[list[str], str]:
+    def _in_history(self, claimed: dict[str, tuple[str, str]]) -> tuple[list[str], str, bool]:
         """Names that once stood in the dumps: with the repository they reach everyone who can clone it."""
         shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
         if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
-            return [], "no git history to look at"
+            return [], "no git history to look at", False
         ids = {p.id.encode(): p.name for p in self._closed}
         seen: dict[str, str] = {}  # name -> the latest commit that brought it
         tells: dict[str, str] = {}
@@ -204,7 +232,7 @@ class PeersOfThisMachine:
                         for name, claim in claims([row]).items():
                             earlier.setdefault(name, set()).add(claim)
             if log.failed:
-                return ["the git history of the dumps could not be read to its end"], "history not read"
+                return ["the git history of the dumps could not be read to its end"], "history not read", False
         # A public KB that is no longer linked was named rightly at the time.
         once = {name: next(iter(said)) for name, said in earlier.items() if len(said) == 1}
         problems = [
@@ -212,15 +240,20 @@ class PeersOfThisMachine:
             for name, at in seen.items() if (why := why_closed(name, {**once, **claimed}, self.known))
         ]
         problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
-        cut = " (cut off here: a shallow clone)" if shallow.stdout.strip() != "false" else ""
-        return problems, f"git history looked through for names{cut}"
+        if shallow.stdout.strip() != "false":
+            return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True
+        return problems, "git history looked through for names", False
 
     @cached_property
     def _closed(self) -> tuple[Peer, ...]:
-        """KBs of the list whose text must not stand in this one. A copy of this KB is this KB."""
+        """KBs of the list whose text must not stand in this one.
+
+        A copy of this KB is this KB, unless it states private: then this one may be an open fork of it.
+        """
         return tuple(
             p for p in self.known.peers
-            if p.visibility != PUBLIC and Path(p.path).resolve() != self._kb_dir and not (p.id == self._me.id and not p.problem)
+            if p.visibility != PUBLIC and Path(p.path).resolve() != self._kb_dir
+            and (p.id != self._me.id or p.problem or p.visibility == PRIVATE)
         )
 
     def blind(self) -> str:
@@ -241,11 +274,31 @@ class PeersOfThisMachine:
             facts = Facts({}, ())
             if not problem:
                 try:
-                    facts = facts_of(read_apart(Path(peer.path)), peer.id)
+                    tables = read_apart(Path(peer.path))
+                    facts = facts_of(tables, peer.id, _addresses(_folders(Path(peer.path), tables.get("source", ()))))
                 except Exception as exc:  # noqa: BLE001  # whatever it is, nothing was compared
                     problem = shown(f"{type(exc).__name__}: {exc}", 300)
             self._read[peer.name] = facts, problem
         return self._read[peer.name]
+
+
+def _folders(kb_dir: Path, sources: Iterable[Mapping[str, Any]]) -> list[Path]:
+    """The folders on this machine that a KB reads."""
+    places = (kb_dir / str(row["location"]) for row in sources if row["location"] and "://" not in str(row["location"]))
+    return [place.resolve() for place in places if place.is_dir() and may_read(kb_dir, place)]
+
+
+def _git_says(folder: Path, args: list[str]) -> str | None:
+    try:
+        said = run_git(folder, args, text=True, encoding="utf-8", errors="replace")
+    except (OSError, SourceUnreachableError):  # not accepted by the user: then it says nothing
+        return None
+    return said.stdout.strip() if said.returncode == 0 else None
+
+
+def _addresses(folders: Iterable[Path]) -> list[str]:
+    found = (_git_says(folder, ["config", "--get", "remote.origin.url"]) for folder in folders)
+    return [address for address in found if address and is_address(address)]
 
 
 def _shown_key(key: RowKey) -> str:

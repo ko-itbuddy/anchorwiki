@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -17,9 +18,10 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.peers import list_file, read_identity, read_list
+from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from scripts import add_source, check, init, peers, query, record
+from scripts import add_source, check, design_unit, ingest, init, peers, query, record
 from scripts._wiring import load_kb_context
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +78,14 @@ class TestIdentity(PeersCase):
         before = read_identity(kb)
         self.new_kb("one", "--force")
         self.assertEqual(read_identity(kb), before)
+        self.new_kb("one", "--force", "--name", "shop", "--visibility", "private")
+        self.assertEqual(read_identity(kb), before)
+        for more in (("--name", "shop-open"), ("--visibility", "public")):
+            out = self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--force", *more)
+            now = read_identity(kb)
+            self.assertNotEqual(now.id, before.id)
+            self.assertIn(f"with the new id {now.id}", out)
+            before = now
         broken = (kb / "kb.toml").read_text(encoding="utf-8").replace(before.id, "short")
         (kb / "kb.toml").write_text(broken, encoding="utf-8")
         self.assertIn("nothing changed", self.refused(init, "--pack", "packs/code-repo", "--kb", str(kb), "--force"))
@@ -477,15 +487,186 @@ class TestTellingOfAPrivateKB(NamingCase):
         for text in ("rule.new/one", "app/refunds.py"):
             self.assertIn("shop", self.write(home, self.one(summary=text))[1])
 
-    def test_a_copy_of_the_same_kb_is_the_same_kb(self) -> None:
+    def test_a_copy_is_the_same_kb_unless_the_listed_one_is_private(self) -> None:
+        stated = (self.shop / "kb.toml").read_text(encoding="utf-8")
+        for mine, refused in (("private", False), ("public", True), ("", True)):
+            home = self.new_kb(f"fork-{mine}")
+            (home / "kb.toml").write_text(stated.replace('visibility = "private"', f'visibility = "{mine}"' if mine else ""), encoding="utf-8")
+            self.assertEqual("of the knowledge base shop" in self.write(home, self.one(summary="app/refunds.py"))[1], refused, mine)
+        (self.shop / "kb.toml").write_text(stated.replace('visibility = "private"', ""), encoding="utf-8")
+        self.before[self.shop / "kb.toml"] = (self.shop / "kb.toml").read_bytes()
+        self.assertEqual(self.write(self.tmp / "fork-", self.one(summary="app/refunds.py"))[1], "", "neither says anything")
+
+    def given(self, **more: object) -> tuple[Path, dict]:
+        """A KB with a source of its own, and evidence from it as `record.py` takes it."""
+        api = self.tmp / "own"
+        if not api.exists():
+            (api / "lib").mkdir(parents=True)
+            (api / "lib" / "quartz.py").write_text("def own_helper():\n    return 1\n", encoding="utf-8")
+            for args in (("init", "-q", "-b", "main"), ("add", "-A"),
+                         ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "x")):
+                subprocess.run(["git", *args], cwd=api, check=True, capture_output=True)
+        home = self.tmp / "home"
+        if not home.exists():
+            self.new_kb("home", "--visibility", "public")
+            self.ok(add_source, "own", str(api), "--kind", "code", "--kb", str(home))
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=api, check=True, capture_output=True, text=True).stdout.strip()
+        text = "def own_helper():"
+        place = {"path": "lib/quartz.py", "line": 1, "line_end": 1}
+        anchor = {"commit": head, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+        for key, value in more.items():
+            (anchor if key.startswith("anchor_") else place)[key.removeprefix("anchor_")] = value
+        return home, {"kind": "code", "source": "own", "locator_json": json.dumps(place), "anchor_json": json.dumps(anchor)}
+
+    def record(self, home: Path, key: str, phrase: str, evidence: dict) -> tuple[int, str]:
+        row = json.dumps({"key": key, "phrase": phrase, "confidence": "heuristic"})
+        return run(record, "concept", "--json", row, "--evidence", json.dumps(evidence), "--kb", str(home))
+
+    def test_every_field_of_evidence_given_by_hand_is_compared(self) -> None:
+        home, plain = self.given()
+        self.assertEqual(self.record(home, "k", "one", plain)[0], 0)
+        for number, more in enumerate((
+            {"note": "see app/refunds.py"}, {"symbol": "approve_refund_now"}, {"url": "app/refunds.py"}, {"snapshot": "app/refunds.py"},
+            {"anchor_seen": f"at {PRIVATE_COMMIT}"}, {"anchor_note": ["approve_refund_now"]}, {"note": {"approve_refund_now": 1}},
+        )):
+            with self.subTest(more=more):
+                for key, phrase in ((f"new{number}", "two"), ("k", "one"), (f"new{number}", "as in app/refunds.py")):
+                    code, out = self.record(home, key, phrase, self.given(**more)[1])
+                    self.assertEqual(code, 1)
+                    self.assertIn("of the knowledge base shop", out)
+        ctx = load_kb_context(str(home), sources="skip")
+        self.assertEqual(len(ctx.codec.read(str(ctx.dump_dir)).table("evidence")), 1)
+
+    def test_evidence_that_slipped_in_is_found_and_makes_nothing_known(self) -> None:
+        for more in ({"path": "app/refunds.py"}, {"url": "app/refunds.py"}, {"note": "app/refunds.py"}, {"anchor_commit": PRIVATE_COMMIT}):
+            with self.subTest(more=more):
+                home, evidence = self.given(**more)
+                ctx = load_kb_context(str(home), sources="skip")
+                rows = ctx.codec.read(str(ctx.dump_dir))
+                rows.upsert("concept", {"key": "k", "phrase": "one", "confidence": "heuristic"})
+                rows.upsert("evidence", {**evidence, "row_key": "concept:k", "seq": 1})
+                SqlDumpCodec().write(str(ctx.dump_dir), rows)
+                line = next(line for line in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in line)
+                self.assertIn("evidence:concept:k|1 tells", line)
+                told = f"as in app/refunds.py at {PRIVATE_COMMIT[:8]}"
+                self.assertIn("of the knowledge base shop", self.write(home, self.one(summary=told))[1])
+
+    def test_a_file_and_a_commit_of_its_own_source_are_no_news(self) -> None:
+        """Without a row of a tool that names them: the source itself is asked."""
+        home, evidence = self.given()
+        head = json.loads(evidence["anchor_json"])["commit"]
+        rows = Rows.empty()
+        rows.upsert("evidence", {**evidence, "row_key": "node:order", "seq": 2, "source": "store-api"})
+        ctx = load_kb_context(str(self.shop), sources="skip")
+        stored = ctx.codec.read(str(ctx.dump_dir))
+        stored.upsert("evidence", rows.table("evidence")[0])
+        ctx.codec.write(str(ctx.dump_dir), stored)
+        self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
+        other = self.new_kb("other")
+        self.assertIn("lib/quartz.py", self.write(other, self.one(summary=f"lib/quartz.py@{head[:9]}"))[1])
+        self.assertIn(head[:9], self.write(other, self.one(summary=f"at {head[:9]}"))[1])
+        self.assertEqual(self.write(home, self.one(summary=f"lib/quartz.py@{head[:9]}"))[1], "")
+        self.assertEqual(self.record(home, "k", "one", evidence)[0], 0)
+
+    def test_names_in_other_dress_are_found(self) -> None:
         home = self.new_kb("home")
-        text = (self.shop / "kb.toml").read_text(encoding="utf-8").replace('visibility = "private"', "")
-        (home / "kb.toml").write_text(text, encoding="utf-8")
-        self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
+        for text in ("__approve_refund_now__", "_approve_refund_now_", "**approve_refund_now**", "approve_\u200brefund_now", "\ufeffapprove_refund_now",
+                     "approve_refund_now으로부터는", "approve_refund_now에서부터라도", "_approve_refund_now_에서", "app/refunds.py으로부터였다"):
+            with self.subTest(text=text):
+                self.assertIn("of the knowledge base shop", self.write(home, self.one(summary=text))[1])
+
+    def test_the_address_of_its_repository_is_found_and_ones_own_is_not(self) -> None:
+        def clone(folder: str, address: str) -> Path:
+            place = self.tmp / folder
+            place.mkdir()
+            for args in (("init", "-q"), ("remote", "add", "origin", address)):
+                subprocess.run(["git", *args], cwd=place, check=True, capture_output=True)
+            return place
+
+        clone("api", "git@git.example.com:quartz/refund-desk.git")  # where the source of the shop lies
+        home = self.new_kb("home")
+        written = ("https://git.example.com/quartz/refund-desk", "git@git.example.com:quartz/refund-desk.git", "clone Quartz/refund-desk first")
+        for text in written:
+            self.assertIn("of the knowledge base shop", self.write(home, self.one(summary=text))[1], text)
+        self.assertEqual(self.write(home, self.one(summary="the refund-desk of quartz"))[1], "")
+        self.ok(add_source, "mine", str(clone("mine", "https://git.example.com/quartz/refund-desk")), "--kind", "code", "--kb", str(home))
+        for text in written:
+            self.assertEqual(self.write(home, self.one(summary=text))[1], "", text)
+
+    def test_names_that_every_program_has_identify_nothing(self) -> None:
+        shared = ("src/main/java/com/example/user/UserController.java", "docs/architecture.md", "docker-compose.yml")
+        names = ("getCustomerById", "GlobalExceptionHandler", "test_get_user_by_id", "handleSubmit")
+        own = ("src/fraud/chargeback.py", "compute_chargeback_risk_score", "UserTurbineController")
+        rows = Rows.empty()
+        for number, name in enumerate((*names, *own)):
+            rows.upsert("node", a_node(f"fn.store-api/x::{number}", label=name))
+        for number, path in enumerate(shared):
+            rows.upsert("evidence", {"row_key": "node:order", "seq": number + 5, "kind": "code", "source": "store-api",
+                                     "locator_json": json.dumps({"path": path, "line": 1}), "anchor_json": "{}"})
+        self.assertEqual(self.write(self.shop, rows)[1], "")
+        self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
+        home = self.new_kb("home")
+        for text in (*names, *shared):
+            self.assertEqual(self.write(home, self.one(summary=f"see {text}"))[1], "", text)
+        for text in own:
+            self.assertIn("of the knowledge base shop", self.write(home, self.one(summary=f"see {text}"))[1], text)
+
+    def test_a_unit_written_by_hand_is_compared_when_it_is_saved(self) -> None:
+        home = self.new_kb("home", "--visibility", "public")
+        (home / "units").mkdir()
+        self.ok(add_source, "units", str(home / "units"), "--kind", "doc", "--kb", str(home))
+        save = ("save", "--kb", str(home), "--source", "units", "--unit-id")
+        for more in (("--title", "x", "--text", "see app/refunds.py"), ("--title", "approve_refund_now", "--text", "x"),
+                     ("--title", "x", "--text", "x", "--keywords", "approve_refund_now")):
+            out = self.refused(design_unit, *save, "u1", *more)
+            self.assertIn("of the knowledge base shop", out)
+        self.assertEqual(list((home / "units").iterdir()), [])
+        self.ok(design_unit, *save, "u1", "--title", "x", "--text", "see docs/architecture.md")
+        bundle = self.tmp / "bundle" / "u2"
+        bundle.mkdir(parents=True)
+        (bundle / "doc.md").write_text("see app/refunds.py", encoding="utf-8")
+        out = self.refused(design_unit, "import-dir", str(bundle.parent), "--kb", str(home), "--source", "units")
+        self.assertIn("of the knowledge base shop", out)
+
+
+class TestCommonWords(unittest.TestCase):
+    def test_one_word_of_its_own_makes_a_name(self) -> None:
+        for name in ("getUserById", "src/utils/date.py", "HTTPServerError2", "cachedValues", "x", "42", "test_create_users_table"):
+            self.assertTrue(only_common(name), name)
+        for name in ("compute_chargeback_risk_score", "CustomsManifestParser", "calculate_demurrage_fee", "src/fraud/rules.py", "환불_api", "getuserbyid"):
+            self.assertFalse(only_common(name), name)
+
+
+class TestOlderKB(NamingCase):
+    def test_an_ordinary_source_with_such_a_name_stays_what_it_was(self) -> None:
+        """Made before names that begin with `kb.` were kept free. Without a list and without `[kb]`."""
+        kb = self.new_kb("old")
+        toml = kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").split("[kb]")[0], encoding="utf-8")
+        docs = self.tmp / "docs"
+        docs.mkdir()
+        (docs / "a.md").write_text("# Refund\n\nWithin seven days.\n", encoding="utf-8")
+        rows = Rows.empty()
+        rows.upsert("source", {"name": "kb.docs", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
+        rows.upsert("node", a_node("ext.kb.tools", type="external"))
+        rows.upsert("node", a_node("rule.a"))
+        rows.upsert("evidence", {"row_key": "node:rule.a", "seq": 1, "kind": "doc", "source": "kb.docs",
+                                 "locator_json": '{"doc_id":"a.md","section":"Refund","paragraph":1}', "anchor_json": "{}"})
+        kept, refused = self.write(kb, rows)
+        self.assertEqual((refused, len(kept.table("evidence"))), ("", 1))
+        self.ok(ingest, "--kb", str(kb))
+        ctx = load_kb_context(str(kb), sources="skip")
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        self.assertTrue(rows.table("chunk"))
+        left = ctx.peers.readable(rows)
+        for table in TABLE_ORDER:
+            self.assertEqual(left.table(table), rows.table(table), table)
+        self.assertIn("ok C18_other_kbs", run(check, "--kb", str(kb))[1])
+        self.refused(add_source, "kb.more", str(docs), "--kind", "doc", "--kb", str(kb))
 
 
 class TestCheck(NamingCase):
-    """C17 looks at every row and at the history: a merge or an editor passes no guard."""
+    """C18 looks at every row and at the history: a merge or an editor passes no guard."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -506,9 +687,9 @@ class TestCheck(NamingCase):
     def state(self, visibility: str) -> None:
         self.ok(peers, "name", "--visibility", visibility, "--kb", str(self.home))
 
-    def c17(self) -> tuple[bool, str]:
+    def c18(self) -> tuple[bool, str]:
         out = run(check, "--kb", str(self.home))[1]
-        line = next(line for line in out.splitlines() if "C17_other_kbs" in line)
+        line = next(line for line in out.splitlines() if "C18_other_kbs" in line)
         return line.startswith("ok"), line
 
     def replace_rows(self, rows: Rows) -> None:
@@ -528,7 +709,7 @@ class TestCheck(NamingCase):
 
     def test_without_a_list_it_says_that_no_text_was_compared(self) -> None:
         self.state("public")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertTrue(fine, line)
         self.assertIn("text NOT compared", line)
         self.assertIn("git history looked through", line)
@@ -537,40 +718,40 @@ class TestCheck(NamingCase):
         self.listed_shop()
         self.replace_rows(self.link("private"))
         self.save()
-        self.assertTrue(self.c17()[0])
+        self.assertTrue(self.c18()[0])
 
     def test_a_mistake_in_the_table_fails(self) -> None:
         text = (self.home / "kb.toml").read_text(encoding="utf-8")
         (self.home / "kb.toml").write_text(text.replace('"private"', '"internal"'), encoding="utf-8")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn("visibility must be", line)
 
     def test_a_name_in_the_rows_fails_without_a_list_and_a_public_one_passes(self) -> None:
         self.state("public")
         self.replace_rows(self.link("private"))
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn("names the knowledge base shop", line)
         self.replace_rows(self.link("public"))
         self.save()
-        self.assertTrue(self.c17()[0], self.c17()[1])
+        self.assertTrue(self.c18()[0], self.c18()[1])
 
     def test_a_claim_that_the_list_contradicts_fails(self) -> None:
         self.state("public")
         self.replace_rows(self.link("public", self.listed_shop()))
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn("on this machine it does not state", line)
 
     def test_text_that_slipped_in_fails_and_does_not_make_itself_known(self) -> None:
         self.listed_shop()
         self.state("public")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertTrue(fine, line)
         self.assertRegex(line, r"[0-9]+ hand-written row\(s\) compared with shop")
         self.replace_rows(self.rule("rule.mine", "Approve the refund by hand!"))
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn("rule.mine tells", line)
 
@@ -578,7 +759,7 @@ class TestCheck(NamingCase):
         self.listed_shop()
         self.state("public")
         (self.tmp / "shop" / "dumps").rename(self.tmp / "shop" / "away")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn("cannot be compared", line)
 
@@ -590,12 +771,22 @@ class TestCheck(NamingCase):
         self.replace_rows(clean)
         self.save()
         self.state("public")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertFalse(fine)
         self.assertIn(f"commit {bad[:10]} in the git history names the knowledge base shop", line)
         self.assertIn(f"commit {bad[:10]} in the git history holds the id of the knowledge base shop", line)
         self.ok(peers, "remove", "shop")
-        self.assertIn("names the knowledge base shop", self.c17()[1])
+        self.assertIn("names the knowledge base shop", self.c18()[1])
+
+    def test_a_shallow_clone_is_no_clean_history(self) -> None:
+        self.state("public")
+        self.save()
+        subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{self.tmp / 'repo'}", str(self.tmp / "cut")], check=True, capture_output=True)
+        subprocess.run(["git", "remote", "set-url", "origin", "https://git.example.com/a/b"], cwd=self.tmp / "cut", check=True)
+        self.home = self.tmp / "cut" / "home"
+        line = self.c18()[1]
+        self.assertTrue(line.startswith("WARN C18_other_kbs"), line)
+        self.assertIn("git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", line)
 
     def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
         clean = SqlDumpCodec().read(str(self.home / "dumps"))
@@ -609,7 +800,7 @@ class TestCheck(NamingCase):
         self.replace_rows(clean)
         self.save()
         self.state("public")
-        self.assertIn("names the knowledge base shop", self.c17()[1])
+        self.assertIn("names the knowledge base shop", self.c18()[1])
 
     def test_a_public_kb_that_was_linked_once_and_common_words_pass(self) -> None:
         clean = SqlDumpCodec().read(str(self.home / "dumps"))
@@ -622,7 +813,7 @@ class TestCheck(NamingCase):
         self.replace_rows(clean)
         self.save()
         self.state("public")
-        fine, line = self.c17()
+        fine, line = self.c18()
         self.assertTrue(fine, line)
 
 

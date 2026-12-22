@@ -50,16 +50,17 @@ def main(argv: list[str] | None = None) -> int:
     loader = TomlPackLoader()
     codec = make_codec(args.codec)
     clock = SystemClock()
-    who = Identity()
+    before = who = Identity()
     if args.force and (kb_dir / "kb.toml").exists():
         try:
-            who = read_identity(kb_dir)  # others know the KB by its id: starting over does not change it
+            before = who = read_identity(kb_dir)  # others know the KB by its id: starting over does not change it
         except (OSError, ValueError) as exc:
             print(f"FAIL init its id would be lost: {exc}; repair or delete kb.toml first; nothing changed", file=sys.stderr)
             return 1
-    who = replace(
-        who, id=who.id or uuid.uuid4().hex, name=args.name or who.name, visibility=args.visibility or who.visibility
-    )
+    who = replace(who, name=args.name or who.name, visibility=args.visibility or who.visibility)
+    if who != before:
+        who = replace(who, id="")  # often a copy that becomes a KB of its own
+    who = replace(who, id=who.id or uuid.uuid4().hex)
     try:
         init_kb(
             fs,
@@ -78,6 +79,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"FAIL init {exc}; nothing changed (--force empties it)", file=sys.stderr)
         return 1
+    if before.id and who.id != before.id:
+        print(
+            f"note init the name or visibility changed, so this is another knowledge base now, with the new id {who.id}. "
+            "To change them and keep the id, use scripts/peers.py name"
+        )
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
     return 0
 

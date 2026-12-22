@@ -341,7 +341,7 @@ def record_row(
     if not result.ok:
         return result
     # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
-    by_hand = [] if allow_confirmed else [(table, row_pk_tuple(table, norm_row))]
+    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
     refused = codec.write(dump_dir, updated, by_hand)
     if refused:
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
