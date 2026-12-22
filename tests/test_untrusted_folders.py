@@ -33,6 +33,8 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs import git_env, git_facts, trust  # noqa: E402
+from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
+from kagkit.adapters.vcs.git_env import question_about  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.inside import write_unit  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
@@ -197,7 +199,11 @@ class TestSettingsOfTheFolder(Case):
                 try:
                     said = self.use()
                     self.assertEqual(self.ran(), [])
-                    self.assertIn(key.lower(), said.lower())
+                    self.assertIn(short_name(key).lower(), said.lower())
+                    if key in ("remote.--upload-pack=x.fetch", "url.ext::sh .insteadOf"):  # shortened in the message
+                        self.assertNotIn(key.lower(), said.lower())
+                        note = f"   <- the first {len(key)} characters are the name" if "=" in key else ""
+                        self.assertIn(f"  {key} = {value}{note}".lower(), question_about(self.user).whole.lower().splitlines())
                     self.assertIn(str(self.list), said)
                     self.assertNotIn("touch", said)  # the key, never the value
                 finally:
