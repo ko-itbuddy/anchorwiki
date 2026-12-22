@@ -31,6 +31,10 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
 - 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
 - 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없거나 그 뒤에 파일이 바뀌면 `check.py`의 C15가 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
+- 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
+- 언어 서버를 `anc install`로 깔고 `anc uninstall`로 지웁니다. 받기 전에 출처·크기·라이선스·체크섬을 보여 주고, `--yes`를 붙여야 받습니다. `~/.local/share/anchorwiki/`에만 깔리고 시스템에는 손대지 않습니다. 버전은 `lsp-servers.toml`에 고정합니다.
+- `anc list`는 깔린 서버와 파서를, `anc doctor`는 서버마다 답을 아는 질문을 던져 실제로 답하는지를 보여 줍니다.
+- 지도를 읽는 코드가 TypeScript·Java 언어 서버에 먼저 묻습니다. 경로 별칭, 상속, 다른 파일의 상수, 합성 애노테이션, 인터페이스에서 물려받은 라우트를 따라갑니다. 서버가 답하지 못할 때만 파싱 결과를 쓰고, 서버가 없거나 실패하면 이유를 남깁니다.
 
 ## 0.1.0
 

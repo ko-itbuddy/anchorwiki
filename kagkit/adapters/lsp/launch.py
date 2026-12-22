@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,8 @@ def _options(ready: Ready, data: Path) -> dict[str, Any]:
             "tsserver": {"path": _tsserver(ready), "useSyntaxServer": "never"},
         }
     if name == "java":
-        return {"settings": _JAVA}
+        return {"settings": _JAVA, "extendedClientCapabilities": {
+            "classFileContentsSupport": True, "executeClientCommandSupport": True}}
     if name == "php":
         return {"storagePath": str(data), "globalStoragePath": str(data), "clearCache": True}
     if name == "vue":
@@ -62,12 +64,24 @@ def _options(ready: Ready, data: Path) -> dict[str, Any]:
     return {}
 
 
-def start(ready: Ready, root: Path, data: Path, timeout: float = 60.0) -> tuple[LspClient, dict[str, Any]]:
-    """(client, what the server says it can do); the caller closes the client."""
+def start(
+    ready: Ready, root: Path, data: Path, timeout: float = 60.0, *, bundles: Sequence[str] = (),
+    relay: Callable[[str, Any], Any] | None = None, started: list[LspClient] | None = None,
+) -> tuple[LspClient, dict[str, Any]]:
+    """(client, what the server says it can do); the caller closes the client.
+
+    `bundles` are extensions JDT LS loads. A client with a `relay` may be asked before it is
+    initialized, so it is put into `started` at once.
+    """
     settings = _SETTINGS.get(ready.server.name, {})
     options = _options(ready, data)
+    if bundles:
+        options["bundles"] = list(bundles)
     command = [part.replace("{data}", str(data)) for part in ready.command]
     client = LspClient(command, str(root), settings=settings, timeout=timeout)
+    client.relay = relay
+    if started is not None:
+        started.append(client)
     try:
         answer = client.request("initialize", {
             "processId": os.getpid(), "clientInfo": {"name": "anchorwiki"},

@@ -368,6 +368,7 @@ class SpringRouteReader:
         for item in inherited:
             self._implemented(repo, item, java, context_of, result)
         self._generated(repo, files, context_of, declared, implementers, result)
+        self._compared(repo, java, result)
         return result
 
     def _file(self, repo, name, java, context_of, declared, implementers, inherited, result) -> None:
@@ -430,6 +431,25 @@ class SpringRouteReader:
                     if kind.type == "type_identifier":
                         implementers.setdefault(text(kind), []).append(_Implementer(
                             name, owner, java.request_mapping(annotations), plain))
+
+    def _compared(self, repo, java, result) -> None:
+        """A route only the Spring server sees becomes a gap. Its path is not taken over: for a
+        constant it cannot resolve it puts the constant's name, and it skips composed annotations."""
+        listed = java.server.framework_routes() if java.server is not None else None
+        for route in listed or []:
+            root, at = java.roots.get(route.file), route.row + 1
+            method = next((
+                child(n, "name") for n in (walk(root) if root is not None else ())
+                if n.type == "method_declaration" and lines(n)[0] <= at <= lines(n)[1]), None)
+            number = line(method) if method is not None else at
+            known = any(
+                r.verb in (route.verb, ANY_VERB) and r.handler_file == route.file
+                and r.handler_lines[0] <= number <= r.handler_lines[1] for r in result.routes
+            ) or any(g.file == route.file and g.line == number for g in result.gaps)
+            if not known:
+                name = text(method) if method is not None else ""
+                result.gaps.append(Gap("route", "framework_route_not_read", repo, route.file, number, route.verb,
+                                       detail=name))
 
     def _implemented(self, repo, item, java, context_of, result) -> None:
         """Routes of controllers that the server says implement a mapped interface method."""

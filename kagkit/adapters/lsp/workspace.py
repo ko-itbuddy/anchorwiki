@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -71,8 +72,11 @@ def _inside(path: str) -> bool:
 class Workspace:
     """`files` maps a path in the source to its text; paths and texts of answers come back the same way."""
 
-    def __init__(self, root: Path, language: str, files: dict[str, str]) -> None:
+    def __init__(
+        self, root: Path, language: str, files: dict[str, str], libraries: Sequence[Path] = ()
+    ) -> None:
         self.root = root
+        self._libraries = libraries  # jars that take the place of the Java stubs for Spring
         self.files = files
         self._lines: dict[str, list[str]] = {}
         root.mkdir(parents=True)
@@ -118,6 +122,8 @@ class Workspace:
 
     def _java(self) -> None:
         for stub in sorted((_STUBS / "java").rglob("*.java")):
+            if self._libraries and "cloud" not in stub.parts:
+                continue
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
         roots = {STUB_DIR}
         for name, text in self.files.items():
@@ -133,6 +139,8 @@ class Workspace:
             f'<classpathentry kind="src" path={quoteattr(r)} excluding={quoteattr(self._below(r, roots))}/>'
             for r in sorted(roots)
         )
+        entries += "".join(
+            f'<classpathentry kind="lib" path={quoteattr(p.as_posix())}/>' for p in self._libraries)
         self._write(".project", (
             "<projectDescription><name>source</name><buildSpec><buildCommand><name>org.eclipse.jdt.core.javabuilder"
             "</name></buildCommand></buildSpec><natures><nature>org.eclipse.jdt.core.javanature</nature></natures>"

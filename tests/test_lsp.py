@@ -35,7 +35,7 @@ from kagkit.adapters.lsp.workspace import Workspace, read_jsonc  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.domain.route_map import MapConfig, show_path  # noqa: E402
-from kagkit.ports.lsp import ServerFailed, ServerUse  # noqa: E402
+from kagkit.ports.lsp import FrameworkRoute, ServerFailed, ServerUse  # noqa: E402
 from scripts import anc, lsp  # noqa: E402
 
 HAS_PARSERS = importlib.util.find_spec("tree_sitter_java") is not None
@@ -51,6 +51,7 @@ def _ready(name: str) -> bool:
 
 
 NEEDS_TS = unittest.skipUnless(_ready("typescript"), "TypeScript language server or parsers missing")
+NEEDS_SPRING = unittest.skipUnless(_ready("java") and _ready("spring"), "Spring language server or parsers missing")
 NEEDS_JAVA = unittest.skipUnless(_ready("java"), "Java language server or parsers missing")
 
 FAKE = r'''
@@ -352,6 +353,7 @@ class TestMissingServerIsShown(unittest.TestCase):
 class RealServerCase(unittest.TestCase):
     def read(self, reader, files: dict[str, str]) -> tuple[set[str], list[str], ServerUse]:
         servers = LocalServers()
+        servers._framework = lambda source, files: None  # Spring's own server has its test below
         self.addCleanup(servers.close)
         read = reader(servers).read("src", files, MapConfig())
         (use,) = servers.uses()
@@ -424,6 +426,45 @@ class TestJavaServer(RealServerCase):
         })
         self.assertEqual(found, {"GET /root/one A.one", "GET /b/list B.list", "POST /b/mine B.own"})
         self.assertEqual(gaps, ["constant_reference"])
+
+
+@NEEDS_SPRING
+class TestSpringServer(unittest.TestCase):
+    def test_it_finds_what_was_missed_but_its_paths_are_not_taken(self) -> None:
+        web = "import org.springframework.web.bind.annotation.*;\n"
+        servers = LocalServers()
+        self.addCleanup(servers.close)
+        read = SpringRouteReader(servers).read("src", {
+            "src/main/java/p/A.java":
+                "package p;\n" + web + "@RestController\npublic class A {\n"
+                "  @GetMapping(\"/here\") String here() { return null; }\n"
+                "  @GetMapping(ext.Gone.X) String gone() { return null; }\n"
+                "  class Inner {\n    @GetMapping(\"/inner\") String inner() { return null; }\n  }\n}\n",
+            }, MapConfig())
+        states = {u.language: (u.state, u.reason) for u in servers.uses()}
+        self.assertEqual(states, {"java": ("used", ""), "spring": ("used", "")})
+        self.assertEqual([show_path(r.path) for r in read.routes], ["/here"])  # not "/X", its guess
+        self.assertIn("constant_reference", [g.reason for g in read.gaps])
+
+
+class TestSpringComparison(unittest.TestCase):
+    @unittest.skipUnless(HAS_PARSERS, "parsers missing")
+    def test_a_route_only_the_framework_lists_is_a_gap_without_a_path(self) -> None:
+        class Server:
+            def definition(self, file, row, column):
+                return []
+
+            implementations = definition
+
+            def framework_routes(self):
+                return [FrameworkRoute("GET", "/here", "A.java", 3, 3), FrameworkRoute("PUT", "/x", "A.java", 4, 4)]
+
+        read = SpringRouteReader()._read("src", {
+            "A.java": "@RestController\nclass A {\n\n  @GetMapping(\"/here\") String here() { return null; }\n"
+                      "  @Custom String other() { return null; }\n}\n"}, MapConfig(), Server())
+        self.assertEqual([show_path(r.path) for r in read.routes], ["/here"])
+        self.assertEqual([(g.reason, g.line, g.verb, g.path, g.detail) for g in read.gaps],
+                         [("framework_route_not_read", 5, "PUT", "", "other")])
 
 
 @NEEDS_JAVA

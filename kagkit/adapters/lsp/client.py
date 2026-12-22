@@ -33,6 +33,7 @@ class LspClient:
     ) -> None:
         self.timeout = timeout
         self.requests = 0
+        self.relay: Callable[[str, Any], Any] | None = None  # answers what this client cannot
         self.notes: list[tuple[str, Any]] = []  # notifications the server sent
         self._settings = dict(settings or {})
         self._ids = 0
@@ -155,14 +156,30 @@ class LspClient:
             if waiting is not None:
                 waiting.put(message)
         elif "id" in message:
-            self._write({"jsonrpc": "2.0", "id": message["id"], **self._reply(message)})
+            answer = self._reply(message)
+            if answer is None:  # on a thread of its own: the answer may need this reader
+                threading.Thread(target=self._pass_on, args=(message,), daemon=True).start()
+            else:
+                self._write({"jsonrpc": "2.0", "id": message["id"], **answer})
         else:
             with self._changed:
                 if message["method"] not in ("textDocument/publishDiagnostics", "window/logMessage"):
                     self.notes.append((message["method"], message.get("params")))
                 self._changed.notify_all()
 
-    def _reply(self, message: dict[str, Any]) -> dict[str, Any]:
+    def _pass_on(self, message: dict[str, Any]) -> None:
+        answer: dict[str, Any]
+        try:
+            assert self.relay is not None
+            answer = {"result": self.relay(message["method"], message.get("params"))}
+        except ServerFailed as error:
+            answer = {"error": {"code": _NOT_FOUND, "message": str(error)}}
+        try:
+            self._write({"jsonrpc": "2.0", "id": message["id"], **answer})
+        except ServerFailed:
+            pass  # it stopped meanwhile; whoever waits for it hears that
+
+    def _reply(self, message: dict[str, Any]) -> dict[str, Any] | None:
         method, params = message["method"], message.get("params") or {}
         if method == "workspace/configuration":
             return {"result": [self._setting(item.get("section")) for item in params.get("items", [])]}
@@ -171,6 +188,8 @@ class LspClient:
         if method in ("client/registerCapability", "client/unregisterCapability",
                       "window/workDoneProgress/create", "window/showMessageRequest"):
             return {"result": None}
+        if self.relay is not None:
+            return None
         return {"error": {"code": _NOT_FOUND, "message": "not supported"}}
 
     def _setting(self, section: str | None) -> Any:

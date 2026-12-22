@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import time
@@ -9,12 +10,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog
+from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
 from kagkit.adapters.lsp.launch import start
+from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
-from kagkit.ports.lsp import Place, ServerFailed, ServerUse
+from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse
 
 _SUFFIXES = {
     "typescript": (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
@@ -22,6 +24,8 @@ _SUFFIXES = {
 }
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
         ".cjs": "javascript", ".java": "java"}
+_CLASS_FILE = re.compile(r"jdt://contents/[^/]+/([\w.]+)/(\w+)\.(?:class|java)\b")
+_SPRING = "org.springframework."
 # One question with a known answer for each source, asked before any answer is believed.
 _CANARY = {
     "typescript": (
@@ -34,7 +38,8 @@ _CANARY = {
             "package anchorwikicanary;\nclass A { static int target() { return 1; } }\n",
          "anchorwiki-canary/anchorwikicanary/B.java":
             "package anchorwikicanary;\n@org.springframework.stereotype.Controller\n"
-            "class B { int used = A.target(); }\n"},
+            "class B { int used = A.target();\n"
+            f"@org.springframework.web.bind.annotation.GetMapping(\"{CANARY}\") void c() {{}} }}\n"},
         "anchorwiki-canary/anchorwikicanary/B.java",
         ((2, 23, "anchorwiki-canary/anchorwikicanary/A.java"), (1, 34, STUB_DIR))),
 }
@@ -45,6 +50,7 @@ class ServerSession:
 
     def __init__(self, client: LspClient, space: Workspace, language: str) -> None:
         self.client, self.space, self.language = client, space, language
+        self.routes: list[FrameworkRoute] | None = None
         self.asked = self.answered = 0
         self.failure = ""
         self._opened: set[str] = set()
@@ -55,6 +61,9 @@ class ServerSession:
 
     def implementations(self, file: str, row: int, column: int) -> list[Place]:
         return self._ask("implementation", file, row, column)
+
+    def framework_routes(self) -> list[FrameworkRoute] | None:
+        return self.routes
 
     def _ask(self, question: str, file: str, row: int, column: int) -> list[Place]:
         key = (question, file, row, column)
@@ -93,7 +102,10 @@ class ServerSession:
 
     def _place(self, item: dict[str, Any]) -> Place | None:
         """None for a file that is not there: the TypeScript server names one for a broken import."""
-        name = self.space.name_of(item.get("targetUri") or item["uri"])
+        uri = item.get("targetUri") or item["uri"]
+        if (compiled := _CLASS_FILE.match(uri)) is not None:
+            return Place("", 0, 0, 0, f"{compiled.group(1)}.{compiled.group(2)}")
+        name = self.space.name_of(uri)
         span = item.get("targetSelectionRange") or item["range"]
         if name is None:
             return Place("", 0, 0, 0)
@@ -145,28 +157,66 @@ class LocalServers:
         use = ServerUse(source, language, server.name, "", "missing")
         folder = Path(tempfile.mkdtemp(prefix="anchorwiki-")).resolve()
         client = None
+        framework = self._framework(source, wanted) if language == "java" else None
         try:
             ready = find(server, self._installer.home(server))
             use = replace(use, version=ready.version, state="failed")
             canary, asks, answers = _CANARY[language]
-            space = Workspace(folder / "source", language, {**wanted, **canary})
+            space = Workspace(folder / "source", language, {**wanted, **canary}, libraries(framework) if framework else ())
             (folder / "data").mkdir()
-            client, _ = start(ready, space.root, folder / "data", self._timeout)
+            client, _ = start(
+                ready, space.root, folder / "data", self._timeout, bundles=bundles(framework) if framework else ())
             session = ServerSession(client, space, language)
             for row, column, target in answers:
                 places = session.definition(asks, row, column)
                 if not any(p.file == target or (target == STUB_DIR and p.library) for p in places):
                     raise ServerFailed("gave no answer to a question with a known answer")
+            if framework is not None:
+                session.routes = self._list_routes(source, framework, session, folder)
         except ServerFailed as error:
             if client is not None:
                 client.close()
             shutil.rmtree(folder, ignore_errors=True)
             self._uses.append(replace(use, reason=str(error), seconds=time.monotonic() - begun))
+            if framework is not None:
+                self._uses.append(ServerUse(
+                    source, "spring", "spring", framework.version, "failed", "needs the Java server"))
             return None
         session.asked = session.answered = 0
         self._running.append((len(self._uses), session, folder, begun))
         self._uses.append(replace(use, state="used"))
         return session
+
+    def _framework(self, source: str, files: dict[str, str]) -> Ready | None:
+        """The Spring server when this source uses Spring; a missing one is written down."""
+        if not any(_SPRING in text for text in files.values()):
+            return None
+        server = self._catalog["spring"]
+        try:
+            return find(server, self._installer.home(server))
+        except ServerFailed as error:
+            self._uses.append(ServerUse(source, "spring", server.name, "", "missing", str(error)))
+            return None
+
+    def _list_routes(
+        self, source: str, ready: Ready, session: ServerSession, folder: Path
+    ) -> list[FrameworkRoute] | None:
+        begun = time.monotonic()
+        use = ServerUse(source, "spring", ready.server.name, ready.version, "used", asked=1)
+        spring = None
+        (folder / "spring").mkdir()
+        try:
+            spring = SpringServer(ready, session.client, session.space, folder / "spring", self._timeout)
+            routes = spring.routes()
+            self._uses.append(replace(use, answered=1, seconds=time.monotonic() - begun))
+            return routes
+        except ServerFailed as error:
+            self._uses.append(replace(use, state="failed", reason=str(error), seconds=time.monotonic() - begun))
+            return None
+        finally:
+            session.client.relay = None
+            if spring is not None:
+                spring.client.close()
 
     def done(self, session: ServerSession) -> None:
         """Stop one server; its account stays."""

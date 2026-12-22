@@ -22,6 +22,17 @@ class Place:
 
 
 @dataclass(frozen=True)
+class FrameworkRoute:
+    """A route a framework's own server lists; rows count from 0 and hold its annotation."""
+
+    verb: str
+    path: str
+    file: str
+    row: int
+    end_row: int
+
+
+@dataclass(frozen=True)
 class ServerUse:
     """What one language server did for one source. Anything but `used` must be shown."""
 
@@ -42,6 +53,10 @@ class LanguageServer(Protocol):
         ...
 
     def implementations(self, file: str, row: int, column: int) -> list[Place]: ...
+
+    def framework_routes(self) -> list[FrameworkRoute] | None:
+        """Routes the framework's server lists, or None when no such server answered."""
+        ...
 
 
 class Servers(Protocol):
