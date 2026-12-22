@@ -26,6 +26,7 @@
 - **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
 - **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
 - **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다.
+- **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
 ### 0.1.0에서 올리기
@@ -84,6 +85,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
 - **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster.
+- **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
 **Upgrading from 0.1.0**
