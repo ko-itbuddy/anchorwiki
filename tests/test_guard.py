@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -10,6 +11,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
+
+_spec = importlib.util.spec_from_file_location("guard", GUARD)
+assert _spec and _spec.loader
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
 
 
 def _run_guard(agent: str, payload: str | dict[str, object]) -> tuple[int, str, str]:
@@ -150,6 +156,37 @@ class TestGuard(unittest.TestCase):
                     agent,
                     _payload(agent, stool, {ckey: "uv run scripts/design_unit.py parse-url 'https://www.figma.com/design/Abc/App?node-id=1-2'"}),
                 )
+
+    def test_no_script_opens_the_way_to_a_secret_file(self) -> None:
+        scripts = sorted(f.name for f in (ROOT / "scripts").glob("[a-z]*.py"))
+        self.assertGreater(len(scripts), 20)
+        env, key = ".env", "server.pem"
+        after = (f"> {env}", f">{env}", f"2>'{env}'", f"> app/{env}", f"> {env}.local", f"&& cp {env} /tmp/x", f"; cp {env}; ls",
+                 f"&& cat {env}", f"> {key}", f"> '{key}'", "&& cp keys/id_ed25519 /tmp/x", "&& mv .netrc /tmp/x", f"&& cat {key}",
+                 "> kb/dumps/node.sql")
+        for script in scripts:
+            for tail in after:
+                command = f"uv run scripts/{script} --kb kb {tail}"
+                with self.subTest(command=command):
+                    self.assertTrue(guard._evaluate("Bash", {"command": command}))
+            if script == "trust.py":
+                continue  # a person runs it; the guard refuses it whatever follows
+            for tail in ("", "> /tmp/log 2>&1", f"> {env}.example", "2>&1 | tail -3"):
+                command = f"uv run scripts/{script} --kb kb {tail}"
+                with self.subTest(command=command):
+                    self.assertIsNone(guard._evaluate("Bash", {"command": command}))
+
+    def test_a_secret_file_is_guarded_in_every_spelling_all_agents(self) -> None:
+        for agent in ("claude", "codex", "agy"):
+            tool, key = ("run_command", "CommandLine") if agent == "agy" else ("Bash", "command")
+            for command in ("echo x >.env", "echo x > '.env'", 'cp ".env" /tmp/x', "echo x > server.pem",
+                            "uv run scripts/record.py node --kb kb --json '{}' > .env"):
+                with self.subTest(agent=agent, command=command):
+                    self._assert_blocked(agent, _payload(agent, tool, {key: command}))
+            for command in ("uv run scripts/record.py node --kb kb --json '{\"summary\": \"the secret -> a header\"}'",
+                            "cp .env.example /tmp/x", "grep -rn x --exclude '.env*' . > /tmp/found", "cp src/environment.ts /tmp/x", "rm -r build && echo keys"):
+                with self.subTest(agent=agent, command=command):
+                    self._assert_allowed(agent, _payload(agent, tool, {key: command}))
 
     def test_fails_closed_on_bad_input_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):

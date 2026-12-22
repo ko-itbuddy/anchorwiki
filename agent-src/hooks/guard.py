@@ -90,10 +90,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"secret", re.IGNORECASE),
     re.compile(r"credential", re.IGNORECASE),
 )
-
-_GATEWAY_CMD_RE = re.compile(
-    r"\buv\s+run\s+(?:--[^\s]+\s+)*(?:\.\./)?scripts/(?:init|add_source|fetch|ingest|extract|record|review|promote|migrate|build|check|query|cache|eval|project|pack|refresh|design_unit|connect|reader|collab|skill_share|sync|answer|install|security_audit)\.py\b"
-)
+_SECRET_FILE_PATTERNS = _SECRET_PATTERNS[:-2]  # names of files; the two words also stand in ordinary text
 
 
 def _basename(path: str) -> str:
@@ -125,6 +122,22 @@ def _is_protected_write_path(path: str) -> str | None:
 
 def _extract_tokens(command: str) -> list[str]:
     return re.findall(r"""(?:'[^']*'|"[^"]*"|\S+)""", command)
+
+
+def _named_tokens(command: str) -> Iterator[str]:
+    """The tokens without what a search leaves out (`-g '!.env*'`, `--glob=!.env*`, `--exclude '.env*'`)."""
+    before = ""
+    for tok in _extract_tokens(command):
+        clean = tok.strip().strip("'\"")
+        left_out = (
+            clean.startswith("!")
+            or re.match(r"^--(?:glob|exclude|exclude-dir)=!", clean)
+            or clean.startswith(("--exclude=", "--exclude-dir="))
+            or before in ("--exclude", "--exclude-dir")
+        )
+        before = clean
+        if not left_out:
+            yield tok
 
 
 def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
@@ -175,39 +188,28 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                 "scripts/trust.py asks the user what a knowledge base may read on their machine; "
                 "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
             )
-        # Allow legitimate gateway invocations as long as they do not chain secret reads or shell redirects to dumps.
+        # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
         has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
-        is_gateway = bool(_GATEWAY_CMD_RE.search(cmd))
 
         if has_read_op:
-            tokens = _extract_tokens(cmd)
-            prev_clean = ""
-            for tok in tokens:
-                clean_tok = tok.strip().strip("'\"")
-                # Skip negated exclusion globs (e.g. `rg foo -g '!.env*'`, `--glob=!.env*`)
-                # and values passed to `--exclude` / `--exclude-dir`.
-                if (
-                    clean_tok.startswith("!")
-                    or re.match(r"^--(?:glob|exclude|exclude-dir)=!", clean_tok)
-                    or clean_tok.startswith(("--exclude=", "--exclude-dir="))
-                    or prev_clean in ("--exclude", "--exclude-dir")
-                ):
-                    prev_clean = clean_tok
-                    continue
+            for tok in _named_tokens(cmd):
                 sec = _is_secret_path(tok)
                 if sec:
                     return sec
-                prev_clean = clean_tok
         # Also block obvious secret file targets even without classic reader verb.
-        if not is_gateway:
+        if has_read_op or has_write_op:
             for tok in _extract_tokens(cmd):
                 if tok.startswith("-"):
                     continue
-                if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE) and (
-                    has_read_op or has_write_op
-                ):
+                if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE):
                     return f"accessing .env file is blocked: {tok}"
+            # `>.env`, `2>'.env'`, `.env;` and `(.env)` name the same file as `.env`.
+            for tok in _named_tokens(cmd):
+                for word in re.split(r"[<>;&|()]+", tok):
+                    base = _basename(word.strip("'\""))
+                    if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
+                        return f"accessing secret file is blocked: {base}"
 
         if has_write_op and _PROTECTED_WRITE_IN_CMD_RE.search(cmd):
             return "shell write to KB dumps, store file, or applied migrations is blocked; use gateway scripts"
