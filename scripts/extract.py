@@ -56,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         f" unresolved={res.unresolved} redefined={res.redefined} unparsed={len(res.unparsed)}"
         f" downgraded={len(res.downgraded)} stranded={len(res.stranded)}"
     )
+    for item in res.dropped:
+        print(f"dropped (it was read from another file): {item}")
     for label, items in (("unparsed", res.unparsed), ("downgraded", res.downgraded), ("stranded", res.stranded)):
         for item in items:
             print(f"{label}: {item}")

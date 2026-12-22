@@ -119,6 +119,13 @@ class LineDatesTest(RepoCase):
         moved = self.commit({}, "2023-01-01T00:00:00Z")
         self.assertEqual(self.vcs.line_dates(self.src, moved, "b.py", [(4, 4)])[4, 4].at[:10], "2022-05-06")
 
+    def test_the_dated_file_is_the_one_the_path_names(self) -> None:
+        self.commit({"app/a.py": "x\n"}, "2021-01-01T00:00:00Z")
+        tip = self.commit({"app/app/a.py": "y\n"}, "2024-01-01T00:00:00Z")
+        src = Source("s", "code", str(self.repo / "app"), "main")
+        found = {p: self.vcs.line_dates(src, tip, p, [(1, 1)])[1, 1].at[:10] for p in ("a.py", "app/a.py")}
+        self.assertEqual(found, {"a.py": "2021-01-01", "app/a.py": "2024-01-01"})
+
     def test_a_commit_outside_the_history_has_no_date(self) -> None:
         git(self.repo, "reset", "-q", "--hard", self.first)
         found = CodeEvidenceAdapter(self.vcs).source_dates(

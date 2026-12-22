@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +20,7 @@ INDEX = "source_index"
 _DRAWN_BY = {"extract": "tool", "agent": "model", "owner": "person"}
 SERVER = "lsp."  # before the name of a language server among the analyzers
 MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds
+NESTED = "nested."  # before a kind among the inputs: read since nested paths are told apart
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
 
 
@@ -51,7 +52,9 @@ def index_row(
     tree = vcs.blob_sha(src, commit, "")
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
     old = attrs_of(current) if current else {}
-    methods, inputs = methods or {}, inputs or {}
+    methods, inputs = methods or {}, dict(inputs or {})
+    if vcs.has_nested(src, commit):
+        inputs |= {NESTED + kind: "1" for kind in coverage}
     if old.get("tree") == tree:
         analyzers = {**_pairs(old["analyzers"], "@"), **analyzers}
         coverage = {**_pairs(old["coverage"], "="), **coverage}
@@ -90,7 +93,15 @@ def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) 
     return "calls" in _pairs(old.get("methods", ""), "=") and old["tree"] == vcs.blob_sha(src, commit, "")
 
 
-def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) -> bool:
+def mixed_up(attrs: Mapping[str, str], kinds: Iterable[str] | None = None) -> list[str]:
+    """Kinds of a source with nested paths that an old version read, giving one file the text of another."""
+    known, coverage = _pairs(attrs.get("inputs", ""), "="), _pairs(attrs.get("coverage", ""), "=")
+    return sorted(
+        k for k, state in coverage.items() if state != STALE and NESTED + k not in known and (kinds is None or k in kinds)
+    )
+
+
+def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], nested: bool = False) -> bool:
     """Reading `source` again would give what is stored: same content, same tools, same settings.
 
     What parsing read in place of a server is always read again; the server may be back.
@@ -98,6 +109,8 @@ def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) ->
     current = rows.get("node", (new_id(INDEX, source, ""),))
     old = attrs_of(current) if current else {}
     if old.get("tree") != tree or not inputs.items() <= _pairs(old.get("inputs", ""), "=").items():
+        return False
+    if nested and mixed_up(old, MAP_KINDS):
         return False
     coverage, methods = _pairs(old["coverage"], "="), _pairs(old.get("methods", ""), "=")
     return not any(coverage.get(k) == STALE or methods.get(k) in ("parse", "mixed") for k in MAP_KINDS)
@@ -119,6 +132,7 @@ class SourceStatus:
     drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
     unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
+    mixed: tuple[str, ...] = ()  # kinds an old version read from the wrong files
 
     @property
     def problem(self) -> str:
@@ -127,6 +141,11 @@ class SourceStatus:
             return f"{self.source}: cannot read its latest commit ({self.error})"
         if not self.indexed:
             return f"{self.source}: not indexed"
+        if self.mixed:
+            return (
+                f"{self.source}: {', '.join(self.mixed)} read by a version that mixed up files whose path"
+                " repeats the name of the source folder"
+            )
         return ""
 
     @property
@@ -199,11 +218,17 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
         src = resolve_source(raw, kb_dir, fs)
         index = indexes.get(src.name, {})
         tip = tree = error = ""
+        mixed: list[str] = []
         try:
             tip = vcs.head(src)
             tree = vcs.blob_sha(src, tip, "")
         except (RuntimeError, OSError) as exc:
             error = str(exc)
+        if index and not error and (kinds := mixed_up(index)):
+            try:
+                mixed = kinds if vcs.has_nested(src, index["commit"]) else []
+            except (RuntimeError, OSError):
+                mixed = kinds if vcs.has_nested(src, tip) else []  # that commit is not here any more
         found.append(
             SourceStatus(
                 source=src.name,
@@ -220,6 +245,7 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
                 drawn_by={k: drawn.get(src.name, Counter())[k] for k in ("tool", "model", "person")},
                 unreviewed=unreviewed[src.name],
                 error=error,
+                mixed=tuple(mixed),
             )
         )
     return found

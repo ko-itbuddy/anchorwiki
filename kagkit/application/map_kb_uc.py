@@ -582,10 +582,11 @@ def draw_map(
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
     inputs = _inputs(plan, trees, readers, callers, pinned or {})
-    same = {n for n in trees if not full and up_to_date(rows, n, trees[n], inputs[n])}
+    nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
+    same = {n for n in trees if not full and up_to_date(rows, n, trees[n], inputs[n], nested[n])}
     if trees and not plan.failed and same == set(trees):
         return DrawOutcome(stored_counts(rows), unchanged=tuple(sorted(same)))
-    kept = {n for n in trees if not full and callers and up_to_date(rows, n, trees[n], {_CALLS: inputs[n][_CALLS]})}
+    kept = {n for n in trees if not full and callers and up_to_date(rows, n, trees[n], {_CALLS: inputs[n][_CALLS]}, nested[n])}
     found = build_route_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,

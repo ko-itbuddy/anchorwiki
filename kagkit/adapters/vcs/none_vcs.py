@@ -50,6 +50,15 @@ class NoneVersionControl:
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target)
 
+    def resolve(self, src: Source, sha: str, rel_path: str) -> str:
+        return rel_path  # a plain folder has no repository its paths could start from
+
+    def has_nested(self, src: Source, sha: str) -> bool:
+        return False
+
+    def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
+        return False
+
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         text = self.show(src, sha, rel_path)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
