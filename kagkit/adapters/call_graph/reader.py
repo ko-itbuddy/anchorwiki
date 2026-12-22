@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
+from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.syntax import ParseFailed, grammar_version, parse
 from kagkit.domain.code_facts import FileFacts, RefFact
@@ -60,6 +61,16 @@ def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[T
 
 
 def _resolve(
+    read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
+    real: dict[str, str], fallback: Fallback,
+) -> RefFact | None:
+    found = _look_up(read, file, site, server, shown, real, fallback)
+    if found is None or not site.unsure:
+        return found
+    return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
+
+
+def _look_up(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
     real: dict[str, str], fallback: Fallback,
 ) -> RefFact | None:
@@ -146,6 +157,9 @@ class _Reader:
     def _text(self, name: str, source: str) -> str:
         return source
 
+    def _more(self, name: str, source: str, code: FileCode) -> None:
+        """Adds call sites that the syntax tree of the script does not show."""
+
     def _parse(self, files: dict[str, str]) -> _Read:
         read = _Read()
         for name, source in sorted(files.items()):
@@ -155,7 +169,9 @@ class _Reader:
                 read.errors[name] = "generated_file"
                 continue
             try:
-                read.add(name, parse_code(name, self._text(name, source), self._grammar(name)))
+                code = parse_code(name, self._text(name, source), self._grammar(name))
+                self._more(name, source, code)
+                read.add(name, code)
             except ParseFailed as error:
                 read.errors[name] = f"parse_error: {error}"
         return read
@@ -206,7 +222,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 
@@ -221,6 +237,11 @@ class TsFunctionCallReader(_Reader):
 
     def _text(self, name: str, source: str) -> str:
         return ts_calls.script_of(source)[0] if name.endswith(".vue") else source
+
+    def _more(self, name: str, source: str, code: FileCode) -> None:
+        if name.endswith(".vue"):
+            script, grammar = ts_calls.script_of(source)
+            code.sites += vue_sites(source, parse(grammar, script), code)
 
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = ts_calls.Project()

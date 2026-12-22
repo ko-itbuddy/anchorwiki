@@ -56,7 +56,10 @@ from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
+from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
@@ -81,7 +84,8 @@ from scripts._wiring import (  # noqa: E402
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
-    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers)
+    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers), \
+        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
 
 
 def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:

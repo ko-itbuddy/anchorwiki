@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ class Site:
     caller: str  # qualified name of the definition around it; "" for the file itself
     owner: str  # qualified name of the class around it
     form: str
+    unsure: str = ""  # why this is no certain call, whatever the name turns out to be
 
 
 @dataclass
@@ -99,6 +101,30 @@ def _definition(node: Node, around: _Around) -> tuple[Definition, _Around] | Non
     return Definition(symbol, *name.start_point, abstract), inner
 
 
+def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
+    """`this.save = () => {}`, when nothing else in the class gives `save` a meaning."""
+    if node.type != "assignment_expression" or not around.owner or around.rebound:
+        return None
+    left, value = child(node, "left"), child(node, "right")
+    if left.type != "member_expression" or value.type not in _FUNCTION_VALUES or child(left, "object").type != "this":
+        return None
+    body = node.parent
+    while body is not None and body.type != "class_body":
+        body = body.parent
+    name = child(left, "property")
+    if body is None or name.type != "property_identifier":
+        return None
+    members = [text(child(n, "name") or child(n, "property")) for n in named(body)]
+    given = [n for n in walk(body) if n.type == "assignment_expression" and text(child(n, "left")) == text(left)]
+    if text(name) in members or len(given) != 1:
+        return None
+    inner = _Around(tuple(around.owner.split(".")), around.owner).inside(text(name))
+    first, last = lines(node)
+    inside = child(value, "body")
+    header = max(first, inside.start_point.row + 1) if inside is not None else first
+    return Definition(SymbolFact("function", inner.caller, first, last, signature_end=header), *name.start_point), inner
+
+
 def _called(node: Node) -> tuple[Node, str] | None:
     """(name node, form) of a call, or None when nothing in it has a name to ask about."""
     kind = node.type
@@ -134,6 +160,37 @@ def _called(node: Node) -> tuple[Node, str] | None:
     return None
 
 
+_HANDLER = re.compile(r"on[A-Z]\w*$")
+HANDED_OVER = "handed to a component"  # which may call it, or never does
+
+
+def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
+    """(name node, form, why unsure) of the functions named in `onClick={save}`."""
+    if node.type != "jsx_attribute" or len(named(node)) != 2 or not _HANDLER.match(text(named(node)[0])):
+        return
+    holder = child(node.parent, "name")
+    host = holder is not None and holder.type == "identifier" and text(holder)[:1].islower()
+    left = named(named(node)[1]) if named(node)[1].type == "jsx_expression" else []
+    while left:
+        value = _unwrap(left.pop())
+        if value.type == "ternary_expression":
+            left += [child(value, "alternative"), child(value, "consequence")]
+            continue
+        if value.type == "binary_expression" and text(child(value, "operator")) == "&&":
+            left.append(child(value, "right"))
+            continue
+        if value.type == "call_expression":  # `this.save.bind(this)`
+            bound = _unwrap(child(value, "function"))
+            if bound.type != "member_expression" or text(child(bound, "property")) != "bind":
+                continue
+            value = _unwrap(child(bound, "object"))
+        if value.type == "identifier" and text(value) != "undefined":
+            yield value, "bare", "" if host else HANDED_OVER
+        elif value.type == "member_expression":
+            form = "self" if child(value, "object").type == "this" else "other"
+            yield child(value, "property"), form, "" if host else HANDED_OVER
+
+
 def syntax_code(root: Node) -> FileCode:
     """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree."""
     code = FileCode()
@@ -152,7 +209,11 @@ def syntax_code(root: Node) -> FileCode:
             code.sites.append(Site(
                 text(name), *name.start_point, first, last, around.caller, around.owner,
                 "other" if form == "self" and around.rebound else form))
-        if (found := _definition(node, around)) is not None:
+        for name, form, unsure in _handlers(node):
+            code.sites.append(Site(
+                text(name), *name.start_point, name.start_point.row + 1, name.end_point.row + 1, around.caller,
+                around.owner, "other" if form == "self" and around.rebound else form, unsure))
+        if (found := _definition(node, around) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
             around = found[1]
         elif node.type in ("class_body", "declaration_list") and node.parent.type in (

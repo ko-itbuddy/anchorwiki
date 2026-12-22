@@ -172,6 +172,7 @@ class LocalServers:
         self._running: list[tuple[int, ServerSession, Path, float]] = []
         self._uses: list[ServerUse] = []
         self._idle: list[tuple[str, str, dict[str, str], ServerSession]] = []
+        self._lost: set[tuple[str, str]] = set()  # (source, language) whose server is missing or failed
 
     def open(self, source: str, language: str, files: dict[str, str]) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
@@ -179,6 +180,8 @@ class LocalServers:
             return None
         if language in ("typescript", "angular"):
             wanted |= {n: t for n, t in files.items() if n.endswith(".json")}  # tsconfig and what it extends
+        if (source, language) in self._lost:
+            return None  # it would only fail again; its account is written down already
         for item in list(self._idle):
             if item[:3] == (source, language, wanted):
                 self._idle.remove(item)
@@ -211,6 +214,7 @@ class LocalServers:
             if client is not None:
                 client.close()
             shutil.rmtree(folder, ignore_errors=True)
+            self._lost.add((source, language))
             self._uses.append(replace(use, reason=str(error), seconds=time.monotonic() - begun))
             if framework is not None:
                 self._uses.append(ServerUse(
@@ -258,6 +262,7 @@ class LocalServers:
             if running is session:
                 self._account(index, session, begun)
                 if session.failure:
+                    self._lost.add((self._uses[index].source, session.language))
                     self._stop(session)
                 else:
                     kept = {n: t for n, t in session.space.files.items() if n not in _CANARY[session.language][0]}
