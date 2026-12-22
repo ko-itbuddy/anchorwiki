@@ -19,6 +19,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.eval_uc import count_blind_use, parse_set, words_version  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
+from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 CHARGE = "fn.shop-code/payments.py::charge"
@@ -44,6 +45,7 @@ class ParseSetTest(unittest.TestCase):
 class EvalSetsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.kb, self.store, _ = _shop_kb_copy(self)
+        accept_places(self, self.kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
 
     def write(self, name: str, data: object) -> str:
         path = self.kb / name  # inside the temporary folder

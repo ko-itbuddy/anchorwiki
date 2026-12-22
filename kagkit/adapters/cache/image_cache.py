@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.vcs.inside import refuse_link_out
 from kagkit.domain.cache_policy import has_secret_content
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
@@ -84,6 +85,7 @@ class DesignImageCache:
         dest_name = f"{stem}{ext}"
         target_dir = Path(dest_dir)
         target_dir.mkdir(parents=True, exist_ok=True)
+        refuse_link_out(target_dir, target_dir / dest_name)
         shutil.copy2(cached_path, target_dir / dest_name)
         return dest_name
 

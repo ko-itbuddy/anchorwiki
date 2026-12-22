@@ -21,6 +21,7 @@ from kagkit.domain.alignment import expand  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from scripts import query, words  # noqa: E402
+from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 CHARGE = "fn.shop-code/payments.py::charge"
@@ -38,6 +39,7 @@ def run(command, *args: str) -> tuple[int, str]:
 class RowWordsTest(unittest.TestCase):
     def setUp(self) -> None:
         kb, self.store, _ = _shop_kb_copy(self)
+        accept_places(self, kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
         self.kb, self.dumps = str(kb), str(kb / "dumps")
         rows = self.rows()  # the example has words already: start without them
         for table, column in (("term", "concept"), ("node_concept", "concept"), ("concept", "key")):

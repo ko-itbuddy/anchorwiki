@@ -40,6 +40,7 @@ def stale_evidence(
         adapter_name = spec.adapter if spec else str(ev["kind"])
         adapter = evidence_adapters.get(adapter_name)
         if adapter is None:
+            problems.append(f"source {name!r}: evidence cannot be checked (nothing here reads {adapter_name!r})")
             continue
         try:
             loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))

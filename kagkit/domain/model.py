@@ -128,6 +128,10 @@ class SourceUnreachableError(BaseException):
     """
 
 
+class UntrustedRepositoryError(SourceUnreachableError):
+    """The git settings of a folder name a program, and the user has not said that they trust it."""
+
+
 @dataclass(frozen=True)
 class Locator:
     kind: str

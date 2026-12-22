@@ -10,8 +10,20 @@ from pathlib import Path
 from typing import IO
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
+from kagkit.adapters.vcs.git_env import run_git, stream_git
+from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, unsafe_relpath
+
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# A branch, tag or remote branch as `git check-ref-format` allows it, and nothing else: no range,
+# no `@{...}`, no `:path`, no option.
+_REF = re.compile(r"(?!-)(?!.*(?:\.\.|@\{|//|/\.|\.lock(?:/|$)))[^\x00-\x20\x7f~^:?*\[\\]+(?<![./])")
+
+
+def plain_ref(name: str) -> str:
+    if not _REF.fullmatch(name):
+        raise RuntimeError(f"{shown(name)!r} is not the name of a branch or a commit")
+    return name
 
 
 def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
@@ -30,9 +42,6 @@ def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
                 commit, item = item[1:].partition(b"\n")[0].decode("ascii"), item.partition(b"\n")[2].lstrip(b"\n")
             if item.startswith(b":"):
                 blob = item.split()[3].decode("ascii")
-
-
-_FULL_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class GitVersionControl:
@@ -58,7 +67,15 @@ class GitVersionControl:
         pinned = self._pinned(repo_root)
         if pinned and ref in (None, "", "HEAD", src.main_branch):
             return pinned
-        return ref or src.main_branch or "HEAD"
+        return plain_ref(ref or src.main_branch or "HEAD")
+
+    def _at(self, src: Source, sha: str) -> str:
+        """A recorded commit is an id (old rows may hold a short one), or the name the source is read at."""
+        if re.fullmatch(r"[0-9a-f]{7,64}", sha):
+            return sha
+        if sha in ("HEAD", src.main_branch):
+            return plain_ref(sha)
+        raise RuntimeError(f"{shown(sha)!r} is not a commit id")
 
     def _run(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         if args[0] == "fetch":
@@ -68,15 +85,7 @@ class GitVersionControl:
         return git_facts.once(("git", str(cwd), *args), lambda: self._spawn(cwd, args))
 
     def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["git", *SAFE_CONFIG, *args],
-            cwd=str(cwd),
-            env=git_env(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        return run_git(cwd, args, text=True, encoding="utf-8", errors="replace")
 
     def _repo_and_prefix(self, src: Source) -> tuple[Path, str]:
         return git_facts.once(("repo", src.location), lambda: self._locate(src))
@@ -176,16 +185,24 @@ class GitVersionControl:
             cp = self._run(repo_root, ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/*:refs/remotes/origin/*"])
             if cp.returncode != 0:
                 return False, f"git fetch failed: {cp.stderr.strip()}"
-        branch = src.main_branch or "HEAD"
-        rev = self._run(repo_root, ["rev-parse", "--verify", f"{branch}^{{commit}}"])
+        try:
+            branch = plain_ref(src.main_branch or "HEAD")
+        except RuntimeError as exc:
+            return False, str(exc)
+        rev = self._run(repo_root, ["rev-parse", f"{branch}^{{commit}}"])
         if rev.returncode != 0:
             return False, f"branch/commit {branch!r} not found in {repo_root}"
         return True, rev.stdout.strip()
 
+    def tracked(self, folder: str) -> bool:
+        """Whether git keeps any file of this folder. False outside a repository."""
+        place = Path(folder)
+        return place.is_dir() and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
+
     def head(self, src: Source, branch: str | None = None) -> str:
         repo_root, _ = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, branch)
-        cp = self._run(repo_root, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
+        cp = self._run(repo_root, ["rev-parse", f"{ref}^{{commit}}"])
         if cp.returncode != 0:
             raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}")
         return cp.stdout.strip()
@@ -202,7 +219,7 @@ class GitVersionControl:
         if cp.returncode != 0 or shallow != "false" or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
             return None
         # The rest of the command must read this commit, even if the branch moves meanwhile.
-        args = ["rev-parse", "--verify", name]
+        args = ["rev-parse", name]
         git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
         if self.head(src) != commit:
             return None
@@ -211,12 +228,13 @@ class GitVersionControl:
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
         try:
             repo_root, _ = self._repo_and_prefix(src)
+            commit = self._at(src, sha)
         except RuntimeError:
             return False
         ref = self._ref(repo_root, src, branch)
-        if (history := self._history(repo_root, src, ref)) is not None and _FULL_ID.fullmatch(sha):
-            return sha in history
-        cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
+        if (history := self._history(repo_root, src, ref)) is not None and _COMMIT.fullmatch(commit):
+            return commit in history
+        cp = self._run(repo_root, ["merge-base", "--is-ancestor", commit, ref])
         return cp.returncode == 0
 
     def _history(self, repo_root: Path, src: Source, ref: str) -> frozenset[str] | None:
@@ -227,7 +245,7 @@ class GitVersionControl:
         if not git_facts.active():
             return None
         tip, asked = (
-            self._run(repo_root, ["rev-parse", "--verify", f"{name}^{{commit}}"]) for name in (self._ref(repo_root, src), ref)
+            self._run(repo_root, ["rev-parse", f"{name}^{{commit}}"]) for name in (self._ref(repo_root, src), ref)
         )
         if tip.returncode != 0 or asked.stdout != tip.stdout:
             return None
@@ -245,16 +263,17 @@ class GitVersionControl:
         """True/False when git can decide, None when it cannot (shallow clone, git error)."""
         try:
             repo_root, _ = self._repo_and_prefix(src)
+            commit = self._at(src, sha)
         except RuntimeError:
             return None
         ref = self._ref(repo_root, src, branch)
-        history = self._history(repo_root, src, ref) if _FULL_ID.fullmatch(sha) else None
-        if history is not None and sha in history:
+        history = self._history(repo_root, src, ref) if _COMMIT.fullmatch(commit) else None
+        if history is not None and commit in history:
             return True
         complete = self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "false"
         if history is not None:
             return False if complete else None
-        cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
+        cp = self._run(repo_root, ["merge-base", "--is-ancestor", commit, ref])
         if cp.returncode == 0:
             return True
         if not complete:
@@ -274,26 +293,21 @@ class GitVersionControl:
         waiting: dict[bytes, list[str]] = {}
         for path in blobs:
             waiting.setdefault(self._path_at(src, sha, path).encode("utf-8", "surrogateescape"), []).append(path)
-        args = ["-c", "log.follow=false", "-c", "log.diffMerges=separate", "log", "--first-parent", "-m", "--no-renames"]
-        args += ["--no-show-signature", "--raw", "--no-abbrev", "-z", "--format=%x01%H", self._ref(repo_root, src, sha), "--"]
+        args = ["log", "--first-parent", "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=%x01%H"]
+        args += [self._at(src, sha), "--", *([prefix] if prefix else [])]
         found: dict[str, str] = {}
-        with subprocess.Popen(
-            ["git", *SAFE_CONFIG, *args, *([prefix] if prefix else [])],
-            cwd=str(repo_root), env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        ) as log:
-            assert log.stdout is not None
-            for commit, blob, full in _raw_changes(log.stdout):
+        with stream_git(repo_root, args) as out:
+            for commit, blob, full in _raw_changes(out):
                 for path in waiting.pop(full, ()):
                     if blob == blobs[path]:
                         found[path] = commit
                 if not waiting:
                     break
-            log.kill()
         return found
 
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
-        cp = self._run(repo_root, ["ls-tree", "--name-only", sha, "--", self._path_at(src, sha, rel_path)])
+        cp = self._run(repo_root, ["ls-tree", "--name-only", self._at(src, sha), "--", self._path_at(src, sha, rel_path)])
         if cp.returncode != 0:
             raise RuntimeError(f"git ls-tree failed: {cp.stderr.strip()}")
         return bool(cp.stdout.strip())
@@ -301,15 +315,15 @@ class GitVersionControl:
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        cp = self._run(repo_root, ["show", f"{sha}:{full_rel}"])
+        cp = self._run(repo_root, ["cat-file", "blob", f"{self._at(src, sha)}:{full_rel}"])
         if cp.returncode != 0:
-            raise FileNotFoundError(f"git show {sha}:{full_rel} failed: {cp.stderr.strip()}")
+            raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
         return cp.stdout
 
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        cp = self._run(repo_root, ["rev-parse", f"{sha}:{full_rel}"])
+        cp = self._run(repo_root, ["rev-parse", f"{self._at(src, sha)}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"blob not found: {sha}:{full_rel}")
         return cp.stdout.strip()
@@ -322,7 +336,11 @@ class GitVersionControl:
 
     def has_commit(self, src: Source, sha: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
-        return self._run(repo_root, ["cat-file", "-e", f"{sha}^{{commit}}"]).returncode == 0
+        try:
+            commit = self._at(src, sha)
+        except RuntimeError:
+            return False
+        return self._run(repo_root, ["cat-file", "-e", f"{commit}^{{commit}}"]).returncode == 0
 
     def is_shallow(self, src: Source) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
@@ -343,15 +361,18 @@ class GitVersionControl:
             if not full_rel or by_content:
                 break  # the file of the source has a history of its own; the other one is not part of it
             for commit in dict.fromkeys(self._read(repo_root, [*args, "--", full_rel]).split()):
-                cp = self._run(repo_root, ["rev-parse", "--verify", "--quiet", f"{commit}:{full_rel}"])
+                cp = self._run(repo_root, ["rev-parse", "--quiet", f"{commit}:{full_rel}"])
                 if cp.returncode == 0:
                     by_content.setdefault(cp.stdout.strip(), commit)
         return list(by_content.values())
 
     def blob_at(self, src: Source, sha: str, rel_path: str) -> str | None:
         repo_root, _ = self._repo_and_prefix(src)
-        spec = f"{sha}:{self._path_at(src, sha, rel_path)}"
-        cp = self._run(repo_root, ["rev-parse", "--verify", "--quiet", spec])
+        try:
+            spec = f"{self._at(src, sha)}:{self._path_at(src, sha, rel_path)}"
+        except RuntimeError:
+            return None
+        cp = self._run(repo_root, ["rev-parse", "--quiet", spec])
         return cp.stdout.strip() if cp.returncode == 0 else None
 
     def versions(self, src: Source, rel_path: str) -> list[str]:
@@ -360,9 +381,9 @@ class GitVersionControl:
         except RuntimeError:
             return []
         paths = (prefix,) if Path(src.location).is_file() else self._readings(prefix, rel_path)
-        log = self._run(repo_root, ["log", "-n", "30", "--format=%H", "--", *filter(None, paths)])
+        log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
-            self._run(repo_root, ["show", f"{sha}:{paths[0] if len(paths) == 1 else self._path_at(src, sha, rel_path)}"])
+            self._run(repo_root, ["cat-file", "blob", f"{sha}:{paths[0] if len(paths) == 1 else self._path_at(src, sha, rel_path)}"])
             for sha in log.stdout.split()
         )
         return [cp.stdout for cp in shown if cp.returncode == 0]
@@ -400,7 +421,7 @@ class GitVersionControl:
         texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="replace").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
             for args, out in (
-                (["show", f"{sha}:{full}"], texts[blob]),
+                (["cat-file", "blob", f"{sha}:{full}"], texts[blob]),
                 (["rev-parse", f"{sha}:{full}"], f"{blob.decode('ascii')}\n"),
                 (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
             ):
@@ -451,9 +472,7 @@ class GitVersionControl:
 
     @staticmethod
     def _bytes(cwd: Path, args: list[str], given: bytes = b"") -> bytes:
-        cp = subprocess.run(
-            ["git", *SAFE_CONFIG, *args], cwd=str(cwd), env=git_env(), input=given, capture_output=True, check=False
-        )
+        cp = run_git(cwd, args, input=given)
         if cp.returncode != 0:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
@@ -461,10 +480,10 @@ class GitVersionControl:
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, sha)
-        args = ["git", *SAFE_CONFIG, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", ref]
+        args = ["ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        cp = subprocess.run(args, cwd=str(repo_root), env=git_env(), capture_output=True, check=False)
+        cp = run_git(repo_root, args)
         if cp.returncode != 0:
             raise RuntimeError(f"git ls-tree {ref} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         files: list[str] = []

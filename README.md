@@ -216,6 +216,8 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 ## 8. 보안 점검 & 막혔을 때
 
+KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속합니다. 받은 KB라면 그 주소도 남이 정한 것입니다. 폴더마다 처음 접속하기 전에 서버 이름을 `NOTE first contact with ...`로 알려 줍니다. 접속을 막지는 않습니다.
+
 ```bash
 # tracked 파일 + git 전체 히스토리 비밀 값·토큰·내부 마커 점검
 uv run scripts/security_audit.py --include-git-history
@@ -223,6 +225,8 @@ uv run scripts/security_audit.py --include-git-history
 
 - **`build.py` 가 DB 를 바꾸지 않고 멈춤**: 빌드 뒤에 누가 `kb.db` 를 직접 고친 경우입니다. 메시지에 나온 복사본 파일과 행을 확인해 `record.py` 로 다시 남기거나, 버려도 되면 `build.py --discard-db-changes` 를 실행합니다. SQL 덤프가 원본이고 `kb.db` 는 거기서 만들어집니다.
 - **종료코드 `4` (원격 확인 실패)**: `origin` 이 있는 소스를 fetch 하지 못했거나 브랜치·경로가 원격에 없습니다. 메시지의 소스와 원격 접속을 확인하고 다시 실행하세요. 로컬 내용으로 대신 답하지 않습니다.
+- **종료코드 `4` (`git was not started`)**: 그 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 직접 넣은 설정이라면, 메시지에 나온 줄을 그대로 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣습니다. 폴더마다 한 번이면 되고, 설정이나 폴더가 바뀌면 다시 묻습니다. 이 목록은 사람이 직접 고칩니다.
+- **종료코드 `4` (`names places outside its own repository`)**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 남에게 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 괜찮으면 메시지에 나온 줄을 같은 목록에 붙여 넣습니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
 - **종료코드 `4` (최신화 필요)**: `uv run scripts/fetch.py --kb <dir>` 또는 `uv run scripts/answer.py --sync auto ...`
 - **종료코드 `1` (`empty input`)**: 새 KB 직후 또는 문서 전용 소스(`doc`)에서 `C3`/`C7–C10` 또는 `extract.py`가 `empty input`으로 실패하는 것은 **정상**입니다. `add_source.py` → `fetch.py` → `ingest.py` → `extract.py`/`record.py node --evidence` → `record.py concept_rel` (`isA`) → `review.py add` + `promote.py` → `build.py` → `check.py` 순서로 해소됩니다.
 - **`UnknownIssuer` 오류**: TLS 검사 프록시 환경에서 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.
