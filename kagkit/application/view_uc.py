@@ -20,6 +20,7 @@ from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
@@ -48,6 +49,7 @@ class View:
     downgraded: list[str] = field(default_factory=list)
     refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
     by_person: frozenset[str] = frozenset()
+    addresses: list[Address] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class CheckedView:
     downgraded: list[str]
     refuted: frozenset[str] = frozenset()
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
+    addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
 
 
 @dataclass(frozen=True)
@@ -210,6 +213,7 @@ def open_view(
                 kept["downgraded"],
                 frozenset(kept["refuted"]),
                 frozenset(kept["by_person"]),
+                kept["addresses"],
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -256,9 +260,10 @@ def open_view(
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
                 "by_person": sorted(view.by_person),
+                "addresses": view.addresses,
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses), []
 
 
 def build_view(
@@ -355,6 +360,7 @@ def build_view(
         if row is not None and row.get("confidence") in ("confirmed", TOOL_CHECKED):
             rows.upsert(table, dict(row, confidence="heuristic"))
             view.downgraded.append(item)
+    view.addresses = addresses(rows, view.by_person)
     errors.extend(validate_rows(rows, pack))
     return view, errors
 
@@ -431,7 +437,7 @@ def query_view(
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
-            by_person=view.by_person,
+            by_person=view.by_person, addresses=view.addresses,
         )
 
     full = run(view.full)

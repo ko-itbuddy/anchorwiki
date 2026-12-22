@@ -18,6 +18,13 @@ _CLASSES = ("class_declaration", "abstract_class_declaration", "interface_declar
 _LITERALS = ("string", "template_string", "number", "regex", "true", "false", "null", "array")
 _WRAPPERS = ("parenthesized_expression", "non_null_expression", "await_expression", "satisfies_expression")
 _ALIAS = re.compile(r"^\s*(?:export\s+)?(?:declare\s+)?type\s+(\w+)", re.M)
+# The browser's element, and what finds one. A class here may extend it: `outer` keeps that open.
+_ELEMENT = "HTMLElement"
+_FINDS_ELEMENT = frozenset("querySelector closest getElementById".split())
+_HOLDS_ELEMENT = ("ComponentFixture", "DebugElement", "ElementRef")  # of @angular/core: `.nativeElement`
+# A response: its body may be anything, its headers are the library's.
+_RESPONSE = "HttpResponse"
+_REQUESTS = frozenset("get post put patch delete head options request".split())
 _WORKSPACE = ("packages", "libs", "apps", "modules")
 
 
@@ -62,7 +69,7 @@ class TsReceivers(Receivers):
         symbol = self.project.lookup(name, Ref(file, node))
         if symbol is not None and symbol.kind == "import":
             if self._is_package(file, symbol.source):
-                return outside(name)
+                return outside(name, package=symbol.source)
             name = symbol.name if symbol.name in self.classes.by_name else name
         if name in self.classes.by_name:
             return inside(name)
@@ -86,7 +93,7 @@ class TsReceivers(Receivers):
         if found == OUT and node.type == "generic_type":
             given = [text(n) for n in walk(child(node, "type_arguments")) if n.type in ("type_identifier", "predefined_type")]
             if any(n in self.classes.by_name or n in self.aliases or n in ("any", "unknown") or has_type_parameter(node, n) for n in given):
-                return outside(text(name), loose=True)
+                return outside(text(name), loose=True, package=found.package)
         return found
 
     def _judge(self, file: str, site: Site) -> Origin | Verdict | None:
@@ -174,9 +181,13 @@ class TsReceivers(Receivers):
         owner = self._origin(file, child(node, "object"), depth + 1)
         if owner is None:
             return None
-        if not owner.names:
-            return OUT if not owner.loose else None
         name = text(child(node, "property"))
+        if not owner.names:
+            if name == "nativeElement" and owner.outer in _HOLDS_ELEMENT and owner.package.startswith("@angular/core"):
+                return outside(_ELEMENT)
+            if name == "headers" and owner.outer in (_RESPONSE, "HttpErrorResponse"):
+                return OUT
+            return OUT if not owner.loose else None
         for info in self.classes.family(owner.names):
             body = child(info.node, "body")
             for part in named(body) if body is not None else []:
@@ -214,7 +225,16 @@ class TsReceivers(Receivers):
                 return None
         else:
             return None
-        if owner is None or owner.names or owner.loose:
+        name = text(child(function, "property")) if function.type == "member_expression" else ""
+        if owner is None or owner.names:
+            return None
+        if name in _FINDS_ELEMENT:
+            return outside(_ELEMENT) if not owner.loose else None
+        if name in _REQUESTS and owner.outer == "HttpClient" and owner.package == "@angular/common/http":
+            return outside(_RESPONSE, loose=True)
+        if name == "toPromise" and owner.outer == _RESPONSE:
+            return owner
+        if owner.loose:
             return None
         # A library may hand back what it was given: a class, or for `Object.values` any value.
         handed = any(n.type == "identifier" and text(n)[:1].isupper() for a in args for n in walk(a))

@@ -25,13 +25,14 @@ class Origin:
     names: frozenset[str] = frozenset()  # simple class names
     loose: bool = False  # outside, but what its methods return may belong to the source: `List<Order>`
     outer: str = field(default="", compare=False)  # outside: the declared type, which a class here may extend
+    package: str = field(default="", compare=False)  # outside: what it is imported from, when the text says so
 
 
 OUT, LOOSE = Origin(), Origin(loose=True)
 
 
-def outside(name: str, *, loose: bool = False) -> Origin:
-    return Origin(loose=loose, outer=name)
+def outside(name: str, *, loose: bool = False, package: str = "") -> Origin:
+    return Origin(loose=loose, outer=name, package=package)
 
 
 def inside(name: str) -> Origin:

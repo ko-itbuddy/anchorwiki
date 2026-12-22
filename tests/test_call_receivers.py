@@ -121,6 +121,8 @@ class Uses {
     $this->lost->save(); // unknown_property save
     app(Post::class)->save(); // given_a_class save
     $http->find()->save(); // library_result save
+    factory(Post::class)->times(3)->create(); // factory create
+    factory(Post::class)->create()->save(); // made_by_factory save
     foreach ($user->get() as $user) { $user->save(); } // reused_name save
   }
 }
@@ -130,7 +132,7 @@ class Uses {
             "helper": None, "may_be_a_user": ["Slugs.slug"], "property": None, "alias": None, "relation": None,
             "inherited": "nothing", "facade": None, "promoted": ["Post.save"], "untyped": OPEN, "union": OPEN,
             "library_helper": None, "unknown_property": OPEN, "given_a_class": OPEN, "library_result": OPEN,
-            "reused_name": ["User.save"],
+            "reused_name": ["User.save"], "factory": None, "made_by_factory": OPEN,
         })
 
     def test_typescript(self) -> None:
@@ -138,9 +140,14 @@ class Uses {
             "tsconfig.json": '{"compilerOptions": {"paths": {"@shop/*": ["./shop/*"]}}}',
             "shop/cart.ts": "export class Cart { get() {} set() {} next() {} }\nexport const cart = make();\nexport type Alias = Cart;\n",
             "shop/stop.ts": "import { Guard } from 'lib';\nexport class Stop extends Guard { next() {} }\n",
+            "shop/tab.ts": "export class Tab extends HTMLElement { open() {} }\n",
             "packages/kit/index.ts": "export function get() {}\n",
             "use.ts": """import { Router, inject, signal, Guard } from '@angular/core';
 import agent from 'superagent';
+import { ElementRef } from '@angular/core';
+import { ComponentFixture } from '@angular/core/testing';
+import { HttpClient } from '@angular/common/http';
+import { HttpClient as Other } from 'elsewhere';
 import { Cart, cart, Alias } from '@shop/cart';
 import { kit } from '@mono/kit';
 import { Subject } from 'rxjs';
@@ -151,6 +158,18 @@ export class Use<T> {
   private router = inject(Router);
   private own = inject(Cart);
   constructor(private http: Router, private any: any, private a: Alias, private t: T, private guard: Guard) {}
+  async web(fixture: ComponentFixture<unknown>, own: ElementRef, client: HttpClient, other: Other, x: string) {
+    fixture.nativeElement.querySelector('form').set(1); // element_of_fixture set
+    own.nativeElement.get(); // element_ref get
+    fixture.componentInstance.get(); // instance get
+    fixture.nativeElement.querySelector('tab').open(); // custom_element open
+    document.querySelector('tab').open(); // custom_in_document open
+    const r = await client.post(`/x/${x}`, {}, { observe: 'response' }).toPromise();
+    r.headers.get('a'); // headers get
+    r.body.get(); // response_body get
+    const o = await other.post(`/x/${x}`, given()).toPromise();
+    o.headers.get('a'); // other_client get
+  }
   go(list: Cart[], given: Cart) {
     this.seen.next(null); // subject next
     this.flag.set(true); // signal set
@@ -178,7 +197,9 @@ export class Use<T> {
             "subject": None, "signal": None, "injected": None, "injected_own": ["Cart.get"], "parameter": None, "any": OPEN,
             "alias": OPEN, "type_parameter": OPEN, "may_be_a_stop": ["Stop.next"], "package": None, "workspace_package": OPEN,
             "mapped_import": OPEN, "typed": ["Cart.get"], "element": OPEN, "held_value": OPEN, "global": None,
-            "lambda": OPEN, "unknown_field": OPEN,
+            "lambda": OPEN, "unknown_field": OPEN, "element_of_fixture": None, "element_ref": None, "instance": OPEN,
+            "custom_element": ["Tab.open"], "custom_in_document": ["Tab.open"], "headers": None, "response_body": OPEN,
+            "other_client": OPEN,
         })
 
     def test_python(self) -> None:

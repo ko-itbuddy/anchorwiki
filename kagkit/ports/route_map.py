@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Route, Unread, Use
 
@@ -52,3 +52,15 @@ class SourceTree(Protocol):
     def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         """The files that at least one reader wants."""
         ...
+
+
+class Readings(Protocol):
+    """Keeps on this machine what a reader found in a source; one reading for each pair."""
+
+    program: str  # changes with the code of this program
+
+    def get(self, source: str, reader: str, key: str) -> dict[str, Any] | None:
+        """What was kept under exactly this key, else None."""
+        ...
+
+    def put(self, source: str, reader: str, key: str, data: dict[str, Any]) -> None: ...
