@@ -1,0 +1,86 @@
+"""Start one pinned server in a folder and say hello to it."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.lsp.catalog import Ready
+from kagkit.adapters.lsp.client import LspClient
+from kagkit.ports.lsp import ServerFailed
+
+# No build import: Gradle and Maven would run code of the analyzed repository.
+_JAVA = {"java": {
+    "import": {"gradle": {"enabled": False}, "maven": {"enabled": False}, "exclusions": []},
+    "autobuild": {"enabled": False},
+    "configuration": {"updateBuildConfiguration": "disabled"},
+    "eclipse": {"downloadSources": False}, "maven": {"downloadSources": False},
+}}
+_SETTINGS: dict[str, dict[str, Any]] = {
+    "java": _JAVA,
+    "php": {"intelephense": {"telemetry": {"enabled": False}, "files": {"maxSize": 1_000_000}}},
+    "python": {"python": {"analysis": {"diagnosticMode": "workspace", "autoSearchPaths": True}}},
+}
+_CAPABILITIES = {
+    "general": {"positionEncodings": ["utf-16"]},
+    "textDocument": {
+        "synchronization": {},
+        "definition": {"linkSupport": True}, "implementation": {"linkSupport": True},
+        "references": {}, "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
+    },
+    "workspace": {"configuration": True, "workspaceFolders": True},
+    "window": {"workDoneProgress": True},
+}
+
+
+def _tsserver(ready: Ready) -> str:
+    """The TypeScript beside the server, so that a copy inside the analyzed repository never runs."""
+    start = Path(os.path.realpath(ready.home))
+    for folder in [start, *start.parents]:
+        for candidate in (folder / "node_modules" / "typescript", folder / "typescript"):
+            if (candidate / "lib" / "tsserver.js").is_file():
+                return str(candidate / "lib" / "tsserver.js")
+    raise ServerFailed("no TypeScript beside the server")
+
+
+def _options(ready: Ready, data: Path) -> dict[str, Any]:
+    name = ready.server.name
+    if name == "typescript":
+        return {
+            "disableAutomaticTypingAcquisition": True,  # it would download type packages
+            # The syntax-only helper answers "nothing found" while the project loads.
+            "tsserver": {"path": _tsserver(ready), "useSyntaxServer": "never"},
+        }
+    if name == "java":
+        return {"settings": _JAVA}
+    if name == "php":
+        return {"storagePath": str(data), "globalStoragePath": str(data), "clearCache": True}
+    if name == "vue":
+        return {"typescript": {"tsdk": str(Path(_tsserver(ready)).parent)}}
+    return {}
+
+
+def start(ready: Ready, root: Path, data: Path, timeout: float = 60.0) -> tuple[LspClient, dict[str, Any]]:
+    """(client, what the server says it can do); the caller closes the client."""
+    settings = _SETTINGS.get(ready.server.name, {})
+    options = _options(ready, data)
+    command = [part.replace("{data}", str(data)) for part in ready.command]
+    client = LspClient(command, str(root), settings=settings, timeout=timeout)
+    try:
+        answer = client.request("initialize", {
+            "processId": os.getpid(), "clientInfo": {"name": "anchorwiki"},
+            "rootUri": root.as_uri(), "rootPath": str(root), "capabilities": _CAPABILITIES,
+            "workspaceFolders": [{"uri": root.as_uri(), "name": root.name}],
+            "initializationOptions": options,
+        })
+        client.notify("initialized", {})
+        client.notify("workspace/didChangeConfiguration", {"settings": settings})
+        if ready.server.name == "java" and not client.wait_note(
+            lambda method, params: method == "language/status" and params.get("type") == "ServiceReady", timeout
+        ):
+            raise ServerFailed(f"not ready in {timeout:g} s")
+    except ServerFailed:
+        client.close()
+        raise
+    return client, answer.get("capabilities", {})

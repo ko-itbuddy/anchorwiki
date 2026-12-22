@@ -1,0 +1,226 @@
+"""Install pinned language servers into AnchorWiki's own folder, and take them out again.
+
+A server is built in a side folder and moved into place only when its checksum matched.
+The receipt lists every file, so that uninstalling removes those files and nothing else.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import posixpath
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import IO, Any
+
+from kagkit.adapters.lsp.catalog import Pinned, missing_programs, share_dir
+from kagkit.ports.lsp import ServerFailed
+
+RECEIPT = "anchorwiki-receipt.json"
+_REGISTRY = "https://registry.npmjs.org/"
+Download = Callable[[str, IO[bytes]], None]
+
+
+@dataclass(frozen=True)
+class Installed:
+    name: str
+    version: str
+    path: Path
+    size: int
+    license: str
+
+
+def _download(url: str, target: IO[bytes]) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "anchorwiki"})
+    with urllib.request.urlopen(request, timeout=60) as answer:  # noqa: S310 - https only, see catalog
+        if not answer.geturl().startswith("https://"):
+            raise ServerFailed("the download left https")
+        shutil.copyfileobj(answer, target)
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _inside(name: str) -> str:
+    """The member's relative path, refusing one that would leave the folder."""
+    clean = posixpath.normpath(name.replace("\\", "/"))
+    if clean.startswith(("/", "../")) or clean == ".." or ":" in clean.split("/")[0]:
+        raise ServerFailed(f"the archive has an unsafe path: {name!r}")
+    return clean
+
+
+def _unzip(archive: Path, home: Path) -> None:
+    with zipfile.ZipFile(archive) as opened:
+        for member in opened.infolist():
+            target = home / _inside(member.filename)
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with opened.open(member) as source, target.open("xb") as out:
+                shutil.copyfileobj(source, out)
+
+
+def _untar(archive: Path, home: Path) -> None:
+    with tarfile.open(archive) as opened:
+        for member in opened:
+            target = home / _inside(member.name)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            source = opened.extractfile(member) if member.isfile() else None
+            if source is None:
+                raise ServerFailed(f"the archive has a link or device: {member.name!r}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source, target.open("xb") as out:
+                shutil.copyfileobj(source, out)
+            if member.mode & stat.S_IXUSR:
+                target.chmod(0o755)
+
+
+def _entries(home: Path) -> Iterator[Path]:
+    """Every file and link below `home`; links are not followed."""
+    for folder, directories, names in os.walk(home):
+        for name in [*names, *(d for d in directories if (Path(folder) / d).is_symlink())]:
+            yield Path(folder) / name
+
+
+class Installer:
+    def __init__(self, share: Path | None = None, download: Download = _download) -> None:
+        self.root = (share or share_dir()) / "servers"
+        self._download = download
+
+    # ---- what is there -----------------------------------------------------
+
+    def _receipt(self, folder: Path) -> dict[str, Any] | None:
+        try:
+            data = json.loads((folder / RECEIPT).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if data.get("name") == folder.parent.name and data.get("version") == folder.name else None
+
+    def installed(self) -> list[Installed]:
+        found = []
+        for file in sorted(self.root.glob(f"*/*/{RECEIPT}")):
+            if (data := self._receipt(file.parent)) is not None:
+                found.append(Installed(data["name"], data["version"], file.parent, data["size"], data["license"]))
+        return found
+
+    def home(self, server: Pinned) -> Path | None:
+        """The folder of the pinned version when it is completely installed."""
+        folder = self.root / server.name / server.version
+        data = self._receipt(folder)
+        return folder if data is not None and data.get("sha256") == server.sha256 else None
+
+    # ---- install -----------------------------------------------------------
+
+    def install(self, server: Pinned) -> Installed:
+        final = self.root / server.name / server.version
+        if final.exists() or final.is_symlink():
+            raise ServerFailed(f"{final} is already there; run `anc uninstall {server.name}` first")
+        if lacking := missing_programs(server):
+            raise ServerFailed(f"needs {', '.join(lacking)} on PATH")
+        self.root.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix=".new-", dir=self.root))
+        try:
+            home = stage / "home"
+            home.mkdir()
+            if server.kind == "npm":
+                self._npm(server, home)
+            else:
+                self._fetch(server, stage, home)
+            files = sorted(p.relative_to(home).as_posix() for p in _entries(home))
+            size = sum((home / name).lstat().st_size for name in files)
+            receipt = {
+                "name": server.name, "version": server.version, "source": server.source,
+                "sha256": server.sha256, "license": server.license, "size": size,
+                "installed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "files": files,
+            }
+            (home / RECEIPT).write_text(json.dumps(receipt, indent=1), encoding="utf-8")
+            final.parent.mkdir(parents=True, exist_ok=True)
+            home.rename(final)
+        except (OSError, zipfile.BadZipFile, tarfile.TarError) as error:
+            raise ServerFailed(f"install failed: {type(error).__name__}: {error}") from error
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        return Installed(server.name, server.version, final, size, server.license)
+
+    def _fetch(self, server: Pinned, stage: Path, home: Path) -> None:
+        archive = stage / "download"
+        with archive.open("wb") as out:
+            self._download(server.source, out)
+        if (real := _sha256(archive)) != server.sha256:
+            raise ServerFailed(f"checksum mismatch: expected {server.sha256}, got {real}; nothing was installed")
+        if server.kind == "file":
+            archive.rename(home / _inside(server.source.rsplit("/", 1)[-1]))
+        elif server.kind == "zip":
+            _unzip(archive, home)
+        else:
+            _untar(archive, home)
+
+    def _npm(self, server: Pinned, home: Path) -> None:
+        lock = server.lock_file
+        if (real := _sha256(lock)) != server.sha256:
+            raise ServerFailed(f"checksum mismatch of {lock.name}: expected {server.sha256}, got {real}")
+        npm = shutil.which("npm")
+        if npm is None:
+            raise ServerFailed("needs npm on PATH")
+        data = json.loads(lock.read_text(encoding="utf-8"))
+        top = data["packages"][""]
+        (home / "package.json").write_text(
+            json.dumps({"name": top["name"], "version": top["version"], "private": True,
+                        "dependencies": top["dependencies"]}), encoding="utf-8")
+        shutil.copyfile(lock, home / "package-lock.json")
+        done = subprocess.run(
+            [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier",
+             "--global=false", f"--registry={_REGISTRY}"],
+            cwd=home, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        )
+        if done.returncode:
+            last = [line for line in done.stderr.splitlines() if line.strip()][:3]
+            raise ServerFailed(f"npm ci ended with {done.returncode}: {' | '.join(last)}")
+
+    # ---- uninstall ---------------------------------------------------------
+
+    def uninstall(self, name: str) -> tuple[list[Installed], list[Path]]:
+        """Remove every installed version of `name`: (what went, files that are not ours and stay)."""
+        gone, kept = [], []
+        for item in self.installed():
+            if item.name != name:
+                continue
+            if item.path.is_symlink() or self.root.resolve() not in item.path.resolve().parents:
+                raise ServerFailed(f"{item.path} is not inside {self.root}; nothing was removed")
+            data = self._receipt(item.path) or {}
+            folders = set()
+            for relative in [*data.get("files", []), RECEIPT]:
+                path = item.path / _inside(relative)
+                if item.path.resolve() not in (path.parent.resolve() / path.name).parents:
+                    raise ServerFailed(f"{path} leads out of the install folder; stopped")
+                path.unlink(missing_ok=True)
+                folders.update(p for p in path.parents if item.path in p.parents or p == item.path)
+            for folder in sorted(folders, key=lambda p: len(p.parts), reverse=True):
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass  # not empty: something in it is not ours
+            if item.path.exists():
+                kept += list(_entries(item.path))
+            gone.append(item)
+        try:
+            (self.root / name).rmdir()
+        except OSError:
+            pass
+        return gone, kept

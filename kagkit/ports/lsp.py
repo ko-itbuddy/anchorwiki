@@ -1,0 +1,54 @@
+"""Ports of the language servers: who answered, and the few questions the map asks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class ServerFailed(RuntimeError):
+    """A server is missing, did not start, stopped, or did not answer."""
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where a name is declared. Rows and byte columns count from 0, as in the parser."""
+
+    file: str  # path in the source; "" when it is outside the files that were given
+    row: int
+    column: int
+    end_column: int
+    library: str = ""  # "module::member" when it is a library declaration AnchorWiki supplies
+
+
+@dataclass(frozen=True)
+class ServerUse:
+    """What one language server did for one source. Anything but `used` must be shown."""
+
+    source: str
+    language: str
+    server: str
+    version: str
+    state: str  # used | missing | failed | off
+    reason: str = ""
+    asked: int = 0
+    answered: int = 0
+    seconds: float = 0.0
+
+
+class LanguageServer(Protocol):
+    def definition(self, file: str, row: int, column: int) -> list[Place]:
+        """Declarations of the name there; [] = the server does not know. Raises ServerFailed."""
+        ...
+
+    def implementations(self, file: str, row: int, column: int) -> list[Place]: ...
+
+
+class Servers(Protocol):
+    def open(self, source: str, language: str, files: dict[str, str]) -> LanguageServer | None:
+        """A server that has these files, or None; the reason is then in `uses()`."""
+        ...
+
+    def uses(self) -> list[ServerUse]: ...
+
+    def close(self) -> None: ...
