@@ -128,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         res = produce_answer(
             include_stale=args.include_stale,
             include_refuted=args.include_refuted,
+            peers=ctx.peers,
             latest_sources=ctx.snapshotted,
             history=make_history(),
             notes=ctx.notes,

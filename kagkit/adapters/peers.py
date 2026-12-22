@@ -11,12 +11,16 @@ import os
 import re
 import tomllib
 from collections.abc import Iterable
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
-from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems, problem_with
+from kagkit.domain.disclosure import KnownPeers, Peer, RowKey, changed_rows, closed_rows, leave_out, refuse_closed
+from kagkit.domain.model import Rows
+from kagkit.domain.peers import PRIVATE, Identity, ListedKB, identity_of, identity_problems, problem_with
+from kagkit.domain.redaction import Refusal
 
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
 
@@ -86,6 +90,44 @@ def read_list() -> tuple[ListedKB, ...]:
             raise ValueError(f"{file}: [{name}] needs a whole path, an id and trust = true or false")
         found.append(ListedKB(name, path, entry["id"], trust))
     return tuple(found)
+
+
+class PeersOfThisMachine:
+    """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
+
+    def __init__(self, kb_dir: Path, me: Identity) -> None:
+        self._kb_dir, self._me = kb_dir.resolve(), me
+
+    @cached_property
+    def known(self) -> KnownPeers:
+        try:
+            listed = read_list()
+        except ValueError as exc:
+            return KnownPeers(problem=f"your list of knowledge bases cannot be used: {exc}")
+        return KnownPeers(tuple(_as_it_is(entry) for entry in listed))
+
+    def state(self) -> str:
+        if self._me.visibility == PRIVATE:
+            return PRIVATE
+        return json.dumps([self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers]])
+
+    def readable(self, rows: Rows) -> Rows:
+        return leave_out(rows, closed_rows(rows, self._me, self.known)) if self._me.visibility != PRIVATE else rows
+
+    def refuse(self, rows: Rows, stored: Rows) -> dict[RowKey, Refusal]:
+        if self._me.visibility == PRIVATE:
+            return {}
+        return refuse_closed(rows, changed_rows(rows, stored), self._me, self.known)
+
+
+def _as_it_is(entry: ListedKB) -> Peer:
+    try:
+        who = read_identity(Path(entry.path))
+    except (OSError, ValueError) as exc:
+        return Peer(entry.name, entry.id, problem=shown(exc, 300))
+    if who.id != entry.id:
+        return Peer(entry.name, entry.id, problem="another KB lies in this folder now (its id differs)")
+    return Peer(entry.name, entry.id, who.visibility)
 
 
 def write_list(listed: Iterable[ListedKB]) -> None:

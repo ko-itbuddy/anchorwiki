@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import (
     INT_COLUMNS,
     TABLE_ORDER,
@@ -270,6 +271,10 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
 class SqlDumpCodec:
     name = "sqldump"
 
+    def __init__(self, guard: Guard | None = None) -> None:
+        """`guard` names the rows that would tell of another KB what this one may not say."""
+        self._guard = guard
+
     @contextmanager
     def locked(self, dump_dir: str) -> Iterator[None]:
         """Exclusive lock for one read-modify-write of the dumps (reentrant per thread)."""
@@ -320,13 +325,18 @@ class SqlDumpCodec:
     def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
-        Every dump write passes here: rows bringing in a sensitive value are left out and returned.
+        Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
+        what this one may not say, are left out and returned.
         """
         with self.locked(dump_dir):
             stored = self.read(dump_dir)
-            rows, refused = refuse_rows(rows, stored)
+            rows, refused = self.screen(rows, stored)
             self._write_locked(Path(dump_dir), rows, stored)
         return refused
+
+    def screen(self, rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
+        """What `write` would keep of `rows`, and what it would refuse."""
+        return refuse_rows(rows, stored, self._guard(rows, stored) if self._guard else None)
 
     def _write_locked(self, base: Path, rows: Rows, stored: Rows | None = None) -> None:
         base.mkdir(parents=True, exist_ok=True)

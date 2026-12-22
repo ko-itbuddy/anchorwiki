@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import tempfile
@@ -14,8 +15,10 @@ from unittest import mock
 
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.peers import list_file, read_identity, read_list
+from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from scripts import add_source, init, peers
+from scripts import add_source, init, peers, query
+from scripts._wiring import load_kb_context
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = "0123456789abcdef" * 2
@@ -207,6 +210,121 @@ class TestList(PeersCase):
                 self.assertIn("written by others", self.refused(peers, "list"))
                 place.chmod(mode)
         self.ok(peers, "list")
+
+
+def a_node(node_id: str, **more: str) -> dict[str, str]:
+    row = {"id": node_id, "type": "policy_rule", "label": "a rule", "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
+    return {**row, **more}
+
+
+def an_edge(src: str, dst: str) -> dict[str, str]:
+    return {"src": src, "rel": "implements", "dst": dst, "origin": "agent", "confidence": "heuristic"}
+
+
+class NamingCase(PeersCase):
+    """`home` is the KB that is written to; `shop` is another one."""
+
+    def peer_source(self, visibility: str, peer_id: str = ID, name: str = "kb.shop") -> dict:
+        settings = json.dumps({"id": peer_id, "visibility": visibility})
+        return {"name": name, "kind": "kb", "location": "", "main_branch": None, "settings_json": settings}
+
+    def link(self, visibility: str, peer_id: str = ID) -> Rows:
+        """What a link to a rule of `shop` will look like."""
+        rows = Rows.empty()
+        rows.upsert("source", self.peer_source(visibility, peer_id))
+        rows.upsert("node", a_node("rule.own"))
+        rows.upsert("node", a_node("ext.kb.shop/rule.refund", type="external"))
+        rows.upsert("edge", an_edge("rule.own", "ext.kb.shop/rule.refund"))
+        for key in ("node:ext.kb.shop/rule.refund", "edge:rule.own|implements|ext.kb.shop/rule.refund"):
+            rows.upsert("evidence", {"row_key": key, "seq": 1, "kind": "kb_item", "source": "kb.shop", "locator_json": "{}", "anchor_json": "{}"})
+        return rows
+
+    def write(self, kb: Path, rows: Rows) -> tuple[Rows, str]:
+        """What arrived of `rows` besides what `init` wrote, and what was refused."""
+        ctx = load_kb_context(str(kb), sources="skip")
+        stored = ctx.codec.read(str(ctx.dump_dir))
+        for table in TABLE_ORDER:
+            for row in rows.table(table):
+                stored.upsert(table, row)
+        refused = ctx.codec.write(str(ctx.dump_dir), stored)
+        return ctx.codec.read(str(ctx.dump_dir)), "\n".join(r.format() for r in refused)
+
+
+class TestNamingAnotherKB(NamingCase):
+    def test_a_private_kb_may_name_any(self) -> None:
+        for visibility in ("private", "public", ""):
+            kb = self.new_kb(f"home-{visibility}", "--visibility", "private")
+            rows, refused = self.write(kb, self.link(visibility))
+            self.assertEqual(refused, "")
+            self.assertEqual(len(rows.table("evidence")), 2)
+
+    def test_any_other_names_only_what_is_stated_to_be_public(self) -> None:
+        for mine in (("--visibility", "public"), ()):
+            for theirs in ("private", "", "Public", "internal"):
+                with self.subTest(mine=mine, theirs=theirs):
+                    kb = self.new_kb(f"home{len(mine)}-{theirs}", *mine)
+                    rows, refused = self.write(kb, self.link(theirs))
+                    self.assertIn("names the knowledge base shop", refused)
+                    self.assertEqual([str(n["id"]) for n in rows.table("node")], ["rule.own"])
+                    for table in ("source", "edge", "evidence"):
+                        self.assertEqual(rows.table(table), [], table)
+            kb = self.new_kb(f"open{len(mine)}", *mine)
+            self.assertEqual(self.write(kb, self.link("public"))[1], "")
+
+    def test_a_stand_in_without_a_statement_is_refused(self) -> None:
+        rows = Rows.empty()
+        rows.upsert("node", a_node("ext.kb.shop/x"))
+        rows.upsert("node", a_node("rule.a", attrs_json='{"candidates":"[\\"ext.kb.shop/x\\"]"}'))
+        rows.upsert("source", {**self.peer_source("public", name="other")})
+        kept, refused = self.write(self.new_kb("home"), rows)
+        self.assertEqual((kept.table("node"), kept.table("source")), ([], []), refused)
+
+    def test_the_users_list_is_asked_too(self) -> None:
+        shop = self.new_kb("shop", "--name", "shop", "--visibility", "public")
+        real = read_identity(shop).id
+        self.ok(peers, "add", str(shop))
+        home = self.new_kb("home", "--visibility", "public")
+        self.assertEqual(self.write(home, self.link("public", real))[1], "")
+        self.assertIn("another id", self.write(self.new_kb("home2"), self.link("public"))[1])
+        self.ok(peers, "name", "--visibility", "private", "--kb", str(shop))
+        self.assertIn("does not state that it is public", self.write(self.new_kb("home3"), self.link("public", real))[1])
+        (shop / "kb.toml").unlink()
+        self.assertIn("cannot be read", self.write(self.new_kb("home4"), self.link("public", real))[1])
+        list_file().write_text("[shop", encoding="utf-8")
+        self.assertIn("cannot be used", self.write(self.new_kb("home5"), self.link("public", real))[1])
+
+    def test_words_that_only_look_like_it_are_no_names(self) -> None:
+        rows = Rows.empty()
+        rows.upsert("source", {**self.peer_source("private", name="app"), "kind": "code"})
+        rows.upsert("node", a_node("rule.a", label="kb.toml and kb.shop", summary="see kb.toml"))
+        rows.upsert("node", a_node("ext.kbx/y"))
+        rows.upsert("term", {"term": "x", "concept": "refund", "origin": "agent", "evidence": "kb.toml:3", "confidence": "heuristic"})
+        self.assertEqual(self.write(self.new_kb("home"), rows)[1], "")
+
+    def test_rows_that_came_by_another_way_are_not_shown(self) -> None:
+        """A merge or an editor does not pass the guard. The view reads as if they were not there."""
+        kb = self.new_kb("home", "--visibility", "private")
+        linked = Rows.empty()
+        code = {"type": "function", "label": "refund", "attrs_json": '{"language":"python","path":"a.py","symbol":"refund"}'}
+        linked.upsert("node", a_node("ext.kb.shop/refund", **code))
+        linked.upsert("node", a_node("fn.own/a.py::refund", **code))
+        linked.upsert("edge", {**an_edge("fn.own/a.py::refund", "ext.kb.shop/refund"), "rel": "calls"})
+        self.assertEqual(self.write(kb, linked)[1], "")
+        self.assertIn("ext.kb.shop/refund", self.ok(query, "refund", "--include-stale", "--kb", str(kb)))
+        private = load_kb_context(str(kb), sources="skip")
+        rows = private.codec.read(str(private.dump_dir))
+        self.assertEqual(len(private.peers.readable(rows).table("node")), 2)
+        self.ok(peers, "name", "--visibility", "public", "--kb", str(kb))
+        public = load_kb_context(str(kb), sources="skip")
+        self.assertNotEqual(private.peers.state(), public.peers.state())
+        left = public.peers.readable(rows)
+        self.assertEqual([n["id"] for n in left.table("node")], ["fn.own/a.py::refund"])
+        self.assertEqual(left.table("edge"), [])
+        self.assertEqual(len(left.table("term")), len(rows.table("term")))
+        self.assertNotIn("ext.kb.", self.ok(query, "refund", "--include-stale", "--kb", str(kb)))
+        # They stay in the file until someone takes them out, and nothing new joins them.
+        kept, refused = self.write(kb, Rows.empty())
+        self.assertEqual((len(kept.table("node")), refused), (2, ""))
 
 
 if __name__ == "__main__":

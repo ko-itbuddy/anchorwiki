@@ -30,12 +30,14 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.application.snapshot_uc import snapshot_sources
+from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import KBConfig, Source, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 
@@ -54,6 +56,7 @@ class KBContext:
     codec: Any
     store: Any
     grouper: Any = None
+    peers: PeersOfThisMachine | None = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
 
@@ -164,9 +167,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
     return decorate
 
 
-def make_codec(name: str) -> Any:
+def make_codec(name: str, guard: Guard | None = None) -> Any:
     if name in ("sqldump", "sqldump-2"):
-        return SqlDumpCodec()
+        return SqlDumpCodec(guard)
     raise ValueError(f"unknown codec adapter: {name!r} (supported: 'sqldump', 'sqldump-2')")
 
 
@@ -346,7 +349,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     if not pack_path.is_relative_to(REPO_ROOT) and (refusal := fs.refusal_to_read(str(kb_dir), [str(pack_path)])):
         raise SourceUnreachableError(refusal)
     pack = loader.load(str(pack_path))
-    codec = make_codec(cfg.codec)
+    peers = PeersOfThisMachine(kb_dir, cfg.identity)
+    codec = make_codec(cfg.codec, peers.refuse)
     store = make_store(cfg.store, kb_dir)
     grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
@@ -383,4 +387,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         codec=codec,
         store=store,
         grouper=grouper,
+        peers=peers,
     )
