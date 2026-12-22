@@ -21,6 +21,7 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.source_date import SourceDate
 
 
 class Clock(Protocol):
@@ -114,6 +115,24 @@ class PartedEvidence(Protocol):
         `since` is the source state at the earlier check, None when the check is being made now.
         A part for which this cannot be shown is left out.
         """
+        ...
+
+
+class DatedEvidence(Protocol):
+    """Optional for an adapter that can tell when the cited original last changed."""
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """One date per citation, in order. What cannot be known is `unknown`, never a guess."""
+        ...
+
+
+class LineHistory(Protocol):
+    """When lines of a file last changed, from the version history."""
+
+    def line_dates(
+        self, src: Source, sha: str, rel_path: str, ranges: list[tuple[int, int]]
+    ) -> dict[tuple[int, int], SourceDate]:
+        """The newest change inside each range (first and last line) of the file as it is at `sha`."""
         ...
 
 

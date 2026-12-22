@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True,
         ).outcome
     if not res.ok:
         for err in res.errors:

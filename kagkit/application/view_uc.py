@@ -431,17 +431,21 @@ def query_view(
     plan: QueryPlan | None = None,
     use_alignment: bool = True,
     cache: SourceCache | None = None,
+    with_dates: bool = False,
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
     labels = {item: f" [{entries[0]['status']}]" for item, entries in view.stale.items()}
 
-    def run(store: KnowledgeStore) -> QueryOutcome:
+    store = view.full if include_stale else view.current
+
+    def run(searched: KnowledgeStore) -> QueryOutcome:
         return execute_query(
-            fs=fs, codec=codec, store=store, clock=clock, pack=pack,
+            fs=fs, codec=codec, store=searched, clock=clock, pack=pack,
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
             check_store_fresh=False, item_labels=labels, superseded=view.superseded,
+            with_dates=with_dates and searched is store,  # only for the text that is shown
         )
 
     full = run(view.full)
@@ -449,7 +453,6 @@ def query_view(
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
     matched = [entry for item in cited for entry in view.stale.get(item, [])]
-    store = view.full if include_stale else view.current
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]

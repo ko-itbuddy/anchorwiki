@@ -11,11 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_markdown_sections
@@ -27,6 +29,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, unknown
 from kagkit.ports.protocols import RevisionedDocPort, SourceCache
 
 _PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d+)$")
@@ -46,6 +49,25 @@ class _Blocks:
 
 def _blocks(source: str, doc_id: str, raw: str) -> _Blocks:
     return once(("doc_blocks", source, doc_id, raw), lambda: _Blocks(source, doc_id, raw))
+
+
+def _committed_span(source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
+    """First and last line of the cited block in the committed text; None when it is not there."""
+    lines = text.split("\n")
+    at = 0
+    found: list[tuple[bool, tuple[int, int]]] = []
+    for chunk in chunk_markdown_sections(source, "", text):  # in the order of the document
+        size = chunk.text.count("\n") + 1
+        while at + size <= len(lines) and "\n".join(lines[at : at + size]).strip() != chunk.text:
+            at += 1
+        if at + size > len(lines):
+            return None
+        if sha256_text(chunk.text) == sha:
+            here = all(chunk.locator[key] == loc.data.get(key) for key in ("section", "paragraph"))
+            found.append((here, (at + 1, at + size)))
+        at += size
+    exact = [span for here, span in found if here] or [span for _, span in found]
+    return exact[0] if len(exact) == 1 else None
 
 
 class FixtureRevisionedDocAdapter:
@@ -84,7 +106,9 @@ class DocEvidenceAdapter:
         self,
         revision_port: RevisionedDocPort | None = None,
         cache: SourceCache | None = None,
+        vcs: GitVersionControl | None = None,
     ) -> None:
+        self.vcs = vcs or GitVersionControl()
         self.revision_port = revision_port
         self.cache = cache
 
@@ -273,6 +297,34 @@ class DocEvidenceAdapter:
         if len(hits) == 1 and hits[0].get("section") == section:
             return moved(hits[0], f"moved to paragraph {hits[0].get('paragraph')}")
         return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """A block has no line numbers of its own: it is looked up in the committed document."""
+        names = {str(loc.data.get("doc_id") or "") for loc, _ in cited}
+        if self.revision_port is not None:
+            return [unknown(NOT_STORED)] * len(cited)
+        base = Path(src.location).resolve()
+        if base.is_file():  # the source is this one document
+            src = replace(src, location=str(base.parent))
+            path_of = dict.fromkeys(names, base.name)
+        else:
+            path_of = {name: name for name in names}
+        try:
+            head = self.vcs.head(src, "HEAD")
+            texts = self.vcs.read_files(src, head, sorted(set(path_of.values()) - {""}))
+        except (RuntimeError, ValueError, OSError):
+            return [unknown(NO_GIT)] * len(cited)
+        places: list[tuple[str, tuple[int, int]] | None] = []
+        for loc, anc in cited:
+            path = path_of[str(loc.data.get("doc_id") or "")]
+            text = texts.get(path, b"").decode("utf-8", "replace").replace("\r\n", "\n")
+            span = _committed_span(src.name, text, loc, str(anc.data.get("sha256", "")))
+            places.append((path, span) if span else None)
+        dated = {
+            path: self.vcs.line_dates(src, head, path, [p[1] for p in places if p and p[0] == path])
+            for path in {p[0] for p in places if p}
+        }
+        return [dated[p[0]][p[1]] if p else unknown(NOT_COMMITTED) for p in places]
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

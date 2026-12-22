@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.query_uc import CitedEvidence
+from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
@@ -142,7 +143,19 @@ def produce_answer(
     else:
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
+    cited: list[dict[str, Any]] = []
+    for vdata in qres.bundle.values():
+        items = vdata.get("items", [])
+        if vdata.get("kind") in ("nodes", "graph"):
+            cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+        elif vdata.get("kind") == "chunks":
+            cited += [chunk_as_cited(ch, src_map) for ch in items]
+        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
+        cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
+
     packet = build_answer_packet(
+        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters),
+        answered_at=clock.now().isoformat(),
         question=qres.question,
         kb=kb_label,
         bundle=qres.bundle,

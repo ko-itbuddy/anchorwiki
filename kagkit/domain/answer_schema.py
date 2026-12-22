@@ -27,6 +27,7 @@ class EvidencePin:
     drift_status: str = "same"
     superseded_by: str = ""
     read_error: str = ""
+    when: SourceDate = SourceDate()
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -39,6 +40,7 @@ class EvidencePin:
             "drift_status": self.drift_status,
             "superseded_by": self.superseded_by,
             "read_error": self.read_error,
+            **self.when.to_dict(),
         }
 
 
@@ -78,11 +80,13 @@ class AnswerPacket:
     drifts: tuple[dict[str, Any], ...] = ()
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
+    answered_at: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "question": self.question,
+            "answered_at": self.answered_at,
             "kb": self.kb,
             "sync": {
                 "mode": self.sync_mode,
@@ -247,12 +251,15 @@ def build_answer_packet(
     unverified_badge: str = "미확인",
     stale: list[dict[str, str]] | None = None,
     gone: int = 0,
+    date_by_ev: Mapping[tuple[str, int], SourceDate] | None = None,
+    answered_at: str = "",
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
     excerpts = excerpt_by_ev or {}
     errors = error_by_ev or {}
     drifts_map = drift_by_ev or {}
+    dates = date_by_ev or {}
 
     seen_ids: set[str] = set()
     facts: list[CitedFact] = []
@@ -282,6 +289,7 @@ def build_answer_packet(
             info["source"] = str(ev0["source"])
             info["locator"] = loc_s
             info["version"] = ver_s
+            info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
             if status in _NOT_CURRENT:
                 info["drift_status"] = status
@@ -317,6 +325,7 @@ def build_answer_packet(
                             drift_status=d_status,
                             superseded_by=sup_by if d_status == "superseded" else "",
                             read_error=errors.get(ev_id, ""),
+                            when=dates.get(ev_id, SourceDate()),
                         )
                     )
                 facts.append(
@@ -373,6 +382,7 @@ def build_answer_packet(
                                 origin_url=origin_u,
                                 excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
                                 drift_status=ch_status,
+                                when=dates.get((cid, 0), SourceDate()),
                             ),
                         ),
                     )
@@ -393,6 +403,7 @@ def build_answer_packet(
         drifts=tuple(drifts_out),
         stale=tuple(stale or []),
         gone=gone,
+        answered_at=answered_at,
     )
 
 
@@ -419,6 +430,11 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
 
 
 def render_answer_markdown(packet: AnswerPacket) -> str:
+    now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
+
+    def dated(when: SourceDate) -> str:
+        return f" · {describe_korean(when, now)}" if now else ""
+
     has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
     lines: list[str] = [
         f"# AnchorWiki 응답: {packet.question}",
@@ -459,7 +475,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                         ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}` | {_cell(f.summary or f.label)} |"
+                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)} |"
                     )
             else:
                 lines.append(
@@ -473,7 +489,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     else:
         for e in packet.edges[:20]:
             ebadge = _grade(e.get("confidence", "heuristic"), packet.unverified_badge)
-            extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
+            when = SourceDate(*(e.get(k, "") for k in ("source_changed_at", "date_precision", "date_unknown_reason", "date_meaning")))
+            extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{mark}")
 
@@ -510,6 +527,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(render_stale(packet.stale))
         if packet.gone:
             lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
+
+    dates = [ev.when for f in packet.facts for ev in f.evidence]
+    if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_changed_at") for e in packet.edges):
+        lines.extend(["", "날짜는 인용한 줄이 이 저장소에서 마지막으로 바뀐 날입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
 
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:

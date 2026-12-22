@@ -22,6 +22,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import SourceDate, unknown
 
 _PARSE_RE = re.compile(
     r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
@@ -233,6 +234,20 @@ class CodeEvidenceAdapter:
             return Drift(status=DriftStatus.UNCHECKED, detail=f"could not check: {exc}")
 
         return Drift(status=DriftStatus.CHANGED, detail=f"content differs at {rel_path}:{line}")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """A cited range holds at the commit of its anchor, so that is where it is asked for."""
+        places = []
+        for loc, anc in cited:
+            line = int(loc.data.get("line", 1))
+            span = (line, max(line, int(loc.data.get("line_end") or line)))
+            places.append((str(anc.data.get("commit") or ""), str(loc.data.get("path") or ""), span))
+        ranges: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for commit, path, span in places:
+            if commit and path:
+                ranges.setdefault((commit, path), []).append(span)
+        dated = {place: self.vcs.line_dates(src, *place, spans) for place, spans in ranges.items()}
+        return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None
