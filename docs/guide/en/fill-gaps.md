@@ -32,11 +32,12 @@ Once these two were decided, the 2 requests from the screen were linked to the s
 ## 2. See the result
 
 ```bash
+uv run scripts/build.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
 uv run scripts/check.py --kb ../team-wiki/kb
 ```
 
-The last line of `--status` looks like this.
+`build.py` puts what was filled into the search. The last line of `--status` looks like this.
 
 ```text
 relations drawn by tool=16 model=0 person=0, not reviewed 0 | open 0, for a model 0
