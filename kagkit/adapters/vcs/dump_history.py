@@ -29,6 +29,15 @@ class GitDumpHistory:
     def continues(self, commit: str) -> bool:
         return self._vcs.ancestry(self._src, commit, "HEAD") is True
 
+    def ever_held(self, table: str, value: str = "") -> bool:
+        wanted = re.escape(f"'{value}'") if value else "."
+        args = ["log", "-1", "--full-history", "--no-renames", "--text", "--no-textconv", "--format=%H", f"-G{wanted}", self.head()[0]]
+        with git_stream(self.dump_dir, [*args, "--", f":(glob){table}.*"]) as stream:
+            found = stream.out.read().strip()
+        if stream.failed:
+            raise RuntimeError("git log over the dumps failed")
+        return bool(found)
+
     def added_lines(self, since: str = "", wanted: Mapping[str, Set[str]] | None = None) -> Iterator[AddedLine]:
         """See `RecordHistory`. Merges show only the lines that none of their parents has."""
         head, _ = self.head()

@@ -16,6 +16,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
@@ -98,6 +99,34 @@ class TestUpdate(KbCase):
             self.assertIn(step, here)
         self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 1)
 
+    def records(self) -> GitDumpHistory:
+        return GitDumpHistory(Path(self.dumps))
+
+    def test_what_the_history_of_the_kb_had_is_lost_and_not_new(self) -> None:
+        self.update()
+        git(self.kb, "init", "-b", "main")
+        (self.kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
+        commit(self.kb, {})
+        self.assertIn("NOT YET", self.update()[0])
+        codec = SqlDumpCodec()
+        new = codec.read(self.dumps)
+        relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
+        review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
+                      "reviewer_checklist_version": "2", "reviewed_at": "2026-01-05T00:00:00+00:00"}
+        for name, tables in (("relations", {"concept_rel": [relation]}), ("reviews", {"review": [review_row]})):
+            with self.subTest(name):
+                rows = new.copy()
+                for table, held in tables.items():
+                    rows.set_table(table, held)
+                codec.write(self.dumps, rows)
+                commit(self.kb, {})
+                codec.write(self.dumps, new)
+                commit(self.kb, {})
+                out, _ = self.update(code=1)
+                self.assertNotIn("NOT YET", out)
+                git(self.kb, "reset", "-q", "--hard", "HEAD~2")
+        self.assertIn("NOT YET", self.update()[0])
+
     def test_what_was_lost_is_a_failure(self) -> None:
         self.update()
         codec = SqlDumpCodec()
@@ -109,17 +138,17 @@ class TestUpdate(KbCase):
                 codec.write(self.dumps, kept)
                 done = run(review.main, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
                 self.assertEqual(done[0], 0, done)
-                self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values())), waits)
+                self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
                 out, _ = self.update(code=0 if waits else 1)
                 self.assertEqual("NOT YET" in out, bool(waits))
         self.assertIn(f"FAIL {C10} empty input", out)  # it is shown as ever beside another failure
         rows = kept.copy()
         rows.set_table("concept_rel", [{"src": "a", "rel": "synonym", "dst": "b", "evidence": "", "confidence": "heuristic"}])
-        self.assertEqual(not_begun(rows, empty.values()), {})  # relations, but no isA among them
-        self.assertEqual(set(not_begun(rows, [empty[C9]])), {C9})
-        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")]), {})
-        self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")]), {})
-        self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)]), {})
+        self.assertEqual(not_begun(rows, empty.values(), self.records()), {})  # relations, but no isA among them
+        self.assertEqual(set(not_begun(rows, [empty[C9]], self.records())), {C9})
+        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()), {})
+        self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")], self.records()), {})
+        self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)], self.records()), {})
 
     def test_each_kind_of_change(self) -> None:
         self.update()

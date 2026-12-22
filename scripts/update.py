@@ -67,6 +67,7 @@ from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
+    make_records,
     make_vcs_by_kind,
     program_version,
 )
@@ -338,7 +339,8 @@ class Update:
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"
         self.stale = sum(r.stale for r in results)
-        waits = {} if self.failures else not_begun(self.ctx.codec.read(self.dump_dir), results)
+        records = make_records(self.ctx.cfg, self.ctx.kb_dir, self.ctx.dump_dir)["records"]
+        waits = {} if self.failures else not_begun(self.ctx.codec.read(self.dump_dir), results, records)
         for r in results:
             print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
         if waits:

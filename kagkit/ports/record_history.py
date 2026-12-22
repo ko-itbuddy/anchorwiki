@@ -26,6 +26,10 @@ class RecordHistory(Protocol):
         """Is this commit still part of the history?"""
         ...
 
+    def ever_held(self, table: str, value: str = "") -> bool:
+        """Did a commit up to the latest one add or remove a row of this table, or one with this text value?"""
+        ...
+
     def added_lines(self, since: str = "", wanted: dict[str, set[str]] | None = None) -> Iterator[AddedLine]:
         """Every line added after the commit `since`, or ever, parents first. A line that differs from
         an earlier one in nothing but the commit of its anchor is left out.
