@@ -17,7 +17,7 @@ Words only help a search to find a row. They are never evidence and never cited.
    - A word that already belongs to a term or another row is refused. Choose a word that means only this row. Use `--reason "<why both have it>"` only when both really have it.
    - Do not read `eval.blind.json`, and do not copy the questions of an eval file.
 4. `uv run scripts/build.py --kb <dir>`.
-5. Have the words reviewed. Until then a row that only they lead to is marked and is not given as an answer.
+5. Have the words reviewed. Until then they only add rows behind the ones found without them, marked, and such a row is not given as an answer.
    - `uv run scripts/words.py --kb <dir> --review` prints one row, its unreviewed words and the rows beside it (`--row "<id>"` for a certain row).
    - Give ONLY this JSON to `kb-reviewer`. It must not be the agent that wrote the words.
    - Save the list of verdicts it returns to a file outside the KB and run `uv run scripts/words.py --kb <dir> --judge <file>`. A mistake in one verdict writes none of them.

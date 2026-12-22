@@ -146,10 +146,25 @@ class TestSkillStaticFirst(unittest.TestCase):
     def test_a_row_that_only_looks_right_is_no_answer(self) -> None:
         # In a trial run the older text turned a rule about late returns into "you pay nothing".
         text = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8")
-        for needed in ("[weak: ...]", "검토 안 된 일상어로만 찾음", "never give it as the answer", "does this text state what was asked?",
-                       "the KB does not answer this question", "what is recorded nearby"):
+        for needed in ("does this text state what was asked?", "never given as the answer", "the KB does not answer this question", "what is recorded nearby"):
             with self.subTest(text=needed):
                 self.assertIn(needed, text)
+
+    def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
+        # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
+        rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
+        printed = "".join((ROOT / "kagkit" / name).read_text(encoding="utf-8")
+                          for name in ("application/query_uc.py", "application/answer_uc.py", "domain/answer_schema.py"))
+        listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
+        self.assertGreaterEqual(len(listed), 10)
+        for mark in listed:
+            with self.subTest(mark=mark):
+                self.assertIn(mark, printed)
+                self.assertNotIn(mark, rules)
+        for page in ("docs/guide/badges.md", "docs/guide/en/badges.md"):
+            for mark in (listed[0], listed[2], listed[4]):
+                with self.subTest(page=page, mark=mark):
+                    self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ The marks above say whether what is written matches the original. The marks belo
 | Mark | Meaning | How to use it |
 |---|---|---|
 | `[weak: 질문의 일부만 맞음]` | It holds only some of the words of your question. | It is not the answer. Read it only as something recorded nearby. |
-| `[검토 안 된 일상어로만 찾음: ...]` | It was found only through everyday words that nobody has reviewed yet. | First check in the original whether it is about your question. |
+| `[검토 안 된 일상어로만 찾음: ...]` | It was found only through everyday words that nobody has reviewed yet. It is added behind the other results. | First check in the original whether it is about your question. |
 | `[undecided: 아직 정해지지 않음]` | It is recorded, but not decided yet. | Do not use it as a rule; ask the person in charge. |
 
 A row without these marks may still not be the answer. Always read whether the cited original answers your question.
