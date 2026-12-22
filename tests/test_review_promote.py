@@ -131,17 +131,11 @@ class TestReviewPromote(unittest.TestCase):
             self.assertFalse(bad_p.ok)
             self.assertIn("sha256", bad_p.error)
 
-            # Round 3 passes at new hash -> promote succeeds; round 4 rejected.
+            # Round 3 passes at new hash -> promote succeeds.
             self.assertTrue(
                 add_review_verdict(
                     codec,
         clock, dump_dir, pack, row_key=rk, verdict="pass", reason="re-verified"
-                ).ok
-            )
-            self.assertFalse(
-                add_review_verdict(
-                    codec,
-        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="round 4"
                 ).ok
             )
             ok_p = promote_row(codec, dump_dir, pack, rk)
@@ -163,6 +157,52 @@ class TestReviewPromote(unittest.TestCase):
             }
             self.assertTrue(checks["C9_confirmed_reviewed"].ok, checks["C9_confirmed_reviewed"].detail)
             self.assertTrue(checks["C10_no_isa_cycles"].ok, checks["C10_no_isa_cycles"].detail)
+
+    def test_round_limit_counts_each_content_separately(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fs, codec, store, clock, pack, kb_dir = self._setup_kb(Path(tmp))
+            dump_dir = str(kb_dir / "dumps")
+            rk = "node:fn.a"
+
+            def refute():
+                return add_review_verdict(
+                    codec, clock, dump_dir, pack, row_key=rk, verdict="refuted", reason="no"
+                )
+
+            def rewrite(summary: str) -> None:
+                row = dict(codec.read(dump_dir).get("node", ("fn.a",)), summary=summary)
+                self.assertTrue(record_row(codec, dump_dir, pack, "node", row).ok)
+
+            def queued() -> list[int]:
+                item = next_review_item(codec.read(dump_dir))
+                return [item.next_round] if item and item.row_key == rk else []
+
+            # Pass the seeded rows that sort ahead, so the queue shows the node.
+            while (item := next_review_item(codec.read(dump_dir))).row_key != rk:
+                res = add_review_verdict(
+                    codec, clock, dump_dir, pack, row_key=item.row_key, verdict="pass", reason="ok"
+                )
+                self.assertTrue(res.ok, res.error)
+            for _ in range(3):
+                self.assertTrue(refute().ok)
+            rejected = refute()
+            self.assertFalse(rejected.ok)
+            self.assertIn("max review rounds", rejected.error)
+            self.assertEqual(queued(), [])
+
+            rewrite("14 days")
+            self.assertEqual(queued(), [4])
+            res = refute()
+            self.assertTrue(res.ok, res.error)
+
+            rewrite("7 days")  # back to the content already reviewed three times
+            self.assertFalse(refute().ok)
+            self.assertEqual(queued(), [])
+
+            build_kb(codec, store, clock, dump_dir, pack)
+            self.assertEqual(
+                sorted(int(r["round"]) for r in store.load_all().table("review") if r["row_key"] == rk), [1, 2, 3, 4]
+            )
 
     def test_next_review_item_has_no_writer_note_and_isa_cycle_fails_c10(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

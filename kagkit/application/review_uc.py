@@ -1,4 +1,4 @@
-"""Review and promotion use cases (independent adversarial review, max 3 rounds)."""
+"""Review and promotion use cases (independent adversarial review, max 3 rounds per content)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,10 @@ from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, 
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
+
+
+# The limit counts verdicts on the same row_sha256; `round` keeps growing per row.
+MAX_ROUNDS_PER_CONTENT = 3
 
 
 @dataclass(frozen=True)
@@ -38,8 +42,12 @@ def _rv_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
     return grouped
 
 
+def _rounds_on(revs: list[dict[str, Any]], row_sha256: str) -> int:
+    return sum(1 for rv in revs if rv["row_sha256"] == row_sha256)
+
+
 def next_review_item(rows: Rows) -> ReviewItem | None:
-    """Return the next heuristic row (< 3 rounds) needing review, with NO writer notes."""
+    """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes."""
     ev_map = _ev_by_key(rows)
     rv_map = _rv_by_key(rows)
     for table in sorted(REVIEWABLE_TABLES):
@@ -50,7 +58,7 @@ def next_review_item(rows: Rows) -> ReviewItem | None:
             evs = ev_map.get(rk, [])
             cur_sha = compute_row_sha256(table, r, evs)
             revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
-            if len(revs) >= 3:
+            if _rounds_on(revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
                 continue
             if revs and revs[-1]["verdict"] == "pass" and revs[-1]["row_sha256"] == cur_sha:
                 continue
@@ -60,7 +68,7 @@ def next_review_item(rows: Rows) -> ReviewItem | None:
                 row=dict(r),
                 evidence=list(evs),
                 row_sha256=cur_sha,
-                next_round=len(revs) + 1,
+                next_round=int(revs[-1]["round"]) + 1 if revs else 1,
             )
     return None
 
@@ -104,8 +112,11 @@ def add_review_verdict(
         key=lambda x: int(x["round"]),
     )
     next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
-    if next_round > 3:
-        return ApplyResult(ok=False, error=f"max review rounds (3) reached for {row_key}")
+    if _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
+        return ApplyResult(
+            ok=False,
+            error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
+        )
 
     rev_row = {
         "row_key": row_key,

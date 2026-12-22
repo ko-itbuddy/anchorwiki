@@ -237,8 +237,8 @@ def validate_single_row(
 
     elif table == "review":
         rnd = int(row["round"])
-        if rnd < 1 or rnd > 3:
-            errors.append(f"review {row['row_key']} round {rnd}: must be in 1..3")
+        if rnd < 1:
+            errors.append(f"review {row['row_key']} round {rnd}: must be >= 1")
         if row["verdict"] not in VERDICT_VALUES:
             errors.append(f"review {row['row_key']}#{rnd}: invalid verdict {row['verdict']!r}")
         if not re.match(r"^[0-9a-f]{64}$", str(row["row_sha256"])):
@@ -533,7 +533,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         """CREATE TABLE review (
             row_key TEXT NOT NULL,
-            round INTEGER NOT NULL CHECK (round BETWEEN 1 AND 3),
+            round INTEGER NOT NULL CHECK (round >= 1),
             verdict TEXT NOT NULL REFERENCES vocab_verdict(key),
             row_sha256 TEXT NOT NULL,
             reason TEXT NOT NULL,

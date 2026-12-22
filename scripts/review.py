@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     p_next = sub.add_parser("next", help="Print the next unreviewed heuristic row (evidence only)")
     p_next.add_argument("--kb", default="kb", help="KB directory")
 
-    p_add = sub.add_parser("add", help="Append a reviewer verdict (round 1..3)")
+    p_add = sub.add_parser("add", help="Append a reviewer verdict (3 rounds per row content)")
     p_add.add_argument("--row-key", required=True, help="Canonical row key (e.g. node:fn.x)")
     p_add.add_argument("--verdict", required=True, choices=["pass", "refuted", "unresolved"])
     p_add.add_argument("--reason", required=True, help="Reviewer reason")
