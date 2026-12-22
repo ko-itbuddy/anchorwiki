@@ -11,7 +11,7 @@ from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.alignment import UNDECIDED
+from kagkit.domain.alignment import UNDECIDED, WEAK
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
@@ -133,8 +133,12 @@ def produce_answer(
     if qres.result == NOTHING:
         hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
         warnings.append(f"맞는 기록이 없습니다. {hint}")
+    elif qres.result == WEAK:
+        warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
     elif qres.result == UNDECIDED:
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
+    if qres.only_led:
+        warnings.append("검토 안 된 일상어로만 찾은 행입니다. 질문과 관계있는 내용인지 먼저 확인하세요.")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -177,5 +181,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, result=qres.result, near=tuple(qres.near), about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *about))
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

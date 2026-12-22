@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -15,12 +16,16 @@ from kagkit.adapters.vcs.trust import may_read, outside_fact, remember  # noqa: 
 from kagkit.application.gateway import record_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
+# An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
+_ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
+_READ_FROM_A_FOLDER = ("code", "doc")
+
 
 @closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
     parser.add_argument("name", help="Source identifier")
-    parser.add_argument("location", help="Path (relative to kb dir or absolute) or URL")
+    parser.add_argument("location", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
     parser.add_argument("--kind", required=True, help="Evidence kind allowed by the pack")
     parser.add_argument("--branch", default=None, help="Main branch name for git sources")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
@@ -40,10 +45,23 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and _ADDRESS.match(args.location.strip(" '\"")):
+        # The address is not repeated: it can hold a token.
+        print(
+            f"FAIL add_source {args.name!r}: a {args.kind} source is read from a folder on this machine, not from an address. "
+            f"Clone it and name the clone:\n  git clone <address> <folder>\n"
+            f"  uv run scripts/add_source.py {args.name} <folder> --kind {args.kind} --kb {args.kb}\n"
+            f"A relative <folder> in the second command starts at the KB folder.",
+            file=sys.stderr,
+        )
+        return 1
+
     if not args.location.startswith(("http://", "https://")):
         resolved = Path(ctx.fs.resolve_path(str(ctx.kb_dir), args.location))
         if not resolved.exists():
-            print(f"FAIL add_source location missing: {args.location}", file=sys.stderr)
+            # Not repeated when it could be an address: that can hold a token.
+            named = "" if any(mark in args.location for mark in ("@", ":/", "?")) else f": {args.location}"
+            print(f"FAIL add_source {args.name!r}: no such folder or file{named}", file=sys.stderr)
             return 1
 
     try:

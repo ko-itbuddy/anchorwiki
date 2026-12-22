@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, field
 
 from kagkit.domain.model import Source
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
@@ -15,6 +16,7 @@ class FetchOutcome:
     ok: bool
     fetched: dict[str, str]
     errors: list[str]
+    failed: dict[str, str] = field(default_factory=dict)  # source -> why; the others were fetched
 
 
 def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -37,7 +39,11 @@ def fetch_sources(
     *,
     kb_dir: str,
     dump_dir: str,
+    go_on: bool = False,
+    leave: Collection[str] = (),
 ) -> FetchOutcome:
+    """With `go_on` a source that fails is only named; its stamp keeps the time it was last fetched.
+    `leave` are sources not to touch."""
     sources = codec.read_table(dump_dir, "source")
     if not sources:
         return FetchOutcome(ok=False, fetched={}, errors=["empty input: zero sources registered"])
@@ -54,9 +60,11 @@ def fetch_sources(
 
     now_iso = clock.now().isoformat()
     fetched: dict[str, str] = {}
-    errors: list[str] = []
+    failed: dict[str, str] = {}
 
     for raw in sources:
+        if raw["name"] in leave:
+            continue
         src = _resolve_source(raw, kb_dir, fs)
         # Web sources are not re-fetched by fetch.py; stamp them if snapshots folder exists.
         if src.kind == "web":
@@ -65,21 +73,27 @@ def fetch_sources(
             continue
         vcs = vcs_by_kind.get(src.kind) or vcs_by_kind.get("none")
         if vcs is None:
-            errors.append(f"source {src.name!r}: no VCS adapter for kind {src.kind!r}")
+            failed[src.name] = f"no VCS adapter for kind {src.kind!r}"
             continue
-        ok, info = vcs.fetch(src)
+        try:
+            ok, info = vcs.fetch(src)
+        except (RuntimeError, OSError, ValueError) as exc:
+            if not go_on:
+                raise
+            ok, info = False, str(exc)
         if not ok:
-            errors.append(f"source {src.name!r}: {info}")
+            failed[src.name] = info
             continue
         stamp[src.name] = now_iso
         fetched[src.name] = info
 
-    if errors:
-        return FetchOutcome(ok=False, fetched=fetched, errors=errors)
+    errors = [f"source {name!r}: {why}" for name, why in failed.items()]
+    if errors and not go_on:
+        return FetchOutcome(ok=False, fetched=fetched, errors=errors, failed=failed)
 
     fs.mkdir(fs.join_path(kb_dir, ".state"))
     fs.write_json(stamp_path, stamp)
-    return FetchOutcome(ok=True, fetched=fetched, errors=[])
+    return FetchOutcome(ok=not errors, fetched=fetched, errors=errors, failed=failed)
 
 
 def load_fetch_stamp(fs: WorkspaceFS, kb_dir: str) -> dict[str, str] | None:

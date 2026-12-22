@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +29,7 @@ from scripts._wiring import (  # noqa: E402
 )
 
 
-def check_kb(ctx: KBContext, gate: str | None = None) -> tuple[int, int]:
+def check_kb(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> tuple[int, int]:
     """Print the checks of a loaded KB: (exit code, pieces of evidence that are out of date)."""
     code_vcs = make_vcs_by_kind()["code"]
     if code_vcs.tracked(str(ctx.kb_dir / ".state")):
@@ -54,6 +55,7 @@ def check_kb(ctx: KBContext, gate: str | None = None) -> tuple[int, int]:
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
         server_versions=pinned_versions(),
+        unreached=unreached,
     )
     for r in results:
         print(r.format())

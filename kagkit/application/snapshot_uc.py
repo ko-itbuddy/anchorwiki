@@ -54,7 +54,11 @@ def snapshot_sources(
     kb_dir: str,
     dump_dir: str,
     require_path: bool,
+    unreached: dict[str, str] | None = None,
+    nowhere: str = "",
 ) -> SnapshotPlan:
+    """One source that cannot be reached stops everything, unless `unreached` is given: then its
+    reason is put there, and its place is `nowhere`, so that its local content is not read by mistake."""
     redirects: dict[str, str] = {}
     names: set[str] = set()
     rows = codec.read_table(dump_dir, "source")
@@ -70,7 +74,13 @@ def snapshot_sources(
     snapshotter.prepare(kb_dir, [(resolved, branch) for _, _, resolved, branch in places])
     note = snapshotter.check_kb_repo(kb_dir)
     for name, location, resolved, branch in places:
-        path = snapshotter.snapshot(name, resolved, branch, kb_dir=kb_dir, require_path=require_path)
+        try:
+            path = snapshotter.snapshot(name, resolved, branch, kb_dir=kb_dir, require_path=require_path)
+        except SourceUnreachableError as exc:
+            if unreached is None:
+                raise
+            unreached[name] = str(exc).removeprefix(f"source {name!r}: ")
+            path = nowhere
         if path is None:
             continue
         if redirects.get(resolved, path) != path:

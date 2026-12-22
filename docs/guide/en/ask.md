@@ -1,0 +1,61 @@
+# Ask questions
+
+## Ask in everyday language
+
+Open an agent such as Claude Code in the `anchorwiki` folder and just ask.
+
+```text
+Which table is an order saved to? The knowledge base (KB) folder is ../team-wiki/kb.
+```
+
+If your folder is somewhere else, change the path.
+
+The agent searches the knowledge base first and explains with the evidence it found attached. The confirmation marks are attached only to evidence. Treat any explanation without evidence attached as unverified.
+
+## Ask with a command
+
+You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.
+
+```bash
+uv run scripts/answer.py --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
+```
+
+The question means "Which table is an order saved to?"
+
+Read the result like this. The section names are printed in Korean.
+
+| Section | Content |
+|---|---|
+| `1. 핵심 결과` (key results) | How many pieces of evidence were found |
+| `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
+| `3. 관계 경로` (relation paths) | What calls, reads and writes what |
+| `4. 원문 발췌` (original excerpts) | What is actually written at that place |
+| `4b. 바뀐 원본` (changed originals) | Evidence whose original changed after it was recorded. Appears only when something changed |
+| `5. 미확인 · 주의사항` (unverified items and cautions) | Things to read with care |
+
+## See from screen to table at once
+
+If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing [Fill the gaps](fill-gaps.md).
+
+```bash
+uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by "placeOrder"
+```
+
+```text
+writes table.api/bookshop/orders
+  fn.web/src/api.ts::placeOrder -requests-> route.api/POST /api/orders  [tool-checked] web:src/api.ts:10
+  route.api/POST /api/orders -routes-> fn.api/src/main/java/bookshop/OrderController.java::OrderController.create  [tool-checked] api:src/main/java/bookshop/OrderController.java:18
+  fn.api/src/main/java/bookshop/OrderController.java::OrderController.create -calls-> fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save  [tool-checked] api:src/main/java/bookshop/OrderController.java:20
+  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -writes-> table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
+```
+
+The screen's `placeOrder` writes to the `orders` table. Each line ends with the location of its evidence. `fn.` is a function, `route.` is an API the server receives, and `table.` is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (`fn.web/src/api.ts::placeOrder`) instead of the name.
+
+## Things to know
+
+- **A question with no answer still returns content close to it.** If you ask the shop example about a "coupon expiry policy" (`"쿠폰 유효기간 정책"`), which it does not have, you get 15 pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.
+- **No evidence does not mean that the feature does not exist.** It may not be registered yet, or may not have been readable.
+- **Asking with short words sometimes finds more.** If what you want does not come up, ask again with words likely to be in the documents or code.
+- **All registered repositories must be on your computer.** This is because it checks whether the originals have changed before answering ([joining](start-a-team-kb.md#join-an-existing-team-knowledge-base)). If it cannot reach a remote repository, it stops without answering (exit code 4).
+
+Next: [Catch up after changes](update.md)

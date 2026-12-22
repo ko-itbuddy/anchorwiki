@@ -6,14 +6,15 @@ is gone, when nothing of it has moved for a while, or at an upper limit, and say
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from kagkit.ports.lsp import ServerFailed
 
@@ -84,9 +85,9 @@ class Watch:
 
 
 def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
-    """Processor time of a server; with the processes it started, except on Windows."""
+    """Processor time of a server; with the processes it started."""
     if os.name == "nt":
-        return _windows_seconds(int(getattr(process, "_handle")))
+        return _windows_seconds(_kernel(), process.pid)
     if Path("/proc/self/stat").exists():
         return _proc_seconds(Path("/proc"), process.pid, os.sysconf("SC_CLK_TCK"))
     try:
@@ -119,11 +120,81 @@ def _proc_seconds(folder: Path, group: int, ticks: int) -> float | None:
     return sum(found) if found else None
 
 
-def _windows_seconds(handle: int) -> float | None:
-    import ctypes
+def _tree(root: int, processes: Mapping[int, tuple[int, int]]) -> set[int]:
+    """`root` and everything below it, from process id -> (parent's id, when it was created).
 
-    times = [ctypes.c_ulonglong() for _ in range(4)]  # created, ended, kernel, user; in 100 ns
-    kernel = getattr(ctypes, "windll").kernel32
-    if not kernel.GetProcessTimes(ctypes.c_void_p(handle), *(ctypes.byref(t) for t in times)):
+    Windows keeps the parent's id after the parent has ended and gives the id to another process:
+    whoever is older than its parent is no child of it.
+    """
+    found, todo = {root}, [root]
+    while todo:
+        parent = todo.pop()
+        begun = processes.get(parent, (0, 0))[1]
+        for pid, (above, created) in processes.items():
+            if above == parent and pid not in found and created >= begun:
+                found.add(pid)
+                todo.append(pid)
+    return found
+
+
+class _Entry(ctypes.Structure):
+    """PROCESSENTRY32W, in types of a fixed size: a DWORD of ctypes has 8 bytes outside Windows."""
+
+    _fields_ = [
+        ("size", ctypes.c_uint32), ("usage", ctypes.c_uint32), ("pid", ctypes.c_uint32),
+        ("heap", ctypes.c_size_t), ("module", ctypes.c_uint32), ("threads", ctypes.c_uint32),
+        ("parent", ctypes.c_uint32), ("priority", ctypes.c_int32), ("flags", ctypes.c_uint32),
+        ("name", ctypes.c_uint16 * 260),
+    ]
+
+
+_ALL_PROCESSES = 0x2  # TH32CS_SNAPPROCESS
+_MAY_ASK = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+_NO_SNAPSHOT = ctypes.c_void_p(-1).value  # INVALID_HANDLE_VALUE
+
+
+def _kernel() -> Any:
+    """kernel32 with declared types: without them ctypes cuts a 64-bit handle to 32 bits."""
+    handle, number, done, pointer = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER
+    kernel = getattr(ctypes, "WinDLL")("kernel32")
+    for name, result, *wanted in (
+        ("CreateToolhelp32Snapshot", handle, number, number),
+        ("Process32FirstW", done, handle, pointer(_Entry)),
+        ("Process32NextW", done, handle, pointer(_Entry)),
+        ("OpenProcess", handle, number, done, number),
+        ("GetProcessTimes", done, handle, *[pointer(ctypes.c_uint64)] * 4),
+        ("CloseHandle", done, handle),
+    ):
+        function = getattr(kernel, name)
+        function.restype, function.argtypes = result, wanted
+    return kernel
+
+
+def _windows_seconds(kernel: Any, root: int) -> float | None:
+    """The process and all below it: python.exe of a venv and a .cmd file only start the one that works."""
+    snapshot = kernel.CreateToolhelp32Snapshot(_ALL_PROCESSES, 0)
+    if snapshot in (None, _NO_SNAPSHOT):
         return None
-    return (times[2].value + times[3].value) / 10_000_000
+    parents: dict[int, int] = {}
+    entry = _Entry(size=ctypes.sizeof(_Entry))
+    try:
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            parents[entry.pid] = entry.parent
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+    used: dict[int, float] = {}
+    processes: dict[int, tuple[int, int]] = {}
+    for pid in _tree(root, {pid: (parent, 0) for pid, parent in parents.items()}):
+        handle = kernel.OpenProcess(_MAY_ASK, 0, pid)
+        if not handle:
+            continue  # it ended meanwhile, or belongs to somebody else
+        times = [ctypes.c_uint64() for _ in range(4)]  # created, ended, kernel, user; in 100 ns
+        try:
+            if kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                processes[pid] = (parents.get(pid, 0), times[0].value)
+                used[pid] = (times[2].value + times[3].value) / 10_000_000
+        finally:
+            kernel.CloseHandle(handle)
+    return sum(used[pid] for pid in _tree(root, processes)) if root in used else None

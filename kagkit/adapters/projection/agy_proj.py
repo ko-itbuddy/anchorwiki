@@ -89,7 +89,7 @@ class AgyProjection:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": "uv run --project .. ../agent-src/hooks/guard.py --agent agy",
+                                "command": "uv run --project .. python -I ../agent-src/hooks/guard.py --agent agy",
                             }
                         ],
                     }

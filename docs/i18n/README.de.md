@@ -4,25 +4,121 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **Deutsch**
 
-AnchorWiki ist ein lokales **Cross-Git-Repo KAG-Harness** ohne API-Schlüssel und ohne Vektordatenbank. Es sammelt mehrere Git-Repositories, Figma-Einheiten, Confluence-Seiten, **Jira-Tickets** (`packs/jira-tickets`) und Richtlinien in einem gemeinsam durchsuchbaren, hexagonalen SQLite-FTS5-Wissensgraphen — inklusive verpflichtender `origin_url`-Links und standardisierter Markdown-Vorlagen. Aufrufkanten entstehen nur, wenn der Analyzer das Ziel bestätigt, und nur innerhalb eines Quell-Repositorys; repositoryübergreifende Aufrufe sowie HTTP-, Queue- oder Tabellenverbindungen gibt es noch nicht.
+„Welche Tabelle ändert sich, wenn ich diesen Button drücke?“ „Wo wird die Erstattungsfrist geprüft?“
 
-Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Repositories und Dokumentordner** auf Änderungen mit **0 KI-Aufrufen** (`answer.py` tut das vor dem Antworten, Quellen in einem anderen Git-Repository als dem der KB mit `origin`-Remote werden bei jedem Befehl per fetch auf dem neuesten Remote-Stand gelesen, ohne Möglichkeit zum Überspringen (Exit-Code 4, wenn nicht erreichbar; nicht committete oder nicht gepushte Änderungen werden nicht gelesen); Quellen im KB-eigenen Repository (offline aus dem lokalen Checkout, mit Warnung, wenn die KB zurückliegt) und Quellen ohne `origin` werden standardmäßig höchstens alle 30 Minuten geprüft; Figma, Confluence und Jira werden mit `connect.py <name> sync` aktualisiert) und liefern standardisierte `AnswerPacket`-Tabellen. `answer.py` und `query.py` schreiben die Dumps nie; geänderte oder entfernte Originale fehlen in den Ergebnistabellen (`--include-stale` zeigt sie gekennzeichnet).
+AnchorWiki führt den Code mehrerer Repositories und die Dokumente Ihres Teams an einem Ort zusammen und beantwortet solche Fragen. Jede Antwort trägt einen Dateinamen, eine Zeilennummer und einen Commit, sodass Sie die Stelle öffnen und sofort nachprüfen können. Was nicht bestätigt ist, wird als `미확인` (unbestätigt) markiert.
 
-- **Archify-Diagramme**: [Architektur](../diagrams/kag-architecture.html) · [12-Tabellen-ERD](../diagrams/kag-schema-erd.html)
-- **Doku**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Konventionen](../conventions.md) · [Lizenzen](../../THIRD_PARTY_LICENSES.md) · [Mitwirken](../../CONTRIBUTING.md)
+- **Es verbindet die Oberfläche mit der Tabelle.** Es zeigt, welche Funktion auf welchem Server eine Anfrage aus dem Oberflächencode erreicht und welche Tabellen diese Funktion liest und schreibt, mit Belegen bei jedem Schritt.
+- **Was es nicht weiß, lässt es offen.** Es verknüpft nichts, nur weil die Namen ähnlich aussehen. Die Stellen, die es nicht verknüpfen konnte, werden mit Begründung aufgelistet.
+- **Es meldet, wenn sich das Original ändert.** Belege, deren Inhalt sich geändert hat, werden aus der Tabelle genommen; der Inhalt zum Zeitpunkt der Erfassung und der heutige Inhalt werden getrennt nebeneinander angezeigt.
+- **Es läuft auf Ihrem Rechner.** Es gibt keinen Server zu betreiben, keine Vektordatenbank und keinen API-Schlüssel. Das Wissen wird als SQL-Textdateien in Git gespeichert, sodass das Team es gemeinsam nutzt.
+- **Was nach außen geht:** Das Programm AnchorWiki sendet Ihren Code nirgendwohin. Wenn Sie jedoch über einen KI-Agenten fragen oder ihn Lücken füllen lassen, wird das, was der Agent liest (die Frage, die Belege, der Code, den er öffnet), an das jeweilige KI-Unternehmen gesendet, zu den Bedingungen dieses Produkts. Das Netzwerk wird für `git fetch` auf den Quell-Repositories, für Downloads durch uv und `anc install` sowie für die Verbindungen zu Figma, Confluence und Jira genutzt. `answer.py`, `query.py`, `map.py` und `check.py` verwenden keine KI.
 
-## Cross-Agent / Cross-AI
+Sie können in Claude Code, Codex CLI, Antigravity oder Gemini CLI in Alltagssprache fragen oder direkt mit einem Befehl. Wenn Ihr Team bereits eine Wissensbasis hat und Sie nur Fragen stellen möchten, beginnen Sie mit [Einer bestehenden Team-Wissensbasis beitreten](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base).
 
-Eine Wissensbasis für Claude Code, Codex CLI, Antigravity und Gemini CLI.
-Egal, womit Sie fragen: dieselben Python-Skripte durchsuchen die Wissensbasis und hängen die Quellen an; die Erklärung kann anders formuliert sein.
-Die Konfiguration aller Agenten wird aus dem einen `agent-src/` erzeugt.
+## In 5 Minuten ausprobieren
 
-| Agent | Installation: Dateien im geklonten Repo · Plugin-Datei |
+Sie brauchen nur [Git](https://git-scm.com/) und [uv](https://docs.astral.sh/uv/). Falls Python 3.11 fehlt, lädt uv es herunter.
+
+```bash
+git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+```
+
+Die Beispiel-Wissensbasis ist auf Koreanisch; die Frage im letzten Befehl bedeutet „Wo wird die Erstattungsfrist geprüft?“
+
+`install.py --verify` prüft nur die Laufzeitumgebung und die Beispiele. Es installiert nichts und ändert keine Agenteneinstellungen.
+
+`examples/shop` ist ein erfundener Onlineshop. Der letzte Befehl zeigt eine Tabelle und Originaltext wie im Folgenden. Es erscheinen auch weitere zugehörige Zeilen; hier sind nur die obersten zwei wiedergegeben, mit weniger Spalten.
+
+| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
+|---|---|---|---|
+| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
+| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
+
+Die Spaltenüberschriften bedeuten Vertrauensstufe, Fundstelle, Version oder Commit-Hash und Zusammenfassung. Die erste Zeile verweist auf den Abschnitt „Erstattungsfrist“ der Erstattungsrichtlinie, und ihre Zusammenfassung besagt, dass eine Erstattung nur innerhalb von 7 Tagen nach der Zahlung beantragt werden kann.
+
+Das Dokument, das die Regel festlegt, und der Code, der sie prüft, kamen zusammen zum Vorschein. `[confirmed:model]` bedeutet, dass eine KI den Eintrag separat geprüft und angenommen hat.
+
+Um die Installation von einer KI erledigen zu lassen, fügen Sie den folgenden Satz unverändert ein.
+
+```text
+Klone https://github.com/ko-itbuddy/anchorwiki in den aktuellen Ordner, führe `uv run scripts/install.py --verify` aus und nenne mir das Ergebnis der Prüfung auf Deutsch.
+```
+
+## Anleitungen nach Aufgabe
+
+Die Anleitungsseiten sind auf Englisch. Die Seiten 1 bis 5 bauen aufeinander auf und verwenden eine erfundene Buchhandlung als Beispiel. Wenn Sie die Wissensbasis aufbauen, folgen Sie ihnen der Reihe nach. Wenn Sie nur Fragen stellen, genügen Ihnen [Einer bestehenden Team-Wissensbasis beitreten](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Fragen stellen](../guide/en/ask.md) und [Die Markierungen einer Antwort lesen](../guide/en/badges.md).
+
+1. [Eine Team-Wissensbasis anlegen](../guide/en/start-a-team-kb.md)
+2. [Repositories verbinden und die Karte zeichnen](../guide/en/connect-repositories.md)
+3. [Die Lücken füllen](../guide/en/fill-gaps.md)
+4. [Fragen stellen](../guide/en/ask.md)
+5. [Nach Änderungen auf den neuesten Stand bringen](../guide/en/update.md)
+6. [Die Markierungen einer Antwort lesen](../guide/en/badges.md)
+
+## Was Sie brauchen
+
+| Was Sie tun möchten | Was Sie brauchen |
 |---|---|
-| Claude Code | clone: `CLAUDE.md` · `.claude/` · Plugin `.claude-plugin/marketplace.json` |
-| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · Plugin `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · Plugin `plugins/anchorwiki/` |
-| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · Plugin `gemini-extension.json` |
+| Dokumente und Code sammeln und dazu fragen | Git, uv, Python 3.11 oder neuer |
+| Die Karte zeichnen | Das Obige, dazu ein Analyseprogramm (Language Server) für jede Sprache, die Ihr Code verwendet |
+| Die Lücken füllen | Das Obige, dazu einen KI-Agenten wie Claude Code |
+
+Language Server werden nur zum Zeichnen der Karte benötigt. `uv run scripts/anc.py install <Installationsname>` zeigt zuerst Herkunft und Größe an und lädt erst herunter, wenn Sie `--yes` anhängen.
+
+| Zu lesender Code | Installationsname | Installierte Größe | Was vorher vorhanden sein muss |
+|---|---|---|---|
+| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 oder neuer |
+| Java | `java` | 51 MB (Downloadgröße) | Java 21 oder neuer |
+| Spring | sowohl `spring` als auch `java` | `spring` 88 MB (Downloadgröße) | Java 21 oder neuer |
+| PHP·Laravel | `php` | 117 MB | Node. Dieser Server (Intelephense) ist nicht Open Source. Die Nutzungsbedingungen stehen in der `LICENSE.txt` des Pakets |
+| Vue | `vue` | 48 MB | Node |
+| Angular | `angular` | 53 MB | Node 22 ab 22.22.3, 24 ab 24.15 oder 26 oder neuer |
+| Python | `python` | 19 MB | Node |
+
+Die Java-Seite braucht den meisten Arbeitsspeicher. Die Karte zweier öffentlicher Beispiele (ein Spring-Server und eine Angular-Oberfläche, 335 Codedateien) zum ersten Mal zu zeichnen, dauerte 43,5 Sekunden und belegte bis zu etwa 1,7 GB Arbeitsspeicher. Das wurde einmal gemessen, auf einem Mac mit 12 Kernen und 36 GB Arbeitsspeicher. Ohne Änderungen dauerte das erneute Zeichnen 1,4 Sekunden und eine Frage etwa 1 Sekunde.
+
+Automatisierte Tests laufen unter Linux und Windows nach jeder Änderung und unter macOS für Pull Requests und Versions-Tags. Wie lange es bei einem großen Firmen-Repository dauert, wurde noch nicht gemessen.
+
+## Wie weit es geprüft ist
+
+| | Was gelesen wird |
+|---|---|
+| **An öffentlichem, echtem Code geprüft** | Verbindungen von Anfragen der Oberfläche (TypeScript, Angular) zu Spring- und Laravel-Servern · Funktionsaufrufe innerhalb eines Repositorys (einschließlich Vue-Templates und React-Events) · Tabellen, die von Java (JDBC, JPA, Spring Data, MyBatis) und Laravel (Eloquent) gelesen und geschrieben werden · SQL in Python-Code · Tabellendefinitionen für MySQL und PostgreSQL |
+| **Nur an erfundenen Beispielen getestet** | Tabellen von Django, Flask-SQLAlchemy, SQLAlchemy, Prisma und TypeORM · SQL in TypeScript-Code · HTTP-Anfragen von Spring- und Laravel-Servern an andere Server · RabbitMQ, Kafka, Job-Queues von Laravel |
+
+**Verbindungen zwischen Funktionen und Tabellen:** In den öffentlichen Beispielen wurden 251 gefunden. Der KI-Agent, der AnchorWiki entwickelt, hat sie mit dem Code verglichen, und keine war falsch. Übersehene Verbindungen wurden nicht gezählt.
+
+**Von KI gefüllte Lücken:** 60 Lücken aus sieben öffentlichen Beispielen wurden einer KI übergeben. Sie beantwortete 45 und ließ 15 offen, weil die Belege nicht ausreichten. Beim Vergleich der 45 mit vorab festgelegten Antworten waren 0 falsch. Allerdings sind 45 zu wenige, um daraus zu schließen, dass es keine Fehler gibt. Alle 45 könnten auch dann richtig sein, wenn die tatsächliche Fehlerquote bei etwa 6 % läge. Die 6 % sind kein gemessener Wert. Die 60 wurden nicht zufällig ausgewählt, sondern vom Anfang der Liste jedes Beispiels genommen.
+
+**Prüfung, die falsche Zeilen aussortiert:** Von 12 absichtlich eingebauten falschen Zeilen hat die KI-Prüfung 11 erkannt. Die übersehene war eine Adresse, die gleichermaßen zu zwei Servern passte, und ein solcher Fall wird jetzt nur noch bestätigt, wenn ein Mensch ihn prüft.
+
+Manches kann es auch nicht lesen. Die Karte liest TypeScript, JavaScript, Vue, Angular-Templates, Java, PHP und Python. Dateien in anderen Sprachen wie Kotlin, Go und C# werden als ungelesene Dateien gezählt. Ebenso wenig kann es SQL und Adressen lesen, die erst zur Laufzeit zusammengesetzt werden, oder Abfragewerkzeuge wie Knex, Sequelize und Drizzle. Eine Antwort ohne Beleg bedeutet also nicht, dass es die Funktion nicht gibt.
+
+## Wenn Sie nicht weiterkommen
+
+- **Exit-Code `4`:** Ein Remote-Repository konnte nicht geprüft werden. Es wurde angehalten, statt aus veralteten Inhalten zu antworten. Sehen Sie nach, ob das in der Meldung genannte Repository erreichbar ist, und führen Sie den Befehl erneut aus.
+- **`check.py` schlägt mit `empty input` fehl:** Bei einer neuen Wissensbasis ist das normal. Es teilt Ihnen mit, welche Einträge noch leer sind.
+- **Fehler `UnknownIssuer`:** In Ihrer Umgebung untersucht eine Sicherheitssoftware der Firma den Datenverkehr. Setzen Sie `UV_SYSTEM_CERTS=1` vor den Befehl. In Windows PowerShell führen Sie zuerst `$env:UV_SYSTEM_CERTS = "1"` aus.
+- **`map.py` bricht mit dem Hinweis ab, dass kein Language Server vorhanden ist:** Führen Sie das `anc install ...` aus der Meldung stattdessen als `uv run scripts/anc.py install ...` aus. [Die Karte zeichnen](../guide/en/connect-repositories.md) zeigt, wie das geht.
+- **`build.py` bricht ab:** Jemand hat `kb.db` direkt bearbeitet. Prüfen Sie die in der Meldung genannte Kopie. Kann ihr Inhalt verworfen werden, führen Sie `build.py --discard-db-changes` aus.
+
+## Was eingebaut ist und wie man ein anderes Werkzeug anbindet
+
+Es liest Code, Dokumente, Gesetze und Vorschriften, Fachartikel und gespeicherte Webseiten aus Git-Repositories. Connectoren, die Inhalte aus Figma, Confluence und Jira holen, sind enthalten. Wie man ein weiteres Werkzeug anbindet, steht in [Ausführliche Einstellungen und Spezifikationen](../reference.md#다른-도구-연결하기) (Koreanisch).
+
+## Weiterführendes
+
+Diese Dokumente sind auf Koreanisch.
+
+- [Ausführliche Einstellungen und Spezifikationen](../reference.md): Dateien und Modelle je Agent, Synchronisationseinstellungen, Tabellenstruktur, Figma·Confluence·Jira
+- [Architektur](../architecture.md) · [Architekturdiagramm](../diagrams/kag-architecture.html) · [Tabellendiagramm](../diagrams/kag-schema-erd.html) · [Konventionen für externes Material](../conventions.md)
+- [Änderungsprotokoll](../../CHANGELOG.md) · [Leitfaden zum Mitwirken](../../CONTRIBUTING.md) · [Sicherheitsprobleme melden](../../SECURITY.md)
+
+Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissenskarte, weitere Connectoren (Notion, Linear, GitLab) und weitere Übersetzungen.
 
 ## Warum ich AnchorWiki gebaut habe
 
@@ -30,68 +126,13 @@ RAG holte oft Stücke, die ähnlich aussahen, und erfand daraus etwas Plausibles
 
 Die Suche nach einem Weg führte zu KAG (Knowledge-Augmented Generation). Wissen wird nur gespeichert, wenn es einem festen Format entspricht, und jede Antwort nennt, woher die Aussage stammt. Was nicht bestätigt ist, wird als „미확인“ (unbestätigt) vermerkt.
 
-Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es. Ich möchte die Token, die die KI verbraucht, so weit wie möglich weiter senken. Die Codeanalyse unterstützt derzeit nur Python; für andere Sprachen gibt es noch keinen Extraktor.
+Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es. Ich möchte die Token, die die KI verbraucht, so weit wie möglich weiter senken.
 
-### [Was von KAG übernommen wurde](https://arxiv.org/abs/2409.13731)
-
-- **Wissen in drei Schichten:** geprüfte Fakten, noch unbestätigte Fakten und Stücke des Originaltexts werden getrennt abgelegt.
-- **Wissen und Original verbinden:** vom Fakt geht es direkt zum Original und vom Original zum Fakt.
-- **Wörter abgleichen:** eingetragene Wörter mit gleicher Bedeutung werden mitgesucht.
-- **In Schritten suchen:** ist die Suchreihenfolge festgelegt, führt das Programm sie genau so aus; reicht das nicht, plant die KI bis zu 3 Mal neu.
-
-Vektorsuche, ein eigenes Planungsmodell und ein Ranking nach PageRank-Art wurden nicht übernommen.
-
-## Was eingebaut ist und wie man ein anderes Werkzeug anbindet
-
-Von Haus aus liest es Git-Code (Python), Dokumente, Gesetze und Vorschriften, Fachartikel und gespeicherte Webseiten. Connectoren für Figma, Confluence und Jira sind enthalten.
-
-Das Projekt ist hexagonal aufgebaut: Der Kern spricht mit externen Werkzeugen über feste Schnittstellen (Ports). Für ein weiteres Werkzeug schreibt man einen passenden Adapter und nutzt ihn. Die Ports stehen in `kagkit/ports/protocols.py`. Derzeit reicht die Adapterdatei allein nicht; auch die Registrierungsdateien müssen geändert werden.
-
-1. **Umsetzen**: `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) in `kagkit/adapters/connectors/<name>.py` implementieren.
-2. **Registrieren**: in `make_connector` in `scripts/_wiring.py` und in der Namensliste in `scripts/connect.py` ergänzen.
-3. **Prüfen**: die folgenden Befehle ausführen und kontrollieren, dass die letzte Antwort den Quelllink zeigt.
-
-```bash
-uv run scripts/connect.py <name> parse-url <URL>
-uv run scripts/init.py --pack packs/ui-design --kb kb-test
-mkdir kb-test/units
-uv run scripts/add_source.py ext units --kind design --kb kb-test
-uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
-uv run scripts/fetch.py --kb kb-test
-uv run scripts/ingest.py --source ext --kb kb-test
-uv run scripts/extract.py --source ext --kb kb-test
-uv run scripts/build.py --kb kb-test
-uv run scripts/answer.py --kb kb-test "Frage"
-```
-
-Zu ändernde Dateien für ein neues Werkzeug (mit einem Dummy-Connector geprüft):
-
-- `kagkit/adapters/connectors/<name>.py` (neue Datei)
-- `scripts/_wiring.py`
-- `scripts/connect.py`
-
-Sollen Dokumente als neue Belegart gelten, wird zusätzlich `EvidenceAdapter` implementiert. Zu ändernde Dateien:
-
-- `kagkit/adapters/evidence/<name>_adapter.py` (neue Datei)
-- `kagkit/domain/pack_schema.py`
-- `scripts/_wiring.py`
-- `packs/<pack>/evidence.toml`
-- `packs/<pack>/extract.toml`
-
-Mit den obigen Dateien funktionieren Einlesen, Build und Antwort. Die automatische Extraktion von Einträgen greift für eine neue Belegart jedoch nicht. Für einen verpflichtenden Quelllink, eine eigene Vorlage, Ortsangabe oder Identitätsprüfung des Originals zusätzlich `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py` ändern.
-
-## 1-Prompt-Installation
-```text
-Klone https://github.com/ko-itbuddy/anchorwiki, führe `uv run scripts/install.py --verify --print-modes` aus und fasse das Ergebnis auf Deutsch zusammen.
-```
-
-## 5 Betriebsmodi
-Plugins · Orchestratoren (`herdr-core`/`herdr`/`orca`) · `skillshare` Minimal-Kontext · externes `context-mode` MCP (ELv2) · lokales kostenloses `Ollama`.
-
-## Agenda
-- [ ] **Native Rust-GUI (`anchorwiki-gui`)**: Cross-Repo-Graph-Explorer, Bild+Dokument-Bundle-Viewer und Drift-/Review-Posteingang.
+Worin es sich von RAG und CAG unterscheidet, steht im [Vergleichsdokument](../rag-vs-cag-vs-kag.md). Der frühere Name ist KAG Wiki Harness.
 
 ## Lizenz
-**[MIT License with Anthropic Commercial Exception](../../LICENSE)** — kostenlose MIT-Lizenz für alle außer Anthropic, PBC und verbundenen Unternehmen (kostenpflichtige kommerzielle Lizenz erforderlich).
+
+- **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — kostenlose MIT-Lizenz für alle außer Anthropic, PBC und verbundenen Unternehmen (kostenpflichtige kommerzielle Lizenz erforderlich).
+- Lizenzen der damit verwendeten Werkzeuge: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

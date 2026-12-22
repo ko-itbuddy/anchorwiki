@@ -136,11 +136,7 @@ uv run scripts/design_unit.py import-dir <export_dir> --kb <dir> --source <src> 
 
 ## Step 4: Index into KB and Cite Evidence
 ```bash
-uv run scripts/fetch.py --kb <dir>
-uv run scripts/ingest.py --source <src> --kb <dir>
-uv run scripts/extract.py --source <src> --kb <dir>
-uv run scripts/build.py --kb <dir>
-uv run scripts/check.py --kb <dir>
+uv run scripts/update.py --kb <dir>
 ```
 A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `connect.py sync`, `design_unit.py save` / `import-dir` and the commands above.
 

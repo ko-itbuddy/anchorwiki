@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
@@ -127,8 +128,15 @@ def _make_readers():
     return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
 
 
-def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bool) -> int:
-    """Store tables and their use; silent when no source holds definitions. Also run by map.py."""
+def draw_tables_into_kb(
+    ctx: KBContext, only: list[str], dry_run: bool, full: bool, leave: Mapping[str, str] | None = None,
+    failed: list[tuple[str, str]] | None = None,
+) -> int:
+    """Store tables and their use; silent when no source holds definitions. Also run by map.py.
+
+    `leave`: sources not to open, with the reason. `failed` receives (source or "", why) of what went wrong.
+    """
+    failed = [] if failed is None else failed
     from kagkit.adapters.route_map.commit_tree import CommitSourceTree
     from kagkit.adapters.route_map.syntax import MissingParsers
 
@@ -137,13 +145,17 @@ def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bo
         run = draw_tables(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
         )
     except (ImportError, MissingParsers) as error:
         print(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ...", file=sys.stderr)
+        failed.append(("", f"tables: {error}"))
         return 1
     if not run.configured:
         return 0
+    failed += [(name, f"tables: {why}") for name, why in run.failed.items()]
+    failed += [("", f"tables: {error}") for error in run.written.errors]
+    failed += [(r.source, r.format()) for r in run.written.refused]
     for name, why in run.failed.items():
         print(f"FAIL tables {name}: {why}; its stored rows were left as they are", file=sys.stderr)
     for name, sites in run.low.items():

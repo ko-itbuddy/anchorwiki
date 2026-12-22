@@ -5,15 +5,14 @@ description: Re-check sources and stale evidence. "낡은 것 같아", "최신�
 
 # refresh
 
-1. Run `uv run scripts/fetch.py --kb <dir>`.
-2. Run `uv run scripts/refresh.py --kb <dir>` (checks `current_revision` once per revisioned doc before re-fetching).
-3. Re-run `uv run scripts/ingest.py --kb <dir>` and `uv run scripts/extract.py --kb <dir>` when sources changed.
-
-   A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to steps 2 and 3.
-
-   `extract.py` reports `stranded=N` when a file moved (ids follow the path): rerun `uv run scripts/migrate.py --ids --kb <dir> --resolve-path <source>:<old>=<new>`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `uv run scripts/migrate.py --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
-
-   If the KB holds a map of API calls, redraw it: `uv run --extra map scripts/map.py --kb <dir>`.
-
-4. Run `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`.
-5. Send any `review_needed` rows to `review`, then run `uv run scripts/cache.py prune --kb <dir>`.
+1. Run `uv run scripts/update.py --kb <dir>`. It fetches, follows moved evidence, ingests, redraws the map, extracts, builds and checks, and reads only what changed. A source outside git (Confluence, Jira, Figma) is synced first with its own skill.
+2. A failed source, file or text piece does not hold up the others. Tell the user every line under `NOT UP TO DATE`, one by one: each keeps the rows it had, names the command that shows more, and is read again at the next run.
+   - `not checked, its latest state could not be read` (exit 4): never call that source current.
+   - A missing language server needs the user's word before `uv run scripts/anc.py install <name> --yes`; `--no-map` leaves the map as it is.
+   - `STOPPED at <step>: the KB itself is not sound`: running it again does not help. Show the user the `FAIL` line.
+3. Tell the user these lines, whatever the exit code:
+   - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.
+   - `superseded: ...`
+   - `its file is gone or moved: ...` (ids follow the path): rerun `uv run scripts/migrate.py --ids --kb <dir> --resolve-path <source>:<old>=<new>`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `uv run scripts/migrate.py --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
+4. The last line counts what is left: gaps a model may fill go to the `map` skill, when the user wants that.
+5. Send the rows named under `no longer confirmed` to `review`, rebuild with `uv run scripts/build.py --kb <dir>`, then run `uv run scripts/cache.py prune --kb <dir>`.

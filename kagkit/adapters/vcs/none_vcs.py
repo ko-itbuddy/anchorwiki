@@ -34,7 +34,10 @@ class NoneVersionControl:
                 if p.is_file() and "__pycache__" not in p.parts and p.name != ".git":
                     h.update(p.relative_to(base).as_posix().encode("utf-8"))
                     h.update(b"\0")
-                    h.update(p.read_bytes())
+                    try:
+                        h.update(p.read_bytes())
+                    except OSError:  # whoever reads this file reports it; the others still have a version
+                        h.update(b"\0unreadable")
                     h.update(b"\0")
         return h.hexdigest()[:16]
 

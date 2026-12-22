@@ -84,8 +84,15 @@ class KnowledgeStore(Protocol):
 class WordHolders(Protocol):
     """Optional for a store that can tell how common a word is; without it no minimum applies."""
 
-    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
-        """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do))."""
+    def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do)).
+
+        With `said`, a row also holds its unreviewed everyday words.
+        """
+        ...
+
+    def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        """Like `search_nodes`, in the unreviewed everyday words only."""
         ...
 
 
@@ -268,6 +275,7 @@ class WorkspaceFS(Protocol):
     def read_json(self, path: str) -> Any: ...
     def write_json(self, path: str, data: Any) -> None: ...
     def replace_text(self, path: str, text: str) -> None: ...
+    def change_private(self, path: str, change: Callable[[str], str]) -> None: ...
     def resolve_path(self, base: str, rel: str) -> str: ...
 
     def refusal_to_read(self, kb_dir: str, places: list[str]) -> str:
