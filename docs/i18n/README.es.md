@@ -2,8 +2,6 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | **Español** | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
-
 AnchorWiki es un **harness KAG local Cross-Git-Repo** sin claves API ni bases vectoriales. Unifica múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en SQLite FTS5 + grafo de conocimiento hexagonal, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa.
 
 Las herramientas estáticas de Python (`sync.py` y `answer.py`) comprueban cambios en **repositorios Git y carpetas de documentos** con **0 llamadas a IA** (`answer.py` lo hace antes de responder, las fuentes de un repositorio Git distinto del de la KB, con remoto `origin`, se descargan y se leen en su estado remoto más reciente en cada comando, sin forma de omitirlo (código de salida 4 si no se puede acceder; los cambios sin commit o sin push no se leen); las fuentes del propio repositorio de la KB (leídas sin red, con aviso si la KB está atrasada) o sin `origin` se revisan como máximo cada 30 minutos por defecto; Figma, Confluence y Jira se actualizan con `connect.py <name> sync`), generando un `AnswerPacket` estandarizado para que la IA lo explique con el mínimo consumo de tokens. `answer.py` y `query.py` nunca escriben los volcados; los originales cambiados o eliminados quedan fuera de las tablas de resultados (`--include-stale` los muestra etiquetados).
@@ -80,3 +78,5 @@ Plugins (`claude`/`codex`/`agy`/`gemini`) · Orquestadores (`herdr-core`/`herdr`
 
 ## Licencia
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — MIT gratuito para uso general; Anthropic, PBC y afiliados requieren licencia comercial de pago.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

@@ -2,8 +2,6 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
-
 AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識グラフに統合する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
 
 静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、KB とは別の、`origin` リモートを持つ Git リポジトリ内のソースは、コマンドのたびに fetch してリモートの最新状態を読み、省略できません（到達できない場合は終了コード 4。未コミット・未プッシュの変更は読みません）。KB と同じリポジトリのソース（ネットワークなしでローカルを読み、KB が upstream より遅れていれば警告）と `origin` のないソースは、既定で 30 分以内は再確認しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。 `answer.py` と `query.py` はダンプを書き換えません。変更・削除された原文は結果の表から除外されます（`--include-stale` でラベル付き表示）。
@@ -84,3 +82,5 @@ https://github.com/ko-itbuddy/anchorwiki を clone し、`uv run scripts/install
 
 ## ライセンス / License
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — 一般利用は MIT 無料。Anthropic, PBC および関連会社は別途有償ライセンス契約が必要です。
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

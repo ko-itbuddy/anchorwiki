@@ -2,8 +2,6 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **Deutsch**
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
-
 AnchorWiki ist ein lokales **Cross-Git-Repo KAG-Harness** ohne API-Schlüssel und ohne Vektordatenbank. Es verbindet mehrere Git-Repositories, Figma-Einheiten, Confluence-Seiten, **Jira-Tickets** (`packs/jira-tickets`) und Richtlinien in einem hexagonalen SQLite-FTS5-Wissensgraphen — inklusive verpflichtender `origin_url`-Links und standardisierter Markdown-Vorlagen.
 
 Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Repositories und Dokumentordner** auf Änderungen mit **0 KI-Aufrufen** (`answer.py` tut das vor dem Antworten, Quellen in einem anderen Git-Repository als dem der KB mit `origin`-Remote werden bei jedem Befehl per fetch auf dem neuesten Remote-Stand gelesen, ohne Möglichkeit zum Überspringen (Exit-Code 4, wenn nicht erreichbar; nicht committete oder nicht gepushte Änderungen werden nicht gelesen); Quellen im KB-eigenen Repository (offline aus dem lokalen Checkout, mit Warnung, wenn die KB zurückliegt) und Quellen ohne `origin` werden standardmäßig höchstens alle 30 Minuten geprüft; Figma, Confluence und Jira werden mit `connect.py <name> sync` aktualisiert) und liefern standardisierte `AnswerPacket`-Tabellen. `answer.py` und `query.py` schreiben die Dumps nie; geänderte oder entfernte Originale fehlen in den Ergebnistabellen (`--include-stale` zeigt sie gekennzeichnet).
@@ -80,3 +78,5 @@ Plugins (`claude`/`codex`/`agy`/`gemini`) · Orchestratoren (`herdr-core`/`herdr
 
 ## Lizenz
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — kostenlose MIT-Lizenz für alle außer Anthropic, PBC und verbundenen Unternehmen (kostenpflichtige kommerzielle Lizenz erforderlich).
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

@@ -2,8 +2,6 @@
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
-
 AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that unifies multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs in a hexagonal SQLite FTS5 + knowledge graph store. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections.
 
 Static Python tools (`sync.py` & `answer.py`) check **Git repositories and document folders** for changes (`answer.py` does so before answering, sources in a Git repository other than the KB's, with an `origin` remote, are fetched and read from their latest remote state on every command, with no way to skip it (exit 4 if unreachable; uncommitted or unpushed changes are not read); sources in the KB's own repository (read offline from the local checkout, with a warning when the KB is behind its upstream) or without `origin` are re-checked at most every 30 minutes by default; Figma, Confluence and Jira are refreshed with `connect.py <name> sync`), producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens. `answer.py` and `query.py` never write the dumps; changed or removed originals are left out of the result tables (`--include-stale` shows them, labelled).
@@ -108,3 +106,5 @@ All defaults (sync modes, Figma/Confluence conventions, model seats, answer form
 ## Contributing & License
 - PRs welcome! See [CONTRIBUTING.md](../../CONTRIBUTING.md) and run `uv run scripts/security_audit.py --include-git-history`.
 - Licensed under **[MIT License with Anthropic Commercial Exception](../../LICENSE)**: free MIT license for everyone except Anthropic, PBC and its affiliates (paid commercial license required).
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

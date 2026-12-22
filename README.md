@@ -4,8 +4,6 @@
 
 이전 이름은 KAG Wiki Harness입니다.
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
-
 **Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG 하네스 AnchorWiki입니다.
 
 - **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 연결해 멀티홉 관계를 추적합니다.
@@ -232,3 +230,5 @@ uv run scripts/security_audit.py --include-git-history
 - 기여를 적극 환영합니다! [CONTRIBUTING.md](CONTRIBUTING.md)를 참고해 새 팩, 커넥터, 번역, Rust GUI 툴 PR을 보내 주세요.
 - 오픈소스/동반 도구 라이선스 현황: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (예: `context-mode`는 ELv2, `git`은 GPL-2.0, 코어 런타임 의존성 0개).
 - 본 저장소 라이선스: **[MIT License with Anthropic Commercial Exception](LICENSE)** (일반 사용자·개인·학술·타 기업은 MIT 무료, **Anthropic, PBC 및 계열사는 별도 유료 상업 라이선스 계약 필수**).
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
