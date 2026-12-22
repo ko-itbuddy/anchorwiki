@@ -15,6 +15,10 @@ class TableReader(Protocol):
         """Language name when this reader wants the file, else None."""
         ...
 
+    def count_sites(self, files: dict[str, str]) -> int:
+        """What a plain text search finds, to notice a reader that finds nothing."""
+        ...
+
     def read(self, files: dict[str, str]) -> TableUse:
         """`files` maps a path in the source to its text. What is not certain comes back as
         `unsure`; a reader never picks a table because its name looks right."""

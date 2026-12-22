@@ -39,6 +39,11 @@ def looks_like_sql(text: str) -> bool:
     return _LOOKS.match(text) is not None
 
 
+def rel_of(text: str) -> str:
+    """What the first word of a statement does to its table."""
+    return READ if re.match(r"\s*(?:\(|select\b|with\b)", text, re.IGNORECASE) else WRITE
+
+
 def hole(number: int) -> str:
     return f"{HOLE}{number}"
 

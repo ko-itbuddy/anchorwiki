@@ -19,6 +19,7 @@ DYNAMIC = "table-dynamic"
 NO_TABLE = "no-table"
 UNBOUND = "base-unbound"
 NOT_INDEXED = "target-not-indexed"
+NO_SCHEMA = "base-ambiguous"
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,6 @@ class Unsure:
     rel: str
     raw: str  # names only; never a source line or a literal value
     reason: str = DYNAMIC
-    candidates: tuple[str, ...] = ()
 
 
 @dataclass
@@ -86,12 +86,8 @@ class AccessGap:
     rel: str  # reads | writes | binding
     raw: str = ""
     base: str = ""
-    candidates: tuple[str, ...] = ()
+    candidates: tuple[tuple[str, ...], ...] = ()  # (group, schema) or (group, schema, table)
     waits: int = 1
-
-
-def _show(key: TableKey) -> str:
-    return "/".join(key)
 
 
 def join(
@@ -99,7 +95,7 @@ def join(
 ) -> tuple[list[TableLink], list[AccessGap]]:
     """Link each access to exactly one table; `targets` maps a connection to its database."""
     links: list[TableLink] = []
-    gaps = [AccessGap(u.spot, u.reason, u.rel, u.raw, candidates=u.candidates) for u in use.unsure]
+    gaps = [AccessGap(u.spot, u.reason, u.rel, u.raw) for u in use.unsure]
     unbound: dict[str, list[Access]] = {}
     for access in use.accesses:
         target = targets.get(access.base)
@@ -114,18 +110,19 @@ def join(
         # The same name in another schema or in other letters is shown, never chosen.
         near = [k for k in tables if k[0] in target.groups and k[2].casefold() == access.table.name.casefold()]
         raw = f"{access.table.schema}.{access.table.name}".strip(".")
-        reason = NO_TABLE if target.complete else NOT_INDEXED
-        gaps.append(AccessGap(access.spot, reason, access.rel, raw, candidates=tuple(sorted(map(_show, near)))))
+        # Without a schema nobody can say that the table is missing: a person must name the schema.
+        reason = NO_SCHEMA if target.groups and not schema else NO_TABLE if target.complete else NOT_INDEXED
+        gaps.append(AccessGap(access.spot, reason, access.rel, raw, candidates=tuple(sorted(near))))
     for base, items in unbound.items():
         gaps.append(AccessGap(
             items[0].spot, UNBOUND, "binding", base=base, waits=len(items), candidates=_schemas_with(items, tables)))
     return links, gaps
 
 
-def _schemas_with(items: Sequence[Access], tables: Collection[TableKey]) -> tuple[str, ...]:
+def _schemas_with(items: Sequence[Access], tables: Collection[TableKey]) -> tuple[tuple[str, ...], ...]:
     """Schemas that hold every table named without a schema: a hint for whoever writes the binding."""
     names = {a.table.name for a in items if not a.table.schema}
     held: dict[tuple[str, str], set[str]] = {}
     for group, schema, name in tables:
         held.setdefault((group, schema), set()).add(name)
-    return tuple(sorted("/".join(k) for k, have in held.items() if names and names <= have))
+    return tuple(sorted(k for k, have in held.items() if names and names <= have))

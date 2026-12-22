@@ -28,8 +28,8 @@ class TestJoin(unittest.TestCase):
         return [link.table for link in links], [(g.reason, g.candidates) for g in gaps]
 
     def test_a_name_alone_never_links(self) -> None:
-        self.assertEqual(self.join("orders", {}), ([], [("base-unbound", ("one/old", "one/shop", "two/shop"))]))
-        self.assertEqual(self.join("Item", {}), ([], [("base-unbound", ("one/shop",))]))
+        self.assertEqual(self.join("orders", {}), ([], [("base-unbound", (("one", "old"), ("one", "shop"), ("two", "shop")))]))
+        self.assertEqual(self.join("Item", {}), ([], [("base-unbound", (("one", "shop"),))]))
         other = {"db:report": Target(("one",), "shop", True, True)}
         self.assertEqual(self.join("orders", other)[0], [])
 
@@ -40,9 +40,14 @@ class TestJoin(unittest.TestCase):
 
     def test_no_such_table_shows_what_is_near(self) -> None:
         bound = {"db:default": Target(("one",), "shop", True, True)}
-        self.assertEqual(self.join("item", bound), ([], [("no-table", ("one/shop/Item",))]))
+        self.assertEqual(self.join("item", bound), ([], [("no-table", (("one", "shop", "Item"),))]))
         partly = {"db:default": Target(("one",), "shop", True, False)}
         self.assertEqual(self.join("nothing", partly), ([], [("target-not-indexed", ())]))
+
+    def test_a_binding_without_a_schema_does_not_pick_one(self) -> None:
+        bound = {"db:default": Target(("one",), "", True, True)}
+        found = [("base-ambiguous", (("one", "shop", "Item"),))]
+        self.assertEqual(self.join("Item", bound), ([], found))
 
 
 @needs_parsers

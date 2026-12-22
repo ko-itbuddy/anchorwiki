@@ -1,0 +1,276 @@
+"""Read the table definitions and the table use of the sources registered in a KB, then store them.
+
+A source holds definitions when its settings say so: `{"ddl": {"group": "...", "schema": "...",
+"paths": ["..."]}}`, all three optional. Without such a source nothing is read and nothing changes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from kagkit.application.code_rows import resolve_source
+from kagkit.application.db_schema_uc import DdlSource, read_db_schema
+from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
+from kagkit.application.index_uc import INDEX, STALE
+from kagkit.domain.db_schema import Gap, TableKey
+from kagkit.domain.model import Rows, Source, canonical_json
+from kagkit.domain.node_id import new_id
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.table_access import READ, AccessGap, Spot, TableLink, Target, join
+from kagkit.domain.writer_rules import GAP, attrs_of
+from kagkit.ports.ddl import DdlReader
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.route_map import SourceTree
+from kagkit.ports.table_access import TableReader
+
+DDL_KIND, USE_KIND = "ddl", "tables"  # coverage and input names in the index of a source
+_BASE = "db:"  # start of a binding's base when it names a database connection
+_NOT_READ = ("too_large", "not_utf8", "symlink")
+# Reasons that leave no table out: the statement was read, only a relation or the order is unsure.
+_HARMLESS = frozenset({"reference-unresolved", "order-ambiguous"})
+Pinned = Mapping[str, tuple[Source, str]]
+
+
+@dataclass(frozen=True)
+class DdlSetting:
+    group: str
+    schema: str
+    paths: tuple[str, ...]
+
+
+@dataclass
+class DbRun:
+    written: DbOutcome
+    configured: bool = True  # some source holds definitions, or its rows are still stored
+    unchanged: bool = False
+    failed: dict[str, str] = field(default_factory=dict)
+    low: dict[str, int] = field(default_factory=dict)  # source -> sites in the text, none of them read
+
+
+class SqlFiles:
+    """What the definition reader wants from a source."""
+
+    def language(self, rel_path: str) -> str | None:
+        return "sql" if rel_path.lower().endswith(".sql") else None
+
+
+def ddl_setting(src: Source) -> DdlSetting | None:
+    raw = src.settings.get("ddl")
+    if raw is None:
+        return None
+    ok = isinstance(raw, dict) and not set(raw) - {"group", "schema", "paths"}
+    ok = ok and all(isinstance(raw.get(k, ""), str) and "/" not in raw.get(k, "") for k in ("group", "schema"))
+    paths = raw.get("paths", []) if ok else None
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        raise ValueError(f"source {src.name!r}: settings 'ddl' takes the texts 'group' and 'schema' and a list 'paths'")
+    return DdlSetting(raw.get("group") or src.name, raw.get("schema", ""), tuple(p.strip("/") for p in paths))
+
+
+def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[str, Source]:
+    return {
+        str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+        if (kind := pack.evidence_kinds.get(raw["kind"])) is not None and kind.adapter == "code"
+    }
+
+
+def _bindings(rows: Rows) -> dict[str, dict[str, tuple[str, str, bool]]]:
+    """client -> base -> (source of the definitions, schema, reviewed)."""
+    found: dict[str, dict[str, tuple[str, str, bool]]] = {}
+    for node in rows.table("node"):
+        if node["type"] == "binding" and str((attrs := attrs_of(node))["base"]).startswith(_BASE):
+            target = (str(attrs["server"]), str(attrs.get("schema") or ""), node["confidence"] == "confirmed")
+            found.setdefault(str(attrs["client"]), {})[str(attrs["base"])] = target
+    return found
+
+
+def _digest(*parts: object) -> str:
+    return hashlib.sha256(canonical_json(parts).encode("utf-8")).hexdigest()[:12]
+
+
+def _is_read(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) -> bool:
+    """These kinds were read from exactly this content, with the same tools and settings."""
+    row = rows.get("node", (new_id(INDEX, source, ""),))
+    old = attrs_of(row) if row else {}
+    known = dict(p.split("=", 1) for p in old.get("inputs", "").split())
+    cover = dict(p.split("=", 1) for p in old.get("coverage", "").split())
+    return old.get("tree") == tree and inputs.items() <= known.items() and all(cover.get(k) not in (None, STALE) for k in inputs)
+
+
+def _has_rows(rows: Rows) -> bool:
+    return any(
+        n["origin"] == "extract" and (n["type"] in DB_TYPES or n["type"] == GAP and attrs_of(n)["kind"] in GAP_KINDS)
+        for n in rows.table("node")
+    ) or any(e["rel"] in DB_RELS and e["origin"] == "extract" for e in rows.table("edge"))
+
+
+def _ddl_gap(gap: Gap) -> DdlGap:
+    raw = " ".join(p for p in (gap.reason, gap.kind, gap.detail) if p)
+    return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, "ddl-unsupported", raw)
+
+
+def draw_tables(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    vcs: VersionControl,
+    adapter: EvidenceAdapter,
+    tree_at: Callable[[Pinned], SourceTree],
+    make_readers: Callable[[], tuple[DdlReader, tuple[TableReader, ...]]],
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    only: Sequence[str] = (),
+    full: bool = False,
+    dry_run: bool = False,
+) -> DbRun:
+    """Store tables and their use. Definitions are always read together, since one source may change
+    a table of another; `only` limits the sources whose code is read. `make_readers` is called
+    only when there is something to read, so a KB without definitions needs no parser."""
+    rows = codec.read(dump_dir)
+    registered = code_sources(rows, pack, fs, kb_dir)
+    if unknown := sorted(set(only) - set(registered)):
+        return DbRun(DbOutcome(False, (f"no registered code source: {', '.join(unknown)}",)))
+    try:
+        settings = {n: s for n, src in registered.items() if (s := ddl_setting(src)) is not None}
+    except ValueError as exc:
+        return DbRun(DbOutcome(False, (str(exc),)))
+    if not settings and not _has_rows(rows):
+        return DbRun(DbOutcome(True), configured=False)
+
+    pinned: dict[str, tuple[Source, str]] = {}
+    trees: dict[str, str] = {}
+    failed: dict[str, str] = {}
+    for name, src in sorted(registered.items()):
+        try:
+            sha = vcs.head(src)
+            trees[name] = vcs.blob_sha(src, sha, "")
+            pinned[name] = (src, sha)
+        except (RuntimeError, OSError) as exc:
+            failed[name] = f"cannot read its latest commit ({exc})"
+    if lost := sorted(set(settings) & set(failed)):
+        # Without all definitions a table that is only not read would look deleted.
+        return DbRun(DbOutcome(False, (f"definitions of {', '.join(lost)} cannot be read; nothing was written",)), failed=failed)
+
+    ddl_reader, readers = make_readers()
+    bindings = _bindings(rows)
+    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths] for n, s in settings.items()})
+    use_tools = sorted([r.name, r.version] for r in readers)
+    inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}))} for n in pinned}
+    for name in settings:
+        inputs[name][DDL_KIND] = ddl_input
+    same = {n for n in pinned if not full and _is_read(rows, n, trees[n], inputs[n])}
+    wanted = [n for n in pinned if n not in same and (not only or n in only or n in settings)]
+    if settings and not wanted:
+        return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
+
+    facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
+    tables: list[TableKey] = [t.key for t in facts.tables]
+    links: dict[str, Sequence[TableLink]] = {}
+    gaps: dict[str, Sequence[AccessGap]] = {}
+    sources: dict[str, ReadSource] = {}
+    low: dict[str, int] = {}
+    tree = tree_at(pinned)
+    definitions = dict(facts.sources)
+    for name in pinned:
+        # Every source may hold rows of definitions it no longer has a setting for.
+        analyzers: dict[str, str] = {}
+        coverage: dict[str, str] = {}
+        given: dict[str, str] = {}
+        unread: set[str] = set()
+        if name in settings:
+            read = definitions[name]
+            analyzers |= read.analyzers
+            coverage |= read.coverage
+            given[DDL_KIND] = ddl_input
+            unread |= read.unread
+        uses = name in wanted or not settings
+        if uses and settings:
+            found_links, found_gaps, seen = [], [], []
+            unread_code: set[str] = set()
+            sites = 0
+            for reader in readers:
+                loaded = tree.load(name, "", (reader,))
+                use = reader.read(loaded.files)
+                targets = {
+                    base: targets_of(server, schema, exact) for base, (server, schema, exact) in bindings.get(name, {}).items()
+                }
+                made, missed = join(use, targets, tables)
+                found_links += made
+                found_gaps += missed
+                analyzers[reader.name] = reader.version if use.files else ""
+                lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)
+                unread |= lost_files
+                unread_code |= lost_files
+                if not made and not missed:
+                    sites += reader.count_sites(loaded.files)
+                if use.files:
+                    seen.append(bool(lost_files or use.unsure))
+            found_gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
+            links[name], gaps[name] = found_links, _one_binding_gap(found_gaps)
+            if sites:
+                low[name] = sites
+            coverage[USE_KIND] = "none" if not seen else "partial" if any(seen) or sites else "full"
+            given[USE_KIND] = inputs[name][USE_KIND]
+        elif uses:
+            coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
+        sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
+    facts.links, facts.gaps, facts.sources = links, gaps, sources
+    written = write_db(fs, codec, pack, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run)
+    return DbRun(written, failed=failed, low=low)
+
+
+def _one_binding_gap(gaps: Sequence[AccessGap]) -> list[AccessGap]:
+    """Two readers of one source may both miss the binding of the same connection."""
+    found: dict[str, AccessGap] = {}
+    rest = []
+    for gap in gaps:
+        if not gap.base:
+            rest.append(gap)
+        elif gap.base in found:
+            first = found[gap.base]
+            both = tuple(sorted(set(first.candidates) & set(gap.candidates)))
+            found[gap.base] = AccessGap(first.spot, first.reason, first.rel, "", gap.base, both, first.waits + gap.waits)
+        else:
+            found[gap.base] = gap
+    return rest + list(found.values())
+
+
+def _read_ddl(
+    pinned: Pinned, settings: Mapping[str, DdlSetting], tree_at: Callable[[Pinned], SourceTree], reader: DdlReader
+) -> tuple[DbFacts, Callable[[str, str, bool], Target]]:
+    tree = tree_at(pinned)
+    sources: list[DdlSource] = []
+    gaps: list[DdlGap] = []
+    unread: dict[str, set[str]] = {}
+    for name, setting in settings.items():
+        def inside(path: str, setting: DdlSetting = setting) -> bool:
+            return not setting.paths or any(path == p or path.startswith(f"{p}/") for p in setting.paths)
+
+        loaded = tree.load(name, "", (SqlFiles(),))
+        sources.append(DdlSource(name, {f: t for f, t in loaded.files.items() if inside(f)}, setting.group, setting.schema))
+        lost = sorted((u.file, u.reason) for u in loaded.unread if u.reason in _NOT_READ and inside(u.file))
+        unread[name] = {f for f, _ in lost}
+        gaps += [DdlGap(name, f, 1, 1, "parse-error", why) for f, why in lost]
+    found = read_db_schema(sources, reader)
+    doubtful = {settings[g.source].group for g in gaps}
+    doubtful |= {settings[g.place.source].group for g in found.gaps if g.reason not in _HARMLESS}
+    missed = {g.source for g in gaps} | {g.place.source for g in found.gaps}
+    gaps += [_ddl_gap(g) for g in found.gaps]
+    tools = dict(part.split("/", 1) for part in reader.name.split())
+    read = {
+        s.name: ReadSource(
+            pinned[s.name][1], tools, {DDL_KIND: "none" if not s.files else "partial" if s.name in missed else "full"},
+            {}, unread=frozenset(unread[s.name]))
+        for s in sources
+    }
+
+    def target(server: str, schema: str, exact: bool) -> Target:
+        setting = settings.get(server)
+        if setting is None:
+            return Target((), schema, exact, False)
+        return Target((setting.group,), schema or setting.schema, exact, setting.group not in doubtful)
+
+    tables = [t for _, t in sorted(found.catalog.tables.items())]
+    return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read), target

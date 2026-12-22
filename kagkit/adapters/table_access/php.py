@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, Spot, TableUse, Unsure
 
@@ -273,7 +273,7 @@ class _Source:
             if node.type in ("string", "encapsed_string", "heredoc", "nowdoc") and (around.file.path, node.start_byte) not in self.used_text:
                 body = "".join(text(c) for c in walk(node) if c.type in ("string_content", "nowdoc_string"))
                 if looks_like_sql(body):
-                    rel = READ if re.match(r"\s*(select|with)\b", body, re.IGNORECASE) else WRITE
+                    rel = rel_of(body)
                     self.use.unsure.append(Unsure(self._spot(around, node), rel, "SQL text that no known call runs"))
 
     @staticmethod

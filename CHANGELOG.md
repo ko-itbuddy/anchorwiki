@@ -42,7 +42,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
 - 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
 - 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없으면 `check.py`의 C15가 실패합니다. 색인한 뒤 파일이 바뀐 것은 경고이고, `check.py --gate merge`에서만 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
-- `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다. 아직 이 행을 쓰는 명령은 없습니다.
+- `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다.
+- `scripts/ddl.py --kb <dir>`이 MySQL 정의 파일(`.sql`)의 스키마·테이블·열·외래 키와, 코드의 어느 함수가 어느 테이블을 읽고 쓰는지를 저장합니다. MyBatis, JPA, Eloquent, 코드 속 SQL을 읽습니다. DB에는 접속하지 않습니다. 소스 설정에 `ddl`이 있어야 읽고, 그때는 `map.py`도 끝에 함께 실행하므로 `--extra map --extra ddl`이 필요합니다. 이름만 같다고 잇지 않습니다. 어느 DB를 쓰는지 바인딩으로 알려 주기 전까지, 그리고 테이블 이름이 변수일 때는 빈 곳(`gap`)으로 남깁니다.
+- `scripts/ddl.py --kb <dir> --touched-by <함수>`는 화면 함수에서 라우트와 서버 함수를 지나 테이블까지 가는 길을 단계마다 파일과 줄 번호를 붙여 보여 줍니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.

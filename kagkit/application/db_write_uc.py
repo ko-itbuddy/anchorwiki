@@ -1,0 +1,401 @@
+"""Write what was read about databases into the KB: tables, their use by code, and what is unknown.
+
+Owned here: tool rows of the types and relations below, and gaps of the kinds in `GAP_KINDS`.
+Functions belong to the map; one is added only when it is missing or no longer where it was.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from kagkit.application.code_rows import resolve_source
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.index_uc import INDEX, index_row
+from kagkit.application.locking import locks_dumps
+from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
+from kagkit.domain.table_access import READ, WRITE, AccessGap, Spot, TableLink
+from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+
+DB_TYPES = frozenset({"database", "schema", "table", "column"})
+USE_RELS = frozenset({READ, WRITE})
+DB_RELS = frozenset({"has", "references", *USE_RELS})
+DDL, TABLE, DB = "ddl", "table", "db"
+GAP_KINDS = frozenset({DDL, TABLE, DB})
+_NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
+_KEY_ORDER = ("primary", "unique", "index", "fulltext", "spatial")
+
+
+@dataclass(frozen=True)
+class DdlGap:
+    source: str
+    path: str
+    line: int
+    line_end: int
+    reason: str
+    raw: str  # names only
+
+
+@dataclass(frozen=True)
+class ReadSource:
+    """One source at one commit, and which of its files keep their rows because they were not read."""
+
+    commit: str
+    analyzers: Mapping[str, str]
+    coverage: Mapping[str, str]
+    inputs: Mapping[str, str]
+    ddl: bool = False  # its rows about tables may be deleted
+    uses: bool = False  # its rows about the use of tables may be deleted
+    unread: frozenset[str] = frozenset()
+
+
+@dataclass
+class DbFacts:
+    tables: Sequence[Table] = ()
+    schemas: Mapping[tuple[str, str], Place] = field(default_factory=dict)
+    references: Sequence[Reference] = ()
+    ddl_gaps: Sequence[DdlGap] = ()
+    links: Mapping[str, Sequence[TableLink]] = field(default_factory=dict)  # source -> links
+    gaps: Mapping[str, Sequence[AccessGap]] = field(default_factory=dict)
+    sources: Mapping[str, ReadSource] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DbOutcome:
+    ok: bool
+    errors: tuple[str, ...] = ()
+    counts: Mapping[str, int] = field(default_factory=dict)  # type, relation or `open gaps` -> rows
+    deleted: tuple[str, ...] = ()
+    lowered: tuple[str, ...] = ()
+    contradicted: tuple[str, ...] = ()
+    refused: tuple[Refusal, ...] = ()
+
+
+Drawn = tuple[str, dict[str, Any], list[dict[str, Any]]]
+
+
+def stored_counts(rows: Rows) -> dict[str, int]:
+    counts = dict.fromkeys(("table", "column", "references", READ, WRITE, "open gaps"), 0)
+    for node in rows.table("node"):
+        if node["type"] in counts:
+            counts[node["type"]] += 1
+        elif node["type"] == GAP and (attrs := attrs_of(node))["kind"] in GAP_KINDS and attrs["state"] == OPEN:
+            counts["open gaps"] += 1
+    for edge in rows.table("edge"):
+        if edge["rel"] in counts:
+            counts[edge["rel"]] += 1
+    return counts
+
+
+def _hash(evidence: dict[str, Any]) -> str:
+    return str(json.loads(evidence["anchor_json"]).get("sha256", ""))
+
+
+class _Drawer:
+    def __init__(self, sources: dict[str, Source], facts: DbFacts, adapter: EvidenceAdapter) -> None:
+        self.sources, self.facts, self.adapter = sources, facts, adapter
+        self.rows: dict[str, Drawn] = {}
+        self.functions: dict[str, Drawn] = {}
+        self.joined: dict[tuple[str, str, str], set[str]] = {}  # (function, relation, statement) -> tables
+
+    def _evidence(self, source: str, path: str, line: int, line_end: int, symbol: str = "") -> dict[str, Any]:
+        data: dict[str, Any] = {"path": path, "line": line, "line_end": line_end, **({"symbol": symbol} if symbol else {})}
+        src = self.sources[source]
+        anchor = self.adapter.anchor(src, Locator("code", {**data, "commit": self.facts.sources[source].commit}))
+        return {"kind": src.kind, "source": source, "locator_json": canonical_json(data), "anchor_json": anchor.to_json()}
+
+    def _put(self, table: str, row: dict[str, Any], evidence: list[dict[str, Any]], exact: bool = True) -> str:
+        row = {**row, "origin": "extract", "confidence": TOOL_CHECKED if exact else "heuristic"}
+        key = row_key_for_row(table, row)
+        if key not in self.rows or (exact and self.rows[key][1]["confidence"] != TOOL_CHECKED):
+            self.rows[key] = (table, row, evidence)
+        return key
+
+    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], evidence: list[dict[str, Any]]) -> None:
+        self._put("node", {
+            "id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}, evidence)
+
+    def _has(self, src: str, dst: str, evidence: list[dict[str, Any]]) -> None:
+        self._put("edge", {"src": src, "rel": "has", "dst": dst}, evidence)
+
+    def _at(self, place: Place) -> dict[str, Any]:
+        return self._evidence(place.source, place.file, place.line, place.line_end)
+
+    def database(self) -> None:
+        for (group, schema), place in sorted(self.facts.schemas.items()):
+            proof = [self._at(place)]
+            self._node(database_id(group), "database", group, f"Database server {group}", {}, proof)
+            self._node(schema_id(group, schema), "schema", schema, f"Schema {schema} of {group}", {"database": group}, proof)
+            self._has(database_id(group), schema_id(group, schema), proof)
+        for table in self.facts.tables:
+            self._table(table)
+        for ref in self.facts.references:
+            self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
+
+    def _table(self, table: Table) -> None:
+        proof = [self._at(p) for p in dict.fromkeys([table.place, *table.changed_at])]
+        keys = "; ".join(
+            f"{k.kind}{f' {k.name}' if k.name and k.kind != 'primary' else ''}({','.join(k.columns)}{',<expression>' if k.has_expression else ''})"
+            for k in table.keys
+        )
+        attrs = {
+            "database": table.group, "schema": table.schema,
+            **{k: v for k, v in table.options.items() if v}, **({"indexes": keys} if keys else {}),
+            **({"incomplete": True} if table.incomplete else {}),
+        }
+        comment = table.options.get("comment", "")
+        summary = f"Table {table.schema}.{table.name}" + (f": {comment}" if comment else "")
+        self._node(table.id, "table", table.name, summary, attrs, proof)
+        self._has(schema_id(table.group, table.schema), table.id, proof[:1])
+        for column in table.columns:
+            self._column(table, column)
+
+    def _column(self, table: Table, column: Column) -> None:
+        kinds = {k.kind for k in table.keys for c in k.columns if c.casefold() == column.name.casefold()}
+        flags = {k: True for k in ("has_default", "auto_increment", "generated") if getattr(column, k)}
+        texts = {k: v for k in ("charset", "collation", "comment") if (v := getattr(column, k))}
+        attrs = {
+            "type": column.type, **({} if column.nullable is None else {"nullable": column.nullable}), **flags, **texts,
+            **({"key": next(k for k in _KEY_ORDER if k in kinds)} if kinds & set(_KEY_ORDER) else {}),
+        }
+        summary = f"Column {table.schema}.{table.name}.{column.name} {column.type}" + (f": {column.comment}" if column.comment else "")
+        proof, node_id = [self._at(column.place)], table.column_id(column.name)
+        self._node(node_id, "column", f"{table.name}.{column.name}", summary, attrs, proof)
+        self._has(table.id, node_id, proof)
+
+    def _function(self, source: str, spot: Spot) -> str:
+        kind = spot.kind if spot.qualname else "module"
+        node_id = new_id(kind, source, spot.file, spot.qualname)
+        if node_id not in self.functions:
+            row = {
+                "id": node_id, "type": kind, "label": spot.qualname or spot.file.rsplit("/", 1)[-1],
+                "summary": f"{kind} {spot.qualname} in {spot.file}" if spot.qualname else f"Module {spot.file}",
+                "attrs_json": canonical_json({"path": spot.file, **({"symbol": spot.qualname} if spot.qualname else {})}),
+                "origin": "extract", "confidence": TOOL_CHECKED,
+            }
+            self.functions[node_id] = ("node", row, [self._evidence(source, spot.file, *spot.lines, spot.qualname)])
+        return node_id
+
+    def _statement(self, source: str, spot: Spot) -> dict[str, Any]:
+        return self._evidence(source, spot.at_file or spot.file, spot.line, spot.line_end, "" if spot.at_file else spot.qualname)
+
+    def uses(self) -> None:
+        for source, links in self.facts.links.items():
+            for link in links:
+                src, dst = self._function(source, link.access.spot), table_id(link.table)
+                proof = self._statement(source, link.access.spot)
+                self._put("edge", {"src": src, "rel": link.access.rel, "dst": dst}, [proof], link.exact)
+                self.joined.setdefault((src, link.access.rel, _hash(proof)), set()).add(dst)
+
+    def gaps(self) -> None:
+        found: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        for item in self.facts.ddl_gaps:
+            attrs = {"kind": DDL, "reason": item.reason, "rel": "table", "waits": 1, "raw": item.raw}
+            node_id = gap_id(item.source, item.path, "", DDL, {"raw": item.raw})
+            found.append((node_id, attrs, self._evidence(item.source, item.path, item.line, item.line_end)))
+        for source, gaps in self.facts.gaps.items():
+            for gap in gaps:
+                proof = self._statement(source, gap.spot)
+                attrs = {"kind": DB if gap.base else TABLE, "reason": gap.reason, "rel": gap.rel, "waits": gap.waits}
+                if gap.base:
+                    attrs["base"] = gap.base
+                    node_id = gap_id(source, "", "", DB, {"base": gap.base})
+                else:
+                    attrs |= {"raw": gap.raw, "from": self._function(source, gap.spot)}
+                    node_id = gap_id(source, gap.spot.file, gap.spot.qualname, TABLE, {"rel": gap.rel, "raw": gap.raw})
+                if gap.candidates:
+                    ids = [schema_id(*c) if len(c) == 2 else table_id((c[0], c[1], c[2])) for c in gap.candidates]
+                    attrs["candidates"] = canonical_json(sorted(ids))
+                found.append((node_id, attrs, proof))
+        statements: dict[str, set[str]] = {}
+        for node_id, _, proof in found:
+            statements.setdefault(node_id, set()).add(_hash(proof))
+        for node_id, attrs, proof in found:
+            if len(statements[node_id]) > 1:  # other statements that miss the same thing
+                node_id = f"{node_id}~{_hash(proof)[:8]}"
+            label = f"{attrs['reason']} {attrs.get('raw') or attrs.get('base', '')}".strip()
+            tool = self.facts.sources[proof["source"]].analyzers
+            attrs = {**attrs, "tool": " ".join(f"{k}@{v}" for k, v in sorted(tool.items()) if v), "state": OPEN}
+            if (earlier := self.rows.get(f"node:{node_id}")) is not None:  # the same statement again
+                attrs = {**attrs_of(earlier[1]), "waits": attrs_of(earlier[1])["waits"] + attrs["waits"]}
+                proof = earlier[2][0]
+                del self.rows[f"node:{node_id}"]
+            self._node(node_id, GAP, label, "", attrs, [proof])
+
+
+class _Merge:
+    def __init__(self, rows: Rows, drawer: _Drawer, sources: dict[str, Source], adapter: EvidenceAdapter) -> None:
+        self.rows, self.drawer, self.drawn = rows, drawer, drawer.rows
+        self.read, self.sources, self.adapter = drawer.facts.sources, sources, adapter
+        self.evidence = evidence_by_key(rows)
+        self.stored = {row_key_for_row(t, r): (t, r) for t in ("node", "edge") for r in rows.table(t)}
+        self.reviewed = {str(r["row_key"]) for r in rows.table("review")}
+        self.unbacked = confirmed_problems(rows)
+        self.changes: list[Change] = []
+        self.deleted: list[str] = []
+        self.lowered: list[str] = []
+        self.contradicted: list[str] = []
+        self.taken: set[str] = set()
+
+    def _current(self, key: str) -> bool:
+        items = self.evidence.get(key, [])
+        return bool(items) and all(
+            (src := self.sources.get(str(e["source"]))) is not None
+            and self.adapter.is_current(
+                src, Locator("code", json.loads(e["locator_json"])), Anchor("code", json.loads(e["anchor_json"]))
+            ).status not in _NOT_CURRENT
+            for e in items if e["source"] in self.read
+        )
+
+    def _write(self, key: str, table: str, row: dict[str, Any], evidence: list[dict[str, Any]]) -> None:
+        for old in self.evidence.get(key, [])[len(evidence):]:
+            self.changes.append(Change("delete", "evidence", old))
+        self.changes.append(Change("upsert", table, row))
+        self.changes += [Change("upsert", "evidence", {"row_key": key, "seq": n, **e}) for n, e in enumerate(evidence, 1)]
+
+    def _lower(self, key: str) -> None:
+        table, row = self.stored[key]
+        if row["confidence"] != "heuristic":
+            self.changes.append(Change("upsert", table, {**row, "confidence": "heuristic"}))
+            self.lowered.append(key)
+
+    def draw(self) -> None:
+        for key, (table, row, evidence) in self.drawn.items():
+            old = self.stored.get(key)
+            if row.get("type") == GAP:
+                by = attrs_of(old[1]).get("filled_by", "") if old else ""
+                if by and by in self.stored and by not in self.drawn:
+                    row = {**row, "attrs_json": canonical_json({**attrs_of(row), "state": FILLED, "filled_by": by})}
+            elif old is not None:
+                if old[1]["confidence"] == "confirmed" and key not in self.unbacked and self._current(key):
+                    continue
+                if old[1]["origin"] != "extract":
+                    self.taken.add(key)
+            self._write(key, table, row, evidence)
+        for node_id, (table, row, evidence) in self.drawer.functions.items():
+            key = f"node:{node_id}"
+            old = self.stored.get(key)
+            tool_row = old is not None and old[1]["origin"] == "extract" and old[1]["confidence"] == TOOL_CHECKED
+            if old is None or (tool_row and not self._current(key)):
+                self._write(key, table, row, evidence)
+
+    def _in_scope(self, key: str, uses: bool) -> bool:
+        """All of its files were read this time; for the use of a table, also the file of the function
+        when the statement is in another one."""
+        items, row = self.evidence.get(key, []), self.stored[key][1]
+        function = self.stored.get(f"node:{row.get('src') or attrs_of(row).get('from')}") if uses else None
+        if function and items and (read := self.read.get(items[0]["source"])) and attrs_of(function[1]).get("path") in read.unread:
+            return False
+        return bool(items) and all(
+            (read := self.read.get(e["source"])) is not None
+            and (read.uses if uses else read.ddl)
+            and json.loads(e["locator_json"]).get("path") not in read.unread
+            for e in items
+        )
+
+    def _old_gaps(self) -> set[str]:
+        """Decide about the gaps that were not found again; return the ones to delete."""
+        gone: set[str] = set()
+        for key, (_, row) in self.stored.items():
+            if row.get("type") != GAP or key in self.drawn:
+                continue
+            attrs = attrs_of(row)
+            if attrs["kind"] not in GAP_KINDS or not self._in_scope(key, attrs["kind"] != DDL):
+                continue
+            by = attrs.get("filled_by", "")
+            if by not in self.stored or by in self.taken:
+                gone.add(key)
+                continue
+            table, filler = self.stored[by]
+            if table != "edge":
+                continue  # a binding stays in force; its gap is the proof of why it was written
+            statement = (str(attrs.get("from")), str(attrs["rel"]), _hash(self.evidence[key][0]))
+            joined = self.drawer.joined.get(statement, set())
+            state = FILLED if filler["dst"] in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
+            if joined and state == CONTRADICTED:
+                self._lower(by)
+                self.contradicted.append(by)
+            if state != attrs["state"]:
+                self.changes.append(Change("upsert", "node", {**row, "attrs_json": canonical_json({**attrs, "state": state})}))
+        return gone
+
+    def clear(self) -> None:
+        """Delete rows that were not found again, unless a review or another row needs them."""
+        gone = self._old_gaps()
+        old = {
+            key for key, (table, row) in self.stored.items()
+            if key not in self.drawn and row["origin"] == "extract"
+            and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
+            and self._in_scope(key, table == "edge" and row["rel"] in USE_RELS)
+        }
+        kept = old & self.reviewed
+        used = {
+            str(row[c]) for table, columns in NODE_REFERENCES.items() for row in self.rows.table(table)
+            if row_key_for_row(table, row) not in old - kept for c in columns
+        }
+        kept |= {k for k in old if self.stored[k][0] == "node" and self.stored[k][1]["id"] in used}
+        for key in sorted(kept):
+            self._lower(key)
+        for key in sorted((old - kept) | gone):
+            table, row = self.stored[key]
+            self.changes.append(Change("delete", table, row))
+            self.changes += [Change("delete", "evidence", e) for e in self.evidence.get(key, [])]
+            self.deleted.append(key)
+
+
+@locks_dumps
+def write_db(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    vcs: VersionControl,
+    adapter: EvidenceAdapter,
+    facts: DbFacts,
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    dry_run: bool = False,
+) -> DbOutcome:
+    """Store `facts` in one write; an error writes nothing. Rows of files that were not read stay."""
+    rows = codec.read(dump_dir)
+    reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
+    missing = [
+        *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(pack.rels)),
+        *sorted(reasons - set(pack.gap_reasons)),
+    ]
+    if missing:
+        return DbOutcome(False, (f"pack {pack.name!r} cannot hold tables; types.toml lacks {missing}",))
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
+    cited: dict[str, set[str]] = {}
+    for place in [*facts.schemas.values(), *(p for t in facts.tables for p in (t.place, *t.changed_at, *(c.place for c in t.columns)))]:
+        cited.setdefault(place.source, set()).add(place.file)
+    for source in facts.sources:
+        spots = [x.access.spot for x in facts.links.get(source, ())] + [g.spot for g in facts.gaps.get(source, ())]
+        paths = {f for s in spots for f in (s.file, s.at_file) if f} | cited.get(source, set())
+        vcs.prefetch(sources[source], facts.sources[source].commit, sorted(paths))
+    drawer = _Drawer(sources, facts, adapter)
+    try:
+        drawer.database()
+        drawer.uses()
+        drawer.gaps()
+        indexes = [index_row(rows, vcs, sources[n], r.commit, r.analyzers, r.coverage, None, r.inputs) for n, r in facts.sources.items()]
+    except (RuntimeError, OSError, ValueError) as exc:
+        return DbOutcome(False, (str(exc),))
+    merge = _Merge(rows, drawer, sources, adapter)
+    merge.draw()
+    merge.clear()
+    merge.changes += [Change("upsert", "node", row) for row in indexes]
+    updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
+    if not result.ok:
+        return DbOutcome(False, (result.error,))
+    refused = () if dry_run else codec.write(dump_dir, updated)
+    return DbOutcome(
+        True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted), refused)

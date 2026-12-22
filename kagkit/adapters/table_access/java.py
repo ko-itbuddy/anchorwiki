@@ -24,7 +24,7 @@ from kagkit.adapters.table_access.java_types import (
 from kagkit.adapters.table_access.mybatis_xml import Mappers, MapperStatement, Texts, XmlUnread, parse_xml
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, Spot, TableUse, Unsure
 
@@ -223,6 +223,7 @@ class _Source:
 
     def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
         found, base = read_sql(value), self._base(package)
+        rel = rel_of(value) if value.strip() else rel
         if not base and found.uses:
             self.use.unsure.append(Unsure(spot, rel, "one of several connections"))
             return
@@ -538,7 +539,7 @@ class _Source:
                         is_method = member.type.endswith("method_declaration") or member.type.endswith("constructor_declaration")
                         name = f"{kind.qualname}.{text(child(member, 'name'))}" if is_method else kind.qualname
                         spot = Spot(kind.file.path, name, "function" if is_method else "class", lines(member if is_method else kind.node), *lines(node))
-                        rel = READ if re.match(r"\s*(select|with)\b", body, re.IGNORECASE) else WRITE
+                        rel = rel_of(body)
                         self.use.unsure.append(Unsure(spot, rel, "SQL text that no known call runs"))
         self.use.accesses = list(dict.fromkeys(self.use.accesses))
         self.use.unsure = list(dict.fromkeys(self.use.unsure))
