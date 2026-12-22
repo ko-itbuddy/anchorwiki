@@ -19,7 +19,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
-from scripts import add_source, build, check, ddl, init, record  # noqa: E402
+from scripts import add_source, build, check, ddl, init, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -261,6 +261,32 @@ class TestTablesInKb(unittest.TestCase):
         shown = self.ddl("--touched-by", "fn.api/app/f.php::all")
         self.assertIn("table named at api:app/M.php:4 (the framework's default name for Parcel)", shown)
 
+    def test_postgres_tables_and_the_python_and_prisma_code_that_uses_them(self) -> None:
+        commit(self.root / "db", {"V1__start.sql": """CREATE TABLE Orders (id bigserial PRIMARY KEY, note text);
+CREATE TABLE "Tag" (id int, order_id bigint REFERENCES orders ON DELETE CASCADE);
+COMMENT ON TABLE orders IS 'what was sold';
+"""})
+        done = run(add_source.main, "db", "../db", "--kb", str(self.kb), "--kind", "code", "--branch", "main",
+                   "--settings", json.dumps({"ddl": {"dialect": "postgres"}}))
+        self.assertEqual(done[0], 0, done)
+        commit(self.root / "api", {
+            "app/repo.py": "import psycopg\ndef put(c):\n    c.execute('INSERT INTO ORDERS (note) VALUES (%s)', ('a',))\n    c.execute('SELECT * FROM Tag')\n",
+            "prisma/schema.prisma": "model Tag {\n  id Int @id\n}\nmodel Ghost {\n  id Int @id\n}\n",
+            "web/tag.ts": 'import { PrismaClient } from "@prisma/client";\nconst db = new PrismaClient();\n'
+                          "export function tags() { db.ghost.count(); return db.tag.findMany(); }\n"})
+        self.ddl()
+        self.assertEqual({k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}, set())
+        self.assertEqual(len(self.edges("references")), 1)
+        self.bind()
+        self.ddl()
+        links = {k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}
+        self.assertEqual(links, {
+            ("fn.api/app/repo.py::put", "writes", "table.db/public/orders"),
+            ("fn.api/web/tag.ts::tags", "reads", "table.db/public/Tag")})
+        # `Tag` without quotes is `tag` to PostgreSQL, and no such table exists; nor is there one for Ghost.
+        self.assertLessEqual({"Tag", "Ghost"}, {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
+        self.assertIn("api:prisma/schema.prisma:1", self.ddl("--touched-by", "fn.api/web/tag.ts::tags"))
+
     def test_without_definitions_nothing_happens(self) -> None:
         kb = self.root / "other"
         self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
@@ -317,6 +343,13 @@ class TestTablesInKb(unittest.TestCase):
             ("calls", "api:src/OrderService.java:5", True),
             ("reads", "api:res/OrderMapper.xml:2", True),
         ])
+        stored = self.bytes()
+        for wrong in (f"edge:{controller}|calls|{load}", "node:bind.web/API_URL", f"node:{load}"):  # refuted: no way through
+            done = run(review.main, "add", "--kb", str(self.kb), "--row-key", wrong, "--verdict", "refuted", "--reason", "read it")
+            self.assertEqual(done[0], 0, done)
+            self.assertEqual(json.loads(self.ddl("--touched-by", "showOrder", "--json"))["touches"], [], wrong)
+            for name, data in stored.items():
+                (self.kb / "dumps" / name).write_bytes(data)
         commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)

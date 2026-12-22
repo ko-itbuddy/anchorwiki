@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
 import unittest
@@ -14,6 +15,12 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
 
+_spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
+assert _spec and _spec.loader
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+READS_CODE = guard.READS_CODE_RE  # the guard and this test mean the same by "reads code"
+
 MAP_STEP = "scripts/map.py"
 # The reviewer gets one row picked by the review queue and reads only its evidence, so the queue is its static step.
 OTHER_STATIC_STEP = {"review": "scripts/review.py next"}
@@ -22,12 +29,6 @@ STARTS_AGENT = re.compile(
     r"\bkb-(?:reader|writer|reviewer)\b|\bsub-?agents?\b|\bopen-space\b"
     r"|\b(?:spawn|launch|start|invoke|dispatch|ask|give|use|delegate to|hand \w+ to)\b[^.\n]{0,30}\bagents?\b"
     r"|에이전트[^.\n]{0,20}(?:띄|시작|맡|실행|부르)",
-    re.IGNORECASE,
-)
-READS_CODE = re.compile(
-    r"\b(?:read|open|inspect|inspecting|reading|browse|scan|grep|search|explore|look (?:at|through|into))\b[^.\n]{0,40}"
-    r"\b(?:code|codebase|source files?|sources|source tree|repository|repositories|repos?|controllers?)\b"
-    r"|(?:코드|소스|저장소)[^.\n]{0,20}(?:읽|열어|훑|뒤져|살펴)",
     re.IGNORECASE,
 )
 
@@ -61,6 +62,48 @@ class TestSkillStaticFirst(unittest.TestCase):
         _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
         commands = re.findall(r"uv run (?:--extra \w+ )?(\S+)", body)
         self.assertEqual(commands[0], MAP_STEP)
+
+    def test_filling_takes_the_listed_gaps_before_code_agents_and_writes(self) -> None:
+        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
+        listed = body.index("--gaps --fillable")
+        self.assertLess(body.index(MAP_STEP), listed)
+        for later in (STARTS_AGENT.search(body), READS_CODE.search(body), re.search(r"scripts/record\.py", body)):
+            assert later is not None
+            self.assertGreater(later.start(), listed, later.group(0))
+        self.assertRegex(body, r"Not enough evidence: write nothing\. The gap stays open")
+        self.assertIn("next --filled", body)
+
+    def test_every_agent_text_that_fills_the_map_is_bound_to_gaps(self) -> None:
+        folder = ROOT / "agent-src" / "agents"
+        writer = (folder / "kb-writer.md").read_text(encoding="utf-8")
+        self.assertIn("--gaps --fillable", writer)
+        self.assertIn("leave the gap open", writer)
+        for path in sorted(folder.glob("*.md")):
+            with self.subTest(agent=path.stem):
+                self.assertFalse(guard.reads_code(path.read_text(encoding="utf-8").replace("cited source", "cited")))
+
+    def test_a_base_address_is_checked_against_the_map_before_review(self) -> None:
+        # In a trial run a prefix without the context path passed review and linked nothing.
+        for name in ("skills/map/SKILL.md", "agents/kb-reviewer.md"):
+            with self.subTest(text=name):
+                text = (ROOT / "agent-src" / name).read_text(encoding="utf-8")
+                self.assertIn("context path included", text)
+                self.assertIn("--reason target-not-indexed", text)
+
+    def test_texts_name_the_none_answer_and_leave_a_persons_verdict_to_people(self) -> None:
+        texts = {
+            name: (ROOT / "agent-src" / name).read_text(encoding="utf-8")
+            for name in ("skills/map/SKILL.md", "skills/review/SKILL.md", "skills/ask/SKILL.md",
+                         "agents/kb-writer.md", "agents/kb-reviewer.md")
+        }
+        for name in ("skills/map/SKILL.md", "agents/kb-writer.md"):
+            self.assertIn("record.py none --kb <dir> --gap", texts[name], name)
+            self.assertIn("`prefixes`", texts[name], name)
+        self.assertIn('`state` is `none`', texts["agents/kb-reviewer.md"])
+        for name in ("skills/review/SKILL.md", "agents/kb-reviewer.md"):
+            self.assertRegex(texts[name], r"[Nn]ever use `--by-person`", name)
+        self.assertIn("[confirmed:model]", texts["skills/ask/SKILL.md"])
+        self.assertNotIn("[confirmed]", "".join(texts.values()))
 
     def test_wrong_order_is_reported(self) -> None:
         bad = {

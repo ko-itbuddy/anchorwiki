@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
-from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
+from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
 
 
@@ -46,8 +48,17 @@ def _rounds_on(revs: list[dict[str, Any]], row_sha256: str) -> int:
     return sum(1 for rv in revs if rv["row_sha256"] == row_sha256)
 
 
-def next_review_item(rows: Rows) -> ReviewItem | None:
-    """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes."""
+def gap_fillers(rows: Rows) -> frozenset[str]:
+    """Row keys of the hand-written rows that fill a gap now, or say that no candidate fits."""
+    gaps = [(row_key_for_row("node", n), attrs_of(n)) for n in rows.table("node") if n["type"] == GAP]
+    return frozenset(str(a["filled_by"]) if a["state"] == FILLED else key for key, a in gaps if a["state"] in (FILLED, NONE))
+
+
+def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewItem | None:
+    """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes.
+
+    `only` limits it to these row keys.
+    """
     ev_map = _ev_by_key(rows)
     rv_map = _rv_by_key(rows)
     for table in sorted(REVIEWABLE_TABLES):
@@ -55,6 +66,8 @@ def next_review_item(rows: Rows) -> ReviewItem | None:
             if r.get("confidence") != "heuristic":
                 continue
             rk = row_key_for_row(table, r)
+            if only is not None and rk not in only:
+                continue
             evs = ev_map.get(rk, [])
             cur_sha = compute_row_sha256(table, r, evs)
             revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
@@ -84,7 +97,9 @@ def add_review_verdict(
     verdict: str,
     reason: str,
     expected_sha256: str | None = None,
+    by_person: bool = False,
 ) -> ApplyResult:
+    """Add a verdict. The limit of rounds is for models: a person can always decide."""
     if verdict not in VERDICT_VALUES:
         return ApplyResult(ok=False, error=f"invalid verdict {verdict!r}; must be one of {VERDICT_VALUES}")
     try:
@@ -112,7 +127,7 @@ def add_review_verdict(
         key=lambda x: int(x["round"]),
     )
     next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
-    if _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
+    if not by_person and _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
         return ApplyResult(
             ok=False,
             error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
@@ -124,7 +139,7 @@ def add_review_verdict(
         "verdict": verdict,
         "row_sha256": cur_sha,
         "reason": reason,
-        "reviewer_checklist_version": pack.checklist_version,
+        "reviewer_checklist_version": PERSON if by_person else pack.checklist_version,
         "reviewed_at": clock.now().isoformat(),
     }
     return record_row(codec, dump_dir, pack, "review", rev_row)

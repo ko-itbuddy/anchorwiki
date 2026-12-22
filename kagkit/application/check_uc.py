@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 from kagkit.application.index_uc import INDEX, source_status
+from kagkit.application.misread import misread_rows
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
@@ -24,6 +25,7 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import unpaired_hand_rows
@@ -302,6 +304,16 @@ def run_checks(
                         c7_warns += 1
                 if not adapter.is_servable(src, anc, as_of=None):
                     c8_fails.append(f"{ev['row_key']}#{ev['seq']}: not servable")
+
+            if code_vcs is not None and pack is not None:
+                wrong = misread_rows(without_refuted(rows), code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds})
+                if wrong:
+                    c7_fails.insert(
+                        0,
+                        f"{len(wrong)} row(s) hold the text of another file with a similar path, e.g. {', '.join(wrong[:3])}; "
+                        "run ingest.py, map.py (if this KB has a map), extract.py and build.py; "
+                        "what is still listed: record it again from the right file (record.py, evidence \"seq\": 1) or refute it (review.py)",
+                    )
 
             if c7_fails:
                 results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5])))

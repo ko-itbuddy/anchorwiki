@@ -49,7 +49,7 @@ _SITE = re.compile(
 
 class SpringClientReader:
     name = "spring-clients"
-    version = f"1+{grammar_version('tree-sitter-java')}"
+    version = f"2+{grammar_version('tree-sitter-java')}"
     side = "call"
     servers: tuple[str, ...] = ("java",)
 

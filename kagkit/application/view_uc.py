@@ -21,8 +21,9 @@ from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
@@ -48,17 +49,24 @@ class View:
     same: dict[Key, Group] = field(default_factory=dict)
     carried: dict[Key, tuple[str, str]] = field(default_factory=dict)
     downgraded: list[str] = field(default_factory=list)
+    refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
+    by_person: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
 class CheckedView:
-    """A view loaded into stores: `full` holds every row, `current` leaves the stale ones out."""
+    """A view loaded into stores: `full` holds every row, `current` leaves the stale ones out.
+
+    Refuted rows are in neither, unless the view was opened with `include_refuted`.
+    """
 
     full: KnowledgeStore
     current: KnowledgeStore
     stale: dict[str, list[dict[str, str]]]
     superseded: dict[tuple[str, int], str]
     downgraded: list[str]
+    refuted: frozenset[str] = frozenset()
+    by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
 
 
 @dataclass(frozen=True)
@@ -172,13 +180,17 @@ def open_view(
     cache: ViewCache | None = None,
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
+    include_refuted: bool = False,
 ) -> tuple[CheckedView | None, list[str]]:
     """The checked view: the kept one while nothing it was made from has changed, else a new one.
 
     The key covers the dumps, the pack, the program and which sources were just fetched. The
     inputs are the states of the sources that evidence was read from. Both are compared in full:
     there is no age limit and no guess, so a kept view says what checking everything again would.
+    A view with the refuted rows is asked for rarely: it is neither taken from the cache nor kept.
     """
+    if include_refuted:
+        cache = None
 
     def view_key(fingerprint: str, program: str) -> str:
         parts = json.dumps([fingerprint, program, sorted(latest_sources)])
@@ -199,6 +211,8 @@ def open_view(
                 kept["stale"],
                 {(item, seq): cite for item, seq, cite in kept["superseded"]},
                 kept["downgraded"],
+                frozenset(kept["refuted"]),
+                frozenset(kept["by_person"]),
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -225,7 +239,8 @@ def open_view(
     known = {(str(n), str(a)): state for n, a, state in before}
     view, errors = build_view(
         fs, dump.rows, clock, pack, vcs_by_kind, evidence_adapters,
-        kb_dir=kb_dir, latest_sources=latest_sources, history=history, proven=proven, states=known,
+        kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+        proven=proven, states=known,
     )
     if errors:
         return None, errors
@@ -252,9 +267,11 @@ def open_view(
                 "stale": view.stale,
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
+                "refuted": sorted(view.refuted),
+                "by_person": sorted(view.by_person),
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person), []
 
 
 def build_view(
@@ -268,6 +285,7 @@ def build_view(
     kb_dir: str,
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
+    include_refuted: bool = False,
     proven: Proven | None = None,
     states: Mapping[tuple[str, str], str | None] | None = None,
 ) -> tuple[View, list[str]]:
@@ -277,6 +295,10 @@ def build_view(
     """
     rows, migration = migrate_rows(stored, pack, clock.now().isoformat())
     errors = list(migration.errors)
+    # A migration may change what a row says, but not that review refuted it.
+    refuted = refuted_rows(stored) | refuted_rows(rows)
+    shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
+    rows = without(rows, refuted - shown)
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
         rows, outcome = chunk_rows(
             fs, pack, vcs_by_kind, evidence_adapters, rows,
@@ -285,7 +307,7 @@ def build_view(
         errors.extend(outcome.errors)
 
     sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
-    view = View(rows)
+    view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
@@ -435,13 +457,15 @@ def query_view(
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
     labels = {item: f" [{entries[0]['status']}]" for item, entries in view.stale.items()}
+    labels.update({item: f"{labels.get(item, '')} [refuted]" for item in view.refuted})
 
     def run(store: KnowledgeStore) -> QueryOutcome:
         return execute_query(
             fs=fs, codec=codec, store=store, clock=clock, pack=pack,
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
-            check_store_fresh=False, item_labels=labels, superseded=view.superseded,
+            check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
+            by_person=view.by_person,
         )
 
     full = run(view.full)

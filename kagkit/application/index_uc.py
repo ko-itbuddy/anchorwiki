@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,17 +11,26 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
+from kagkit.domain.refuted import without_refuted
+from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, writer_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 INDEX = "source_index"
+_DRAWN_BY = {"extract": "tool", "agent": "model", "owner": "person"}
 SERVER = "lsp."  # before the name of a language server among the analyzers
 MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds
+NESTED = "nested."  # before a kind among the inputs: read since nested paths are told apart
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
 
 
 def _pairs(text: str, separator: str) -> dict[str, str]:
     return dict(part.split(separator, 1) for part in text.split() if separator in part)
+
+
+def index_inputs(attrs: Mapping[str, Any]) -> dict[str, str]:
+    """What was read -> hash of what it depends on, from the attributes of an index row."""
+    return _pairs(str(attrs.get("inputs", "")), "=")
 
 
 def index_row(
@@ -43,7 +52,9 @@ def index_row(
     tree = vcs.blob_sha(src, commit, "")
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
     old = attrs_of(current) if current else {}
-    methods, inputs = methods or {}, inputs or {}
+    methods, inputs = methods or {}, dict(inputs or {})
+    if vcs.has_nested(src, commit):
+        inputs |= {NESTED + kind: "1" for kind in coverage}
     if old.get("tree") == tree:
         analyzers = {**_pairs(old["analyzers"], "@"), **analyzers}
         coverage = {**_pairs(old["coverage"], "="), **coverage}
@@ -82,7 +93,15 @@ def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) 
     return "calls" in _pairs(old.get("methods", ""), "=") and old["tree"] == vcs.blob_sha(src, commit, "")
 
 
-def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) -> bool:
+def mixed_up(attrs: Mapping[str, str], kinds: Iterable[str] | None = None) -> list[str]:
+    """Kinds of a source with nested paths that an old version read, giving one file the text of another."""
+    known, coverage = _pairs(attrs.get("inputs", ""), "="), _pairs(attrs.get("coverage", ""), "=")
+    return sorted(
+        k for k, state in coverage.items() if state != STALE and NESTED + k not in known and (kinds is None or k in kinds)
+    )
+
+
+def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], nested: bool = False) -> bool:
     """Reading `source` again would give what is stored: same content, same tools, same settings.
 
     What parsing read in place of a server is always read again; the server may be back.
@@ -90,6 +109,8 @@ def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) ->
     current = rows.get("node", (new_id(INDEX, source, ""),))
     old = attrs_of(current) if current else {}
     if old.get("tree") != tree or not inputs.items() <= _pairs(old.get("inputs", ""), "=").items():
+        return False
+    if nested and mixed_up(old, MAP_KINDS):
         return False
     coverage, methods = _pairs(old["coverage"], "="), _pairs(old.get("methods", ""), "=")
     return not any(coverage.get(k) == STALE or methods.get(k) in ("parse", "mixed") for k in MAP_KINDS)
@@ -107,8 +128,11 @@ class SourceStatus:
     methods: dict[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     links: int = 0
     calls: int = 0  # relations inside the source
-    open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows
+    open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows; uncertain calls are counted one by one
+    drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
+    unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
+    mixed: tuple[str, ...] = ()  # kinds an old version read from the wrong files
 
     @property
     def problem(self) -> str:
@@ -117,6 +141,11 @@ class SourceStatus:
             return f"{self.source}: cannot read its latest commit ({self.error})"
         if not self.indexed:
             return f"{self.source}: not indexed"
+        if self.mixed:
+            return (
+                f"{self.source}: {', '.join(self.mixed)} read by a version that mixed up files whose path"
+                " repeats the name of the source folder"
+            )
         return ""
 
     @property
@@ -148,18 +177,38 @@ class SourceStatus:
 def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
     """One entry for each registered code source, computed now; only the index itself is stored."""
     first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
+    sound = without_refuted(rows).table("edge")
     links, calls = (
-        Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in rows.table("edge") if e["rel"] in rels)
+        Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in sound if e["rel"] in rels)
         for rels in (("requests",), ("calls", "overrides"))
     )
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
+    unreviewed: Counter[str] = Counter()
     for node in rows.table("node"):
         if node["type"] == INDEX:
             attrs = attrs_of(node)
             indexes[attrs["source"]] = attrs
-        elif node["type"] == GAP and (attrs := attrs_of(node))["state"] == OPEN:
-            gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())[attrs["reason"]] += 1
+        elif node["type"] == GAP:
+            attrs = attrs_of(node)
+            count = gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())
+            if attrs["reason"] == "call-unresolved":
+                count["call-unresolved"] += attrs["waits"]
+            elif attrs["reason"] == "call-ambiguous":  # one of the calls counted above
+                count["call-unresolved"] -= attrs["waits"] if attrs["state"] in (FILLED, NONE) else 0
+                if attrs["state"] == NONE:
+                    unreviewed[first.get(f"node:{node['id']}", "")] += node["confidence"] != "confirmed"
+            elif attrs["state"] == OPEN:
+                count[attrs["reason"]] += 1
+    drawn: dict[str, Counter[str]] = {}
+    in_force = {a.get("filled_by") for n in rows.table("node") if n["type"] == GAP and (a := attrs_of(n))["state"] == FILLED}
+    for edge in rows.table("edge"):
+        key = row_key_for_row("edge", edge)
+        if writer_of(pack, "edge", edge) != "tool" or (edge["origin"] == "agent" and key not in in_force):
+            continue  # what a model wrote counts while it fills its gap
+        name = first.get(key, "")
+        drawn.setdefault(name, Counter())[_DRAWN_BY[edge["origin"]]] += 1
+        unreviewed[name] += edge["origin"] != "extract" and edge["confidence"] != "confirmed"
 
     found: list[SourceStatus] = []
     for raw in rows.table("source"):
@@ -169,11 +218,17 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
         src = resolve_source(raw, kb_dir, fs)
         index = indexes.get(src.name, {})
         tip = tree = error = ""
+        mixed: list[str] = []
         try:
             tip = vcs.head(src)
             tree = vcs.blob_sha(src, tip, "")
         except (RuntimeError, OSError) as exc:
             error = str(exc)
+        if index and not error and (kinds := mixed_up(index)):
+            try:
+                mixed = kinds if vcs.has_nested(src, index["commit"]) else []
+            except (RuntimeError, OSError):
+                mixed = kinds if vcs.has_nested(src, tip) else []  # that commit is not here any more
         found.append(
             SourceStatus(
                 source=src.name,
@@ -186,8 +241,11 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
                 methods=_pairs(index.get("methods", ""), "="),
                 links=links[src.name],
                 calls=calls[src.name],
-                open_gaps=dict(sorted(gaps.get(src.name, Counter()).items())),
+                open_gaps={k: n for k, n in sorted(gaps.get(src.name, Counter()).items()) if n > 0},
+                drawn_by={k: drawn.get(src.name, Counter())[k] for k in ("tool", "model", "person")},
+                unreviewed=unreviewed[src.name],
                 error=error,
+                mixed=tuple(mixed),
             )
         )
     return found
