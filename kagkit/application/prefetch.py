@@ -29,5 +29,5 @@ def prefetch_cited(vcs: VersionControl, sources: Mapping[str, Source], evidence:
             wanted.setdefault((name, vcs.head(sources[name])), set()).update(paths)
         except (RuntimeError, OSError):
             continue  # reported for each citation when it is checked
-    for (name, commit), paths in wanted.items():
-        vcs.prefetch(sources[name], commit, sorted(paths))
+    for name in cited:
+        vcs.prefetch_all(sources[name], {commit: sorted(paths) for (n, commit), paths in wanted.items() if n == name})
