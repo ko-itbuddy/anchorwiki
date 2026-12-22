@@ -6,7 +6,7 @@ description: Independently check unconfirmed rows, promote passes. "미확인 �
 # review
 
 1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key "<key>"` for one.
-2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row.
+2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.
 3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict <pass|refuted|unresolved> --reason "<reason>"`.
 4. Act on the verdict:
    - `pass`: promote with `uv run scripts/promote.py "<key>" --kb <dir>`.

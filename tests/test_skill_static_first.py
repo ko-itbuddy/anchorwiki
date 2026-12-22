@@ -82,6 +82,14 @@ class TestSkillStaticFirst(unittest.TestCase):
             with self.subTest(agent=path.stem):
                 self.assertFalse(guard.reads_code(path.read_text(encoding="utf-8").replace("cited source", "cited")))
 
+    def test_a_base_address_is_checked_against_the_map_before_review(self) -> None:
+        # In a trial run a prefix without the context path passed review and linked nothing.
+        for name in ("skills/map/SKILL.md", "agents/kb-reviewer.md"):
+            with self.subTest(text=name):
+                text = (ROOT / "agent-src" / name).read_text(encoding="utf-8")
+                self.assertIn("context path included", text)
+                self.assertIn("--reason target-not-indexed", text)
+
     def test_wrong_order_is_reported(self) -> None:
         bad = {
             "agent only": "1. Spawn an agent for each repository.",
