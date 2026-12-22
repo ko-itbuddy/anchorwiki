@@ -321,6 +321,10 @@ class ShownTest(GitKBCase):
             self.assertEqual((found["kb"], found["kbs"], found["schema_version"]), ("kb", list(kbs), 3))
             for part in ("facts", "leads", "edges", "stale", "counts", "drifts"):
                 self.assertEqual([item["kb"] for item in found[part]], [name], part)
+            passage = build_answer_packet(
+                question="q", kb="kb", ev_by_key={}, adapter_by_kind={}, kbs=kbs,
+                bundle={"p": {"kind": "chunks", "items": [{"chunk_id": "c", "source": "s", "text": "t"}]}}).to_dict()["facts"][0]
+            self.assertEqual((passage["kb"], passage["evidence"][0]["kb"]), (name, name))
             self.assertEqual([p["kb"] for part in ("facts", "leads") for f in found[part] for p in f["evidence"]], [name, name])
 
     def test_a_relation_without_evidence_has_its_date_too(self) -> None:

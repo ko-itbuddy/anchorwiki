@@ -429,6 +429,7 @@ def build_answer_packet(
                     CitedFact(
                         id=cid,
                         node_type="chunk",
+                        kb=home,
                         weak=bool(ch.get("weak")),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
@@ -443,6 +444,7 @@ def build_answer_packet(
                                 excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
                                 drift_status=ch_status,
                                 when=dates.get((cid, 0), SourceDate()),
+                                kb=home,
                             ),
                         ),
                     )
