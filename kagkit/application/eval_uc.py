@@ -178,7 +178,7 @@ def run_eval(
             cited = "\n".join(done.citations)
             hit = all(e in cited for e in item["expected_citations"])
             return (["cited"], "HIT") if hit else ([], "MISS")
-        found = [n["id"] for n in done.bundle["s1"]["items"]]
+        found = [n["id"] for n in (*done.bundle["s1"]["items"], *done.leads)]  # as they are read: the leads come last
         if not item["expected"]:
             return ([], f"{len(found)} {'weak' if done.result == WEAK else 'unrelated'}") if found else (["nothing"], "nothing, right")
         rank = next((at for at, node in enumerate(found, start=1) if node in item["expected"]), 0)

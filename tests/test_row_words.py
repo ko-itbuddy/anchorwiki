@@ -115,18 +115,20 @@ class RowWordsTest(unittest.TestCase):
         window = "rule.refund_window"
         self.words("--row", window, "--add", "주차장 정산")
         packet = self.packet("주차장 정산은 어떻게 해?")
-        self.assertEqual(packet["facts"][0]["found_by"], ["주차장 정산"])
-        self.assertEqual([f["id"] for f in packet["facts"] if not f["found_by"]], [])  # what is only beside it too
-        self.assertIn("일상어", packet["warnings"][0])
+        self.assertEqual((packet["result"], packet["facts"]), ("nothing", []))
+        self.assertEqual([(f["id"], f["found_by"]) for f in packet["leads"]], [(window, ["주차장 정산"])])
         code, shown = run(query, "주차장 정산은 어떻게 해?", "--kb", self.kb)
-        self.assertIn("NOTE only unreviewed everyday words", shown)
-        self.assertIn("**[검토 안 된 일상어로만 찾음", run(answer, "주차장 정산은 어떻게 해?", "--kb", self.kb)[1])
+        self.assertIn("RESULT nothing", shown)
+        self.assertRegex(shown, rf"\[leads\] 1 of 1 row.*\n.*{re.escape(window)} .*\[found only through unreviewed everyday words: 주차장 정산\]")
+        table = run(answer, "주차장 정산은 어떻게 해?", "--kb", self.kb)[1]
+        self.assertRegex(table.split("## 6. ")[1], rf"`{re.escape(window)}`.*\*\*\[검토 안 된 일상어로만 찾음")
 
-    def test_it_ranks_below_a_row_that_fits_as_well_by_itself(self) -> None:
+    def test_it_stands_behind_a_row_that_fits_by_itself(self) -> None:
         label = next(n["label"] for n in self.rows().table("node") if n["id"] == CANCEL)
         self.words("--row", CHARGE, "--add", label, "--reason", "a test")
-        ids = [f["id"] for f in self.packet(label)["facts"]]
-        self.assertLess(ids.index(CANCEL), ids.index(CHARGE))
+        packet = self.packet(label)
+        self.assertEqual(packet["facts"][0]["id"], CANCEL)
+        self.assertIn(CHARGE, [f["id"] for f in packet["leads"]])
 
     def test_an_everyday_phrase_takes_no_word_from_a_term(self) -> None:
         before = expand("환불 기간 알려줘", self.rows())
@@ -134,7 +136,7 @@ class RowWordsTest(unittest.TestCase):
         after = expand("환불 기간 알려줘", self.rows())
         self.assertEqual((after.named, after.nodes, after.added), (before.named, before.nodes, before.added))
         self.assertEqual(after.said, {CANCEL: ["환불 기간"]})
-        self.assertNotIn(CANCEL, [f["id"] for f in self.packet("환불 기간 알려줘")["facts"] if not f["found_by"]][:1])
+        self.assertNotEqual(self.packet("환불 기간 알려줘")["facts"][0]["id"], CANCEL)
 
     def test_the_words_are_not_offered_as_known_ones(self) -> None:
         self.words("--row", CHARGE, "--add", "회식비 정산")
@@ -146,13 +148,14 @@ class RowWordsTest(unittest.TestCase):
         self.assertEqual((item["row"]["id"], [w["word"] for w in item["words"]]), (CHARGE, ["대금 받기"]))
         self.assertIn("FAIL", self.judge("pass", code=1, row_sha256="0" * 64))
         self.assertIn("FAIL", self.judge("fine", code=1))
-        self.assertEqual(self.packet("대금 받기")["facts"][0]["found_by"], ["대금 받기"])  # nothing was written
+        self.assertEqual(self.packet("대금 받기")["leads"][0]["found_by"], ["대금 받기"])  # nothing was written
         self.judge("pass")
         fact = self.packet("대금 받기")["facts"][0]
         self.assertEqual((fact["id"], fact["found_by"], fact["weak"]), (CHARGE, [], False))
         self.words("--row", CANCEL, "--add", "물리기 싫어")
         self.judge("refuted")
-        self.assertEqual(self.packet("물리기 싫어")["result"], "nothing")
+        packet = self.packet("물리기 싫어")
+        self.assertEqual((packet["result"], packet["leads"]), ("nothing", []))
         self.assertIn("none", self.words("--review"))
 
     def test_the_words_do_not_stand_in_the_way_of_other_reviews(self) -> None:
