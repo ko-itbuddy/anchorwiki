@@ -101,8 +101,7 @@ class TestFixtureMap(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # A copy: inside this repository the fixtures would be read from origin.
-        cls.folder = Path(tempfile.mkdtemp())
-        cls.addClassCleanup(shutil.rmtree, cls.folder, True)
+        cls.folder = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         shutil.copytree(FIXTURES, cls.folder, dirs_exist_ok=True)
         sources = [f"--source={name}={cls.folder / name}" for name in ("web", "orders", "catalog")]
         done = run_map(*sources, f"--config={cls.folder / 'map.toml'}", "--json")
@@ -327,8 +326,7 @@ class TestServerReaders(unittest.TestCase):
 @NEEDS_PARSERS
 class TestCommand(unittest.TestCase):
     def setUp(self) -> None:
-        self.folder = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def git(self, cwd: Path, *args: str) -> None:
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.test",
@@ -349,7 +347,7 @@ class TestCommand(unittest.TestCase):
         data = json.loads(done.stdout)
         self.assertEqual([g["path"] for g in data["gaps"]], ["/pushed"])
         self.assertIn("web", data["coverage"]["read_at_origin_commit"])
-        shutil.rmtree(origin)
+        origin.rename(self.folder / "moved.git")  # not deleted: Windows refuses to delete git's read-only files
         self.assertEqual(run_map(f"--source=web={work}").returncode, 4)
 
     def test_sites_without_any_fact_fail(self) -> None:

@@ -83,8 +83,7 @@ def commit(repo: Path, files: dict[str, str]) -> str:
 class MapCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.template = Path(tempfile.mkdtemp())
-        cls.addClassCleanup(shutil.rmtree, cls.template, True)
+        cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         for name, files in (("web", {"src/orders.ts": WEB}), ("api", {"Orders.java": API})):
             (cls.template / name).mkdir()
             git(cls.template / name, "init", "-b", "main")
@@ -103,8 +102,7 @@ class MapCase(unittest.TestCase):
             assert done.ok, done.error
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root, True)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
         self.kb, self.dumps = self.root / "kb", str(self.root / "kb" / "dumps")
         self.fs, self.codec = LocalFS(ROOT), SqlDumpCodec()
