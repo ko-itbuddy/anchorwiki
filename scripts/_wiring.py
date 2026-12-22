@@ -35,11 +35,13 @@ from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
+from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
+from kagkit.adapters.vcs.trust import Question
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import KBConfig, Source, SourceUnreachableError
+from kagkit.domain.model import KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -338,6 +340,25 @@ def resolve_pack_path(pack_ref: str) -> Path:
     return p.resolve()
 
 
+def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
+    """As the KB writes them; links are followed where they are judged."""
+    places = [str(row["location"]) for row in codec.read_table(str(kb_dir / "dumps"), "source")]
+    return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
+
+
+def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
+    pack = resolve_pack_path(cfg.pack)
+    packs = [] if pack.is_relative_to(REPO_ROOT) else [pack]
+    return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
+
+
+def what_is_open(kb_dir: Path) -> list[Question]:
+    """All that the user has to accept before this KB can be used. Nothing is fetched to find out."""
+    if linked := linked_folders(kb_dir):
+        return linked  # what is behind them is asked about when they are accepted
+    return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True)
+
+
 def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
@@ -353,8 +374,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
     pack_path = resolve_pack_path(cfg.pack)
-    if not pack_path.is_relative_to(REPO_ROOT) and (refusal := fs.refusal_to_read(str(kb_dir), [str(pack_path)])):
-        raise SourceUnreachableError(refusal)
+    if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
+        raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
     peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
     codec = make_codec(cfg.codec, peers.refuse)

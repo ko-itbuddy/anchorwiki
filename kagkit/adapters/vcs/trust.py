@@ -10,8 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import stat
+import tempfile
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -38,6 +42,22 @@ def _nameable(folder: Path) -> bool:
     return str(folder).isprintable() and str(folder) == str(folder).strip()
 
 
+@dataclass(frozen=True)
+class Question:
+    """Something only the user can accept: the folder, what was found there, and why it is asked."""
+
+    folder: Path
+    facts: tuple[str, ...]
+    why: str
+
+    UNSHOWABLE = "The name of this folder has characters that cannot be shown, so it cannot be accepted: rename it first"
+
+    @property
+    def line(self) -> str:
+        """The line of the list, "" for a name that cannot be shown truly: it is never offered."""
+        return _line(self.folder, self.facts) if _nameable(self.folder) else ""
+
+
 def only_mine(path: Path) -> bool:
     if not hasattr(os, "getuid"):
         return True
@@ -59,18 +79,55 @@ def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
 def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
     """The exact line to add. A name that cannot be shown truly is never offered."""
     if not _nameable(folder):
-        return "The name of this folder has characters that cannot be shown, so it cannot be accepted: rename it first"
+        return Question.UNSHOWABLE
     return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}"
 
 
+def command_to_accept(kb_dir: Path) -> str:
+    kb = shown(kb_dir.resolve(), 4000)
+    quoted = shlex.quote(kb) if os.name == "posix" else f'"{kb}"'
+    return f"uv run scripts/trust.py --kb {quoted}"
+
+
 def remember(folder: Path, facts: Iterable[str]) -> None:
-    """Only for what the user has just named in a command of their own (`add_source.py`)."""
+    """Only for what the user has just named in a command of their own (`add_source.py`) or accepted (`trust.py`)."""
     if is_trusted(folder, facts) or not _nameable(folder):
         return
     file = trust_file()
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        cut = file.read_bytes()[-1:] not in (b"", b"\n")  # the last line was pasted without an end
+    except FileNotFoundError:
+        cut = False
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as out:
-        out.write(_line(folder, facts) + "\n")
+        out.write("\n" * cut + _line(folder, facts) + "\n")
+
+
+_ACCEPTED = re.compile(r"[0-9a-f]{64} (.+)")
+
+
+def accepted() -> list[str]:
+    """The folder of every line in the list."""
+    try:
+        lines = trust_file().read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    return [m.group(1) for line in lines if (m := _ACCEPTED.fullmatch(line.strip()))]
+
+
+def take_back(folder: str) -> int:
+    """Take out all lines of this folder; how many there were. Other lines and notes stay."""
+    file = trust_file().resolve()  # people keep such files elsewhere and link to them
+    if not file.exists():
+        return 0
+    lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) == folder)]
+    if len(kept) < len(lines):
+        handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+            out.writelines(kept)
+        os.replace(name, file)
+    return len(lines) - len(kept)
 
 
 def _own_area(kb_dir: Path) -> list[Path]:

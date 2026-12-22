@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.trust import how_to_trust, is_trusted, settings_dir, shown
+from kagkit.adapters.vcs.trust import Question, how_to_trust, is_trusted, settings_dir, shown
 from kagkit.domain.model import UntrustedRepositoryError
 
 _REDIRECT_VARS = (
@@ -308,6 +308,28 @@ def _refuse_skip_list_elsewhere(cwd: Path) -> None:
             raise RuntimeError("the object name list of blame.ignoreRevsFile leads out of the checkout; git blame was not started")
 
 
+class NotAccepted(UntrustedRepositoryError):
+    """The settings of a repository are waiting for the user."""
+
+    def __init__(self, question: Question) -> None:
+        super().__init__(
+            f"{question.why}\nIf a knowledge base uses it, `uv run scripts/trust.py --kb <dir>` asks you about everything "
+            f"it needs. {how_to_trust(question.folder, question.facts)}"
+        )
+        self.question = question
+
+
+def question_about(cwd: Path) -> Question | None:
+    """What the user has to accept before git starts in `cwd`. Other obstacles are told when it starts."""
+    try:
+        git_facts.once(("git-trust", str(cwd)), lambda: _examine(cwd))
+    except NotAccepted as exc:
+        return exc.question
+    except (UntrustedRepositoryError, OSError):
+        pass
+    return None
+
+
 def _examine(cwd: Path) -> _Repository | None:
     """None outside a repository."""
     listed = _ask(cwd, "config", "--list", "--show-scope", "-z")
@@ -343,9 +365,9 @@ def _examine(cwd: Path) -> _Repository | None:
     odd.update({fact: fact for fact in _odd_places(top, git_dir, common)})
     trusted = bool(odd) and is_trusted(folder, odd)
     if odd and not trusted:
-        raise UntrustedRepositoryError(
-            f"git was not started in {shown(folder, 400)}: {_why(set(odd.values()) - local, local)}\n{how_to_trust(folder, odd)}"
-        )
+        raise NotAccepted(Question(
+            folder, tuple(odd), f"git was not started in {shown(folder, 400)}: {_why(set(odd.values()) - local, local)}"
+        ))
     found = [(m, value) for key, value in own if (m := _REMOTE_KEY.fullmatch(key))]
     return _Repository(
         folder,

@@ -4,6 +4,7 @@
   anc uninstall NAME|all
   anc list | anc doctor [NAME]
   anc update --kb DIR            brings a KB up to date with its sources, all steps in one
+  anc trust --kb DIR             asks you what a KB may read on this machine
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...
   anc setup [--remove]           puts the command `anc` into ~/.local/bin, or takes it out
 

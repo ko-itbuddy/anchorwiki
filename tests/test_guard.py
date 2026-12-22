@@ -113,6 +113,24 @@ class TestGuard(unittest.TestCase):
                 with self.subTest(agent=agent, allowed=cmd):
                     self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
 
+    def test_only_the_user_accepts_what_a_kb_may_read(self) -> None:
+        run = "uv run scripts/trust.py --kb kb"
+        blocked = (
+            run, f"cd x && {run}", f"yes | {run}", f"script -q /dev/null {run}", f"bash -lc '{run}'", "anc trust --kb kb",
+            "uv run \\\n scripts/trust.py --remove /x", "python3 scripts/trust.py", "./scripts/trust.py", "uv run scripts/anc.py trust",
+        )
+        allowed = (
+            "cat scripts/trust.py", "grep -n yes scripts/trust.py", "git diff scripts/trust.py", "uv run scripts/check.py --kb trust",
+            "uv run python -m unittest tests.test_trust", "python3 -m py_compile kagkit/adapters/vcs/trust.py", "anc check --kb kb",
+        )
+        for agent, tool, key in (("claude", "Bash", "command"), ("codex", "Bash", "command"), ("agy", "run_command", "CommandLine")):
+            for cmd in blocked:
+                with self.subTest(agent=agent, blocked=cmd):
+                    self._assert_blocked(agent, _payload(agent, tool, {key: cmd}))
+            for cmd in allowed:
+                with self.subTest(agent=agent, allowed=cmd):
+                    self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
+
     def test_allows_gateway_calls_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent=agent):
