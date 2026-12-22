@@ -366,8 +366,9 @@ class KeptReadingTest(unittest.TestCase):
     def test_everything_the_reading_rests_on_decides_whether_it_is_still_valid(self) -> None:
         from scripts._wiring import RECORD_READERS
 
-        # These find the commit, refuse to write, or word a date; none of them reads the history.
+        # These find the commit, refuse to write, say who a KB is, or word a date; none of them reads the history.
         others = {"kagkit/adapters/vcs/git_vcs.py", "kagkit/domain/redaction.py", "kagkit/domain/validator.py", "kagkit/domain/source_date.py",
+                  "kagkit/domain/disclosure.py", "kagkit/domain/peers.py",
                   "kagkit/ports/protocols.py", "kagkit/ports/route_map.py",
                   "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py"}
         used = set(RECORD_READERS)
