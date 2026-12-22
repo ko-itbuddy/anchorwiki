@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, ContextManager as AbstractContextManager, Protocol
 
+from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.model import (
@@ -79,6 +80,13 @@ class EvidenceAdapter(Protocol):
         self, src: Source, anc: Anchor, as_of: date | None = None
     ) -> bool: ...
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy: ...
+
+
+class CodeAnalyzer(Protocol):
+    def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
+        """One `FileFacts` per requested file, in order. Takes a whole source at once
+        because resolving a reference may need any other file of it."""
+        ...
 
 
 class RevisionedDocPort(Protocol):

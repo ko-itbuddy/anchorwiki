@@ -16,6 +16,8 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
+from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
@@ -183,6 +185,15 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
     except ImportError:
         pass
     return adapters
+
+
+def make_code_analyzers(pack: Pack) -> dict[str, Any]:
+    """`python` for *.py, `rules` for everything else. Extraction does not use them yet."""
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
+    return {
+        "python": PythonAstAnalyzer(git_vcs),
+        "rules": RegexRulesAnalyzer(git_vcs, pack.extractors),
+    }
 
 
 def make_projections() -> list[Any]:
