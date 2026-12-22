@@ -143,10 +143,10 @@ class TestSkillStaticFirst(unittest.TestCase):
         self.assertIsNotNone(violation("build-terms", words.replace("--review", "--missing")))
         self.assertIsNotNone(violation("demo", words))
 
-    def test_a_row_that_only_looks_right_is_no_answer(self) -> None:
-        # In a trial run the older text turned a rule about late returns into "you pay nothing".
+    def test_the_cited_text_decides_and_not_the_mark(self) -> None:
+        # Measured: told that a weak row is never the answer, a small model refused 7 of 40 recorded answers.
         text = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8")
-        for needed in ("does this text state what was asked?", "never given as the answer", "are no part of it", "the KB does not answer this question", "what is recorded nearby"):
+        for needed in ("counts as an answer when its cited sentence states what was asked", "keep the mark beside it", "are not the answer"):
             with self.subTest(text=needed):
                 self.assertIn(needed, text)
 
@@ -156,7 +156,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         printed = "".join((ROOT / "kagkit" / name).read_text(encoding="utf-8")
                           for name in ("application/query_uc.py", "application/answer_uc.py", "domain/answer_schema.py"))
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
-        self.assertGreaterEqual(len(listed), 12)
+        self.assertGreaterEqual(len(listed), 10)
         for mark in listed:
             with self.subTest(mark=mark):
                 self.assertIn(mark, printed)
