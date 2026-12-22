@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -59,6 +59,15 @@ def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewI
 
     `only` limits it to these row keys.
     """
+    return next(_review_items(rows, only), None)
+
+
+def count_review_items(rows: Rows) -> int:
+    """How many rows `next_review_item` would hand out, one after another."""
+    return sum(1 for _ in _review_items(rows, None))
+
+
+def _review_items(rows: Rows, only: Collection[str] | None) -> Iterator[ReviewItem]:
     ev_map = _ev_by_key(rows)
     rv_map = _rv_by_key(rows)
     for table in sorted(REVIEWABLE_TABLES):
@@ -75,7 +84,7 @@ def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewI
                 continue
             if revs and revs[-1]["verdict"] == "pass" and revs[-1]["row_sha256"] == cur_sha:
                 continue
-            return ReviewItem(
+            yield ReviewItem(
                 row_key=rk,
                 table=table,
                 row=dict(r),
@@ -83,7 +92,6 @@ def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewI
                 row_sha256=cur_sha,
                 next_round=int(revs[-1]["round"]) + 1 if revs else 1,
             )
-    return None
 
 
 @locks_dumps
