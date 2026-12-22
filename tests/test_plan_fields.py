@@ -157,11 +157,16 @@ class PlanFieldsCommandTest(unittest.TestCase):
                 self.assertIn("effective_from", err)
 
     def test_a_field_of_rows_that_are_stale_is_still_a_field(self) -> None:
-        for file in (self.home / "regulations").glob("*.md"):
-            file.write_text("# 새 글\n\n모두 바뀌었다.\n", encoding="utf-8")
+        # Only the regulations have the field; the articles 3 and 7 stay as they are.
+        for file, old in (("이용규칙.md", "기본 사항을 정한다."), ("개정-2025.md", "21일로 한다.")):
+            path = self.home / "regulations" / file
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(old, text)
+            path.write_text(text.replace(old, "바뀐 글이다."), encoding="utf-8")
+        self.assertIn("art.이용규칙.제3조", self.run_command(query, "이용규칙", "--kb", str(self.kb))[1])  # a row in hand
         code, out, err = self.ask(query, "effective_from")
         self.assertEqual(code, 0, err)
-        self.assertNotIn("[f] 1", out)  # the rows themselves are left out: the test is about this case
+        self.assertIn("[f] 0 node(s)", out)
         self.assertEqual(self.ask(query, "recorded_at")[0], 1)
 
 
