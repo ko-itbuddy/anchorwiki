@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from kagkit.domain.db_schema import (  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "ddl"
 HAS_PARSER = importlib.util.find_spec("sqlglot") is not None
-needs_parser = unittest.skipUnless(HAS_PARSER, "needs sqlglot==30.41.0 (uv run --with sqlglot==30.41.0)")
+needs_parser = unittest.skipUnless(HAS_PARSER, "needs the ddl extra (uv run --extra ddl)")
 
 
 def read(sql: str | dict[str, str], schema: str = "app") -> DbSchema:
@@ -236,6 +237,12 @@ class TestStatements(unittest.TestCase):
             with self.subTest(sql):
                 found = self.check(sql, ["a", "b"], (reason,))
                 self.assertTrue(all(t.incomplete for t in found.catalog.tables.values()))
+
+    def test_the_extra_pins_the_version_the_reader_accepts(self) -> None:
+        from kagkit.adapters.ddl.mysql_sqlglot import PINNED
+
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(project["project"]["optional-dependencies"]["ddl"], [f"sqlglot=={PINNED}"])
 
     def test_types_are_kept_as_written(self) -> None:
         for text in ("real", "double precision", "tinyint(1)", "geometry", "float unsigned", "national varchar(5)"):

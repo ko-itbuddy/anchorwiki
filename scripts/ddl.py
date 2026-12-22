@@ -1,4 +1,4 @@
-"""CLI: uv run --with sqlglot==30.41.0 scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>] [--json]
+"""CLI: uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>] [--json]
 
 Previews the databases, schemas, tables, columns and foreign keys found in MySQL definition
 files (`.sql`), and lists every statement that could not be read. Reads files only: it opens no
@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
 
         reader = MySqlDdlReader()
     except (ImportError, RuntimeError) as error:
-        print(f"error: {error}. Run: uv run --with sqlglot==30.41.0 scripts/ddl.py ...", file=sys.stderr)
+        print(f"error: {error}. Run: uv run --extra ddl scripts/ddl.py ...", file=sys.stderr)
         return 1
     sources, unread = [], []
     for name, folder, pairs in wanted:

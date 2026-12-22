@@ -16,6 +16,7 @@
 | 패키지 / 도구 | 라이선스 | 사용 경계 |
 |---|---|---|
 | `tree-sitter`, `tree-sitter-java`, `tree-sitter-php`, `tree-sitter-typescript` (optional extra `map`, 버전 고정) | **MIT** | `scripts/map.py` 의 어댑터에서만 사용 (미설치 시 `map.py` 만 종료코드 1) |
+| `sqlglot` (optional extra `ddl`, 버전 고정) | **MIT** | `scripts/ddl.py` 의 어댑터에서만 사용 (미설치 시 `ddl.py` 만 종료코드 1) |
 
 ## 3. 동반 CLI / 외부 MCP 도구 (프로세스 경계 호출만 수행, 본 저장소 미포함)
 
