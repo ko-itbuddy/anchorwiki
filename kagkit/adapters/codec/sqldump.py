@@ -17,6 +17,7 @@ from kagkit.domain.model import (
     INT_COLUMNS,
     TABLE_ORDER,
     TABLE_SPECS,
+    DumpState,
     Rows,
     row_pk_tuple,
 )
@@ -26,6 +27,9 @@ from kagkit.domain.validator import check_referential_integrity
 _INSERT_RE = re.compile(
     r'^INSERT INTO "([a-z_]+)" \(([^)]+)\) VALUES \((.*)\);$'
 )
+
+
+_STRING_RE = re.compile(r"'([^']*(?:''[^']*)*)'(?!')")
 
 
 def _encode_value(val: Any) -> str:
@@ -81,25 +85,11 @@ def _parse_values_expr(expr: str) -> list[Any]:
             while True:
                 skip_ws()
                 if i < n and expr[i] == "'":
-                    i += 1
-                    chars: list[str] = []
-                    closed = False
-                    while i < n:
-                        ch = expr[i]
-                        if ch == "'":
-                            if i + 1 < n and expr[i + 1] == "'":
-                                chars.append("'")
-                                i += 2
-                            else:
-                                i += 1
-                                closed = True
-                                break
-                        else:
-                            chars.append(ch)
-                            i += 1
-                    if not closed:
+                    literal = _STRING_RE.match(expr, i)
+                    if literal is None:
                         raise ValueError("unterminated SQL string literal")
-                    chunks.append("".join(chars))
+                    chunks.append(literal.group(1).replace("''", "'"))
+                    i = literal.end()
                 elif expr.startswith("char(10)", i):
                     chunks.append("\n")
                     i += len("char(10)")
@@ -202,6 +192,52 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in lines]
 
 
+def _files(base: Path) -> dict[str, bytes]:
+    return {path.stem: path.read_bytes() for path in sorted(base.glob("*.sql")) if path.is_file()}
+
+
+def _fingerprint(files: dict[str, bytes]) -> str:
+    h = hashlib.sha256()
+    h.update(b"sqldump\n")
+    for table in TABLE_ORDER:
+        h.update(table.encode("utf-8"))
+        h.update(b"\0")
+        h.update(files.get(table, b"").replace(b"\r\n", b"\n"))
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
+    """Rows per table and the format errors. `strict` raises on a line that is not a row."""
+    tables: dict[str, list[dict[str, Any]]] = {}
+    errors: list[str] = []
+    for table, data in files.items():
+        if table not in TABLE_SPECS:
+            errors.append(f"unknown dump table file: {table}.sql")
+            continue
+        text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        if text and not text.endswith("\n"):
+            errors.append(f"{table}.sql: missing trailing newline")
+        rows = tables[table] = []
+        previous: tuple[Any, ...] | None = None
+        for lineno, line in enumerate(_lines(text), start=1):
+            try:
+                if not line:
+                    raise ValueError("blank line not allowed in dump")
+                row = _parse_line(line, table)
+            except ValueError as exc:
+                if strict:
+                    raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
+                errors.append(f"{table}.sql:{lineno}: {exc}")
+                continue
+            key = row_pk_tuple(table, row)
+            if previous is not None and key <= previous:
+                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK ({key!r} <= {previous!r})")
+            previous = key
+            rows.append(row)
+    return tables, errors if any(tables.values()) else ["empty input"]
+
+
 class SqlDumpCodec:
     name = "sqldump"
 
@@ -224,26 +260,16 @@ class SqlDumpCodec:
                 held.discard(path)
 
     def read(self, dump_dir: str) -> Rows:
-        if not Path(dump_dir).is_dir():
-            return Rows.empty()
-        with self.locked(dump_dir):
-            return self._read_locked(Path(dump_dir))
+        return self.load(dump_dir).rows
 
-    def _read_locked(self, base: Path) -> Rows:
-        tables: dict[str, list[dict[str, Any]]] = {}
-        for table in TABLE_ORDER:
-            path = base / f"{table}.sql"
-            if not path.is_file():
-                tables[table] = []
-                continue
-            rows_list: list[dict[str, Any]] = []
-            text = path.read_text(encoding="utf-8")
-            for lineno, line in enumerate(_lines(text), start=1):
-                if not line:
-                    raise ValueError(f"{path.name}:{lineno}: blank line not allowed in dump")
-                rows_list.append(_parse_line(line, table))
-            tables[table] = rows_list
-        return Rows(tables)
+    def load(self, dump_dir: str) -> DumpState:
+        base = Path(dump_dir)
+        if not base.is_dir():
+            return DumpState(Rows.empty(), _fingerprint({}), ["empty input"])
+        with self.locked(dump_dir):
+            files = _files(base)
+        tables, errors = _parse_files(files, strict=True)
+        return DumpState(Rows(tables), _fingerprint(files), errors)
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
@@ -255,11 +281,12 @@ class SqlDumpCodec:
         Every dump write passes here: rows bringing in a sensitive value are left out and returned.
         """
         with self.locked(dump_dir):
-            rows, refused = refuse_rows(rows, self.read(dump_dir))
-            self._write_locked(Path(dump_dir), rows)
+            stored = self.read(dump_dir)
+            rows, refused = refuse_rows(rows, stored)
+            self._write_locked(Path(dump_dir), rows, stored)
         return refused
 
-    def _write_locked(self, base: Path, rows: Rows) -> None:
+    def _write_locked(self, base: Path, rows: Rows, stored: Rows | None = None) -> None:
         base.mkdir(parents=True, exist_ok=True)
         contents: dict[str, bytes] = {}
         for table in TABLE_ORDER:
@@ -277,10 +304,7 @@ class SqlDumpCodec:
                     raise ValueError(f"{table}: row does not survive a dump round trip")
             contents[table] = content.encode("utf-8")
 
-        try:
-            before = set(check_referential_integrity(self.read(str(base))))
-        except ValueError:
-            before = set()
+        before = set(check_referential_integrity(stored if stored is not None else self.read(str(base))))
         broken = [e for e in check_referential_integrity(rows) if e not in before]
         if broken:
             raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
@@ -305,57 +329,11 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        if not base.is_dir():
-            return ["empty input"]
-        errors: list[str] = []
-        total_rows = 0
-        sql_files = sorted(base.glob("*.sql"))
-        if not sql_files:
-            return ["empty input"]
-        for path in sql_files:
-            table = path.stem
-            if table not in TABLE_SPECS:
-                errors.append(f"unknown dump table file: {path.name}")
-                continue
-            text = path.read_text(encoding="utf-8")
-            if text and not text.endswith("\n"):
-                errors.append(f"{path.name}: missing trailing newline")
-            lines = text.split("\n")[:-1] if text.endswith("\n") else (text.split("\n") if text else [])
-            prev_pk: tuple[Any, ...] | None = None
-            for lineno, line in enumerate(lines, start=1):
-                if not line:
-                    errors.append(f"{path.name}:{lineno}: empty line not allowed")
-                    continue
-                try:
-                    row = _parse_line(line, table)
-                except ValueError as exc:
-                    errors.append(f"{path.name}:{lineno}: {exc}")
-                    continue
-                pk = row_pk_tuple(table, row)
-                if prev_pk is not None and pk <= prev_pk:
-                    errors.append(
-                        f"{path.name}:{lineno}: rows not strictly sorted by PK ({pk!r} <= {prev_pk!r})"
-                    )
-                prev_pk = pk
-                total_rows += 1
-        if total_rows == 0:
-            return ["empty input"]
-        return errors
+        return _parse_files(_files(base), strict=False)[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
-        if not Path(dump_dir).is_dir():
-            return self._fingerprint_locked(Path(dump_dir))
+        base = Path(dump_dir)
+        if not base.is_dir():
+            return _fingerprint({})
         with self.locked(dump_dir):
-            return self._fingerprint_locked(Path(dump_dir))
-
-    def _fingerprint_locked(self, base: Path) -> str:
-        h = hashlib.sha256()
-        h.update(b"sqldump\n")
-        for table in TABLE_ORDER:
-            p = base / f"{table}.sql"
-            h.update(table.encode("utf-8"))
-            h.update(b"\0")
-            if p.is_file():
-                h.update(p.read_bytes().replace(b"\r\n", b"\n"))
-            h.update(b"\0")
-        return h.hexdigest()
+            return _fingerprint(_files(base))
