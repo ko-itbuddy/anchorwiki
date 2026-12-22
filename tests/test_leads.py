@@ -193,8 +193,10 @@ class LeadsTest(unittest.TestCase):
             kb, _, _ = _shop_kb_copy(self)
             accept_places(self, kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
             dumps = str(kb / "dumps")
-            if not keep:
-                SqlDumpCodec().write(dumps, bare(SqlDumpCodec().read(dumps)))
+            rows = SqlDumpCodec().read(dumps)  # its words were reviewed: take the verdicts back
+            rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
+            rows.set_table("term", [{**t, "confidence": "heuristic"} if t["concept"].startswith("say.") else t for t in rows.table("term")])
+            SqlDumpCodec().write(dumps, rows if keep else bare(rows))
             packets = []
             for question in ("환불 기간이 어떻게 돼?", "돈 돌려받기", "주문 점심 메뉴 추천"):
                 out = io.StringIO()

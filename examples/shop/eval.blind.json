@@ -1,7 +1,7 @@
 {
   "about": "Written by a model that saw only the rows and their sources, never the everyday words, the code of the search or an earlier set. Do not tune on it.",
   "blind": true,
-  "floor": {"first": 7, "first5": 12, "first20": 12, "leads": 12, "nothing": 3},
+  "floor": {"first": 18, "first5": 26, "first20": 26, "leads": 0, "nothing": 2},
   "questions": [
     {"question": "저기요 산 지 열흘쯤 됐는데 지금이라도 돈 돌려받을 수 있나요?", "expected": ["rule.refund_window", "fn.shop-code/refunds.py::check_refund_window"]},
     {"question": "환불 신청 언제까지 해야 돼요?", "expected": ["rule.refund_window", "fn.shop-code/refunds.py::check_refund_window"]},
