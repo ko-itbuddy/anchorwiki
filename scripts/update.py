@@ -107,7 +107,8 @@ class Update:
         if not changed:
             return 0, "nothing changed"
         res = refresh_evidence(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir, only=changed
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir, only=changed,
+            code_vcs=self.vcs["code"],
         )
         for error in res.errors:
             print(f"FAIL evidence {error}", file=sys.stderr)

@@ -11,13 +11,14 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.prefetch import prefetch_cited
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, VersionControl, WorkspaceFS
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,9 @@ def refresh_evidence(
     dump_dir: str,
     revisioned_doc: RevisionedDocPort | None = None,
     only: Collection[str] | None = None,
+    code_vcs: VersionControl | None = None,
 ) -> RefreshOutcome:
-    """`only` limits it to the evidence from these sources."""
+    """`only` limits it to the evidence from these sources; with `code_vcs` the cited code is read in one go."""
     rows = codec.read(dump_dir)
     sources = rows.table("source")
     stamp = load_fetch_stamp(fs, kb_dir)
@@ -167,6 +169,13 @@ def refresh_evidence(
                     # Changed or removed block: drop linked confirmed row to heuristic.
                     _downgrade_row(working, ev["row_key"], downgraded)
 
+    if code_vcs is not None:
+        code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
+        prefetch_cited(
+            code_vcs,
+            {n: s for n, s in src_map.items() if s.kind in code_kinds and (only is None or n in only)},
+            ev_list,
+        )
     updated_ev = []
     for idx, ev in enumerate(ev_list):
         if idx in handled_ev_indices or (only is not None and ev["source"] not in only):
