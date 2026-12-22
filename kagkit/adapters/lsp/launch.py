@@ -29,7 +29,8 @@ _CAPABILITIES = {
         "definition": {"linkSupport": True}, "implementation": {"linkSupport": True},
         "references": {}, "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
     },
-    "workspace": {"configuration": True, "workspaceFolders": True},
+    # The Spring server does not start for an editor without `executeCommand`.
+    "workspace": {"configuration": True, "workspaceFolders": True, "executeCommand": {}},
     "window": {"workDoneProgress": True},
 }
 

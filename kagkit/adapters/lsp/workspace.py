@@ -11,7 +11,7 @@ import posixpath
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import url2pathname
 from xml.sax.saxutils import quoteattr
 
@@ -77,7 +77,7 @@ class Workspace:
         self._lines: dict[str, list[str]] = {}
         root.mkdir(parents=True)
         for name, text in files.items():
-            if _inside(posixpath.normpath(name)) and not is_ts_config(name):
+            if _inside(posixpath.normpath(name)) and not name.endswith(".json"):
                 self._write(name, text)
         (self._java if language == "java" else self._typescript)()
 
@@ -100,12 +100,14 @@ class Workspace:
                 "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False,
             }
             read = _compiler_options(self.files, name) if name else {}
+            counted_from = folder or "."  # `paths` count from `baseUrl` when there is one
             if (base := read.get("baseUrl")) is not None and _inside(base):
                 options["baseUrl"] = posixpath.relpath(base, folder or ".")
+                counted_from = base
             if "paths" in read:
                 start = read["pathsFrom"]
                 options["paths"] = {
-                    alias: ["./" + posixpath.relpath(posixpath.join(start, t), folder or ".") for t in targets
+                    alias: ["./" + posixpath.relpath(posixpath.join(start, t), counted_from) for t in targets
                             if isinstance(t, str) and _inside(posixpath.normpath(posixpath.join(start, t)))]
                     for alias, targets in read["paths"].items() if isinstance(targets, list)
                 }
@@ -119,7 +121,7 @@ class Workspace:
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
         roots = {STUB_DIR}
         for name, text in self.files.items():
-            if not name.endswith(".java"):
+            if not name.endswith(".java") or not _inside(posixpath.normpath(name)):
                 continue
             declared = _PACKAGE.search(text)
             package = declared.group(1).replace(".", "/") if declared else ""
@@ -156,9 +158,9 @@ class Workspace:
         parts = urlsplit(uri)
         if parts.scheme != "file":
             return None
-        path = Path(url2pathname(unquote(parts.path) if "%" not in url2pathname("%") else parts.path))
+        path = url2pathname(parts.path)  # undoes the percent signs itself
         try:
-            return path.resolve().relative_to(self.root).as_posix()
+            return Path(path).resolve().relative_to(self.root).as_posix()
         except (ValueError, OSError):
             return None
 
