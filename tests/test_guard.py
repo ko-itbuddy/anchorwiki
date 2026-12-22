@@ -122,6 +122,8 @@ class TestGuard(unittest.TestCase):
                     agent,
                     _payload(agent, stool, {ckey: "uv run scripts/record.py node --kb kb --json '{}'"}),
                 )
+                for words in ("--review", "--row a --add 'x; y'", "--judge verdicts.json 2>&1 | tail -3"):
+                    self._assert_allowed(agent, _payload(agent, stool, {ckey: f"uv run scripts/words.py --kb kb {words}"}))
                 self._assert_allowed(
                     agent,
                     _payload(agent, stool, {ckey: "uv run scripts/check.py --kb examples/shop/kb"}),
