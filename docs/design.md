@@ -64,7 +64,7 @@ The paper measured its gains with dense retrieval present; whether they carry ov
 | Port | Methods (sketch) | Default adapter | Second adapter (proves the swap) |
 |---|---|---|---|
 | `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all() -> Rows`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
-| `DumpCodec` — canonical files | `read(dir) -> Rows`, `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
+| `DumpCodec` — canonical files | `read(dir) -> Rows`, `load(dir) -> DumpState` (rows, fingerprint and format errors from one read), `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
 | `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code` | `doc`, `law`, `paper`, `web` |
 | `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess) | `none` (plain folders, content hash as version) |
 | `SourceCache` | `get(key)`, `put(key, text, meta)`, `prune(is_servable)`, `stats()` | `sqlite-cache` | `null` (no caching) |
@@ -151,7 +151,7 @@ build_info(key PK, value)
 
 All SQLite tables are `STRICT`, keyed tables `WITHOUT ROWID`. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger (SQLite) or the validator (`jsonfile`).
 
-Derived at build only: `node_fts` (node id pieces, label, summary) and a **separate** `chunk_fts` (chunk text), so long prose does not drown short names; `term_rule` (identifier pieces from the pack's term rules); `chunk_node_rule` (pack-declared literal mentions).
+Derived at build only: `node_fts` (node id pieces, label, summary) and a **separate** `chunk_fts` (title and body as two columns; a title word counts three times), so long prose does not drown short names. Korean is indexed as overlapping two-syllable pieces, so a word is found inside a compound (`환불` in `자동환불처리`). Both hold no text of their own: `node_fts_key` and `chunk_fts_key` map their row numbers to ids. `edge_by_dst` serves lookups by edge destination. When any of this changes, raise `INDEX_VERSION` (`kagkit/domain/derived.py`) so older databases read as stale. Also derived: `term_rule` (identifier pieces from the pack's term rules); `chunk_node_rule` (pack-declared literal mentions).
 
 **Row hash for review.** `row_sha256` = SHA-256 of the row (plus its evidence rows) as compact JSON with sorted keys, leaving out `confidence` and `origin`, followed by one newline. Because raising a row to `confirmed` touches only `confidence`, the hash a reviewer signed stays valid after the raise.
 

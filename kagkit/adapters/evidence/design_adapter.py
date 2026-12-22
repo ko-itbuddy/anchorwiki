@@ -6,12 +6,13 @@ existing callers keep working without cross-adapter coupling in connectors.
 
 from __future__ import annotations
 
-import hashlib
 import re
 from datetime import date
 from pathlib import Path
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.source_files import files_under, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.design_unit import (
     DesignUnitSpec,
@@ -28,10 +29,6 @@ _JIRA_LOC_RE = re.compile(r"^jira:(?P<ticket_key>[A-Za-z][A-Za-z0-9_]*-\d+)(?:#(
 _DESIGN_FILE_UNIT_RE = re.compile(r"^design:(?P<file>[^#]+)#(?P<unit_id>.+)$")
 _DESIGN_UNIT_RE = re.compile(r"^design:(?P<unit_id>.+)$")
 _PLAIN_FILE_UNIT_RE = re.compile(r"^(?P<file>[^#]+)#(?P<unit_id>.+)$")
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 def _unit_snippet(spec: DesignUnitSpec) -> str:
@@ -155,16 +152,15 @@ class DesignEvidenceAdapter:
         return f"design:{unit_id}@{version}{suffix}{url_tag}"
 
     def _iter_units(self, src: Source) -> list[tuple[str, DesignUnitSpec, str]]:
+        """Every unit of `src`, read once per command."""
+        return once(("design_units", src.location), lambda: self._read_units(src))
+
+    def _read_units(self, src: Source) -> list[tuple[str, DesignUnitSpec, str]]:
         base = Path(src.location).resolve()
-        if not base.exists():
-            return []
-        files = [base] if base.is_file() else sorted(base.rglob("*.unit.md"))
         out: list[tuple[str, DesignUnitSpec, str]] = []
-        for p in files:
-            if not p.is_file():
-                continue
+        for p in files_under(base, "*.unit.md"):
             rel = p.name if base.is_file() else p.relative_to(base).as_posix()
-            raw = p.read_text(encoding="utf-8")
+            raw = read_text(p)
             fallback = p.name.split(".", 1)[0]
             spec = parse_unit_markdown(raw, fallback_unit_id=fallback)
             out.append((rel, spec, raw))
@@ -225,7 +221,7 @@ class DesignEvidenceAdapter:
                 "unit_id": spec.unit_id,
                 "version": spec.version,
                 "image_sha256": spec.image_sha256,
-                "sha256": _sha256_text(snippet),
+                "sha256": sha256_text(snippet),
                 "origin_url": spec.origin_url,
             },
         )
@@ -253,7 +249,7 @@ class DesignEvidenceAdapter:
                 "unit_id": spec.unit_id,
                 "version": spec.version,
                 "image_sha256": spec.image_sha256,
-                "sha256": _sha256_text(snippet),
+                "sha256": sha256_text(snippet),
                 "origin_url": spec.origin_url,
             },
         )
@@ -284,7 +280,7 @@ class DesignEvidenceAdapter:
             matched = next((u for u in units if u[1].ticket_key.upper() == expected_tkey), None)
         if matched is None:
             for rel, spec, _ in units:
-                cur_sha = _sha256_text(_unit_snippet(spec))
+                cur_sha = sha256_text(_unit_snippet(spec))
                 if cur_sha == expected_sha and spec.image_sha256 == expected_img:
                     new_loc, new_anc = self._build_loc_anc(rel, spec)
                     return Drift(
@@ -296,7 +292,7 @@ class DesignEvidenceAdapter:
             return Drift(status=DriftStatus.GONE, detail="design unit missing")
 
         rel, spec, _ = matched
-        cur_sha = _sha256_text(_unit_snippet(spec))
+        cur_sha = sha256_text(_unit_snippet(spec))
         expected_origin = str(loc.data.get("origin_url") or anc.data.get("origin_url") or "")
         if cur_sha == expected_sha and spec.image_sha256 == expected_img:
             if (
@@ -325,13 +321,11 @@ class DesignEvidenceAdapter:
         expected_img = str(anc.data.get("image_sha256") or "")
         if not expected_sha:
             return False
-        for _, spec, _ in self._iter_units(src):
-            if (
-                _sha256_text(_unit_snippet(spec)) == expected_sha
-                and spec.image_sha256 == expected_img
-            ):
-                return True
-        return False
+        servable = once(
+            ("design_hashes", src.location),
+            lambda: {(sha256_text(_unit_snippet(spec)), spec.image_sha256) for _, spec, _ in self._iter_units(src)},
+        )
+        return (expected_sha, expected_img) in servable
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
         fk = str(loc.data.get("file_key") or "")

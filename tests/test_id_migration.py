@@ -28,7 +28,7 @@ from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, migrate_ids  # noqa: E402
+from kagkit.application.migrate_uc import IdMigration, listed_held, migrate_ids  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
 from kagkit.domain.node_id import pending_old_ids  # noqa: E402
@@ -225,7 +225,9 @@ class MigrationTest(_Case):
         kb = self.reused_ids()
         self.applied(kb)
         migrated = snapshot(kb.rows())
-        self.assertEqual(pending_old_ids(kb.rows(), CODE), ([], ["fn.tools.purge"]))
+        self.assertEqual(
+            pending_old_ids(kb.rows(), CODE, listed_held(kb.fs, str(kb.dir))), ([], ["fn.tools.purge"])
+        )
         old_extract(kb.dumps, {"alpha": self.tmp / "alpha", "beta": self.tmp / "beta"})  # a 0.1.0 clone
         self.assertIn("mod.alpha.tools", pending_old_ids(kb.rows(), CODE)[0])
         checks = {c.name: c for c in run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=CODE, kb_dir=str(kb.dir), dump_dir=kb.dumps)}
