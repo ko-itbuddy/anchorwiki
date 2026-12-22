@@ -244,7 +244,7 @@ def record_none(
 
 
 def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
-    """A row that relations lead to keeps a type they allow; else no command could read the KB any more."""
+    """A row keeps a type that its relations and its evidence allow; else no command could read the KB any more."""
     stored = rows.get("node", (row["id"],))
     if stored is None or stored["type"] == row["type"]:
         return ""
@@ -253,6 +253,10 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
         for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
             if edge[end] == row["id"] and row["type"] not in allowed:
                 return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
+    for item in rows.table("evidence"):
+        kind = pack.evidence_kinds.get(item["kind"])
+        if kind and item["row_key"] == row_key_for_row("node", row) and kind.node_types and not {"*", row["type"]} & set(kind.node_types):
+            return f"{row['id']!r} cannot become {row['type']!r}: its evidence of the kind {item['kind']!r} does not go with that"
     return ""
 
 

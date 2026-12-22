@@ -122,6 +122,14 @@ class StandingTest(unittest.TestCase):
         settled = standing(self.rows(*nodes, edges=(link(OTHER, OLD, "same_subject"), link(NEW, OLD), link(NEW, OTHER))), PACK)
         self.assertEqual([k["conflicts_with"] for k in settled.values()], [[], [], []])
 
+    def test_two_circles_have_nothing_to_do_with_each_other(self) -> None:
+        a, b, c, d, x = (f"decision.{n}" for n in "abcdx")
+        nodes = [valid(n, "2026-01-05") for n in (a, b, c, d, x)]
+        edges = (link(a, b), link(b, a), link(c, d), link(d, c), link(x, a), link(c, x))
+        known = standing(self.rows(*nodes, edges=edges), PACK)
+        self.assertEqual({i: k["conflicts_with"] for i, k in known.items()}, {a: [], b: [c], c: [b, d], d: [c], x: []})
+        self.assertEqual((known[x]["state"], known[x]["replaced_by"], known[a]["replaced_by"]), ("replaced", c, c))
+
     def test_a_long_chain_is_quick(self) -> None:
         names = [f"decision.n{i:04}" for i in range(1500)]
         rows = Rows.empty()
@@ -301,6 +309,9 @@ class DecisionKbTest(unittest.TestCase):
         self.replaced()
         row = {**valid(NEW, "2026-02-05"), "type": "option", "attrs_json": "{}"}
         self.refused("cannot become 'option'", row, quote="fourteen")
+        self.window(OTHER, "thirty", "2026-01-05")
+        rule = {**valid(OTHER, "2026-01-05"), "type": "policy_rule", "attrs_json": json.dumps({"doc_id": "x"})}
+        self.refused("evidence of the kind 'minutes'", rule)
         self.refused("an open decision replaces nothing", decision(NEW, state="open ", question="q", owner="o", default="none"))
 
     def test_an_open_one_is_no_fact(self) -> None:

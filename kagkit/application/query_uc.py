@@ -328,7 +328,7 @@ def execute_query(
     env: dict[str, Any] = {}
     searched: list[str] = []
     named_words: list[Named] = []
-    known = mask_tree(standing(rows, pack, refuted=refuted_directly(rows))) if decisions is None else decisions
+    known = standing(rows, pack, refuted=refuted_directly(rows)) if decisions is None else decisions
     best: list[str] = []  # the best row in force of each search
 
     def value(row: dict[str, Any], name: str) -> Any:

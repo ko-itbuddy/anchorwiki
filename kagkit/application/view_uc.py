@@ -24,7 +24,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
-from kagkit.domain.redaction import mask_tree, mask_values, refuse_rows
+from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -405,10 +405,10 @@ def build_view(
             view.downgraded.append(item)
     view.addresses = addresses(rows, view.by_person)
     unchecked = {DriftStatus.UNCHECKED.value}
-    view.decisions = mask_tree(standing(
+    view.decisions = standing(
         everything, pack, refuted=themselves,
         changed={k: NOT_CHECKED if {e["status"] for e in found} == unchecked else QUOTE_CHANGED for k, found in view.stale.items()},
-    ))
+    )
     errors.extend(validate_rows(rows, pack))
     return view, errors
 

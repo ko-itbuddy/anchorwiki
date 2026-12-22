@@ -15,6 +15,7 @@ from typing import Any
 
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import DECISION, REPLACES, SAME_SUBJECT, Pack
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 
@@ -153,8 +154,8 @@ def _trimmed(nodes: Collection[str], onward: Mapping[str, Collection[str]]) -> t
     return order, set(nodes) - set(order)
 
 
-def _successors(rows: Rows, pack: Pack, valid: Collection[str], known: Collection[str], refuted: Collection[str]) -> tuple[dict[str, set[str]], set[str]]:
-    """(decision -> the ones that replace it directly, decisions that replace each other in a circle)."""
+def _successors(rows: Rows, pack: Pack, valid: Collection[str], known: Collection[str], refuted: Collection[str]) -> tuple[dict[str, set[str]], list[set[str]]]:
+    """(decision -> the ones that replace it directly, the circles in which decisions replace each other)."""
     after: dict[str, set[str]] = {one: set() for one in known}
     before: dict[str, set[str]] = {one: set() for one in known}
     for new, olds in _links(rows, pack, refuted).items():
@@ -162,12 +163,31 @@ def _successors(rows: Rows, pack: Pack, valid: Collection[str], known: Collectio
             if new in valid and old in after:
                 after[old].add(new)
                 before[new].add(old)
-    circle = _trimmed(known, after)[1]
-    if circle:
-        circle = _trimmed(circle, {one: before[one] & circle for one in circle})[1]
+    rest = _trimmed(known, after)[1]
+    rest = _trimmed(rest, {one: before[one] & rest for one in rest})[1]
+    circles = []
+    while rest:  # what is left are circles and what lies between two of them; nearly always nothing
+        one = min(rest)
+        circle = _onward(after, one) & _onward(before, one)
+        rest -= circle | {one}
+        if circle:
+            circles.append(circle)
+    for circle in circles:
         for one in circle:
             after[one] -= circle
-    return after, circle
+    return after, circles
+
+
+def _onward(links: Mapping[str, Collection[str]], start: str) -> set[str]:
+    """Everything that can be reached from `start`; itself only by way of a circle."""
+    seen: set[str] = set()
+    todo = list(links.get(start, ()))
+    while todo:
+        one = todo.pop()
+        if one not in seen:
+            seen.add(one)
+            todo.extend(links.get(one, ()))
+    return seen
 
 
 def standing(
@@ -186,7 +206,7 @@ def standing(
     if not nodes:
         return {}
     attrs = {i: attrs_of(n) for i, n in nodes.items()}
-    after, circle = _successors(rows, pack, {i for i in nodes if _text(attrs[i], "state") == VALID}, nodes, refuted)
+    after, circles = _successors(rows, pack, {i for i in nodes if _text(attrs[i], "state") == VALID}, nodes, refuted)
     own = {i: REFUTED if f"node:{i}" in refuted else changed.get(f"node:{i}", "") for i in nodes}
     rels = _rels(pack, REPLACES)
     unsure = {
@@ -225,7 +245,7 @@ def standing(
         state = REPLACED if way else _text(attrs[one], "state")
         found[one] = {
             "state": state if state in (OPEN, VALID, REPLACED) else NOT_RECORDED,
-            **{name: _text(attrs[one], name) for name in ("question", "owner", "default", "decided_on", "decided_by")},
+            **{name: mask_values(_text(attrs[one], name)) for name in ("question", "owner", "default", "decided_on", "decided_by")},
             "problem": own[one],
             "replaced_by": last if way else "", "way": way, "newest_problem": trouble, "problem_at": at,
             "conflicts_with": [], "authority": authority[one],
@@ -239,8 +259,10 @@ def standing(
             against[one] |= last - {found[one]["replaced_by"]}
             for end in last:
                 against[end] |= last - {end}
-    for one in circle:
-        against[one] |= circle - {one}
+    for circle in circles:
+        last = frozenset().union(*(ends[one] for one in circle))
+        for end in last:
+            against[end] |= last - {end}
     same = _rels(pack, SAME_SUBJECT)
     for edge in rows.table("edge"):
         a, b = str(edge["src"]), str(edge["dst"])
