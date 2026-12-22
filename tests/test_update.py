@@ -114,8 +114,8 @@ class TestUpdate(KbCase):
         relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
         review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
                       "reviewer_checklist_version": "2", "reviewed_at": "2026-01-05T00:00:00+00:00"}
-        for name, tables in (("relations", {"concept_rel": [relation]}), ("reviews", {"review": [review_row]})):
-            with self.subTest(name):
+        for lost, other, tables in ((C10, C9, {"concept_rel": [relation]}), (C9, C10, {"review": [review_row]})):
+            with self.subTest(lost):
                 rows = new.copy()
                 for table, held in tables.items():
                     rows.set_table(table, held)
@@ -124,7 +124,8 @@ class TestUpdate(KbCase):
                 codec.write(self.dumps, new)
                 commit(self.kb, {})
                 out, _ = self.update(code=1)
-                self.assertNotIn("NOT YET", out)
+                self.assertIn(f"FAIL {lost} empty input", out)
+                self.assertIn(f"NOT YET: {other}", out)
                 git(self.kb, "reset", "-q", "--hard", "HEAD~2")
         self.assertIn("NOT YET", self.update()[0])
 
@@ -147,9 +148,10 @@ class TestUpdate(KbCase):
         self.assertRegex(self.step(out, "check"), "exit 1")
         rows = kept.copy()
         rows.set_table("concept_rel", [{"src": "a", "rel": "synonym", "dst": "b", "evidence": "", "confidence": "heuristic"}])
-        self.assertEqual(not_begun(rows, empty.values(), self.records()), {})  # relations, but no isA among them
+        self.assertEqual(set(not_begun(rows, empty.values(), self.records())), {C9})  # relations, but no isA among them
         self.assertEqual(set(not_begun(rows, [empty[C9]], self.records())), {C9})
-        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()).keys(), {C10})
+        self.assertEqual(
+            set(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records())), {C9, C10})
         self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")], self.records()), {})
         self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)], self.records()), {})
 
