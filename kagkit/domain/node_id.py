@@ -146,6 +146,20 @@ def absent_old_refs(rows: Rows, pack: Pack) -> tuple[list[tuple[str, dict[str, A
     return links, sorted(history)
 
 
+def held_rows(rows: Rows, pack: Pack, listed_held: frozenset[str], copies: frozenset[str]) -> list[str]:
+    """The rows still kept under an old id because nobody chose yet: the `held:` lines of a run.
+
+    `copies` are old nodes that did move and only stay for a relation that is held.
+    """
+    old, kept = set(old_form_nodes(rows, pack)), []
+    for key in sorted(listed_held):
+        table, parts = parse_row_key(key)
+        names = {parts[p] for p in NODE_POSITIONS.get(table, ())} & old
+        if names and rows.get(table, parts) is not None and not (table == "node" and names <= copies):
+            kept.append(key)
+    return kept
+
+
 def pending_old_ids(
     rows: Rows,
     pack: Pack,

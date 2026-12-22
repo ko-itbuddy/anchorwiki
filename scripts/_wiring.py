@@ -314,6 +314,13 @@ def make_code_analyzers(pack: Pack) -> dict[str, Any]:
     }
 
 
+def make_definition_reader() -> Any:
+    """What the map would define, for hand-written rows about code `extract.py` does not read."""
+    from kagkit.adapters.analyzer.map_definitions import MapDefinitions
+
+    return MapDefinitions(GitVersionControl(_pinned_commit, _is_kb_repo))
+
+
 def make_projections() -> list[Any]:
     from kagkit.adapters.projection.agy_proj import AgyProjection
     from kagkit.adapters.projection.claude_proj import ClaudeProjection
