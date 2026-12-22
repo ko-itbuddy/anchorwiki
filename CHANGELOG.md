@@ -41,12 +41,12 @@
    uv run scripts/update.py --kb <dir>
    ```
 
-   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 그대로 두면 옛 이름으로 남습니다. 옮기려면 두 번째 명령에 `--resolve <행 이름>=<새 id>`를 붙입니다.
+   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 두 저장소에 이름이 같은 함수가 있을 때 주로 생기고, 고를 수 있는 id가 괄호 안에 나옵니다. 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 `held` 줄마다 하나씩 붙이세요. 그대로 두면 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있고, 나중에 같은 명령으로 고를 수 있습니다.
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
-   - 결과가 이상하면 커밋하지 말고 KB 저장소를 옮기기 전 커밋으로 되돌리세요.
+   - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
 4. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
 
-확정한 행은 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 남은 확정 행은 미확인으로 내려갑니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
+확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
 
 `check.py`에서 C7이나 C15가 실패하면, 아래 [자세한 변경](#자세한-변경)에서 같은 이름의 폴더가 겹친 소스를 설명한 항목을 보세요.
 
@@ -98,12 +98,12 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    uv run scripts/update.py --kb <dir>
    ```
 
-   - A row listed as `held` has no single new place. Left alone, it keeps its old name. To move it, add `--resolve <row name>=<new id>` to the second command.
+   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name; the ids to choose from are shown in brackets. Add one `--resolve '<row name>=<new id>'` to the second command for each `held` line. Left alone, the row keeps its old name, so the same function can appear twice in an answer; you can still choose later with the same command.
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
-   - If the result looks wrong, do not commit it. Set the KB repository back to the commit before the migration.
+   - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
 4. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
 
-Confirmed rows stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. A confirmed row that stays `held` becomes unconfirmed. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
+Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
 
 If C7 or C15 of `check.py` fails, your source may have nested folders of the same name whose content 0.1.0 stored under the wrong file. Run `uv run scripts/fetch.py`, `ingest.py`, `map.py` (with `--extra map --extra ddl`, only if the KB has a map or tables), `extract.py`, `build.py` and `check.py` in this order, each with `--kb <dir>`.
 
