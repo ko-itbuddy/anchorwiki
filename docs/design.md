@@ -383,7 +383,7 @@ One script; stdin is the tool call as JSON.
 
 **Prompt hook (`agent-src/hooks/skill_hint.py`)**: looks the user's message up in `triggers.toml` and adds one line naming at most one skill. It stores nothing and calls no model. It never blocks: any failure, also of `uv` or `git`, means no hint, because the registered command always exits 0. Registered as `UserPromptSubmit` (Claude Code [3], Codex CLI [6]) and `BeforeAgent` (Gemini CLI [13]). Not registered for Antigravity: its native hooks have no prompt event [10], and portable plugin hooks, documented for App 2.39.0 and later only, need another plugin manifest format [14]. There the skill descriptions do the work.
 
-**Start folder.** The CLIs run hooks in the session's current folder, and their project variables name the folder the session was started in. The registered commands therefore find the root with `git rev-parse --show-cdup`; `tests/test_hook_commands.py` runs each one from a subfolder. Where the guard cannot start (another repository, no `uv`), its exit code is passed on unchanged.
+**Start folder.** The CLIs run hooks in the session's current folder, and their project variables name the folder the session was started in. The registered commands therefore find the root with `git rev-parse --show-cdup`; `tests/test_hook_commands.py` runs each one from a subfolder. Where the guard cannot start (another repository, no `uv`), its exit code is passed on unchanged. Claude Code (2.1.355) reads `.claude/settings.json` only from the folder it was started in: a session started in a subfolder runs neither hook.
 
 Where an agent has no blocking hook, the projection puts the same rules into that agent's instructions file, and the gateway plus `check.py` remain the hard floor.
 
