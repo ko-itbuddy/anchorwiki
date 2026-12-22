@@ -30,17 +30,9 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 `packs/code-repo` is the basic template for handling code and documents together.
 
-## 2. Choose the files that stay out of the repository
+## 2. Know what goes into the repository
 
-Create a `team-wiki/.gitignore` file and put the three lines below in it.
-
-```text
-kb.db
-kb.db-*
-.state/
-```
-
-The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed.
+The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.
 
 These SQL files contain the full text of registered documents, split into pieces. For code, function bodies are not included. Only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents.
 
