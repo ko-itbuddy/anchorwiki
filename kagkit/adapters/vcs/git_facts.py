@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 T = TypeVar("T")
 
 _FACTS: ContextVar[dict[Hashable, Any] | None] = ContextVar("kag_git_facts", default=None)
+_UNREAD: Any = object()
 
 
 @contextmanager
@@ -33,9 +34,10 @@ def once(key: Hashable, read: Callable[[], T]) -> T:
     facts = _FACTS.get()
     if facts is None:
         return read()
-    if key not in facts:
-        facts[key] = read()
-    return facts[key]
+    value = facts.get(key, _UNREAD)
+    if value is _UNREAD:
+        value = facts[key] = read()
+    return value  # not looked up again: another thread may have called `forget` since
 
 
 def active() -> bool:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 
+from kagkit.domain.alignment import OWN_WORDS, squeeze
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows
 from kagkit.domain.node_id import NODE_REFERENCES, source_of
 from kagkit.domain.row_hash import format_row_key, latest_verdicts, row_key_for_row
@@ -19,7 +20,16 @@ _CONCEPT_REFERENCES = {"concept_rel": ("src", "dst"), "term": ("concept",), "nod
 def refuted_rows(rows: Rows) -> frozenset[str]:
     """Keys of the refuted rows and of the rows that say nothing without them."""
     direct = {key for key, review in latest_verdicts(rows).items() if review["verdict"] == "refuted"}
-    return frozenset(direct | set(_resting_on(rows, direct))) if direct else frozenset()
+    return frozenset(direct | set(_resting_on(rows, direct)) | set(_same_words(rows, direct))) if direct else frozenset()
+
+
+def _same_words(rows: Rows, refuted: Collection[str]) -> Iterator[str]:
+    """Unreviewed everyday words that a search cannot tell from a refuted one of the same row."""
+    said = [(row_key_for_row("term", t), t) for t in rows.table("term") if str(t["concept"]).startswith(OWN_WORDS)]
+    gone = {(t["concept"], squeeze(str(t["term"]))) for key, t in said if key in refuted}
+    for key, term in said if gone else ():
+        if term["confidence"] != "confirmed" and (term["concept"], squeeze(str(term["term"]))) in gone:
+            yield key
 
 
 def _resting_on(rows: Rows, refuted: Collection[str]) -> Iterator[str]:

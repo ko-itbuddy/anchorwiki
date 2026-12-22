@@ -36,7 +36,7 @@ def git(cwd: Path, *args: str) -> str:
 def commit_push(repo: Path, files: dict[str, str], msg: str) -> str:
     for rel, text in files.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text(text, encoding="utf-8")
+        (repo / rel).write_text(text, encoding="utf-8", newline="\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", msg)
     git(repo, "push", "-q", "origin", "HEAD:main")
@@ -246,7 +246,7 @@ class CodeAdapterDriftTest(unittest.TestCase):
         self.src = Source(name="app", kind="code", location=str(self.repo), main_branch="main", settings_json="{}")
 
     def write(self, text: str) -> None:
-        (self.repo / "app.py").write_text(text, encoding="utf-8")
+        (self.repo / "app.py").write_text(text, encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "c")
 

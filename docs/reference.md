@@ -91,6 +91,16 @@ KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속�
 - **`git was not started`, `is a folder on this computer`가 나올 때**: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 `git remote set-url <원격 이름> <서버 주소>`를 실행합니다. 일부러 폴더에서 clone 했다면 메시지에 나온 줄을 붙여 넣습니다.
 - **`names places outside its own repository`**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 괜찮으면 메시지에 나온 줄을 같은 목록에 붙여 넣습니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
 
+**GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
+
+```yaml
+- run: git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+  env:
+    TOKEN: ${{ github.token }}   # 다른 비공개 저장소도 읽으려면 그 저장소를 읽을 수 있는 토큰
+```
+
+이 방법은 로그인을 요구하는 시험용 서버로 확인했습니다. GitHub의 비공개 저장소로는 시험하지 않았습니다. 전역 설정은 작업이 끝난 뒤에도 남으니, 직접 운영하는 러너에서는 마지막에 지우세요.
+
 폴더마다 한 번이면 됩니다. KB나 소스 폴더를 옮기거나 허락한 설정을 바꾸면 다시 묻습니다. 이 목록은 사람이 직접 고칩니다.
 
 막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.

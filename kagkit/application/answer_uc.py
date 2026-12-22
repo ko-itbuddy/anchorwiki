@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.application.query_uc import CitedEvidence
+from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
 from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.view_uc import drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.alignment import UNDECIDED, WEAK
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
@@ -40,6 +41,7 @@ class AnswerOutcome:
     exit_code: int
     packet: AnswerPacket | None = None
     errors: tuple[str, ...] = ()
+    result: str = FOUND
 
 
 def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -79,6 +81,7 @@ def produce_answer(
     records: RecordHistory | None = None,
     kept_records: Readings | None = None,
     notes: tuple[str, ...] = (),
+    about: tuple[str, ...] = (),
     include_stale: bool = False,
     include_refuted: bool = False,
 ) -> AnswerOutcome:
@@ -133,6 +136,13 @@ def produce_answer(
                         excerpt_by_ev[(rk, seq)] = str(s["text"])
 
     warnings: list[str] = []
+    if qres.result == NOTHING:
+        hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
+        warnings.append(f"맞는 기록이 없습니다. {hint}")
+    elif qres.result == WEAK:
+        warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
+    elif qres.result == UNDECIDED:
+        warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -156,21 +166,16 @@ def produce_answer(
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
     cited: list[dict[str, Any]] = []
-    for vdata in qres.bundle.values():
+    said: list[str] = []
+    for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
             cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+            said += [format_row_key("node", (n["id"],)) for n in items]
         elif vdata.get("kind") == "chunks":
             cited += [chunk_as_cited(ch, src_map) for ch in items]
         edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
-
-    said: list[str] = []
-    for vdata in qres.bundle.values():
-        items = vdata.get("items", [])
-        if vdata.get("kind") in ("nodes", "graph"):
-            said += [format_row_key("node", (n["id"],)) for n in items]
-        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
         said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
     now = clock.now()
 
@@ -194,7 +199,9 @@ def produce_answer(
         sync_fetched=fetched,
         stale=result.changed,
         gone=len({e["id"] for e in result.gone}),
+        leads=qres.leads,
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    return AnswerOutcome(True, 0, packet=packet)
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    return AnswerOutcome(True, 0, packet=packet, result=qres.result)

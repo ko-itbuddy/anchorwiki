@@ -26,6 +26,7 @@ from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.source_date import IN_FUTURE  # noqa: E402
 from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
+from test_leads import said  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
 
@@ -286,6 +287,41 @@ class ShownTest(GitKBCase):
         self.assertTrue(relations)
         for line in relations:
             self.assertIn("위키에 2025-06-07 또는 그 이전 커밋", line)
+
+    def test_a_lead_has_its_dates_too(self) -> None:
+        self.kb = self.user / "kb"
+        (self.kb / "dumps").mkdir(parents=True)
+        self._write_kb_toml(ROOT / "packs" / "code-repo")
+        self.register()
+        codec = SqlDumpCodec()
+        rows = codec.read(str(self.kb / "dumps"))
+        led_to = next(n["id"] for n in rows.table("node") if n["label"] == "apply_refund")
+        said(rows, led_to, "sprocket")
+        codec.write(str(self.kb / "dumps"), rows)
+        git(self.user, "add", "-A")
+        git(self.user, "commit", "-qm", "kb", at="2025-06-07T00:00:00Z")
+        self.ok("build")
+        packet = json.loads(self.ok("answer", "sprocket", "--format", "json"))
+        self.assertEqual([f["id"] for f in packet["leads"]], [led_to])
+        self.assertEqual((packet["leads"][0]["recorded_at"][:10], packet["leads"][0]["recorded_precision"]), ("2025-06-07", "or_earlier"))
+        self.assertTrue(packet["leads"][0]["evidence"][0]["source_date"])
+        for command, dated in (("query", "in this KB: committed 2025-06-07 or earlier"), ("answer", "위키에 2025-06-07 또는 그 이전 커밋")):
+            line = next(x for x in self.ok(command, "sprocket").splitlines() if led_to in x)
+            self.assertIn(dated, line)
+
+    def test_every_item_says_which_kb_it_is_from(self) -> None:
+        pin = {"kind": "code", "source": "s", "seq": 1, "locator_json": "{}", "anchor_json": "{}"}
+        row = {"id": "a", "type": "function"}
+        for kbs, name in (((), ""), (({"name": "shop", "id": "k1", "visibility": "private"},), "shop")):
+            found = build_answer_packet(
+                question="q", kb="kb", ev_by_key={"node:a": [pin], "node:b": [pin]}, adapter_by_kind={}, kbs=kbs, leads=[dict(row, id="b")],
+                bundle={"g": {"kind": "graph", "items": [row], "edges": [{"src": "a", "rel": "calls", "dst": "b"}]},
+                        "c": {"kind": "counts", "items": [{"count": 1}]}, "d": {"kind": "drifts", "items": [{"status": "same"}]}},
+                stale=[{"id": "a"}]).to_dict()
+            self.assertEqual((found["kb"], found["kbs"], found["schema_version"]), ("kb", list(kbs), 3))
+            for part in ("facts", "leads", "edges", "stale", "counts", "drifts"):
+                self.assertEqual([item["kb"] for item in found[part]], [name], part)
+            self.assertEqual([p["kb"] for part in ("facts", "leads") for f in found[part] for p in f["evidence"]], [name, name])
 
     def test_a_relation_without_evidence_has_its_date_too(self) -> None:
         edge = {"src": "a", "rel": "calls", "dst": "b"}

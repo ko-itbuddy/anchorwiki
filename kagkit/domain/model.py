@@ -186,6 +186,7 @@ class KBConfig:
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
+    missed: bool = False  # keep the questions without an answer in a list on this machine
 
 
 @dataclass(frozen=True)
