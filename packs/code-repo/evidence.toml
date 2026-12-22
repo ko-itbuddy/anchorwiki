@@ -1,6 +1,6 @@
 [kinds.code]
 adapter = "code"
-node_types = ["module", "function", "class", "route", "binding", "gap", "database", "schema", "table", "column"]
+node_types = ["module", "function", "class", "route", "queue", "binding", "gap", "database", "schema", "table", "column"]
 locator_schema = { path = "text", line = "int", line_end = "int", symbol = "text?" }
 settings = { allow_extensions = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".html", ".java", ".kt", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".sql", ".md", ".txt"] }
 

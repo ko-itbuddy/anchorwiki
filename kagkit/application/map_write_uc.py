@@ -11,7 +11,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.locking import locks_dumps
-from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, SourceIndex
+from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -21,9 +21,12 @@ from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, at
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
-_MAP_RELS = frozenset({"requests", "routes"})
+_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes"})
+_ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
+_THINGS = frozenset({"route", "queue"})  # drawn only by the map
 _CALL_RELS = frozenset({"calls", "overrides"})
-_MAP_TYPES = frozenset({"route", GAP})
+_MAP_TYPES = frozenset({*_THINGS, GAP})
+_OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 
 
@@ -120,6 +123,12 @@ class _Drawer:
         )
         if link.exact:
             self.drawn.calls.setdefault((src, _text_hash(call)), set()).add(dst)
+
+    def use(self, use: MapUse) -> None:
+        evidence = self._evidence(use.src.source, use.src.path, use.line, use.line_end, use.src.qualname)
+        node_id = new_id(use.type, use.owner, use.name)
+        self._node(node_id, use.type, use.name, f"{use.type} {use.name}", dict(use.attrs), evidence, True)
+        self._put("edge", {"src": self.place(use.src, True), "rel": use.rel, "dst": node_id}, [evidence], True)
 
     def call(self, call: MapCall) -> None:
         evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
@@ -270,6 +279,8 @@ class _Merge:
             if row.get("type") != GAP or key in self.drawn.rows or not self._in_scope(key):
                 continue
             attrs = attrs_of(row)
+            if attrs["kind"] in _OTHER_GAPS:
+                continue
             if attrs["rel"] in _CALL_RELS and self.called[self.evidence[key][0]["source"]] is None:
                 continue
             by = attrs.get("filled_by", "")
@@ -302,6 +313,17 @@ class _Merge:
     def _calls_kept(self, key: str) -> bool:
         return all(self.called[e["source"]] is None for e in self.evidence[key])
 
+    def _used_by_others(self) -> set[str]:
+        """Definitions that relations and gaps of other tools rest on; those tools look after them."""
+        used = {
+            str(row[c]) for t, row in self.stored.values() for c in ("src", "dst")
+            if t == "edge" and row["origin"] == "extract" and row["rel"] not in _MAP_RELS | _CALL_RELS
+        }
+        return used | {
+            str(attrs.get("from")) for _, row in self.stored.values()
+            if row.get("type") == GAP and (attrs := attrs_of(row))["kind"] in _OTHER_GAPS
+        }
+
     def clear(self, gone: set[str]) -> None:
         """Delete tool rows that were not found again, unless a review or another row needs them."""
         old = {
@@ -313,7 +335,7 @@ class _Merge:
             and (
                 row["rel"] in _MAP_RELS or (row["rel"] in _CALL_RELS and self._call_in_scope(key))
                 if table == "edge"
-                else row["type"] == "route" or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
+                else row["type"] in _THINGS or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
             )
         }
         kept = {key for key in old if key in self.reviewed}
@@ -323,9 +345,12 @@ class _Merge:
                 if row_key_for_row(table, row) not in old - kept:
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
+        others = self._used_by_others()
         for key in sorted(kept):
             # A definition that calls use which were not read this time was not looked for either.
-            if self.stored[key][0] == "edge" or self.stored[key][1]["type"] == "route" or not self._calls_kept(key):
+            if self.stored[key][0] == "node" and self.stored[key][1]["id"] in others:
+                continue
+            if self.stored[key][0] == "edge" or self.stored[key][1]["type"] in _THINGS or not self._calls_kept(key):
                 self._lower(key)
         for key in sorted((old - kept) | gone):
             table, row = self.stored[key]
@@ -368,7 +393,9 @@ def write_map(
     rows = codec.read(dump_dir)
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
-    missing = sorted({INDEX, *_MAP_TYPES} - set(pack.node_types)) + sorted((_MAP_RELS | {c.rel for c in found.calls}) - set(pack.rels))
+    types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
+    rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
+    missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
     if missing:
         return MapOutcome(ok=False, errors=(f"pack {pack.name!r} cannot hold a map; types.toml lacks {missing}",))
     sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
@@ -377,7 +404,7 @@ def write_map(
         return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))
 
     cited: dict[str, set[str]] = {}
-    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [g.at for g in found.gaps]
+    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [g.at for g in found.gaps]
     for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes]:
         cited.setdefault(source, set()).add(path)
     for source in commits:
@@ -388,6 +415,8 @@ def write_map(
             drawer.route(route)
         for link in found.links:
             drawer.link(link)
+        for use in found.uses:
+            drawer.use(use)
         drawer.draw_gaps(found.gaps)
         # Last: a place that a route or a request already drew keeps the lines it had without the calls.
         for call in found.calls:

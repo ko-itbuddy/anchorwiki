@@ -25,7 +25,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
+from kagkit.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_write_uc import write_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, next_review_item, promote_row  # noqa: E402
@@ -34,7 +34,9 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
     validate_ai_response_against_packet,
 )
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, SourceIndex  # noqa: E402
+from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, MapUse, SourceIndex  # noqa: E402
+from kagkit.domain.model import Change  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import record as record_cli  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
@@ -279,6 +281,52 @@ class TestWrittenRows(MapCase):
                 self.assertFalse(done.ok)
                 self.assertIn(text, done.errors[0])
         self.assertEqual(self.rows().to_dict(), before)
+
+
+class TestQueues(MapCase):
+    def use(self, rel: str, at: CodePlace, line: int, owner: str) -> MapUse:
+        return MapUse(rel, at, line, line, "queue", owner, "orders.made", {"broker": "rabbit"})
+
+    def test_two_sources_meet_only_at_the_same_owner(self) -> None:
+        cart = CART.handler
+        sends, takes = self.use("publishes", LOAD_ANY, 5, "api"), self.use("consumes", cart, 5, "api")
+        self.draw(uses=(sends, takes))
+        queue = "queue.api/orders.made"
+        self.assertEqual(self.confidence(ANY_FN, "publishes", queue), "tool-checked")
+        self.assertEqual(self.confidence(CART_FN, "consumes", queue), "tool-checked")
+        before = self.rows().to_dict()
+        self.draw(uses=(sends, takes))
+        self.assertEqual(self.rows().to_dict(), before)
+        self.draw(uses=(replace(sends, owner="web"), takes))
+        self.assertIsNone(self.rows().get("edge", (ANY_FN, "publishes", queue)))
+        done = self.draw()
+        self.assertIn(f"node:{queue}", done.deleted)
+        self.assertTrue(self.check("C6").ok)
+
+
+class TestRowsOfAnotherTool(MapCase):
+    """A command of its own stores tables, what reads them, and its gaps; the map leaves them alone."""
+
+    def test_they_survive_a_run_that_does_not_draw_them(self) -> None:
+        self.draw()
+        proof = next(e for e in self.rows().table("evidence") if e["row_key"] == f"node:{ANY_FN}")
+        by_tool = {"origin": "extract", "confidence": "tool-checked", "summary": ""}
+        attrs = {"kind": "table", "reason": "table-dynamic", "rel": "reads", "from": ANY_FN, "waits": 1, "tool": "t@1", "state": "open"}
+        table = {"id": "table.api/d.s.carts", "type": "table", "label": "carts", "attrs_json": '{"database":"d","schema":"s"}'}
+        gap = {"id": "gap.web/src/orders.ts::loadAny#table:00000000", "type": "gap", "label": "table", "attrs_json": json.dumps(attrs)}
+        edge = {"src": ANY_FN, "rel": "reads", "dst": table["id"], "origin": "extract", "confidence": "tool-checked"}
+        wanted = [("node", {**table, **by_tool}), ("node", {**gap, **by_tool}), ("edge", edge)]
+        changes = [Change("upsert", t, r) for t, r in wanted]
+        changes += [Change("upsert", "evidence", {**proof, "row_key": row_key_for_row(t, r)}) for t, r in wanted]
+        rows, done = apply_gateway_changes(self.rows(), changes, PACK, by_tool=True)
+        self.assertTrue(done.ok, done.error)
+        self.codec.write(self.dumps, rows)
+
+        again = self.draw(gaps=())  # the map itself has no more use for loadAny
+        self.assertEqual(again.lowered, ())
+        after = self.rows()
+        self.assertEqual(after.get("node", (ANY_FN,))["confidence"], "tool-checked")
+        self.assertEqual((self.gap()["id"], self.confidence(ANY_FN, "reads", table["id"])), (gap["id"], "tool-checked"))
 
 
 class TestHandWrites(MapCase):

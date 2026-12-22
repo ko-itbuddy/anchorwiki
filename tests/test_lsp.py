@@ -350,6 +350,18 @@ class TestMissingServerIsShown(unittest.TestCase):
         self.assertEqual((use.source, use.language, use.state), ("web", "typescript", "missing"))
         self.assertIn("anc install typescript", use.reason)
 
+    def test_a_server_that_did_not_start_is_not_started_again(self) -> None:
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(
+                catalog_module.shutil, "which", return_value=None) as looked:
+            servers = LocalServers(installer=Installer(Path(home)))
+            TsCallReader(servers).read("web", {"a.ts": "f();\n"}, MapConfig())
+            before = looked.call_count
+            TsCallReader(servers).read("web", {"a.ts": "f();\n", "b.ts": "g();\n"}, MapConfig())
+            self.assertEqual((len(servers.uses()), looked.call_count), (1, before))
+            TsCallReader(servers).read("another", {"a.ts": "f();\n"}, MapConfig())
+            servers.close()
+        self.assertEqual([u.source for u in servers.uses()], ["web", "another"])
+
 
 class RealServerCase(unittest.TestCase):
     def read(self, reader, files: dict[str, str]) -> tuple[set[str], list[str], ServerUse]:

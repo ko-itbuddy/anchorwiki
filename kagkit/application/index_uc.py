@@ -16,6 +16,7 @@ from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 INDEX = "source_index"
 SERVER = "lsp."  # before the name of a language server among the analyzers
+MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
 
 
@@ -90,8 +91,8 @@ def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) ->
     old = attrs_of(current) if current else {}
     if old.get("tree") != tree or not inputs.items() <= _pairs(old.get("inputs", ""), "=").items():
         return False
-    fresh = STALE not in _pairs(old["coverage"], "=").values()
-    return fresh and not {"parse", "mixed"} & set(_pairs(old.get("methods", ""), "=").values())
+    coverage, methods = _pairs(old["coverage"], "="), _pairs(old.get("methods", ""), "=")
+    return not any(coverage.get(k) == STALE or methods.get(k) in ("parse", "mixed") for k in MAP_KINDS)
 
 
 @dataclass(frozen=True)
