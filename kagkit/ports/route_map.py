@@ -42,5 +42,11 @@ class SourceFiles:
     unread: list[Unread] = field(default_factory=list)
 
 
+class Wants(Protocol):
+    def language(self, rel_path: str) -> str | None: ...
+
+
 class SourceTree(Protocol):
-    def load(self, repo: str, root: str, readers: tuple[RouteMapReader, ...]) -> SourceFiles: ...
+    def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
+        """The files that at least one reader wants."""
+        ...

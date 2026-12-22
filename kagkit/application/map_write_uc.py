@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.locking import locks_dumps
-from kagkit.domain.code_map import CodeMap, CodePlace, MapGap, MapLink, MapRoute
+from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, SourceIndex
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -21,6 +22,7 @@ from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, W
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
 _MAP_RELS = frozenset({"requests", "routes"})
+_CALL_RELS = frozenset({"calls", "overrides"})
 _MAP_TYPES = frozenset({"route", GAP})
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 
@@ -32,6 +34,8 @@ class MapOutcome:
     routes: int = 0
     links: int = 0  # `requests` relations; several calls of one function to one route are one
     gaps: int = 0  # open gaps after the write
+    calls: int = 0  # `calls` relations
+    overrides: int = 0
     deleted: tuple[str, ...] = ()  # row keys the tools no longer find
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
@@ -85,7 +89,7 @@ class _Drawer:
         return node_id
 
     def place(self, at: CodePlace, exact: bool) -> str:
-        kind = "function" if at.qualname else "module"
+        kind = at.kind if at.qualname else "module"
         evidence = self._evidence(at.source, at.path, at.line, at.line_end, at.qualname)
         attrs = {"path": at.path, **({"symbol": at.qualname} if at.qualname else {})}
         label = at.qualname or at.path.rsplit("/", 1)[-1]
@@ -110,12 +114,17 @@ class _Drawer:
         if f"node:{dst}" not in self.drawn.rows:
             raise _MapError(f"link to {dst!r}, which is not among the routes of this map")
         call = self._evidence(link.caller.source, link.caller.path, link.line, link.line_end, link.caller.qualname)
-        src = self.place(link.caller, link.exact)
+        src = self.place(link.caller, True)  # the function is there, however sure the link is
         self._put(
             "edge", {"src": src, "rel": "requests", "dst": dst}, [call, self.drawn.rows[f"node:{dst}"][2][0]], link.exact
         )
         if link.exact:
             self.drawn.calls.setdefault((src, _text_hash(call)), set()).add(dst)
+
+    def call(self, call: MapCall) -> None:
+        evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
+        edge = {"src": self.place(call.src, True), "rel": call.rel, "dst": self.place(call.dst, True)}
+        self._put("edge", edge, [evidence], True)
 
     def _gap_place(self, gap: MapGap) -> tuple[str, dict[str, Any]]:
         """(id, evidence); the id names what is missing, never the line."""
@@ -179,9 +188,11 @@ class _Merge:
     """Compare what is drawn with what is stored and collect the changes."""
 
     def __init__(
-        self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], unread: dict[str, frozenset[str]], adapter: EvidenceAdapter
+        self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter
     ) -> None:
-        self.unread, indexed = unread, set(unread)
+        self.unread = {i.source: i.unread for i in indexes}
+        self.called = {i.source: i.called for i in indexes}
+        indexed = set(self.unread)
         self.rows, self.drawn, self.sources, self.indexed, self.adapter = rows, drawn, sources, indexed, adapter
         self.evidence = evidence_by_key(rows)
         self.reviewed = {str(r["row_key"]) for r in rows.table("review")}
@@ -259,6 +270,8 @@ class _Merge:
             if row.get("type") != GAP or key in self.drawn.rows or not self._in_scope(key):
                 continue
             attrs = attrs_of(row)
+            if attrs["rel"] in _CALL_RELS and self.called[self.evidence[key][0]["source"]] is None:
+                continue
             by = attrs.get("filled_by", "")
             if by not in self.stored or by in taken:
                 gone.add(key)
@@ -280,6 +293,15 @@ class _Merge:
                 self.changes.append(Change("upsert", "node", {**row, "attrs_json": changed}))
         return gone
 
+    def _call_in_scope(self, key: str) -> bool:
+        """The calls of this file were read this time. Other tools may write calls of other files."""
+        files = self.called[self.evidence[key][0]["source"]]
+        path = json.loads(self.evidence[key][0]["locator_json"]).get("path")
+        return files is not None and (path in files or self.stored[key][1]["confidence"] == TOOL_CHECKED)
+
+    def _calls_kept(self, key: str) -> bool:
+        return all(self.called[e["source"]] is None for e in self.evidence[key])
+
     def clear(self, gone: set[str]) -> None:
         """Delete tool rows that were not found again, unless a review or another row needs them."""
         old = {
@@ -289,9 +311,9 @@ class _Merge:
             and row["origin"] == "extract"
             and self._in_scope(key)
             and (
-                row["rel"] in _MAP_RELS
+                row["rel"] in _MAP_RELS or (row["rel"] in _CALL_RELS and self._call_in_scope(key))
                 if table == "edge"
-                else row["type"] == "route" or (row["type"] in ("function", "module") and row["confidence"] == TOOL_CHECKED)
+                else row["type"] == "route" or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
             )
         }
         kept = {key for key in old if key in self.reviewed}
@@ -302,12 +324,27 @@ class _Merge:
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
         for key in sorted(kept):
-            self._lower(key)
+            # A definition that calls use which were not read this time was not looked for either.
+            if self.stored[key][0] == "edge" or self.stored[key][1]["type"] == "route" or not self._calls_kept(key):
+                self._lower(key)
         for key in sorted((old - kept) | gone):
             table, row = self.stored[key]
             self.changes.append(Change("delete", table, row))
             self.changes += [Change("delete", "evidence", item) for item in self.evidence.get(key, [])]
             self.deleted.append(key)
+
+
+def stored_counts(rows: Rows) -> MapOutcome:
+    """What a KB holds, with nothing written."""
+    nodes, rels = rows.table("node"), Counter(e["rel"] for e in rows.table("edge"))
+    return MapOutcome(
+        ok=True,
+        routes=sum(n["type"] == "route" for n in nodes),
+        links=rels["requests"],
+        gaps=sum(n["type"] == GAP and attrs_of(n)["state"] == OPEN for n in nodes),
+        calls=rels["calls"],
+        overrides=rels["overrides"],
+    )
 
 
 @locks_dumps
@@ -331,7 +368,7 @@ def write_map(
     rows = codec.read(dump_dir)
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
-    missing = sorted({INDEX, *_MAP_TYPES} - set(pack.node_types)) + sorted(_MAP_RELS - set(pack.rels))
+    missing = sorted({INDEX, *_MAP_TYPES} - set(pack.node_types)) + sorted((_MAP_RELS | {c.rel for c in found.calls}) - set(pack.rels))
     if missing:
         return MapOutcome(ok=False, errors=(f"pack {pack.name!r} cannot hold a map; types.toml lacks {missing}",))
     sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
@@ -339,6 +376,12 @@ def write_map(
     if unknown := sorted(set(commits) - set(sources)):
         return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))
 
+    cited: dict[str, set[str]] = {}
+    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [g.at for g in found.gaps]
+    for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes]:
+        cited.setdefault(source, set()).add(path)
+    for source in commits:
+        vcs.prefetch(sources[source], commits[source], sorted(cited.get(source, ())))
     drawer = _Drawer(sources, commits, adapter, pack)
     try:
         for route in found.routes:
@@ -346,13 +389,17 @@ def write_map(
         for link in found.links:
             drawer.link(link)
         drawer.draw_gaps(found.gaps)
+        # Last: a place that a route or a request already drew keeps the lines it had without the calls.
+        for call in found.calls:
+            drawer.call(call)
         indexes = [
-            index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods) for i in found.indexes
+            index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs)
+            for i in found.indexes
         ]
     except (_MapError, RuntimeError, OSError) as exc:
         return MapOutcome(ok=False, errors=(str(exc),))
 
-    merge = _Merge(rows, drawer.drawn, sources, {i.source: i.unread for i in found.indexes}, adapter)
+    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter)
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
@@ -362,12 +409,8 @@ def write_map(
     if set(merge.stored) - after != set(merge.deleted):
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     refused = () if dry_run else codec.write(dump_dir, updated)
-    nodes = updated.table("node")
-    return MapOutcome(
-        ok=True,
-        routes=sum(n["type"] == "route" for n in nodes),
-        links=sum(e["rel"] == "requests" for e in updated.table("edge")),
-        gaps=sum(n["type"] == GAP and attrs_of(n)["state"] == OPEN for n in nodes),
+    return replace(
+        stored_counts(updated),
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),

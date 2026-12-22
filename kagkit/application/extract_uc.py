@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows, resolve_source
-from kagkit.application.index_uc import INDEX, index_row
+from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
@@ -432,7 +432,8 @@ def extract_sources(
     code = CodeRows()
     vcs, adapter = vcs_by_kind.get("code"), evidence_adapters.get("code")
     if all_code_sources and vcs is not None and adapter is not None:
-        code = extract_code_rows(working, pack, all_code_sources, vcs, adapter, analyzers)
+        mapped = frozenset(s.name for s in all_code_sources if calls_are_mapped(working, vcs, s, vcs.head(s)))
+        code = extract_code_rows(working, pack, all_code_sources, vcs, adapter, analyzers, mapped=mapped)
         if INDEX in pack.node_types:
             for read in code.read:
                 working.upsert(

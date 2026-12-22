@@ -19,6 +19,19 @@ class CodePlace:
     qualname: str
     line: int
     line_end: int
+    kind: str = "function"  # function | class; a place without a name is a module
+
+
+@dataclass(frozen=True)
+class MapCall:
+    """A certain relation inside one source: `calls`, or `overrides` (a method and the interface
+    method it stands for). `line` is the statement that shows it."""
+
+    rel: str
+    src: CodePlace
+    dst: CodePlace
+    line: int
+    line_end: int
 
 
 @dataclass(frozen=True)
@@ -92,6 +105,8 @@ class SourceIndex:
     coverage: Mapping[str, str] = field(default_factory=dict)  # kind -> full | partial | none
     methods: Mapping[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     unread: frozenset[str] = frozenset()  # files that could not be read or parsed: their rows stay
+    called: frozenset[str] | None = None  # files whose calls were read; None = not this time, their rows stay
+    inputs: Mapping[str, str] = field(default_factory=dict)  # what was read -> hash of all it depends on
 
 
 @dataclass(frozen=True)
@@ -100,3 +115,4 @@ class CodeMap:
     routes: tuple[MapRoute, ...] = ()
     links: tuple[MapLink, ...] = ()
     gaps: tuple[MapGap, ...] = ()
+    calls: tuple[MapCall, ...] = ()

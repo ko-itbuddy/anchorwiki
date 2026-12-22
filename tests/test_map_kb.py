@@ -27,7 +27,7 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
-from kagkit.ports.lsp import ServerFailed, ServerUse  # noqa: E402
+from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, check, extract, fetch, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
@@ -64,8 +64,8 @@ LIST, ONE = "route.api/GET /v1/orders", "route.api/GET /v1/orders/{}"
 BIND = "bind.web/API_URL"
 SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # the PHP server is missing in these tests
 FALLBACK = SHOP_ONLY + 'web = "test"\napi = "test"\n'
-SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",), "php": (".php",)}
-PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0"}
+SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",), "php": (".php",), "python": (".py",)}
+PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0", "python": "5.0"}
 
 
 class StandIn:
@@ -199,6 +199,143 @@ class KbCase(unittest.TestCase):
         return next(x for x in run(check.main, "--kb", str(self.kb), *args)[1].splitlines() if "C15" in x)
 
 
+STORE = """package p;
+interface Store { void save(int x); }
+class SqlStore implements Store {
+  public void save(int x) { check(); }
+  void check() {}
+}
+class Service {
+  Store store;
+  int ready = SqlStore.zero();
+  void run() { store.save(1); this.done(); other.save(2); String.valueOf(1); }
+  void done() { done(); }
+}
+"""
+
+
+class Knowing(StandIn):
+    """Also answers about STORE: two names it knows, one implementation, one it does not know."""
+
+    def _at(self, word: str, nth: int = 0) -> Place:
+        rows = STORE.splitlines()
+        row = [i for i, line in enumerate(rows) if word in line][nth]
+        return Place("src/Store.java", row, rows[row].index(word), rows[row].index(word) + len(word))
+
+    def definition(self, file: str, row: int, column: int) -> list[Place]:
+        rest = STORE.splitlines()[row][column:] if file == "src/Store.java" else ""
+        return [self._at("save")] if rest.startswith("save(1)") else []
+
+    def implementations(self, file: str, row: int, column: int) -> list[Place]:
+        return [self._at("save", 1)]
+
+
+@NEEDS_PARSERS
+class TestCallsInsideASource(KbCase):
+    RUN, SAVE, SQL, CHECK, DONE = (
+        f"fn.api/src/Store.java::{n}" for n in ("Service.run", "Store.save", "SqlStore.save", "SqlStore.check", "Service.done"))
+
+    def setUp(self) -> None:
+        super().setUp()
+        commit(self.root / "api", {"src/Store.java": STORE})
+
+    def stand_in(self) -> StandIn:
+        self.started.append(Knowing(self.states, self.versions))
+        return self.started[-1]
+
+    def opened(self) -> set[tuple[str, str]]:
+        return {(u.source, u.language) for s in self.started for u in s.account}
+
+    def test_certain_calls_and_implementations_are_stored(self) -> None:
+        out, _ = self.map()
+        sure = "tool-checked"
+        self.assertEqual(self.edges("calls"), {(self.RUN, self.SAVE): sure, (self.RUN, self.DONE): sure, (self.SQL, self.CHECK): sure})
+        self.assertEqual(self.edges("overrides"), {(self.SQL, self.SAVE): sure})
+        self.assertIn("calls inside api: 4 certain, 1 uncertain,", out)
+        self.assertIn("function_calls=3 overrides=1", out)
+        (gap,) = self.gaps("call-unresolved")
+        self.assertEqual((gap["waits"], gap["closed_by"], gap["at"]), (1, "tool", "api:src/Store.java:10"))
+        proof = next(e for e in self.rows().table("evidence") if e["row_key"] == f"edge:{self.RUN}|calls|{self.SAVE}")
+        self.assertEqual(json.loads(proof["locator_json"])["line"], 10)
+        self.assertEqual(self.index("api")["coverage"], "calls=partial requests=none routes=full")
+
+    def test_a_run_without_changes_reads_nothing_and_a_full_one_gives_the_same(self) -> None:
+        self.states.clear()
+        self.map()
+        before = self.bytes()
+        self.started.clear()
+        self.assertIn("nothing was read: api, shop, web", self.map()[0])
+        self.assertEqual((self.opened(), self.bytes()), (set(), before))
+        self.map("--full")
+        self.assertEqual(self.bytes(), before)
+
+    def test_only_changed_sources_have_their_calls_read_again(self) -> None:
+        self.states.clear()
+        self.map()
+        calls, gaps = self.edges("calls"), self.gaps("call-unresolved")
+        of_api = [n for n in self.rows().table("node") if "api/src" in n["id"]]
+        self.assertGreater(len(of_api), 4)
+        commit(self.root / "web", {"src/more.ts": "function a() { b(); }\nfunction b() {}\n"})
+        out, _ = self.map()
+        self.assertIn("their calls were not read again: api, shop", out)
+        self.assertIn(" lowered=0 ", out)
+        self.assertEqual([n for n in self.rows().table("node") if "api/src" in n["id"]], of_api)
+        more = ("fn.web/src/more.ts::a", "fn.web/src/more.ts::b")
+        self.assertEqual(self.edges("calls"), {**calls, more: "tool-checked"})
+        self.assertEqual(self.gaps("call-unresolved"), gaps)
+        before = self.bytes()
+        self.map("--full")
+        self.assertEqual(self.bytes(), before)
+
+    def test_calls_that_are_gone_are_deleted_with_their_functions(self) -> None:
+        self.map()
+        commit(self.root / "api", {"src/Store.java": STORE.replace("this.done(); ", "")})
+        self.map()
+        self.assertNotIn((self.RUN, self.DONE), self.edges("calls"))
+        self.assertIsNone(self.rows().get("node", (self.DONE,)))
+        self.assertIn((self.RUN, self.SAVE), self.edges("calls"))
+
+    def test_a_missing_server_stores_no_calls(self) -> None:
+        self.states["java"] = "missing"
+        out, err = self.map(code=1)
+        self.assertEqual((self.edges("calls"), self.edges("overrides"), self.index("api")), ({}, {}, {}))
+        self.assertEqual((out.count("language server api: java"), err.count("java language server missing")), (1, 1))
+        self.allow(FALLBACK)
+        self.map()
+        self.assertEqual([(g["waits"], g["raw"]) for g in self.gaps("no-analyzer") if "api:" in g["at"]], [(1, "java missing")])
+
+    def test_a_python_source_needs_its_server_and_keeps_what_the_map_read(self) -> None:
+        commit(self.root / "web", {"tools.py": "class Pack:\n    pass\n\n\ndef pack():\n    return Pack()\n", "bad.py": "def (\n"})
+        self.states["python"] = "missing"
+        self.assertIn("FAIL map web: python language server missing", self.map(code=1)[1])
+        self.states["python"] = "used"
+        self.map()
+        call = {("fn.web/tools.py::pack", "cla.web/tools.py::Pack"): "tool-checked"}
+        self.assertEqual({k: v for k, v in self.edges("calls").items() if "tools.py" in k[0]}, call)
+        self.assertEqual([g["at"] for g in self.gaps("parse-error")], ["web:bad.py:1"])
+        self.extract()
+        self.assertEqual({k: v for k, v in self.edges("calls").items() if "tools.py" in k[0]}, call)
+        self.map("--full")
+        before = self.bytes()
+        self.extract()
+        self.map("--full")
+        self.assertEqual(self.bytes(), before)
+
+    def test_a_hand_cannot_write_these_relations(self) -> None:
+        self.map()
+        for rel in ("calls", "overrides"):
+            edge = {"src": self.CHECK, "rel": rel, "dst": self.RUN}
+            self.assertIn("drawn by tools", self.record("edge", edge)[2])
+
+    def test_check_names_an_index_without_calls(self) -> None:
+        with mock.patch.object(map_cli, "make_callers", lambda servers: ()):
+            self.map()
+        self.assertRegex(self.c15(), r"^WARN .*api: the calls inside it were not read")
+        self.assertRegex(self.c15("--gate", "merge"), "^FAIL")
+        self.map()
+        self.assertNotIn("were not read", self.c15())
+
+
 @NEEDS_PARSERS
 class TestMapIntoKb(KbCase):
     def test_one_binding_turns_waiting_calls_into_links(self) -> None:
@@ -259,7 +396,8 @@ class TestMapIntoKb(KbCase):
         self.assertTrue(all(s.closed for s in self.started))
         web, api, shop = (self.index(n) for n in ("web", "api", "shop"))
         self.assertEqual((web["methods"], api["methods"], shop["methods"]), (
-            "requests=server routes=none", "requests=none routes=server", "requests=none routes=server"))
+            "calls=server requests=server routes=none", "calls=server requests=none routes=server",
+            "calls=server requests=none routes=server"))
         self.assertIn("lsp.php@4.0", shop["analyzers"].split())
         self.assertIn("lsp.typescript@1.0", web["analyzers"].split())
         self.assertIn("lsp.java@2.0", api["analyzers"].split())
@@ -290,9 +428,10 @@ class TestMapIntoKb(KbCase):
         first = self.bytes()
         self.states["java"] = "missing"
         self.allow(FALLBACK)
-        self.map()
+        self.map("--full")
         api = self.index("api")
-        self.assertEqual((api["methods"], api["coverage"]), ("requests=none routes=parse", "requests=none routes=partial"))
+        self.assertEqual((api["methods"], api["coverage"]), (
+            "calls=parse requests=none routes=parse", "calls=partial requests=none routes=partial"))
         self.assertNotIn("lsp.", api["analyzers"])
         self.assertEqual([(g["at"], g["raw"]) for g in self.gaps("no-analyzer")], [("api:src/main/java/Orders.java:1", "java missing")])
         self.assertIn("without a language server=1", self.c15())
@@ -345,7 +484,7 @@ class TestMapIntoKb(KbCase):
         self.map()
         self.assertEqual(self.edges("requests"), links)
         self.assertEqual([(g["waits"], g["at"], g["closed_by"]) for g in self.gaps("parse-error")], [(1, "web:src/orders.ts:1", "tool")])
-        self.assertIn("coverage requests=partial", self.map("--status")[0])
+        self.assertIn("coverage calls=partial requests=partial", self.map("--status")[0])
 
     def test_a_named_source_brings_the_servers_it_is_bound_to(self) -> None:
         self.map()

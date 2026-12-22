@@ -1,7 +1,7 @@
 """Link client HTTP calls to server route handlers across repositories.
 
 With a knowledge base (stores routes, links, gaps and the index of each source):
-  uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--dry-run]
+  uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
   uv run scripts/map.py --kb <dir> --status
   uv run scripts/map.py --kb <dir> --gaps [--reason <code>] [--json]
 Every registered code source is read at the latest commit of its branch; `--source` limits the
@@ -14,6 +14,8 @@ version is not stored. Parsing in its place needs a reason in kb.toml:
   [fallback_ok]
   web = "<reason>"
 `--servers off` asks no server at all.
+Also stored: which function calls which inside each source, and which method stands for an
+interface method. What did not change since the last run is not read again; `--full` reads it all.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -44,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
@@ -58,6 +61,7 @@ from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
+from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
 from kagkit.ports.route_map import RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -73,6 +77,10 @@ from scripts._wiring import (  # noqa: E402
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
     return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers)
+
+
+def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
+    return tuple(reader(servers) for reader in CALL_READERS)
 
 
 def make_servers(choice: str) -> Servers | None:
@@ -177,7 +185,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:
         return print_status(ctx)
-    return draw_into_kb(ctx, args.source, args.dry_run, args.servers)
+    return draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
 
 
 def _pairs(items: dict[str, object]) -> str:
@@ -194,7 +202,7 @@ def print_status(ctx: KBContext) -> int:
             f"{s.source}: branch {s.branch}, latest {s.tip[:7] or '?'}, indexed {s.indexed[:7] or 'never'}"
             f" | method {_pairs(s.methods)} | coverage {_pairs(s.coverage)}"
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
-            f" | links {s.links} | open gaps {_pairs(s.open_gaps)}"
+            f" | links {s.links} | calls {s.calls} | open gaps {_pairs(s.open_gaps)}"
         )
         if s.parsed:
             print(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}")
@@ -235,7 +243,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
     return 0
 
 
-def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str) -> int:
+def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool) -> int:
     vcs = make_vcs_by_kind()["code"]
     servers = make_servers(choice)
     try:
@@ -243,7 +251,8 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str) ->
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
-            fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(), dry_run=dry_run,
+            fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
+            callers=make_callers(servers), full=full, dry_run=dry_run,
         )
     finally:
         if servers is not None:
@@ -255,6 +264,11 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str) ->
     for h in done.found.health:
         if h.status == "low":
             print(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}", file=sys.stderr)
+    for name, c in done.inside.items():
+        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain, {c.outside} to names it does not define")
+    if done.unchanged:
+        what = "nothing was read" if not done.found.read_by else "their calls were not read again"
+        print(f"unchanged since the last run, {what}: {', '.join(done.unchanged)}")
     written = done.written
     for error in written.errors:
         print(f"FAIL map {error}", file=sys.stderr)
@@ -264,6 +278,7 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str) ->
     print(
         f"{'ok' if not done.failed else 'FAIL'} map{' (dry run, nothing written)' if dry_run else ''}"
         f" calls={done.calls} routes={written.routes} links={written.links} open_gaps={written.gaps}"
+        f" function_calls={written.calls} overrides={written.overrides}"
         f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
@@ -288,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print JSON (preview and --gaps)")
     parser.add_argument("--servers", choices=["auto", "off"], default="auto",
                         help="auto: ask the language servers first; off: parse only (a KB then needs [fallback_ok])")
+    parser.add_argument("--full", action="store_true", help="with --kb: read unchanged sources again")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: report the changes, write nothing")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
@@ -295,8 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.kb:
         return kb_main(parser, args)
-    if args.dry_run or args.status or args.gaps or args.reason:
-        parser.error("--dry-run, --status, --gaps and --reason need --kb")
+    if args.dry_run or args.full or args.status or args.gaps or args.reason:
+        parser.error("--dry-run, --full, --status, --gaps and --reason need --kb")
     if not args.source:
         parser.error("give --kb DIR, or --source NAME=DIR for a preview")
 

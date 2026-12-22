@@ -615,6 +615,7 @@ class ShopExampleTest(_Case):
             calls,
             {
                 ("coupons.py::apply_coupon", "coupons.py::get_coupon_discount"),
+                ("orders.py::create_order", "orders.py::Order"),
                 ("refunds.py::compute_refundable_amount", "coupons.py::apply_coupon"),
                 ("refunds.py::request_refund", "refunds.py::check_refund_window"),
                 ("refunds.py::request_refund", "refunds.py::compute_refundable_amount"),

@@ -8,14 +8,14 @@ from kagkit.adapters.route_map.source_tree import skip_reason, text_or_reason
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source
 from kagkit.domain.route_map import Unread
-from kagkit.ports.route_map import RouteMapReader, SourceFiles
+from kagkit.ports.route_map import SourceFiles, Wants
 
 
 class CommitSourceTree:
     def __init__(self, vcs: GitVersionControl, sources: Mapping[str, tuple[Source, str]]) -> None:
         self.vcs, self.sources = vcs, sources
 
-    def load(self, repo: str, root: str, readers: tuple[RouteMapReader, ...]) -> SourceFiles:
+    def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         """`root` is not used: the source and its commit are known by name."""
         src, sha = self.sources[repo]
         loaded = SourceFiles()

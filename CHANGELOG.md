@@ -30,6 +30,10 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - Laravel 라우트는 PHP 언어 서버(`anc install php`)로 컨트롤러 메서드를 찾습니다. 부모 클래스와 트레이트에 있는 메서드, `'KiteController@index'`처럼 글자로 적은 컨트롤러도 찾습니다.
 - 한 소스 안의 함수 호출을 읽는 도구(Java·TypeScript·Vue 스크립트·Angular 템플릿·PHP·Python)를 더했습니다. 아직 `map.py`에는 연결하지 않았습니다. 정의한 곳을 언어 서버가 알려 준 호출만 잇고, 모르면 이유와 함께 비워 둡니다.
 - 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. `--servers off`는 서버에 묻지 않습니다.
+- `map.py --kb`가 소스 안에서 어느 함수가 어느 함수를 부르는지(`calls`)와 어느 메서드가 인터페이스 메서드를 구현하는지(`overrides`)를 저장합니다. Java·TypeScript·JavaScript·Vue·Angular 템플릿·PHP·Python을 읽습니다. 확실한 것만 저장하고, 못 정한 호출은 소스마다 개수로 알려 줍니다.
+- 이제 Python 소스도 `map.py`에 언어 서버가 필요합니다. `anc install python`으로 깔거나 `[fallback_ok]`에 이유를 적으세요.
+- 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다.
+- `query.py`·`answer.py`·`check.py`가 근거로 쓰인 파일을 한꺼번에 읽어 빨라졌습니다.
 - 색인에 언어 서버의 버전을 남깁니다. `lsp-servers.toml`의 버전과 다르면 `check.py`의 C15가 실패하므로 `map.py`를 다시 실행하세요.
 - `scripts/map.py`는 `uv run --extra map`으로 실행합니다. TypeScript·JavaScript(Vue 포함)·Java·PHP를 버전을 고정한 tree-sitter 파서로 읽습니다.
 - 화면 쪽 호출은 바인딩(기준 주소 → 서버 소스)이 있을 때만 서버 라우트와 잇습니다. 없으면 필요한 바인딩과 후보를 알려 줍니다.

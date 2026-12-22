@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
+from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.route_map import Gap, Link, MapConfig, Route, Unread, join
+from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.route_map import RouteMapReader, SourceTree
 
@@ -38,6 +40,7 @@ class RouteMap:
     calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
+    facts: dict[str, dict[str, list[FileFacts]]] = field(default_factory=dict)  # repo -> call reader -> files
     servers: list[ServerUse] = field(default_factory=list)  # every language server that was needed
 
 
@@ -52,18 +55,37 @@ def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
     return ""
 
 
+def _one_each(uses: Sequence[ServerUse]) -> list[ServerUse]:
+    """One account per source and language: several readers may have started the same server.
+    A failure counts, whatever another reader got from it."""
+    found: dict[tuple[str, str], ServerUse] = {}
+    for use in uses:
+        before = found.setdefault((use.source, use.language), use)
+        if before is use or before.state != "used":
+            continue
+        found[(use.source, use.language)] = use if use.state != "used" else replace(
+            use, asked=before.asked + use.asked, answered=before.answered + use.answered, seconds=before.seconds + use.seconds)
+    return list(found.values())
+
+
 def build_route_map(
     sources: Sequence[tuple[str, str]],
     tree: SourceTree,
     readers: tuple[RouteMapReader, ...],
     config: MapConfig,
     servers: Servers | None = None,
+    callers: tuple[CallReader, ...] = (),
+    call_sources: Collection[str] = (),
 ) -> RouteMap:
-    """`servers` is what the readers ask; it is given here only for its account of the run."""
+    """`servers` is what the readers ask; it is given here only for its account of the run.
+
+    The calls inside a source are read by `callers`, for the sources named in `call_sources`.
+    """
     result = RouteMap()
     calls, routes = [], []
     for repo, root in sources:
-        loaded = tree.load(repo, root, readers)
+        inside = callers if repo in call_sources else ()
+        loaded = tree.load(repo, root, (*readers, *inside))
         result.unread += loaded.unread
         failed: set[str] = set()
         sites = {"call": 0, "route": 0}
@@ -87,17 +109,30 @@ def build_route_map(
             facts = read.calls if reader.side == "call" else read.routes
             found[reader.side] += len({(x.file, x.line) for x in facts})
             found[reader.side] += sum(g.side == reader.side for g in read.gaps)
+        for caller in inside:  # after the routes of the same source: both ask the same running servers
+            wanted = {f: t for f, t in loaded.files.items() if caller.language(f) is not None}
+            facts = caller.read(repo, wanted) if wanted else []
+            result.facts.setdefault(repo, {})[caller.name] = facts
+            code = sorted(f.path for f in facts if not f.error)
+            result.read_by[repo][caller.name] = len(code)
+            if code:
+                result.first_file.setdefault(repo, {})[caller.name] = code[0]
+            for item in facts:
+                if item.error and item.path not in failed:
+                    result.unread.append(Unread(repo, item.path, item.error))
+                    failed.add(item.path)
         result.health += [Health(repo, side, sites[side], found[side]) for side in sites if sites[side]]
         counts = result.scanned.setdefault(repo, {})
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
-    result.servers = servers.uses() if servers is not None else []
+    result.servers = _one_each(servers.uses()) if servers is not None else []
     asked = {(use.source, use.language) for use in result.servers}
     for repo, counts in result.read_by.items():
-        for reader in readers:
-            if counts.get(reader.name) and reader.servers and (repo, reader.servers[0]) not in asked:
-                language = reader.servers[0]
+        needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
+        for name, language in needed:
+            if counts.get(name) and (repo, language) not in asked:
+                asked.add((repo, language))
                 result.servers.append(ServerUse(repo, language, language, "", "off", "it was not asked"))
     result.routes = routes
     result.links, call_gaps, result.uncalled = join(calls, routes, config)

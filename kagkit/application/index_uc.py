@@ -31,6 +31,7 @@ def index_row(
     analyzers: Mapping[str, str],
     coverage: Mapping[str, str],
     methods: Mapping[str, str] | None = None,
+    inputs: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The `source_index` row of a source read at `commit`.
 
@@ -41,11 +42,12 @@ def index_row(
     tree = vcs.blob_sha(src, commit, "")
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
     old = attrs_of(current) if current else {}
-    methods = methods or {}
+    methods, inputs = methods or {}, inputs or {}
     if old.get("tree") == tree:
         analyzers = {**_pairs(old["analyzers"], "@"), **analyzers}
         coverage = {**_pairs(old["coverage"], "="), **coverage}
         methods = {**_pairs(old.get("methods", ""), "="), **methods}
+        inputs = {**_pairs(old.get("inputs", ""), "="), **inputs}
     else:
         coverage = {**dict.fromkeys(_pairs(old.get("coverage", ""), "="), STALE), **coverage}
     attrs = {
@@ -57,6 +59,8 @@ def index_row(
     }
     if methods:
         attrs["methods"] = " ".join(f"{k}={v}" for k, v in sorted(methods.items()))
+    if inputs:
+        attrs["inputs"] = " ".join(f"{k}={v}" for k, v in sorted(inputs.items()))
     if current and {**old, "commit": commit} == attrs:
         return current  # nothing new was read: a commit that did not touch the source changes no row
     return {
@@ -70,6 +74,26 @@ def index_row(
     }
 
 
+def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) -> bool:
+    """The map has read the calls of exactly this content; extraction knows no better."""
+    current = rows.get("node", (new_id(INDEX, src.name, ""),))
+    old = attrs_of(current) if current else {}
+    return "calls" in _pairs(old.get("methods", ""), "=") and old["tree"] == vcs.blob_sha(src, commit, "")
+
+
+def up_to_date(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) -> bool:
+    """Reading `source` again would give what is stored: same content, same tools, same settings.
+
+    What parsing read in place of a server is always read again; the server may be back.
+    """
+    current = rows.get("node", (new_id(INDEX, source, ""),))
+    old = attrs_of(current) if current else {}
+    if old.get("tree") != tree or not inputs.items() <= _pairs(old.get("inputs", ""), "=").items():
+        return False
+    fresh = STALE not in _pairs(old["coverage"], "=").values()
+    return fresh and not {"parse", "mixed"} & set(_pairs(old.get("methods", ""), "=").values())
+
+
 @dataclass(frozen=True)
 class SourceStatus:
     source: str
@@ -81,6 +105,7 @@ class SourceStatus:
     coverage: dict[str, str] = field(default_factory=dict)
     methods: dict[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     links: int = 0
+    calls: int = 0  # relations inside the source
     open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows
     error: str = ""  # the tip could not be read
 
@@ -114,14 +139,17 @@ class SourceStatus:
             return f"{self.source}: indexed at {self.indexed[:7]}, but its files changed up to {self.tip[:7]}"
         if stale := [kind for kind, state in self.coverage.items() if state == STALE]:
             return f"{self.source}: its files changed after {', '.join(stale)} were read"
+        if self.methods and "calls" not in self.methods:
+            return f"{self.source}: the calls inside it were not read"
         return ""
 
 
 def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
     """One entry for each registered code source, computed now; only the index itself is stored."""
     first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
-    links = Counter(
-        first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in rows.table("edge") if e["rel"] == "requests"
+    links, calls = (
+        Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in rows.table("edge") if e["rel"] in rels)
+        for rels in (("requests",), ("calls", "overrides"))
     )
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
@@ -156,6 +184,7 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
                 coverage=_pairs(index.get("coverage", ""), "="),
                 methods=_pairs(index.get("methods", ""), "="),
                 links=links[src.name],
+                calls=calls[src.name],
                 open_gaps=dict(sorted(gaps.get(src.name, Counter()).items())),
                 error=error,
             )

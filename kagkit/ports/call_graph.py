@@ -17,6 +17,7 @@ class CallReader(Protocol):
 
     name: str
     version: str  # changes when the same files would give different facts
+    server: str  # language of the server it asks (`ServerUse.language`)
 
     def language(self, rel_path: str) -> str | None:
         """Language name when this reader wants the file, else None."""

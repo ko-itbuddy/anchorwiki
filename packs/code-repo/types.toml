@@ -33,7 +33,7 @@ writer = "tool-only"
 
 [types.source_index]
 label_ko = "소스 색인"
-fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?" }
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?", inputs = "text?" }
 writer = "tool-only"
 
 # Database structure read from definition files or a catalog export; never data values.
@@ -65,6 +65,13 @@ dst = ["function", "class"]
 
 [rels.calls]
 label_ko = "호출"
+src = ["function", "class", "module"]
+dst = ["function", "class"]
+writer = "tool"
+
+# A method and the interface method it stands for; `implements` is about policy rules.
+[rels.overrides]
+label_ko = "메서드 구현"
 src = ["function"]
 dst = ["function"]
 writer = "tool"
@@ -116,6 +123,7 @@ base-ambiguous = "person"
 url-dynamic = "model"
 path-not-literal = "model"
 handler-unresolved = "model"
+call-unresolved = "tool"
 route-ambiguous = "model"
 no-route = "person"
 target-not-indexed = "tool"

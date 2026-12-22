@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from kagkit.domain.route_map import Unread
-from kagkit.ports.route_map import RouteMapReader, SourceFiles
+from kagkit.ports.route_map import SourceFiles, Wants
 
 _SKIPPED_DIRS = frozenset(
     ".git .idea .gradle .next .nuxt node_modules vendor target build dist out coverage "
@@ -18,7 +18,7 @@ _SENSITIVE = re.compile("sec" + "ret|creden" + "tial", re.IGNORECASE)
 _MAX_BYTES = 1_000_000
 
 
-def skip_reason(rel: str, readers: tuple[RouteMapReader, ...]) -> tuple[str, str]:
+def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
     *folders, name = rel.split("/")
     language = next((found for r in readers if (found := r.language(rel))), None)
@@ -44,7 +44,7 @@ def text_or_reason(content: bytes) -> tuple[str, str]:
 
 
 class LocalSourceTree:
-    def load(self, repo: str, root: str, readers: tuple[RouteMapReader, ...]) -> SourceFiles:
+    def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         loaded = SourceFiles()
         base = Path(root)
 

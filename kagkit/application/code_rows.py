@@ -122,8 +122,12 @@ def extract_code_rows(
     adapter: EvidenceAdapter,
     analyzers: dict[str, CodeAnalyzer],
     keep: frozenset[str] = frozenset(),
+    mapped: frozenset[str] = frozenset(),
 ) -> CodeRows:
-    """Upsert into `working` the code rows of `sources` (git sources of the `code` adapter)."""
+    """Upsert into `working` the code rows of `sources` (git sources of the `code` adapter).
+
+    The calls of the sources in `mapped` were read by the map with a language server and stay.
+    """
     result = CodeRows()
     globs = [g for r in pack.extractors if r.source_kind == "code" for g in r.globs]
     if not globs:
@@ -156,7 +160,7 @@ def extract_code_rows(
                     src,
                     sha,
                     {analyzers[name].name: analyzers[name].version for name in sorted(used)},
-                    {"calls": "full" if whole else "partial" if "python" in used else "none"},
+                    {} if src.name in mapped else {"calls": "full" if whole else "partial" if "python" in used else "none"},
                 )
             )
 
@@ -185,6 +189,8 @@ def extract_code_rows(
             edge = candidate.row
             spec = pack.rels.get(edge["rel"])
             ends = working.get("node", (edge["src"],)), working.get("node", (edge["dst"],))
+            if edge["rel"] == "calls" and src.name in mapped:
+                continue
             if spec is None or None in ends or ends[0]["type"] not in spec.src or ends[1]["type"] not in spec.dst:
                 continue
             key = format_row_key("edge", (edge["src"], edge["rel"], edge["dst"]))

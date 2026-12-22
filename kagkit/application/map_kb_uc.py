@@ -7,18 +7,21 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 
 from __future__ import annotations
 
+import hashlib
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from kagkit.application.code_rows import resolve_source
-from kagkit.application.index_uc import SERVER
+from kagkit.application.index_uc import SERVER, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
-from kagkit.application.map_write_uc import MapOutcome, write_map
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, SourceIndex
-from kagkit.domain.model import Rows, Source
+from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
+from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, SourceIndex
+from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import attrs_of
+from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import RouteMapReader, SourceTree
@@ -27,6 +30,9 @@ Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one com
 
 _MAX_CANDIDATES = 20
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
+_CALLS = "calls"
+_OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
+_REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 _NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
@@ -46,12 +52,23 @@ class MapPlan:
     failed: dict[str, str]  # source -> why it cannot be read
 
 
+@dataclass
+class CallCount:
+    """What became of the calls written in one source."""
+
+    certain: int = 0
+    uncertain: int = 0  # the name exists here, but which one is meant was not decided
+    outside: int = 0  # names this source does not define
+    repeated: int = 0  # certain, but the function calls itself; no relation is stored
+
+
 @dataclass(frozen=True)
 class Translated:
     map: CodeMap
     failed: dict[str, str]
     calls: int = 0
     accounted: int = 0  # calls that ended as a link or in a gap
+    inside: dict[str, CallCount] = field(default_factory=dict)  # source -> its own calls
 
     @property
     def balanced(self) -> bool:
@@ -64,6 +81,8 @@ class DrawOutcome:
     failed: dict[str, str] = field(default_factory=dict)
     found: RouteMap = field(default_factory=RouteMap)
     calls: int = 0
+    inside: dict[str, CallCount] = field(default_factory=dict)
+    unchanged: tuple[str, ...] = ()  # sources whose calls (all of it, when nothing was read) were kept
 
 
 def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
@@ -132,8 +151,13 @@ class _Translator:
         readers: Sequence[RouteMapReader],
         fallback_ok: Mapping[str, str],
         pinned: Mapping[str, str],
+        callers: Sequence[CallReader] = (),
+        inputs: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         self.found, self.plan, self.readers = found, plan, readers
+        self.callers, self.inputs = callers, inputs or {}
+        self.inside: dict[str, CallCount] = {}
+        self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
         self.failed = dict(plan.failed)
         self.coverage: dict[str, dict[str, str]] = {}
         self.methods: dict[str, dict[str, str]] = {}
@@ -149,6 +173,8 @@ class _Translator:
             self.uses[use.source].append(use)
         for name in plan.sources:
             self._cover(name)
+            if name in found.facts:
+                self._cover_calls(name)
             uses = self.uses[name]
             # Rows of a server in another version are its rows, not the parser's: no reason covers them.
             other = [server_problem(u, pinned) for u in uses if u.state == "used"]
@@ -195,6 +221,67 @@ class _Translator:
         if ways == {"server", "parse"}:
             return "mixed"
         return "parse" if "parse" in ways else "server" if ways and seen else "none"
+
+    def _cover_calls(self, name: str) -> None:
+        facts = self.found.facts[name]
+        self.called[name] = self._inside(name)
+        ways = {
+            "server" if u.state == "used" else "parse"
+            for r in self.callers for u in self.uses[name] if u.language == r.server and self._read(name, r)
+        }
+        seen = any(f.refs or f.symbols for files in facts.values() for f in files)
+        broken = any(f.error.startswith("parse_error") for files in facts.values() for f in files)
+        partial = broken or "parse" in ways or bool(self.inside[name].uncertain)
+        self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
+        self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
+
+    def _read(self, name: str, reader: CallReader) -> int:
+        return self.found.read_by.get(name, {}).get(reader.name, 0) or any(
+            u.language == reader.server and u.state != "used" for u in self.uses[name])
+
+    def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
+        """The certain calls and implementations of one source, and one gap for the uncertain ones."""
+        count = self.inside[name] = CallCount()
+        facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
+        places: dict[tuple[str, str], CodePlace] = {}
+        for item in facts:
+            for s in item.symbols:  # a name defined twice (overloads) is one place: the first
+                places.setdefault((item.path, s.qualname), CodePlace(name, item.path, s.qualname, s.line, s.line_end, s.kind))
+
+        def around(path: str, qualname: str) -> CodePlace:
+            """The definition a statement is in; an anonymous class or an object has no place of its own."""
+            while qualname and (path, qualname) not in places:
+                qualname = qualname.rpartition(".")[0]
+            return places[(path, qualname)] if qualname else self._place(name, path)
+
+        calls: list[MapCall] = []
+        unsure: list[tuple[str, int, int]] = []
+        for item in facts:
+            for ref in item.refs:
+                target = places.get(ref.target) if ref.target else None
+                if target is None:
+                    if ref.target is None and ref.reason == _OTHER_PLACE:
+                        count.outside += 1
+                    else:
+                        count.uncertain += 1
+                        unsure.append((item.path, ref.line, ref.line_end))
+                    continue
+                source = around(item.path, ref.from_qualname)
+                count.certain += ref.rel == _CALLS
+                if source == target:
+                    count.repeated += 1
+                    continue
+                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end))
+        gaps = []
+        if unsure:
+            path, line, line_end = min(unsure)
+            gaps.append(MapGap(
+                self._place(name, path), line, line_end, "calls", "call-unresolved", _CALLS, waits=len(unsure),
+                tool=" ".join(sorted(f"{r.name}@{r.version}" for r in self.callers if self.found.read_by[name].get(r.name))),
+                per_source=True,
+            ))
+        calls.sort(key=lambda c: (c.src.path, c.line, c.line_end, c.rel, c.src.qualname, c.dst.path, c.dst.qualname))
+        return calls, gaps
 
     def _found_any(self, name: str, reader: RouteMapReader) -> bool:
         facts = [*self.found.routes, *(g for g in self.found.gaps if g.side == "route")]
@@ -332,14 +419,29 @@ class _Translator:
                         "requests" if kind == "requests" else "route",
                         waits=len(lost), tool=self._tool(lost[0], side), per_source=True,
                     )
+            lost = sorted(f for f, why in files.items() if not self._sides(f) and why != "sensitive_name")
+            if lost:  # only the reader of the calls wanted them
+                yield MapGap(
+                    self._place(name, lost[0]), 1, 1, "files-calls", "parse-error", _CALLS, waits=len(lost), per_source=True,
+                )
 
     def _servers(self) -> Iterable[MapGap]:
         """One gap per source and language server that should have read it and did not."""
         for name, uses in self.uses.items():
             for use in uses if name not in self.failed else ():
-                reader = next(r for r in self.readers if use.language in r.servers)
-                file = self.found.first_file.get(name, {}).get(reader.name)
-                if use.state != "used" and file:
+                if use.state == "used":
+                    continue
+                reader = next((r for r in self.readers if use.language in r.servers), None)
+                caller = next((r for r in self.callers if use.language == r.server), None)
+                files = self.found.first_file.get(name, {})
+                file = files.get(reader.name, "") if reader else ""
+                if not file and caller is not None and (file := files.get(caller.name, "")):
+                    yield MapGap(
+                        self._place(name, file), 1, 1, f"server-{use.language}", "no-analyzer", _CALLS,
+                        raw=f"{use.server} {use.state}", tool=f"{caller.name}@{caller.version}", per_source=True,
+                    )
+                    continue
+                if reader is not None and file:
                     yield MapGap(
                         self._place(name, file), 1, 1, f"server-{use.language}", "no-analyzer",
                         "requests" if reader.side == "call" else "route",
@@ -349,13 +451,22 @@ class _Translator:
     def _analyzers(self, name: str) -> dict[str, str]:
         read = self.found.read_by.get(name, {})
         found = {r.name: r.version if read.get(r.name) else "" for r in self.readers}
-        found |= {f"{SERVER}{server}": "" for r in self.readers for server in r.servers}
+        if name in self.found.facts:  # else what read the calls earlier stays listed, its servers too
+            found |= {r.name: r.version if read.get(r.name) else "" for r in self.callers}
+            found |= {f"{SERVER}{server}": "" for r in self.readers for server in r.servers}
+            found |= {f"{SERVER}{r.server}": "" for r in self.callers}
         return found | {f"{SERVER}{u.server}": u.version for u in self.uses[name] if u.state == "used"}
+
+    def _called_files(self, name: str) -> frozenset[str] | None:
+        if name not in self.found.facts:
+            return None
+        return frozenset(f.path for files in self.found.facts[name].values() for f in files if not f.error)
 
     def translate(self) -> Translated:
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
         gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers()]
+        gaps += [g for name, (_, found) in self.called.items() if name not in self.failed for g in found]
         gaps.sort(key=lambda g: (g.at.source, g.at.path, g.line, g.kind, g.reason, g.key.method, g.key.path))
         read = [name for name in self.plan.sources if name not in self.failed]
         indexes = tuple(
@@ -366,12 +477,17 @@ class _Translator:
                 coverage=self.coverage[name],
                 unread=frozenset(self.unread[name]),
                 methods=self.methods[name],
+                called=self._called_files(name),
+                inputs={k: v for k, v in self.inputs.get(name, {}).items() if k != _CALLS or name in self.found.facts},
             )
             for name in read
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind == "http")
-        return Translated(CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps)), self.failed, calls, accounted)
+        inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
+        return Translated(
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside), self.failed, calls, accounted, self.inside
+        )
 
 
 def translate(
@@ -380,9 +496,36 @@ def translate(
     readers: Sequence[RouteMapReader],
     fallback_ok: Mapping[str, str],
     pinned: Mapping[str, str] | None = None,
+    callers: Sequence[CallReader] = (),
+    inputs: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Translated:
     """Turn what the readers found into the rows' input; nothing of a failed source is in it."""
-    return _Translator(found, plan, readers, fallback_ok, pinned or {}).translate()
+    return _Translator(found, plan, readers, fallback_ok, pinned or {}, callers, inputs).translate()
+
+
+def _inputs(
+    plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
+    pinned: Mapping[str, str],
+) -> dict[str, dict[str, str]]:
+    """For each source a hash of everything besides its own files that its rows depend on.
+
+    Requests and routes: the readers and servers, the content of every source of the run (a call
+    is joined to another source's route), all bindings and settings. Calls: readers and servers.
+    """
+
+    def digest(*parts: object) -> str:
+        return hashlib.sha256(canonical_json(parts).encode("utf-8")).hexdigest()[:12]
+
+    def tools(items: Iterable[tuple[str, str, Sequence[str]]]) -> list[list[str]]:
+        return sorted([name, version, *(f"{s}@{pinned.get(s, '')}" for s in servers)] for name, version, servers in items)
+
+    config = {
+        name: [c.prefix, dict(c.file_prefixes), {b: [t.server, t.prefix, (name, b) in plan.reviewed] for b, t in c.bindings.items()}]
+        for name, c in plan.config.sources.items()
+    }
+    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config)
+    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers))
+    return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
 
 
 def draw_map(
@@ -400,14 +543,28 @@ def draw_map(
     fallback_ok: Mapping[str, str] | None = None,
     servers: Servers | None = None,
     pinned: Mapping[str, str] | None = None,
+    callers: tuple[CallReader, ...] = (),
+    full: bool = False,
     dry_run: bool = False,
 ) -> DrawOutcome:
+    """Read the sources and store their map. What is stored already and would come out the same is
+    not read again: a source's calls, and everything when no source of the run changed (`full` reads all)."""
+    rows = codec.read(dump_dir)
     try:
-        plan = plan_map(codec.read(dump_dir), pack, vcs, fs, kb_dir, only)
+        plan = plan_map(rows, pack, vcs, fs, kb_dir, only)
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
-    found = build_route_map([(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers)
-    drawn = translate(found, plan, readers, fallback_ok or {}, pinned)
+    trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
+    inputs = _inputs(plan, trees, readers, callers, pinned or {})
+    same = {n for n in trees if not full and up_to_date(rows, n, trees[n], inputs[n])}
+    if trees and not plan.failed and same == set(trees):
+        return DrawOutcome(stored_counts(rows), unchanged=tuple(sorted(same)))
+    kept = {n for n in trees if not full and callers and up_to_date(rows, n, trees[n], {_CALLS: inputs[n][_CALLS]})}
+    found = build_route_map(
+        [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
+        callers, set(trees) - kept,
+    )
+    drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs)
     if not drawn.balanced:
         error = f"{drawn.calls} calls were read, but {drawn.accounted} are linked or listed as gaps; nothing was written"
         return DrawOutcome(MapOutcome(ok=False, errors=(error,)), drawn.failed, found, drawn.calls)
@@ -416,4 +573,4 @@ def draw_map(
     written = write_map(
         fs, codec, pack, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
-    return DrawOutcome(written, drawn.failed, found, drawn.calls)
+    return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)))
