@@ -124,7 +124,7 @@ def _parse_values_expr(expr: str) -> list[Any]:
     return values
 
 
-def _parse_line(line: str, expected_table: str) -> dict[str, Any]:
+def parse_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
         raise ValueError("line is not canonical single-line INSERT")
@@ -254,7 +254,7 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
             try:
                 if not line:
                     raise ValueError("blank line not allowed in dump")
-                row = _parse_line(line, table)
+                row = parse_line(line, table)
             except ValueError as exc:
                 if strict:
                     raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
@@ -339,7 +339,7 @@ class SqlDumpCodec:
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
-        return [_parse_line(line, table) for line in _lines(text) if line]
+        return [parse_line(line, table) for line in _lines(text) if line]
 
     def write(self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
@@ -371,7 +371,7 @@ class SqlDumpCodec:
             ]
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
-                parsed = _parse_line(line, table)
+                parsed = parse_line(line, table)
                 if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
                     raise ValueError(f"{table}: row does not survive a dump round trip")
             contents[table] = content.encode("utf-8")

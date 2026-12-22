@@ -69,6 +69,10 @@ class PeerGuard(Protocol):
         """`rows` without those that name a KB which this one may not name."""
         ...
 
+    def check(self, rows: Rows) -> tuple[list[str], str]:
+        """What breaks the rules in all rows and in the history, and what was looked at."""
+        ...
+
 
 class KnowledgeStore(Protocol):
     name: str

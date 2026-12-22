@@ -73,7 +73,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "log": (
         ("--no-ext-diff", "--no-textconv"),
         frozenset({
-            "-1", "-n30", "-m", "-p", "-z", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
+            "-1", "-n30", "-m", "-p", "-z", "--cc", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
             "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%x00", "--pretty=format:__COMMIT__%h",
             "--reverse", "--topo-order", "--parents", "--format=%H %cI", "--format=%x01%H %cI %P",
         }),

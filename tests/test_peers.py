@@ -7,17 +7,19 @@ import io
 import json
 import os
 import re
+import subprocess
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.peers import list_file, read_identity, read_list
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from scripts import add_source, init, peers, query, record
+from scripts import add_source, check, init, peers, query, record
 from scripts._wiring import load_kb_context
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -480,6 +482,148 @@ class TestTellingOfAPrivateKB(NamingCase):
         text = (self.shop / "kb.toml").read_text(encoding="utf-8").replace('visibility = "private"', "")
         (home / "kb.toml").write_text(text, encoding="utf-8")
         self.assertEqual(self.write(home, self.one(summary="app/refunds.py"))[1], "")
+
+
+class TestCheck(NamingCase):
+    """C17 looks at every row and at the history: a merge or an editor passes no guard."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.home = self.new_kb("repo/home", "--visibility", "private")
+        self.git("init", "-q", "-b", "main")
+        self.save()
+
+    def git(self, *args: str) -> str:
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
+        done = subprocess.run(["git", *who, *args], cwd=self.tmp / "repo", capture_output=True, text=True, check=True)
+        return done.stdout
+
+    def save(self) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        return self.git("rev-parse", "HEAD").strip()
+
+    def state(self, visibility: str) -> None:
+        self.ok(peers, "name", "--visibility", visibility, "--kb", str(self.home))
+
+    def c17(self) -> tuple[bool, str]:
+        out = run(check, "--kb", str(self.home))[1]
+        line = next(line for line in out.splitlines() if "C17_other_kbs" in line)
+        return line.startswith("ok"), line
+
+    def replace_rows(self, rows: Rows) -> None:
+        """As an editor or a merge does it: no guard."""
+        SqlDumpCodec().write(str(self.home / "dumps"), rows)
+
+    def listed_shop(self, visibility: str = "private") -> str:
+        shop = self.new_kb("shop", "--name", "shop", "--visibility", visibility)
+        self.assertEqual(self.write(shop, self.rule("rule.one", "approve the refund by hand"))[1], "")
+        self.ok(peers, "add", str(shop))
+        return read_identity(shop).id
+
+    def rule(self, node_id: str, label: str) -> Rows:
+        rows = Rows.empty()
+        rows.upsert("node", a_node(node_id, label=label))
+        return rows
+
+    def test_without_a_list_it_says_that_no_text_was_compared(self) -> None:
+        self.state("public")
+        fine, line = self.c17()
+        self.assertTrue(fine, line)
+        self.assertIn("text NOT compared", line)
+        self.assertIn("git history looked through", line)
+
+    def test_a_private_kb_passes_with_everything(self) -> None:
+        self.listed_shop()
+        self.replace_rows(self.link("private"))
+        self.save()
+        self.assertTrue(self.c17()[0])
+
+    def test_a_mistake_in_the_table_fails(self) -> None:
+        text = (self.home / "kb.toml").read_text(encoding="utf-8")
+        (self.home / "kb.toml").write_text(text.replace('"private"', '"internal"'), encoding="utf-8")
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn("visibility must be", line)
+
+    def test_a_name_in_the_rows_fails_without_a_list_and_a_public_one_passes(self) -> None:
+        self.state("public")
+        self.replace_rows(self.link("private"))
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn("names the knowledge base shop", line)
+        self.replace_rows(self.link("public"))
+        self.save()
+        self.assertTrue(self.c17()[0], self.c17()[1])
+
+    def test_a_claim_that_the_list_contradicts_fails(self) -> None:
+        self.state("public")
+        self.replace_rows(self.link("public", self.listed_shop()))
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn("on this machine it does not state", line)
+
+    def test_text_that_slipped_in_fails_and_does_not_make_itself_known(self) -> None:
+        self.listed_shop()
+        self.state("public")
+        fine, line = self.c17()
+        self.assertTrue(fine, line)
+        self.assertRegex(line, r"[0-9]+ hand-written row\(s\) compared with shop")
+        self.replace_rows(self.rule("rule.mine", "Approve the refund by hand!"))
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn("rule.mine tells", line)
+
+    def test_a_kb_of_the_list_that_cannot_be_read_fails(self) -> None:
+        self.listed_shop()
+        self.state("public")
+        (self.tmp / "shop" / "dumps").rename(self.tmp / "shop" / "away")
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn("cannot be compared", line)
+
+    def test_a_private_name_in_the_history_fails(self) -> None:
+        shop_id = self.listed_shop()
+        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        self.replace_rows(self.link("private", shop_id))
+        bad = self.save()
+        self.replace_rows(clean)
+        self.save()
+        self.state("public")
+        fine, line = self.c17()
+        self.assertFalse(fine)
+        self.assertIn(f"commit {bad[:10]} in the git history names the knowledge base shop", line)
+        self.assertIn(f"commit {bad[:10]} in the git history holds the id of the knowledge base shop", line)
+        self.ok(peers, "remove", "shop")
+        self.assertIn("names the knowledge base shop", self.c17()[1])
+
+    def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
+        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        self.git("checkout", "-q", "-b", "other")
+        self.save()
+        self.git("checkout", "-q", "main")
+        self.save()
+        self.git("merge", "-q", "--no-ff", "--no-commit", "other")
+        self.replace_rows(self.link("private"))
+        self.save()
+        self.replace_rows(clean)
+        self.save()
+        self.state("public")
+        self.assertIn("names the knowledge base shop", self.c17()[1])
+
+    def test_a_public_kb_that_was_linked_once_and_common_words_pass(self) -> None:
+        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        self.replace_rows(self.link("public"))
+        self.save()
+        rows = self.rule("rule.mine", "see ext.kb.<name>/ and kb.toml of app")
+        rows.upsert("source", {**self.peer_source("", name="app"), "kind": "code"})
+        self.replace_rows(rows)
+        self.save()
+        self.replace_rows(clean)
+        self.save()
+        self.state("public")
+        fine, line = self.c17()
+        self.assertTrue(fine, line)
 
 
 if __name__ == "__main__":

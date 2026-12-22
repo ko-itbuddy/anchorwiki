@@ -15,15 +15,28 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.codec.sqldump import read_apart
+from kagkit.adapters.codec.sqldump import parse_line, read_apart
+from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
-from kagkit.domain.disclosure import KnownPeers, Peer, RowKey, changed_rows, closed_rows, leave_out, refuse_closed
-from kagkit.domain.model import Rows
+from kagkit.domain.disclosure import (
+    KnownPeers,
+    Peer,
+    RowKey,
+    changed_rows,
+    claims,
+    closed_rows,
+    leave_out,
+    peers_named,
+    refuse_closed,
+    why_closed,
+)
+from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
 from kagkit.domain.telling import Facts, facts_of, told, written_by_hand
 
+_ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
 
 
@@ -97,8 +110,8 @@ def read_list() -> tuple[ListedKB, ...]:
 class PeersOfThisMachine:
     """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
 
-    def __init__(self, kb_dir: Path, me: Identity) -> None:
-        self._kb_dir, self._me = kb_dir.resolve(), me
+    def __init__(self, kb_dir: Path, me: Identity, problems: Iterable[str] = ()) -> None:
+        self._kb_dir, self._me, self._problems = kb_dir.resolve(), me, tuple(problems)
         self._read: dict[str, tuple[Facts, str]] = {}
 
     @cached_property
@@ -139,6 +152,69 @@ class PeersOfThisMachine:
                 found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
         return found
 
+    def check(self, rows: Rows) -> tuple[list[str], str]:
+        """What breaks the rules in all rows and in the history, and what was looked at."""
+        problems = list(self._problems)
+        if self._me.visibility == PRIVATE:
+            return problems, "private, so it may name other knowledge bases"
+        closed = closed_rows(rows, self._me, self.known)
+        problems += [f"{_shown_key(key)} names the knowledge base {name}, and {why}" for key, (name, why) in closed.items()]
+        hand = written_by_hand(rows)
+        if blind := self.blind():
+            problems.append(f"{len(hand)} hand-written row(s) {blind}")
+        else:
+            problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, hand).items()]
+        if self._closed and not blind:
+            said = f"{len(hand)} hand-written row(s) compared with {', '.join(p.name for p in self._closed)}"
+        else:
+            said = "names checked, text NOT compared: no private knowledge base is on the list of this machine"
+        named = any(peers_named(table, row) for table in TABLE_ORDER for row in rows.table(table))
+        if self._closed or named or self._me.visibility == PUBLIC:
+            found, looked = self._in_history(claims(rows.table("source")))
+            problems += found
+            said += f"; {looked}"
+        return problems, said
+
+    def _in_history(self, claimed: dict[str, tuple[str, str]]) -> tuple[list[str], str]:
+        """Names that once stood in the dumps: with the repository they reach everyone who can clone it."""
+        shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
+        if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
+            return [], "no git history to look at"
+        ids = {p.id.encode(): p.name for p in self._closed}
+        seen: dict[str, str] = {}  # name -> the latest commit that brought it
+        tells: dict[str, str] = {}
+        earlier: dict[str, set[tuple[str, str]]] = {}
+        files = [f"dumps/{table}.sql" for table in TABLE_ORDER]
+        commit = ""
+        with stream_git(self._kb_dir, ["log", "-p", "--cc", "--no-color", "--no-renames", "--format=%x01%H", "HEAD", "--", *files]) as log:
+            for line in log.out:
+                if line.startswith(b"\x01"):
+                    commit = line[1:11].decode("ascii")
+                    continue
+                if not (added := _ADDED.match(line)):
+                    continue
+                for peer_id in ids:
+                    if peer_id in line:
+                        tells.setdefault(ids[peer_id], commit)
+                if b"kb" in line:
+                    table, row = _old_row(line[added.end() :], added.group(1).decode("ascii"))
+                    for name in peers_named(table, row) if row else ():
+                        seen.setdefault(name, commit)
+                    if row and table == "source":
+                        for name, claim in claims([row]).items():
+                            earlier.setdefault(name, set()).add(claim)
+            if log.failed:
+                return ["the git history of the dumps could not be read to its end"], "history not read"
+        # A public KB that is no longer linked was named rightly at the time.
+        once = {name: next(iter(said)) for name, said in earlier.items() if len(said) == 1}
+        problems = [
+            f"commit {at} in the git history names the knowledge base {shown(name)}, and {why}"
+            for name, at in seen.items() if (why := why_closed(name, {**once, **claimed}, self.known))
+        ]
+        problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
+        cut = " (cut off here: a shallow clone)" if shallow.stdout.strip() != "false" else ""
+        return problems, f"git history looked through for names{cut}"
+
     @cached_property
     def _closed(self) -> tuple[Peer, ...]:
         """KBs of the list whose text must not stand in this one. A copy of this KB is this KB."""
@@ -170,6 +246,20 @@ class PeersOfThisMachine:
                     problem = shown(f"{type(exc).__name__}: {exc}", 300)
             self._read[peer.name] = facts, problem
         return self._read[peer.name]
+
+
+def _shown_key(key: RowKey) -> str:
+    return shown(f"{key[0]}:{'|'.join(map(str, key[1]))}")
+
+
+def _old_row(statement: bytes, table: str) -> tuple[str, dict[str, Any]]:
+    """A row as some version wrote it, or an empty one when it cannot be read."""
+    try:
+        row = parse_line(statement.decode("utf-8").rstrip("\r\n"), table)
+        peers_named(table, row)
+    except (ValueError, KeyError):
+        return table, {}
+    return table, row
 
 
 def _as_it_is(entry: ListedKB) -> Peer:

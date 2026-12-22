@@ -1,4 +1,4 @@
-"""Verification checks C1-C16. Every check fails on empty input; C15 and C16 may have nothing to check."""
+"""Verification checks C1-C17. Every check fails on empty input; C15 to C17 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
+    PeerGuard,
     Projection,
     VersionControl,
     WorkspaceFS,
@@ -117,6 +118,7 @@ def run_checks(
     fallback_ok: Mapping[str, str] | None = None,
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
+    peers: PeerGuard | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     unreached = unreached or {}
@@ -468,5 +470,11 @@ def run_checks(
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
+
+    # C17: nothing here tells of another KB what this one may not say
+    if peers is not None:
+        broken, looked = peers.check(rows)
+        more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
+        results.append(CheckResult("C17_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked))
 
     return results

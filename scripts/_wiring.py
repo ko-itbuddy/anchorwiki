@@ -349,7 +349,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     if not pack_path.is_relative_to(REPO_ROOT) and (refusal := fs.refusal_to_read(str(kb_dir), [str(pack_path)])):
         raise SourceUnreachableError(refusal)
     pack = loader.load(str(pack_path))
-    peers = PeersOfThisMachine(kb_dir, cfg.identity)
+    peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
     codec = make_codec(cfg.codec, peers.refuse)
     store = make_store(cfg.store, kb_dir)
     grouper = make_grouper(cfg.grouper)
