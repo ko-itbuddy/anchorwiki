@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date
+from typing import Any
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -95,6 +96,7 @@ def _encloses(symbol: str, scope: tuple[str, ...]) -> bool:
 
 class CodeEvidenceAdapter:
     kind = "code"
+    part_key = "path"
 
     def __init__(self, vcs: GitVersionControl | None = None) -> None:
         self.vcs = vcs or GitVersionControl()
@@ -259,3 +261,32 @@ class CodeEvidenceAdapter:
             return self.vcs.settled_head(src)
         except (RuntimeError, OSError):
             return None
+
+    def part_states(
+        self, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
+    ) -> dict[str, str]:
+        """`is_current` reads the file at the latest commit and at the recorded one, and asks
+        whether the recorded one came before. The recorded one never changes; one that came
+        before `since` also came before every commit that `since` came before."""
+        try:
+            tip, _, folder = (self.state(src) or "").partition(":")
+            if not tip:
+                return {}
+            if since is not None:
+                was, _, was_folder = since.partition(":")
+                if was_folder != folder or self.vcs.ancestry(src, was, tip) is not True:
+                    return {}
+            entries = self.vcs.entries(src, tip)
+        except (RuntimeError, OSError, ValueError):
+            return {}
+        return {
+            path: entries[path]
+            for path, anchors in parts.items()
+            if path in entries
+            and (
+                since is not None
+                or all(
+                    a.get("commit") and self.vcs.ancestry(src, str(a["commit"]), tip) is True for a in anchors
+                )
+            )
+        }

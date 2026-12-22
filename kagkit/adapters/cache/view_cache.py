@@ -51,13 +51,27 @@ class FolderViewCache:
         self.work = work
         self.program = program_id()
 
+    def _note(self, folder: Path) -> dict[str, Any] | None:
+        if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
+            return None
+        return json.loads((folder / _META).read_text(encoding="utf-8"))
+
+    def last(self) -> dict[str, Any] | None:
+        try:
+            folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith("new-")]
+            newest = max(folders, key=lambda f: f.stat().st_mtime_ns, default=None)
+            note = self._note(newest) if newest is not None else None
+            return dict(note["meta"]) if note is not None else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
         """Copy the kept files of `key` to the work folder; None when they do not fit or are damaged."""
         folder = self.kept / key
         try:
-            if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
+            note = self._note(folder)
+            if note is None:
                 return None
-            note = json.loads((folder / _META).read_text(encoding="utf-8"))
             meta = dict(note["meta"])
             if not fits(meta):
                 return None

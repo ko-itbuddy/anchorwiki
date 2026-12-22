@@ -255,14 +255,28 @@ class GitVersionControl:
             ):
                 git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
+    def entries(self, src: Source, sha: str) -> dict[str, str]:
+        """Mode, type and content id of every path below the source at one commit."""
+        repo_root, prefix = self._repo_and_prefix(src)
+        found: dict[str, str] = {}
+        for entry in self._listing(repo_root, sha, prefix).split(b"\0"):
+            meta, tab, raw = entry.partition(b"\t")
+            path = raw.decode("utf-8", "replace")
+            if tab and "\ufffd" not in path and (not prefix or path.startswith(prefix + "/")):
+                found[path[len(prefix) + 1 :] if prefix else path] = meta.decode("ascii")
+        return found
+
+    def _listing(self, repo_root: Path, ref: str, prefix: str) -> bytes:
+        args = ["ls-tree", "-r", "-z", ref, *(["--", prefix] if prefix else [])]
+        return git_facts.once(("listing", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args))
+
     def _read_blobs(self, src: Source, sha: str, paths: list[str]) -> dict[str, tuple[str, bytes]]:
         if not paths:
             return {}
         repo_root, prefix = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, sha)
-        args = ["ls-tree", "-r", "-z", ref, *(["--", prefix] if prefix else [])]
         blobs: dict[str, bytes] = {}
-        for entry in self._bytes(repo_root, args).split(b"\0"):
+        for entry in self._listing(repo_root, ref, prefix).split(b"\0"):
             meta, tab, path = entry.partition(b"\t")
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]

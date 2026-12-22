@@ -337,7 +337,12 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 - It is used only when all of these are equal: the dumps, the pack, the program files (`kagkit/`, `scripts/`) and Python version, and the state of every source that evidence was read from. For git code that state is the commit just fetched and the subfolder read from it (git runs without replaced objects and grafts, so a commit id always means the same files and history); for a snapshot or plain folder it is the hash of all file contents. There is no age limit. Fetching still happens on every command.
 - `EvidenceAdapter.state` returns None when a source has no such state (shallow clone, folder with a symbolic link in it, folder over 64 MB, remote document tool, unreadable file). Then nothing is kept and every search checks everything. The same holds when some evidence could not be checked, a source changed during the check, or the view holds text that the dumps would refuse.
 - It is never read from the KB folder: a KB from someone else cannot bring its own "checked" answers. A cache folder that belongs to someone else, or that others can write to, is neither read nor written.
-- The first search after a change checks everything again. Tests: `tests/test_view_reuse.py`.
+- **The first search after a change** builds the store again but checks again only what may have changed (`application/proven_uc.py`). Evidence is grouped by source, file and table. A group is taken over only when all of it was `same` in the last kept check, its locators, anchors and source row are unchanged, pack and program are the same, and one of these holds:
+  - the state of the whole source is the same;
+  - code: the same subfolder is read, the commit of that check is an ancestor of the one read now, every recorded commit was in its history, and the file has the same mode and content id;
+  - documents: the file and `.revisions.json` have the same content hash.
+  Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
+- Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 

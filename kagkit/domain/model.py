@@ -494,7 +494,10 @@ class Rows:
         return {t: [dict(r) for r in self._tables[t]] for t in TABLE_ORDER}
 
     def copy(self) -> "Rows":
-        return Rows(self.to_dict())
+        """New rows with the same content. They are in canonical form and order already."""
+        made = Rows()
+        made._tables = self.to_dict()
+        return made
 
     def counts(self) -> dict[str, int]:
         return {t: len(self._tables[t]) for t in TABLE_ORDER}
