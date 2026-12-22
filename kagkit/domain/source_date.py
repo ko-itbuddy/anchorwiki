@@ -19,7 +19,7 @@ SHALLOW = "shallow clone"
 NOT_COMMITTED = "not committed yet"
 NOT_STORED = "the service's date is not stored"
 UNREADABLE = "git could not tell"
-IGNORE_LIST = "git's setting blame.ignoreRevsFile names a missing file"
+IGNORE_LIST = "git's setting blame.ignoreRevsFile names a file that is missing or outside the repository"
 NO_PAGE_DATE = "a saved page does not say when it changed"
 NO_PAPER_DATE = "a paper is cited by version, without a date"
 
@@ -33,7 +33,7 @@ KOREAN_REASONS = {
     NOT_COMMITTED: "아직 커밋 안 됨",
     NOT_STORED: "서비스의 날짜가 저장되지 않음",
     UNREADABLE: "git 이 답하지 못함",
-    IGNORE_LIST: "git 설정 blame.ignoreRevsFile 의 파일이 없음",
+    IGNORE_LIST: "git 설정 blame.ignoreRevsFile 의 파일이 없거나 저장소 밖에 있음",
     NO_PAGE_DATE: "저장한 웹 페이지에는 바뀐 날짜가 없음",
     NO_PAPER_DATE: "논문은 날짜 없이 버전으로 인용함",
 }

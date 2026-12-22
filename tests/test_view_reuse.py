@@ -26,6 +26,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
+from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
 
 
@@ -186,13 +187,14 @@ class StateTest(unittest.TestCase):
             self.assertIsNone(source_files.content_state(self.tmp))
 
     def test_a_shallow_clone_has_no_state(self) -> None:
+        use_host(self, self.tmp)
         full, shallow = self.tmp / "full", self.tmp / "shallow"
         git(self.tmp, "init", "-q", "-b", "main", str(full))
         for text in ("one", "two"):
             (full / "a.py").write_text(text, encoding="utf-8")
             git(full, "add", "-A")
             git(full, "commit", "-qm", text)
-        git(self.tmp, "clone", "-q", "--depth", "1", full.as_uri(), str(shallow))
+        git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}full", str(shallow))
         adapter = CodeEvidenceAdapter(GitVersionControl())
 
         def state(folder: Path) -> str | None:

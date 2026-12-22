@@ -9,6 +9,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.inside import inside, refuse_kb_link
+from kagkit.adapters.vcs.trust import how_to_trust, may_read, outside_fact, shown
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 
@@ -23,6 +25,8 @@ class LocalFS:
 
     def write_text(self, path: str, text: str) -> None:
         target = Path(path)
+        if target.is_symlink():
+            raise ValueError(f"{target} is a link; not writing to what it points at")
         target.parent.mkdir(parents=True, exist_ok=True)
         normalized = text.replace("\r\n", "\n")
         target.write_text(normalized, encoding="utf-8", newline="\n")
@@ -44,11 +48,13 @@ class LocalFS:
             return [str(base)]
         return sorted(
             str(p)
-            for p in base.rglob(pattern)
+            for p in inside(base, base.rglob(pattern))
             if p.is_file() and "__pycache__" not in p.parts
         )
 
     def read_kb_config(self, kb_dir: str) -> KBConfig:
+        for name in ("dumps", "snapshots", ".state", "kb.db"):
+            refuse_kb_link(Path(kb_dir), name)
         cfg_path = Path(kb_dir) / "kb.toml"
         data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
         fallback = data.get("fallback_ok", {})
@@ -89,6 +95,18 @@ class LocalFS:
         p = Path(rel)
         resolved = str(p.resolve() if p.is_absolute() else (Path(base) / p).resolve())
         return self.redirects.get(resolved, resolved)
+
+    def refusal_to_read(self, kb_dir: str, places: list[str]) -> str:
+        kb = Path(kb_dir).resolve()
+        closed = sorted({Path(place).resolve() for place in places if not may_read(kb, Path(place))})
+        if not closed:
+            return ""
+        return (
+            f"the knowledge base {shown(kb)} names places outside its own repository, and this machine has not "
+            "accepted them yet. If someone else gave you the knowledge base, look at each place first: its text "
+            "is copied into the knowledge base.\n"
+            + "\n".join(f"- {shown(place)}\n  {how_to_trust(place, outside_fact(kb))}" for place in closed)
+        )
 
     def join_path(self, *parts: str) -> str:
         return str(Path(*parts))

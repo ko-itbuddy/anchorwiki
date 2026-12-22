@@ -322,13 +322,16 @@ def build_view(
         adapter_name = _adapter_name(pack, kind)
         adapter = evidence_adapters.get(adapter_name)
         src = sources.get(str(record["source"]))
+        readable = adapter is not None and src is not None
         key = key_of(adapter, adapter_name, table, record)
-        if adapter is None or src is None or key in view.carried:
+        if key in view.carried:
             return record
         loc = anc = None
         try:
             loc = Locator(kind=adapter_name, data=json.loads(str(record["locator_json"])))
             anc = Anchor(kind=adapter_name, data=json.loads(str(record["anchor_json"])))
+            if not readable:
+                raise LookupError(f"nothing here reads {adapter_name!r}" if src else "the source is not registered")
             drift = adapter.is_current(src, loc, anc)
             status, detail = drift.status, drift.detail
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
@@ -346,15 +349,15 @@ def build_view(
         if status in _STALE:
             data = loc.data if loc else {}
             where, _ = extract_version_and_locator(adapter_name, data, anc.data if anc else {})
-            recorded = _recorded(adapter, src, loc, anc, history) if loc and anc else ""
+            recorded = _recorded(adapter, src, loc, anc, history) if readable and loc and anc else ""
             current, version = ("", "")
-            if status != DriftStatus.GONE and loc:
+            if readable and status != DriftStatus.GONE and loc:
                 current, version = _current(adapter, src, loc, recorded)
             view.stale.setdefault(item, []).append(
                 {
                     "id": item,
                     "seq": str(seq),
-                    "source": src.name,
+                    "source": str(record["source"]),
                     "locator": where,
                     "status": status.value,
                     "detail": detail,

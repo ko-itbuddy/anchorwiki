@@ -8,6 +8,7 @@ Exit codes:
   0 = clean (zero findings, complete scan)
   1 = policy violation (one or more findings)
   2 = audit execution failure (e.g., git ls-files / git log failed)
+  4 = git was not started in this checkout; the message says what to do
 """
 
 from __future__ import annotations
@@ -15,11 +16,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -73,12 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-git-history", action="store_true", help="Also scan added lines across git log -p --all")
     args = parser.parse_args(argv)
 
-    cp = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=str(ROOT),
-        capture_output=True,
-        check=False,
-    )
+    try:
+        cp = run_git(ROOT, ["ls-files", "-z"])
+    except SourceUnreachableError as exc:
+        print(f"FAIL security_audit nothing was checked: {exc}", file=sys.stderr)
+        return 4
     if cp.returncode != 0:
         err_report = {
             "ok": False,
@@ -125,15 +129,8 @@ def main(argv: list[str] | None = None) -> int:
 
     commits_scanned = 0
     if args.include_git_history:
-        log_cp = subprocess.run(
-            ["git", "log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="ignore",
-            check=False,
-        )
+        args = ["log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"]
+        log_cp = run_git(ROOT, args, text=True, encoding="utf-8", errors="ignore")
         if log_cp.returncode != 0:
             err_report = {
                 "ok": False,

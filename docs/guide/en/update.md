@@ -45,6 +45,7 @@ Now team members only need to get it with `git -C ../team-wiki pull` and can ask
 |---|---|
 | `uncommitted or unpushed changes ... were not read` | Code not yet pushed to the remote was not read. Push it, then update again. |
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
+| `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time](../../reference.md#처음-여는-폴더와-받은-kb) (Korean). |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. |
 
 Next: [Read the marks on an answer](badges.md)

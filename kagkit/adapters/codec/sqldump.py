@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.model import (
     INT_COLUMNS,
     TABLE_ORDER,
@@ -97,7 +98,7 @@ def _parse_values_expr(expr: str) -> list[Any]:
                     chunks.append("\r")
                     i += len("char(13)")
                 else:
-                    raise ValueError(f"unexpected token in string concatenation at {i}: {expr[i:i+20]!r}")
+                    raise ValueError(f"unexpected token in string concatenation at {i}")
                 skip_ws()
                 if expr.startswith("||", i):
                     i += 2
@@ -112,23 +113,23 @@ def _parse_values_expr(expr: str) -> list[Any]:
             if re.match(r"^-?\d+$", raw):
                 values.append(int(raw))
             else:
-                raise ValueError(f"unexpected SQL literal: {raw!r}")
+                raise ValueError(f"unexpected SQL literal at {start}")
             skip_ws()
         if i < n:
             if expr[i] == ",":
                 i += 1
             else:
-                raise ValueError(f"expected ',' at {i}: {expr[i:i+20]!r}")
+                raise ValueError(f"expected ',' at {i}")
     return values
 
 
 def _parse_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
-        raise ValueError(f"line is not canonical single-line INSERT: {line[:80]!r}")
+        raise ValueError("line is not canonical single-line INSERT")
     table, cols_raw, vals_raw = m.group(1), m.group(2), m.group(3)
     if table != expected_table:
-        raise ValueError(f"row table {table!r} does not match file {expected_table!r}.sql")
+        raise ValueError(f"the row is not one of table {expected_table!r}")
     cols = [c.strip().strip('"') for c in cols_raw.split(",")]
     vals = _parse_values_expr(vals_raw)
     if len(cols) != len(vals):
@@ -136,12 +137,16 @@ def _parse_line(line: str, expected_table: str) -> dict[str, Any]:
     row: dict[str, Any] = {}
     for col, val in zip(cols, vals):
         if col in INT_COLUMNS and val is not None:
-            val = int(val)
+            try:
+                val = int(val)
+            except ValueError:
+                raise ValueError(f"{col} is not a number") from None
         row[col] = val
     return row
 
 
 _HELD = threading.local()
+_DUMP_FILES = frozenset(f"{table}.sql" for table in TABLE_ORDER)
 
 
 def _lock_file(handle: Any) -> None:
@@ -177,10 +182,21 @@ def _recover(base: Path) -> None:
     if not journal.is_dir():
         return
     commit = journal / "COMMIT"
-    if commit.is_file():
-        for name in commit.read_text(encoding="utf-8").split():
-            if (journal / name).is_file():
-                os.replace(journal / name, base / name)
+    names = commit.read_text(encoding="utf-8").split() if _is_plain(commit) else []
+    # All of it is looked at before anything moves: a KB from someone else can bring a journal.
+    found = list(journal.iterdir())
+    if not (
+        all(_is_plain(path) for path in found)
+        and {path.name for path in found} <= _DUMP_FILES | {"COMMIT", "COMMIT.tmp"}
+        and _DUMP_FILES.issuperset(names)
+    ):
+        raise ValueError(
+            f"{journal} is not what this program writes (a name that is no dump file, or a link); "
+            "nothing was moved. If you do not know where it comes from, delete that folder"
+        )
+    for name in names:
+        if (journal / name).is_file():
+            os.replace(journal / name, base / name)
     shutil.rmtree(journal)
 
 
@@ -192,8 +208,19 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in lines]
 
 
+def _is_plain(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
+
+
+def _read_dump(path: Path) -> bytes:
+    """A link could show a file of the user as if it were part of the KB."""
+    if path.is_symlink():
+        raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
+    return path.read_bytes()
+
+
 def _files(base: Path) -> dict[str, bytes]:
-    return {path.stem: path.read_bytes() for path in sorted(base.glob("*.sql")) if path.is_file()}
+    return {path.stem: _read_dump(path) for path in sorted(base.glob("*.sql")) if path.is_file()}
 
 
 def _fingerprint(files: dict[str, bytes]) -> str:
@@ -234,7 +261,7 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
                 continue
             key = row_pk_tuple(table, row)
             if previous is not None and key <= previous:
-                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK ({key!r} <= {previous!r})")
+                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK")
             previous = key
             rows.append(row)
     return tables, errors if any(tables.values()) else ["empty input"]
@@ -252,6 +279,9 @@ class SqlDumpCodec:
             yield
             return
         path.parent.mkdir(parents=True, exist_ok=True)
+        refuse_kb_link(path.parent.parent, ".state")
+        if path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
+            raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
         with path.open("a+b") as handle:  # closing the handle releases the lock
             _lock_file(handle)
             held.add(path)
@@ -278,7 +308,7 @@ class SqlDumpCodec:
         if not Path(dump_dir).is_dir():
             return []
         with self.locked(dump_dir):
-            files = {table: path.read_bytes()} if path.is_file() else {}
+            files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in TABLE_SPECS}
         return Rows(_parse_files(files, strict=True)[0]).table(table)

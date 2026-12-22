@@ -372,10 +372,10 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
     def test_security_audit_fails_exit_2_on_git_error(self) -> None:
         import scripts.security_audit as sa
 
-        def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
+        def fake_run(cwd: Path, cmd: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
             return subprocess.CompletedProcess(cmd, 128, stdout=b"", stderr=b"fatal")
 
-        with patch.object(sa.subprocess, "run", side_effect=fake_run):
+        with patch.object(sa, "run_git", side_effect=fake_run):
             rc = sa.main([])
         self.assertEqual(rc, 2)
 

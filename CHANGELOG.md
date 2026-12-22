@@ -6,6 +6,16 @@
 
 0.2.0은 화면에서 서버를 지나 테이블까지 이어진 길을 근거와 함께 보여 줍니다. KB를 최신으로 맞추는 일은 명령 하나로 줄었습니다. **0.1.0에서 만든 KB는 한 번 옮겨야 하고, KB를 함께 쓰는 팀은 모두 같이 올려야 합니다.**
 
+### 남에게 받은 KB나 폴더를 여는 사람은 바로 올리세요
+
+**남이 만든 KB나 소스 폴더를 받아서 여는 사람은 바로 올려야 합니다.** 이전 버전은 압축 파일이나 공유 폴더로 받은 폴더의 git 설정과 KB 안의 임시 파일을 그대로 믿었습니다. 그래서 폴더를 만든 사람이 여는 사람의 컴퓨터에서 프로그램을 실행하거나 KB 밖의 파일을 바꿀 수 있었습니다. 직접 `git clone` 한 저장소라도 KB를 남이 만들었다면 해당합니다. 내가 만들고 나만 고치는 KB와 소스만 쓴다면 해당하지 않습니다.
+
+- 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
+- 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
+- 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
+- 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
+
 <!-- 0.2.0을 내기 전에 채울 곳: 결정 기록, 뜻으로 찾는 검색, 새 KB의 검사 결과 표시 -->
 
 ### 새로워진 점
@@ -55,6 +65,16 @@ The full list of changes below is in Korean.
 
 0.2.0 shows the path from a screen through the server to the table, with evidence for each step. Bringing a KB up to date now takes one command. **A KB made with 0.1.0 has to be migrated once, and everyone who shares a KB has to upgrade together.**
 
+**Upgrade now if you open KBs or folders from someone else**
+
+Earlier versions trusted the git settings of a folder you got as an archive or from a shared drive, and temporary files inside a KB. Whoever made the folder could run programs on your computer or change files outside the KB. This also concerns a repository you cloned yourself when someone else made the KB. It does not concern you if you only use KBs and sources that you alone make and change.
+
+- When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
+- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
+- If you move the KB or a source folder, or change an accepted setting, it asks again.
+- Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
+
 **What is new**
 
 - **Code map:** shows which server function a screen's request reaches and which tables it reads and writes, also across repositories. An equal name alone never makes a link. What is not certain stays open, with the reason.
@@ -98,6 +118,14 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 
 ### 자세한 변경
 
+- `sync.py plan`은 소스를 「current」라고 적지 않습니다. 마지막으로 가져온 때를 기준으로 할 일이 없다고 적고, 지금 확인한 것이 아니라고 알립니다. 열지 못하는 소스가 있으면 이유를 알려 주고 종료코드 4로 끝납니다.
+- `gh pr checkout`으로 받은 브랜치처럼 원격 이름 대신 주소가 적힌 KB 브랜치도 뒤처졌는지 확인합니다.
+- KB를 열 때 처음 접속하는 서버의 이름을 먼저 보여 줍니다.
+- 저장소의 `.lfsconfig`가 다른 서버를 가리키면 큰 파일을 받지 않고 알려 줍니다.
+- 답과 메시지에서 화면을 조작하는 문자는 다른 글자로 바꿔 보여 줍니다.
+- KB나 소스 폴더에 있는 링크가 폴더 밖을 가리키면 따라가지 않고 알려 줍니다. 그 폴더가 필요하면 소스로 따로 등록하세요.
+- 읽을 도구가 없는 근거는 이제 「확인 못 함」으로 빠집니다. 전에는 최신인 것처럼 나왔습니다.
+- 새 KB는 `.state/`를 git에서 빼는 `.gitignore`를 함께 만듭니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
 - 코드 노드 id가 `fn.<소스>/<경로>::<전체 이름>` 형식으로 바뀝니다. 소스를 더해도 바뀌지 않지만 파일을 옮기면 바뀝니다. `extract.py`가 `stranded`로 알려 주면 `migrate.py --ids --resolve-path <소스>:<옛 경로>=<새 경로>`로 옮깁니다.
 - 이름만 같으면 잇던 호출 연결을 없앴습니다. 분석기가 대상을 확인한 연결만 남고, 저장소 간 호출 연결은 생기지 않습니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않으며 `pack.py lint`가 경고합니다.
 - 옮길 대상이 하나로 정해지지 않는 검토·수작업 행은 옛 id에 남고(`held`) `--resolve <row_key>=<새 id>`로 고릅니다.

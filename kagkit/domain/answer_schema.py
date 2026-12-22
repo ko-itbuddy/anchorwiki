@@ -449,7 +449,7 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
         version = f" {s['current_version']}" if s["current_version"] else ""
         lines.append(f"  - 현재 (current{version}):")
         lines.extend(f"    > {ln}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
-    return lines
+    return [" ".join(line.splitlines()) for line in lines]
 
 
 def render_answer_markdown(packet: AnswerPacket) -> str:
@@ -581,7 +581,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             )
         elif TOOL_CHECKED not in grades:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
-    return "\n".join(lines) + "\n"
+    # A name or a label with a line end must not look like a line of this answer.
+    return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 
 
 _BADGE_RE = re.compile(r"(\[confirmed(?::model|:person)?\]|\[tool-checked\]|\[refuted\]|\[heuristic:[^\]]+\]|미확인)")
