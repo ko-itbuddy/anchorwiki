@@ -326,6 +326,15 @@ class DecisionKbTest(unittest.TestCase):
         packet = ask("fourteen", "moneyback span")
         self.assertEqual([f["id"] for f in packet["facts"]], [NEW])
 
+    def test_a_replaced_decision_is_the_last_lead(self) -> None:
+        self.replaced()
+        self.waits()
+        for one in (OLD, WAITS):
+            self.ok(words, "--row", one, "--add", "moneyback span", "--reason", "both")
+        self.ok(words, "--row", OLD, "--add", "moneyback span sum", "--reason", "fits better")
+        self.ok(build)
+        self.assertEqual([f["id"] for f in self.packet("moneyback span sum")["leads"]], [WAITS, OLD])
+
     def test_the_text_and_the_table_keep_the_order_and_every_mark(self) -> None:
         self.replaced()
         self.waits()

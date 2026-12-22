@@ -233,6 +233,8 @@ def _marks(item: Mapping[str, Any]) -> str:
         out += f" [undecided: {', '.join(item['undecided'])}]"
     if item.get("found_by"):
         out += f" [found only through unreviewed everyday words: {', '.join(item['found_by'])}]"
+    if item.get("in_answer"):
+        out += " [also in the answer, beside another row]"
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
@@ -397,6 +399,25 @@ def execute_query(
     def decision_of(nid: str) -> Standing | None:
         return known.get(nid)
 
+    def is_in_force(nid: str) -> bool:
+        """Neither refuted nor resting on evidence that a newer version replaced."""
+        key = format_row_key("node", (nid,))
+        if key in refuted:
+            return False
+        for ev in ev_by_key.get(key, []):
+            if superseded is not None:
+                if (key, int(ev["seq"])) in superseded:
+                    return False
+                continue
+            spec = pack.evidence_kinds.get(ev["kind"])
+            name = spec.adapter if spec else ev["kind"]
+            adapter, source = evidence_adapters.get(name), src_map.get(ev["source"])
+            if adapter is not None and source is not None:
+                place, version = Locator(kind=name, data=json.loads(ev["locator_json"])), Anchor(kind=name, data=json.loads(ev["anchor_json"]))
+                if adapter.is_current(source, place, version).status == DriftStatus.SUPERSEDED:
+                    return False
+        return True
+
     def to_undecided(edge: dict[str, Any]) -> dict[str, Any]:
         ends = sorted(undecided & {edge["src"], edge["dst"]})
         return dict(edge, undecided=ends) if ends else edge
@@ -521,24 +542,7 @@ def execute_query(
             in_force: list[dict[str, Any]] = []
             superseded_rows: list[dict[str, Any]] = []
             for n in ranked:
-                rk = format_row_key("node", (n["id"],))
-                is_sup = False
-                for ev in ev_by_key.get(rk, []):
-                    ks = pack.evidence_kinds.get(ev["kind"])
-                    an = ks.adapter if ks else ev["kind"]
-                    ad = evidence_adapters.get(an)
-                    sr = src_map.get(ev["source"])
-                    if superseded is not None:
-                        if (rk, int(ev["seq"])) in superseded:
-                            is_sup = True
-                            break
-                    elif ad is not None and sr is not None:
-                        lc = Locator(kind=an, data=json.loads(ev["locator_json"]))
-                        ac = Anchor(kind=an, data=json.loads(ev["anchor_json"]))
-                        if ad.is_current(sr, lc, ac).status == DriftStatus.SUPERSEDED:
-                            is_sup = True
-                            break
-                (superseded_rows if is_sup or rk in refuted else in_force).append(n)
+                (in_force if is_in_force(n["id"]) else superseded_rows).append(n)
             best += [str(n["id"]) for n in in_force[:1]]
             in_force = in_order(in_force, types)
             taken = {n["id"] for n in in_force}
@@ -866,10 +870,11 @@ def execute_query(
     shown_ids = {n["id"] for d in seeds for n in d["items"]}
     behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
         (nid for nid in leads if nid in node_by_id and nid not in shown_ids and format_row_key("node", (nid,)) not in refuted),
-        key=lambda nid: (-leads[nid][0], nid),
+        key=lambda nid: (not is_in_force(nid) or place(known.get(nid)) > 1, -leads[nid][0], nid),
     )
+    in_answer = {n["id"] for d in bundle.values() if d.get("kind") in ("nodes", "graph") for n in d["items"]}  # there beside another row
     led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
-        dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid)) for nid in behind[:LEADS]
+        dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
     ]}}), refuted, by_person, addresses)["leads"]["items"]
     dates: dict[Cited, SourceDate] = {}
     written: dict[str, RecordDate] = {}
@@ -960,7 +965,7 @@ def execute_query(
         lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 
     if led_rows:
-        lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer, check what they are about")
+        lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
         lines.extend(node_line(n) for n in led_rows)
 
     return QueryOutcome(
