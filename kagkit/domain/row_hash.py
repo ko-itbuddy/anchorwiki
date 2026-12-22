@@ -94,6 +94,23 @@ def compute_row_sha256(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def latest_verdicts(rows: Rows) -> dict[str, dict[str, Any]]:
+    """Row key -> its latest review, when that was given to the row and evidence as they are now."""
+    evidence: dict[str, list[dict[str, Any]]] = {}
+    for item in rows.table("evidence"):
+        evidence.setdefault(str(item["row_key"]), []).append(item)
+    found: dict[str, dict[str, Any]] = {}
+    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
+        found[str(review["row_key"])] = review
+    current = {}
+    for key, review in found.items():
+        table, pk = parse_row_key(key)
+        row = rows.get(table, pk)
+        if row is not None and review["row_sha256"] == compute_row_sha256(table, row, evidence.get(key, [])):
+            current[key] = review
+    return current
+
+
 def confirmed_problems(rows: Rows) -> dict[str, str]:
     """Row key -> why a `confirmed` row is not backed by its latest review (C9)."""
     evidence: dict[str, list[dict[str, Any]]] = {}

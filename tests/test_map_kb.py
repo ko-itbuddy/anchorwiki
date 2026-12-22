@@ -27,8 +27,9 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
+from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
-from scripts import add_source, check, extract, fetch, init, record  # noqa: E402
+from scripts import add_source, check, extract, fetch, init, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
@@ -251,7 +252,7 @@ class TestCallsInsideASource(KbCase):
         sure = "tool-checked"
         self.assertEqual(self.edges("calls"), {(self.RUN, self.SAVE): sure, (self.RUN, self.DONE): sure, (self.SQL, self.CHECK): sure})
         self.assertEqual(self.edges("overrides"), {(self.SQL, self.SAVE): sure})
-        self.assertIn("calls inside api: 4 certain, 1 uncertain,", out)
+        self.assertIn("calls inside api: 4 certain, 1 uncertain (1 with candidates),", out)
         self.assertIn("function_calls=3 overrides=1", out)
         (gap,) = self.gaps("call-unresolved")
         self.assertEqual((gap["waits"], gap["closed_by"], gap["at"]), (1, "tool", "api:src/Store.java:10"))
@@ -334,6 +335,248 @@ class TestCallsInsideASource(KbCase):
         self.assertRegex(self.c15("--gate", "merge"), "^FAIL")
         self.map()
         self.assertNotIn("were not read", self.c15())
+
+
+GAPS = """package p;
+class Mail { void send() {} void stop() {} }
+class Post { void send() {} }
+class Job {
+  void run() { mail.send(); }
+  void more() { next(mail.stop());
+    mail.stop(); }
+  void next(int x) {}
+  void two() { a.send(); b.send(); }
+  void take(Runnable send) { send(); lib.close(); }
+}
+"""
+
+
+class Unsure(StandIn):
+    """Knows `next`; says `a parameter` of send() in take(); is told by `sure` what mail.send() is."""
+
+    sure = ""
+
+    def definition(self, file: str, row: int, column: int) -> list[Place]:
+        rows = GAPS.splitlines()
+        line = (rows + [""] * 9)[row] if file == "src/Jobs.java" else ""
+        rest = line[column:]
+        if rest.startswith("next(mail"):
+            return [Place(file, 7, 7, 11)]
+        if rest.startswith("send(); lib"):
+            return [Place(file, row, line.index("send)"), line.index("send)") + 4)]
+        if rest.startswith("send(); }") and row == 4 and self.sure:
+            row = 1 if self.sure == "Mail" else 2
+            return [Place(file, row, rows[row].index("send"), rows[row].index("send") + 4)]
+        return []
+
+    def implementations(self, file: str, row: int, column: int) -> list[Place]:
+        return []
+
+
+@NEEDS_PARSERS
+class TestFillingUncertainCalls(KbCase):
+    RUN, MORE, MAIL, POST, STOP = (f"fn.api/src/Jobs.java::{n}" for n in ("Job.run", "Job.more", "Mail.send", "Post.send", "Mail.stop"))
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.sure = ""
+        self.states.clear()
+        commit(self.root / "api", {"src/Jobs.java": GAPS})
+        self.map()
+
+    def stand_in(self) -> StandIn:
+        self.started.append(Unsure(self.states, self.versions))
+        self.started[-1].sure = self.sure
+        return self.started[-1]
+
+    def fillable(self, *args: str) -> dict:
+        return json.loads(self.map("--gaps", "--fillable", *args)[0])
+
+    def calls(self) -> list[dict]:
+        return self.fillable("--reason", "call-ambiguous", "--limit", "99")["gaps"]
+
+    def send_gap(self) -> dict:
+        return next(g for g in self.calls() if g["raw"] == "send")
+
+    def fill(self, gap: dict, dst: str, *more: str) -> tuple[int, str, str]:
+        row = {**gap["fill"]["row"], "dst": dst}
+        return run(record.main, gap["fill"]["table"], "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row), *more)
+
+    def review(self, verdict: str) -> None:
+        code, out, err = run(review.main, "next", "--filled", "--kb", str(self.kb))
+        item = json.loads(out)
+        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", item["row_key"], "--verdict", verdict,
+                   "--reason", "read it", "--sha256", item["row_sha256"])
+        self.assertEqual(done[0], 0, done)
+
+    def stored_gap(self, gap_id: str) -> dict | None:
+        row = self.rows().get("node", (gap_id,))
+        return json.loads(row["attrs_json"]) if row else None
+
+    def full(self) -> str:
+        return self.map("--full")[0]
+
+    def test_each_uncertain_call_is_offered_without_being_stored(self) -> None:
+        found = self.calls()
+        self.assertEqual(
+            sorted((g["raw"], g["from"], [c["id"] for c in g["candidates"]]) for g in found),
+            [("send", self.RUN, [self.MAIL, self.POST]), ("stop", self.MORE, [self.STOP]), ("stop", self.MORE, [self.STOP])],
+        )  # not: two sends in one line, a parameter, a name of a library
+        self.assertEqual(len({g["id"] for g in found}), 3)
+        for gap in found:
+            self.assertRegex(gap["id"], r"^gap\.api/src/Jobs\.java::Job\.(run|more)#call:[0-9a-f]{8}$")
+            self.assertIsNone(self.stored_gap(gap["id"]))
+        self.assertEqual([(g["waits"]) for g in self.gaps("call-unresolved")], [6])
+
+    def test_the_list_comes_in_batches_and_only_for_a_model(self) -> None:
+        first = self.fillable("--limit", "2")
+        rest = self.fillable("--limit", "99", "--after", first["next"])
+        ids = [g["id"] for g in first["gaps"] + rest["gaps"]]
+        self.assertEqual((len(first["gaps"]), len(ids), ids), (2, first["open"], sorted(set(ids))))
+        self.assertIsNone(rest["next"])
+        self.assertEqual({PACK.gap_reasons[g["reason"]] for g in first["gaps"] + rest["gaps"]}, {"model"})
+        self.assertEqual(self.fillable("--source", "web", "--reason", "call-ambiguous")["gaps"], [])
+        for wrong in (("--gaps", "--limit", "3"), ("--fillable",), ("--gaps", "--fillable", "--limit", "0"),
+                      ("--gaps", "--fillable", "--source", "nowhere")):
+            self.map(*wrong, code=2)
+
+    def test_a_base_address_comes_with_the_row_to_complete(self) -> None:
+        gap = self.fillable("--reason", "base-unbound")["gaps"][0]
+        row = gap["fill"]["row"]
+        attrs = {**json.loads(row["attrs_json"]), "server": "api", "prefix": "/v1"}
+        self.assertEqual(self.record("node", {**row, "attrs_json": json.dumps(attrs)}, gap["id"])[0], 0)
+        self.assertEqual(self.fillable("--reason", "base-unbound")["gaps"], [])
+
+    def test_filled_reviewed_and_kept_by_the_next_run(self) -> None:
+        gap = self.send_gap()
+        self.assertEqual(self.fill(gap, self.MAIL), (0, "ok record edge applied=3\n", ""))
+        self.assertEqual(self.edges("calls")[(self.RUN, self.MAIL)], "heuristic")
+        proof = [e for e in self.rows().table("evidence") if e["row_key"] == f"edge:{self.RUN}|calls|{self.MAIL}"]
+        self.assertEqual([json.loads(e["locator_json"])["line"] for e in proof], [5, 2])
+        self.assertNotIn(gap["id"], [g["id"] for g in self.calls()])
+        status = self.map("--status")[0]
+        self.assertRegex(status, r"api: .* drawn by tool=\d+ model=1 person=0 \| open gaps .*call-unresolved=5")
+        self.assertRegex(status, r"relations drawn by tool=\d+ model=1 person=0, not reviewed 1 \| open \d+, for a model \d+")
+        self.review("pass")
+        self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.MAIL}").ok)
+        before = self.bytes()
+        self.assertIn(" lowered=0 ", self.full())
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.edges("calls")[(self.RUN, self.MAIL)], "confirmed")
+        commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("  void two() { a.send(); b.send(); }\n", "")})
+        self.assertIn(" lowered=0 ", self.map()[0])
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
+        self.assertTrue(validate_rows(self.rows(), PACK) == [])
+
+    def test_what_is_refused(self) -> None:
+        gap, before = self.send_gap(), self.bytes()
+        edge = {k: v for k, v in gap["fill"]["row"].items()}
+        for row, name, why in (
+            ({**edge, "dst": self.STOP}, gap["id"], "not among the 2 candidates"),
+            ({**edge, "dst": self.MAIL, "src": self.POST}, gap["id"], "starts at"),
+            ({**edge, "dst": self.MAIL, "origin": "extract"}, gap["id"], "is for tools"),
+            ({**edge, "dst": self.MAIL}, gap["id"][:-8] + "00000000", "does not exist"),
+            ({**edge, "dst": self.MAIL}, "", "--gap"),
+        ):
+            with self.subTest(why):
+                self.assertIn(why, self.record("edge", row, name)[2])
+        commit(self.root / "api", {"src/Jobs.java": GAPS + "// changed\n"})
+        self.assertIn("changed since it was mapped", self.fill(gap, self.MAIL)[2])
+        self.assertIn("run the map first", self.fillable()["not_listed"]["api"])
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.bytes(), before)
+
+    def test_without_the_list_of_this_machine(self) -> None:
+        gap = self.send_gap()
+        (self.kb / ".state" / "open-calls.json").unlink()
+        self.assertIn("run map.py --full", self.fillable()["not_listed"]["api"])
+        self.assertIn("does not exist", self.fill(gap, self.MAIL)[2])
+        before = self.bytes()
+        self.map("--full")
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.send_gap(), gap)
+
+    def test_refuted_opens_the_gap_again(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.POST)
+        self.review("refuted")
+        self.assertIn("ok review next none", run(review.main, "next", "--filled", "--kb", str(self.kb))[1])
+        again = self.send_gap()
+        self.assertEqual(([c["id"] for c in again["candidates"]], again["refuted"]), ([self.MAIL], [self.POST]))
+        self.assertIn("was refuted by review", self.fill(gap, self.POST)[2])
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.fill(again, self.MAIL)[0], 0)
+        self.assertEqual(self.stored_gap(gap["id"])["filled_by"], f"edge:{self.RUN}|calls|{self.MAIL}")
+        self.assertIn("model=1 person=0", self.map("--status")[0])
+        self.assertTrue(unpaired_hand_rows(self.rows(), PACK)[0] == [])
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
+    def test_the_call_is_gone(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.MAIL)
+        commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
+        out, _ = self.map()
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "void")
+        self.assertIn(" contradicted=0 ", out)
+        commit(self.root / "api", {"src/Jobs.java": GAPS})
+        self.map()
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
+
+    def test_the_target_is_gone(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.POST)
+        commit(self.root / "api", {"src/Jobs.java": GAPS.replace("class Post { void send() {} }", "class Post { }")})
+        self.assertIn(self.POST, " ".join([*self.map()[0].splitlines()]))
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "open")
+        again = self.send_gap()
+        self.assertEqual([c["id"] for c in again["candidates"]], [self.MAIL])
+        self.assertIn("model=0", self.map("--status")[0])
+        self.assertEqual(self.fill(again, self.MAIL)[0], 0)
+        self.assertEqual(unpaired_hand_rows(self.rows(), PACK), ([], 2))
+        self.assertIn("model=1 person=0", self.map("--status")[0])
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
+    def test_a_refuted_call_that_is_gone_is_no_contradiction(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.POST)
+        self.review("refuted")
+        self.sure = "Mail"
+        self.assertIn(" contradicted=0 ", self.full())
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "void")
+        self.assertEqual(unpaired_hand_rows(self.rows(), PACK), ([], 1))
+
+    def test_a_tool_proves_another_target(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.POST)
+        self.review("pass")
+        self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.POST}").ok)
+        self.sure = "Mail"
+        out = self.full()
+        self.assertIn(f"  contradicted edge:{self.RUN}|calls|{self.POST}", out)
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "contradicted")
+        calls = self.edges("calls")
+        self.assertEqual((calls[(self.RUN, self.POST)], calls[(self.RUN, self.MAIL)]), ("heuristic", "tool-checked"))
+
+    def test_another_call_in_the_statement_is_no_contradiction(self) -> None:
+        for gap in [g for g in self.calls() if g["raw"] == "stop"]:
+            self.assertEqual(self.fill(gap, self.STOP)[0], 0)
+        out = self.full()  # `next(mail.stop())` also holds a call the tool is sure of
+        self.assertIn(" contradicted=0 ", out)
+        self.assertEqual(self.edges("calls")[(self.MORE, self.STOP)], "heuristic")
+
+    def test_a_tool_proves_the_same_target(self) -> None:
+        gap = self.send_gap()
+        self.fill(gap, self.MAIL)
+        self.sure = "Mail"
+        self.full()
+        self.assertEqual(self.edges("calls")[(self.RUN, self.MAIL)], "tool-checked")
+        self.assertIsNone(self.stored_gap(gap["id"]))
 
 
 @NEEDS_PARSERS
@@ -623,6 +866,12 @@ class TestTranslate(unittest.TestCase):
         done = self.translate(links=[], calls={}, routes=[self.ROUTE, replace(self.ROUTE, line=9, lines=(9, 9))])
         self.assertEqual(done.map.routes, ())
         self.assertEqual([(g.reason, g.candidates) for g in done.map.gaps], [("route-ambiguous", ("api:O.java:5", "api:O.java:9"))])
+
+    def test_a_message_without_a_known_queue_is_a_gap_of_its_own_kind(self) -> None:
+        gap = Gap("call", "name_not_literal", "web", "a.ts", 3, detail="name_not_literal: topic", base="mq:kafka", rel="publishes")
+        done = self.translate(links=[], gaps=[gap], calls={"web": 1})
+        self.assertEqual([(g.kind, g.reason, g.rel) for g in done.map.gaps], [("message", "queue-dynamic", "publishes")])
+        self.assertTrue(done.balanced)
 
     def test_a_lost_call_is_noticed(self) -> None:
         self.assertFalse(self.translate(calls={"web": 2}).balanced)

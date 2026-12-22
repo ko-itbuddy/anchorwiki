@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, next_review_item  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict, gap_fillers, next_review_item  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
@@ -24,6 +24,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_next = sub.add_parser("next", help="Print the next unreviewed heuristic row (evidence only)")
     p_next.add_argument("--kb", default="kb", help="KB directory")
+
+    which = p_next.add_mutually_exclusive_group()
+    which.add_argument("--filled", action="store_true", help="only rows that were written to fill a gap of the map")
+    which.add_argument("--row-key", help="only this row")
 
     p_add = sub.add_parser("add", help="Append a reviewer verdict (3 rounds per row content)")
     p_add.add_argument("--row-key", required=True, help="Canonical row key (e.g. node:fn.x)")
@@ -41,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "next":
         rows = ctx.codec.read(str(ctx.dump_dir))
-        item = next_review_item(rows)
+        only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
+        item = next_review_item(rows, only)
         if item is None:
             print("ok review next none")
             return 0

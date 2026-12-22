@@ -35,6 +35,8 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 메시지를 보내는 곳(`publishes`)과 받는 곳(`consumes`)을 저장합니다. Spring의 RabbitMQ·Kafka와 Laravel 작업 큐를 읽습니다. 큐 이름이 설정에 있으면 소스 안의 설정 파일에서 찾고, 값을 하나로 정할 수 없으면 비워 둡니다. 다른 소스와는 `mq:rabbitmq`·`mq:kafka` 바인딩이 있을 때만 이어집니다.
 - React의 `onClick={save}`와 Vue 템플릿의 `@click="save"`처럼 이름만 적은 이벤트 처리 함수도 호출로 잇습니다. 직접 만든 React 컴포넌트에 넘긴 함수는 실제로 불리는지 알 수 없어 잇지 않습니다.
 - 한 번 실패한 언어 서버는 같은 실행에서 같은 소스에 다시 띄우지 않습니다.
+- 도구가 확정하지 못한 호출을 모델이 하나씩 채울 수 있습니다. `map.py --gaps --fillable`이 후보와 함께 나눠 보여 주고, `record.py --gap <id>`로 적으면 미확인으로 저장됩니다. `review.py next --filled`는 이렇게 채운 행만 검토에 넘깁니다. 반박되면 다시 빈 곳이 됩니다. 지도를 다시 그려도 채운 행은 남고, 도구가 다른 대상을 찾으면 알려 줍니다. 채우기 전에는 KB에 아무것도 늘지 않습니다.
+- `map.py --status`가 연결을 도구·모델·사람이 각각 몇 개 이었는지, 아직 못 이은 곳이 몇 개인지 보여 줍니다.
 - 이제 Python 소스도 `map.py`에 언어 서버가 필요합니다. `anc install python`으로 깔거나 `[fallback_ok]`에 이유를 적으세요.
 - 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다.
 - `query.py`·`answer.py`·`check.py`가 근거로 쓰인 파일을 한꺼번에 읽어 빨라졌습니다.

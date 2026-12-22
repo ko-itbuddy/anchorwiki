@@ -11,10 +11,12 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
+from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of, writer_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 INDEX = "source_index"
+_DRAWN_BY = {"extract": "tool", "agent": "model", "owner": "person"}
 SERVER = "lsp."  # before the name of a language server among the analyzers
 MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
@@ -22,6 +24,11 @@ STALE = "stale"  # coverage of a kind that was last read when the source had oth
 
 def _pairs(text: str, separator: str) -> dict[str, str]:
     return dict(part.split(separator, 1) for part in text.split() if separator in part)
+
+
+def index_inputs(attrs: Mapping[str, Any]) -> dict[str, str]:
+    """What was read -> hash of what it depends on, from the attributes of an index row."""
+    return _pairs(str(attrs.get("inputs", "")), "=")
 
 
 def index_row(
@@ -107,7 +114,9 @@ class SourceStatus:
     methods: dict[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     links: int = 0
     calls: int = 0  # relations inside the source
-    open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows
+    open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows; uncertain calls are counted one by one
+    drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
+    unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
 
     @property
@@ -158,8 +167,25 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
         if node["type"] == INDEX:
             attrs = attrs_of(node)
             indexes[attrs["source"]] = attrs
-        elif node["type"] == GAP and (attrs := attrs_of(node))["state"] == OPEN:
-            gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())[attrs["reason"]] += 1
+        elif node["type"] == GAP:
+            attrs = attrs_of(node)
+            count = gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())
+            if attrs["reason"] == "call-unresolved":
+                count["call-unresolved"] += attrs["waits"]
+            elif attrs["reason"] == "call-ambiguous":  # one of the calls counted above
+                count["call-unresolved"] -= attrs["waits"] if attrs["state"] == FILLED else 0
+            elif attrs["state"] == OPEN:
+                count[attrs["reason"]] += 1
+    drawn: dict[str, Counter[str]] = {}
+    unreviewed: Counter[str] = Counter()
+    in_force = {a.get("filled_by") for n in rows.table("node") if n["type"] == GAP and (a := attrs_of(n))["state"] == FILLED}
+    for edge in rows.table("edge"):
+        key = row_key_for_row("edge", edge)
+        if writer_of(pack, "edge", edge) != "tool" or (edge["origin"] == "agent" and key not in in_force):
+            continue  # what a model wrote counts while it fills its gap
+        name = first.get(key, "")
+        drawn.setdefault(name, Counter())[_DRAWN_BY[edge["origin"]]] += 1
+        unreviewed[name] += edge["origin"] != "extract" and edge["confidence"] != "confirmed"
 
     found: list[SourceStatus] = []
     for raw in rows.table("source"):
@@ -186,7 +212,9 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
                 methods=_pairs(index.get("methods", ""), "="),
                 links=links[src.name],
                 calls=calls[src.name],
-                open_gaps=dict(sorted(gaps.get(src.name, Counter()).items())),
+                open_gaps={k: n for k, n in sorted(gaps.get(src.name, Counter()).items()) if n > 0},
+                drawn_by={k: drawn.get(src.name, Counter())[k] for k in ("tool", "model", "person")},
+                unreviewed=unreviewed[src.name],
                 error=error,
             )
         )
