@@ -53,9 +53,10 @@
 
 `check.py`에서 C7이나 C15가 실패하면, 아래 [자세한 변경](#자세한-변경)에서 같은 이름의 폴더가 겹친 소스를 설명한 항목을 보세요.
 
+C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 있는 것입니다. KB의 다른 내용은 그대로 쓸 수 있습니다. 틀린 관계는 검토에서 `refuted`로 판정하면 통과합니다. 맞는 관계는 에이전트가 적은 것이면 호출하는 줄을, 사람의 기록(`owner`)이면 그렇게 적힌 문서를 `--evidence`로 붙여 다시 적습니다. 에이전트가 적은 것은 검토를 통과시켜 확정해야 합니다.
+
 ### 알려진 한계
 
-- **0.1.0에서 `record.py`로 적은 호출 관계:** 사람이 적었든 에이전트가 적었든, `update.py`와 `check.py`의 C16 검사가 실패로 나옵니다. KB의 다른 내용은 그대로 쓸 수 있습니다. 맞는 관계라면 그렇게 적힌 문서를 근거로 붙여 사람의 기록(`owner`)으로 다시 적습니다. 틀린 관계는 `refuted`로 판정하면 답에서는 빠지지만 C16은 계속 실패합니다.
 - **읽지 못하는 코드:** Kotlin, Go, C# 같은 언어, 실행 중에 만들어지는 SQL과 주소는 읽지 못합니다. 답에 없다고 해서 기능이 없는 것은 아닙니다.
 - **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
@@ -114,9 +115,10 @@ Confirmed rows and terms stay confirmed. There is no record that a person checke
 
 If C7 or C15 of `check.py` fails, your source may have nested folders of the same name whose content 0.1.0 stored under the wrong file. Run `uv run scripts/fetch.py`, `ingest.py`, `map.py` (with `--extra map --extra ddl`, only if the KB has a map or tables), `extract.py`, `build.py` and `check.py` in this order, each with `--kb <dir>`.
 
+If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everything else in the KB can be used as before. A wrong relation passes once a review gives it the verdict `refuted`. Record a right one again with `--evidence`: the line of the call when an agent wrote it, a document that says so when it is a person's row (`owner`). What an agent wrote also has to pass a review and be confirmed.
+
 **Known limits**
 
-- **Calls recorded with `record.py` in 0.1.0:** whether a person or an agent wrote them, check C16 fails in `update.py` and `check.py`. Everything else in the KB can be used as before. If the relation is right, record it again as a person's row (`owner`) with a document that says so as evidence. If it is wrong, a `refuted` verdict takes it out of the answers, but C16 keeps failing.
 - **Code it cannot read:** languages such as Kotlin, Go and C#, and SQL or addresses built at run time. Something missing from an answer may still exist.
 - **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
@@ -170,6 +172,9 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 서버 주소 바인딩은 실제 호출과 맞아야 확정됩니다. 모든 호출이 맞고 똑같이 잘 맞는 다른 주소가 없으면 모델의 검토로 확정됩니다. 일부만 맞거나 똑같이 맞는 주소가 또 있으면 사람이 확인해야 합니다. 맞는 호출이 하나도 없거나, 더 많은 호출에 맞는 경로가 있거나, 서버를 아직 색인하지 않았으면 `promote.py`가 거절하고 이유를 알려 줍니다.
 - `https://api.example.org`처럼 호스트가 적힌 주소는, 서버 쪽 설정에서 그 호스트(`localhost`면 포트)를 적은 줄을 근거로 붙여야 모델의 검토로 확정됩니다. 그 줄이 없으면 사람이 확인해야 합니다.
 - 모델이 호출을 채울 때는 부르는 대상이 무엇인지 정하는 줄(선언·대입·import·설정)을 `--evidence`로 함께 적어야 합니다. 없으면 `record.py`가 거절하고 무엇이 빠졌는지 알려 줍니다. 같은 파일의 함수를 대상 없이 바로 부르는 호출은 예외입니다. 이미 저장된 행은 그대로 두고 `check.py`가 C16에서 경고합니다.
+- 그 줄로 주석이나 문자열은 받지 않습니다. Python은 언제나, Java·PHP·TypeScript·JavaScript·Vue는 지도용 파서가 설치되어 있을 때 파서로 가려냅니다. 그 밖에는 한눈에 주석인 줄만 거릅니다. `import`나 `require`로 불러오는 파일 경로는 문자열이어도 받습니다.
+- 후보 중에 답이 없다고 적을 때(`record.py none`)도 그렇게 판단한 줄을 `--evidence`로 적어야 합니다. 전에 적은 답은 그대로 두고 `check.py`가 C16에서 경고합니다.
+- `record.py --evidence`에 위치만 적으면 됩니다. 코드는 `<소스>:<경로>:<줄>`이나 `<소스>:<경로>:<첫 줄>-<끝 줄>`, 문서는 `<소스>:<문서>:<제목>`입니다. 커밋과 해시는 푸시된 상태에서 계산하고, 근거가 여럿이면 `--evidence`를 여러 번 적습니다. JSON으로 적는 방식도 그대로 됩니다.
 - 같은 줄을 근거로 다시 붙여도 새 근거로 세지 않습니다. 전에는 이렇게 하면 검토에서 반박된 행을 다시 쓸 수 있었습니다.
 - `anc update --kb <dir>`(또는 `uv run scripts/update.py --kb <dir>`) 하나로 KB를 최신으로 맞춥니다. 가져오기·근거 확인·문서 조각·지도·추출·DB 만들기·검사를 필요한 것만 순서대로 하고, 바뀐 소스만 다시 읽습니다. 단계마다 한 일과 걸린 시간을 알려 줍니다. 소스·파일·글 조각 하나가 실패해도 나머지는 끝까지 갱신합니다. 실패한 것은 전에 저장한 행을 그대로 두고, 마지막에 이름과 자세히 볼 명령을 알려 주며, 다음 실행 때 다시 읽습니다. `origin`에 닿지 않는 소스는 확인하지 못했다고 알립니다. KB 자체를 읽거나 쓰거나 만들 수 없을 때만 바로 멈춥니다. 확정·검토나 외부 서비스 동기화는 하지 않고, 사람이나 모델이 할 일은 마지막에 개수로 알려 줍니다.
 - 서버 쪽 소스를 읽지 못했을 때 `map.py`가 그 서버로 이어진 화면의 연결을 지우지 않습니다. 그 화면의 지도는 전에 저장한 그대로 두고 이유를 알려 줍니다.
@@ -192,6 +197,8 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 글자 검색으로는 호출·라우트가 보이는데 하나도 읽지 못한 소스가 있으면 종료코드 1입니다.
 - 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
 - 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
+- 지도를 그릴 때 라이브러리로 나가는 호출도 셉니다(`N to a library`). 전 버전은 언어 서버나 부르는 대상의 타입으로 라이브러리 호출임을 알아낸 경우, 그 호출을 어느 숫자에도 넣지 않았습니다. 이제 읽은 호출은 이은 것, 불확실한 것, 밖으로 나간 것 중 하나로 세고, 합이 맞지 않으면 파일 이름과 함께 `N calls read but not accounted for`라고 알려 줍니다. 지도는 그대로 저장하고, 맞게 다시 그릴 때까지 `check.py`의 C16이 실패합니다.
+- 0.1.0에서 에이전트가 빈 곳 없이 적은 호출 관계 때문에 C16이 계속 실패하던 문제를 고쳤습니다. 틀린 관계는 `review.py add --verdict refuted`로 판정하면 통과합니다. 맞는 관계는 같은 행에 호출하는 줄을 `--evidence`로 붙여 `record.py edge`로 다시 적고, 검토를 통과시켜 `promote.py`로 확정하면 남습니다. 새 관계는 전처럼 `--gap` 없이 적을 수 없습니다.
 - 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없으면 `check.py`의 C15가 실패합니다. 색인한 뒤 파일이 바뀐 것은 경고이고, `check.py --gate merge`에서만 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
 - `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다.
 - `scripts/ddl.py --kb <dir>`이 MySQL·PostgreSQL 정의 파일(`.sql`)과 Laravel 마이그레이션의 스키마·테이블·열·외래 키와, 코드의 어느 함수가 어느 테이블을 읽고 쓰는지를 저장합니다. MyBatis, JPA, Eloquent, SQLAlchemy, Django, Prisma, TypeORM, 코드 속 SQL(Java·PHP·Python·TypeScript)을 읽습니다. DB에는 접속하지 않습니다. 소스 설정에 `ddl`이 있어야 읽고, 그때는 `map.py`도 끝에 함께 실행하므로 `--extra map --extra ddl`이 필요합니다. 이름만 같다고 잇지 않습니다. 코드에 테이블 이름이 없으면 Spring Boot와 Laravel이 정한 기본 이름을 쓰되, 소스에 다른 이름 규칙이 있거나 그런 테이블이 없으면 잇지 않습니다. 어느 DB를 쓰는지 바인딩으로 알려 주기 전까지, 그리고 테이블 이름이 변수일 때는 빈 곳(`gap`)으로 남깁니다.

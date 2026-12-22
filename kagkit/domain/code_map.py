@@ -155,6 +155,7 @@ class SourceIndex:
     unread: frozenset[str] = frozenset()  # files that could not be read or parsed: their rows stay
     called: frozenset[str] | None = None  # files whose calls were read; None = not this time, their rows stay
     inputs: Mapping[str, str] = field(default_factory=dict)  # what was read -> hash of all it depends on
+    unaccounted: Mapping[str, int] | None = None  # file -> calls read that are nowhere; None = not counted this time
 
 
 @dataclass(frozen=True)

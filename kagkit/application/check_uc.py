@@ -8,12 +8,12 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
-from kagkit.application.index_uc import INDEX, source_status
+from kagkit.application.index_uc import INDEX, source_status, unaccounted_calls
 from kagkit.application.misread import misread_rows
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
-from kagkit.application.proof_uc import CitedCode, rows_without_proof
+from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
@@ -31,7 +31,7 @@ from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.validator import check_referential_integrity, validate_rows
-from kagkit.domain.writer_rules import unpaired_hand_rows
+from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
@@ -472,11 +472,21 @@ def run_checks(
     # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
     unpaired, n_hand = unpaired_hand_rows(rows, pack)
     adapter = (evidence_adapters or {}).get("code")
-    unproven = [] if adapter is None else rows_without_proof(rows, CitedCode(fs, rows, pack, adapter, kb_dir), unreached)
+    code = None if adapter is None else CitedCode(fs, rows, pack, adapter, kb_dir)
+    unproven = [] if code is None else rows_without_proof(rows, code, unreached)
+    kept = [] if code is None else kept_without_call(rows, code, unreached)
+    unpaired += kept
     detail = "; ".join(unpaired[:5]) or str(n_hand)
+    if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
+        detail += (
+            ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
+            " then review.py add --verdict pass and promote.py; for a relation of a person (origin owner) cite the document that says so"
+            " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
-    results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
+    if lost := unaccounted_calls(rows):
+        detail = "; ".join([*lost[:5], "a mistake of this program: report it, then draw the map again with a corrected version", detail])
+    results.append(CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven)))
 
     # C17: decisions say what a reader needs, and replace each other in no circle
     wrong, unclear, n_decisions = stored_problems(rows, pack)

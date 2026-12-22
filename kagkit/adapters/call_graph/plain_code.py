@@ -1,0 +1,172 @@
+"""A file without its comments, and without what its strings say; every line stays where it is.
+
+The parser of the language decides. Where there is none, or the file has an error, only a line that
+is plainly a comment is blanked.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import tokenize
+from bisect import bisect_left
+from collections.abc import Iterator
+from itertools import accumulate
+
+from kagkit.adapters.route_map.syntax import MissingParsers, Node, ParseFailed, parse, walk
+from kagkit.adapters.route_map.ts_calls import script_of
+
+_GRAMMARS = {
+    ".java": "java", ".php": "php", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".tsx": "tsx", ".jsx": "tsx", ".js": "tsx", ".mjs": "tsx", ".cjs": "tsx",
+}
+_COMMENTS = frozenset({"comment", "line_comment", "block_comment", "html_comment"})
+_STRINGS = frozenset({
+    "string", "template_string", "string_literal", "character_literal", "text_block", "encapsed_string", "heredoc",
+    "heredoc_body", "nowdoc",
+    "regex", "jsx_text",
+})
+_PIECES = re.compile(r"string_|escape_sequence|heredoc_(?:start|end)|nowdoc_|regex_|multiline_string")  # of a string, not code in it
+# `#include <mail.h>`, `#[Route]` and `*mail = x` are code.
+_PLAINLY = re.compile(r"\s*(?:#(?!\[|!\[|\s*(?:include|import|define|using)\b)|//|/\*|\*(?=[\s*/]|$)|--|<!--|;)")
+_IMPORTS = frozenset({
+    "import_statement", "export_statement", "import_require_clause",
+    "include_expression", "include_once_expression", "require_expression", "require_once_expression",
+})
+_AROUND = frozenset({"parenthesized_expression", "binary_expression"})  # `require (__DIR__ . '/mail.php')`
+_MARKUP_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+_SAYS_TEXT = re.compile(r"""(?<=\s)(?!v-)[A-Za-z][\w-]*=("[^"]*"|'[^']*')""")
+Range = tuple[int, int]
+
+
+def without_comments(path: str, text: str, *, strings: bool = False) -> str:
+    """`text` with its comments blanked, and the contents of its strings too unless `strings` keeps them.
+
+    The path of an import stays: it says which file a name comes from.
+    """
+    suffix = "." + path.rpartition(".")[2].lower()
+    try:
+        if suffix == ".py":
+            return _blank(text, _python(text, strings))
+        if suffix == ".vue":
+            script, grammar = script_of(text)
+            return _markup(_blank(text, _moved(_parsed(parse(grammar, script), strings), script, text)), script, strings)
+        if suffix in (".html", ".htm"):
+            return _markup(text, "", strings)
+        if suffix in _GRAMMARS and not path.endswith(".blade.php"):
+            return _blank(text, _parsed(parse(_GRAMMARS[suffix], text), strings))
+    except (MissingParsers, ParseFailed, SyntaxError, tokenize.TokenError):
+        pass
+    return _plainly(text)
+
+
+def _markup(text: str, script: str, strings: bool) -> str:
+    """Comments outside the script, and what an attribute says as text; `@click`, `:to`, `(click)` and `{{ }}` hold code."""
+    found = [m.span() for m in _MARKUP_COMMENT.finditer(text)]
+    if not strings:
+        found += [m.span(1) for m in _SAYS_TEXT.finditer(text) if "{{" not in m[1]]
+    chars = list(text)
+    for start, end in found:
+        if not script[start:end].strip():
+            chars[start:end] = [c if c in "\r\n" else " " for c in chars[start:end]]
+    return "".join(chars)
+
+
+def _plainly(text: str) -> str:
+    return "\n".join("" if _PLAINLY.match(line) else line for line in text.split("\n"))
+
+
+def _blank(text: str, ranges: list[Range]) -> str:
+    """Ranges are bytes of the UTF-8 text."""
+    raw = bytearray(text.encode("utf-8"))
+    for start, end in ranges:
+        raw[start:end] = bytes(b if b in b"\r\n" else 32 for b in raw[start:end])
+    return raw.decode("utf-8")
+
+
+def _moved(ranges: list[Range], script: str, text: str) -> list[Range]:
+    """The same characters in `text`: `script` has one space for each character outside the script, however long that was."""
+    here, there = ([0, *accumulate(len(c.encode("utf-8")) for c in s)] for s in (script, text))
+    return [(there[bisect_left(here, start)], there[bisect_left(here, end)]) for start, end in ranges]
+
+
+def _parsed(root: Node, strings: bool) -> list[Range]:
+    found: list[Range] = []
+    for node in walk(root):
+        if node.type in _COMMENTS:
+            found.append((node.start_byte, node.end_byte))
+        elif node.type in _STRINGS and not strings and not _names_a_file(node):
+            found.extend(_said(node))
+    return found
+
+
+def _said(node: Node) -> Iterator[Range]:
+    """The string without the code that stands in it: `${user.name}`."""
+    at = node.start_byte
+    for part in node.named_children:
+        if not _PIECES.match(part.type):
+            yield at, part.start_byte
+            at = part.end_byte
+    yield at, node.end_byte
+
+
+def _names_a_file(node: Node) -> bool:
+    """`from './mail'`, `require('./mail')`, `import('./mail')`, `require_once 'mail.php'`"""
+    above = node.parent
+    if above is not None and above.type == "pair" and above.child_by_field_name("key").text == b"template":
+        return True  # the markup of an Angular component: its calls stand in there
+    while above is not None and above.type in _AROUND:
+        above = above.parent
+    if above is None or above.type in _IMPORTS:
+        return above is not None
+    call = above.parent if above.type == "arguments" else None
+    if call is None or call.type != "call_expression":
+        return False
+    return call.child_by_field_name("function").text in (b"require", b"import")
+
+
+def _python(text: str, strings: bool) -> list[Range]:
+    """Comments, and strings with the parts of an f-string that are no code."""
+    starts = [0]
+    for line in text.split("\n"):
+        starts.append(starts[-1] + len(line.encode("utf-8")) + 1)
+    lines = text.split("\n")
+
+    def at(place: tuple[int, int]) -> int:
+        row, column = place
+        return starts[row - 1] + (len(lines[row - 1][:column].encode("utf-8")) if row <= len(lines) else 0)
+
+    said = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+    found = []
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            found.append((at(token.start), at(token.end)))
+        elif token.type in said and not strings:
+            start = at(token.start)
+            found += [(start + a, start + b) for a, b in _python_string(token.string)] if token.type == tokenize.STRING else [(start, at(token.end))]
+    return found
+
+
+def _python_string(literal: str) -> Iterator[Range]:
+    """The bytes of a string that are no code. Before Python 3.12 an f-string comes as one piece."""
+    size = [0, *accumulate(len(c.encode("utf-8")) for c in literal)]
+    if "f" not in re.match(r"\w*", literal)[0].lower():  # type: ignore[index]
+        yield 0, size[-1]
+        return
+    done = at = 0
+    while at < len(literal):
+        if literal[at] != "{" or literal[at : at + 2] == "{{":
+            at += 2 if literal[at] == "{" else 1
+            continue
+        yield size[done], size[at]
+        depth = 0
+        while at < len(literal):
+            depth += {"{": 1, "}": -1}.get(literal[at], 0)
+            if literal[at] in "'\"" and (end := literal.find(literal[at], at + 1)) > 0:
+                yield size[at], size[end + 1]  # a string inside the code
+                at = end
+            at += 1
+            if depth == 0:
+                break
+        done = at
+    yield size[done], size[-1]

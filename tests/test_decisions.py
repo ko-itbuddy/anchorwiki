@@ -251,6 +251,18 @@ class DecisionKbTest(unittest.TestCase):
         self.refused("only a valid decision replaces", link(WAITS, OLD), "edge")
         self.refused("an open decision replaces nothing", decision(NEW, state="open", question="q", owner="o", default="none"))
 
+    def test_a_section_of_a_document_is_cited_by_its_name(self) -> None:
+        row = json.dumps(valid(OLD, "2026-01-05"))
+        self.ok(record, "node", "--json", row, "--evidence", "minutes:seven.md:Refunds")
+        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        own, = (e for e in rows.table("evidence") if e["row_key"] == f"node:{OLD}")
+        chunk = next(c for c in rows.table("chunk") if "seven" in c["text"])
+        self.assertEqual((own["kind"], own["locator_json"], own["anchor_json"]), ("minutes", chunk["locator_json"], chunk["anchor_json"]))
+        for heading in ("Refunds#1", "Refunds #1", " Refunds "):
+            self.ok(record, "node", "--json", row, "--evidence", f"minutes:seven.md:{heading}")
+        done = run(record.main, "node", "--json", row, "--evidence", "minutes:seven.md:Nothing", "--kb", str(self.kb))
+        self.assertEqual((done[0], "cannot cite minutes:seven.md" in done[2]), (2, True), done)
+
     def test_an_address_is_warned_about_and_a_role_is_not(self) -> None:
         row = valid(OLD, "2026-01-05")
         self.assertNotIn("note", self.add(row, "seven"))

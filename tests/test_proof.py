@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.proof import Host, Lines, host_of, missing_receiver, names_host, receivers_of  # noqa: E402
+from kagkit.domain.proof import Host, Lines, body_of, calls_constructor, chain_of, host_of, missing_none_line, missing_receiver, names_host, plain_path, receivers_of  # noqa: E402
 
 
 class TestHost(unittest.TestCase):
@@ -79,6 +80,56 @@ class TestReceiver(unittest.TestCase):
             self.assertTrue(self.problem(call, cited), cited)
         self.assertEqual(self.problem("save(x)", ("a.ts", 1, "import { save } from '~/m'"), name="save"), "")
         self.assertTrue(self.problem("this.save(x)", ("a.ts", 1, "this.x = 1")))
+
+
+class TestChain(unittest.TestCase):
+    def test_every_name_a_call_hangs_on(self) -> None:
+        for statement, name, words in (
+            ("const x = response.headers.get('a');", "get", {"response", "headers"}),
+            ("fixture.nativeElement.querySelector('form').dispatchEvent(new Event('s'));", "dispatchEvent", {"fixture", "nativeElement", "querySelector"}),
+            ("$this->app->register(X::class);", "register", {"app"}), ("$user->update($request->get('user'));", "update", {"$user"}),
+            ("tabs[i].on(a.b);", "on", {"tabs"}), ("this.go(mail.x);", "go", set()), ("go(mail);", "go", set()),
+        ):
+            with self.subTest(statement):
+                self.assertEqual(chain_of(name, statement), words)
+
+    def test_a_wider_range_does_not_bring_the_call_back_in(self) -> None:
+        at, target = Lines("api", "a.java", 6, 6), Lines("api", "b.java", 1, 3)
+        wide = [(Lines("api", "a.java", 6, 7), "mail.send();\n}")]
+        self.assertIn("no cited line shows", missing_receiver("send", "mail.send();", at, target, "Mail.send", wide))
+        self.assertIn("no cited line shows", missing_none_line("send", "mail.send();", at, wide, "Mail mail;"))
+        whole = [(Lines("api", "a.java", 5, 7), "Mail mail = x;\nmail.send();\n}")]
+        self.assertEqual(missing_receiver("send", "mail.send();", at, target, "Mail.send", whole), "")
+        self.assertEqual(missing_none_line("send", "mail.send();", at, whole, "Mail mail = x;"), "")
+        self.assertEqual(missing_none_line("send", "mail.send();", at, [], "class A {}"), "")  # nothing else says more
+
+    def test_the_head_of_a_definition_calls_nothing(self) -> None:
+        for line, name, body in (
+            ("def run(self):", "run", ""), ("def run(self) -> Mail: send()", "run", " send()"), ("void run(Mail m) { send(); }", "run", " send(); }"),
+            ("const run = () => send();", "run", " send();"), ("const run = async ({mail}) => send(mail);", "run", " send(mail);"),
+            ("static void run()", "run", ""),
+        ):
+            with self.subTest(line):
+                self.assertEqual(body_of(name, line), body)
+
+    def test_a_constructor_is_called_without_its_name(self) -> None:
+        for target, line, called in (("fn.a/B.java::Base.Base", "super(x);", True), ("fn.a/b.py::B.__init__", "super().__init__(x)", True),
+                                     ("fn.a/b.php::B.__construct", "return new static($x);", True), ("fn.a/b.py::B.__init__", "return self.x", False),
+                                     ("fn.a/B.java::Base.run", "super(x);", False)):
+            with self.subTest(line):
+                self.assertEqual(calls_constructor(target, line), called)
+
+    def test_one_spelling_for_a_path(self) -> None:
+        for path, plain in (("a/b.ts", "a/b.ts"), ("./a//b.ts", "a/b.ts"), ("a\\b.ts", "a/b.ts"), ("a/x/../b.ts", "a/b.ts"),
+                            ("../b.ts", "../b.ts"), ("../../b.ts", "../../b.ts"), ("/a/./b.ts", "/a/b.ts")):
+            with self.subTest(path):
+                self.assertEqual(plain_path(path), plain)
+
+    def test_a_long_literal_costs_no_time(self) -> None:
+        text = "x('" + "a" * 200_000 + "').b.go()"
+        began = time.monotonic()
+        self.assertEqual((chain_of("go", text), receivers_of("go", text)), ({"b", "x"}, ["b"]))
+        self.assertLess(time.monotonic() - began, 2)
 
 
 if __name__ == "__main__":

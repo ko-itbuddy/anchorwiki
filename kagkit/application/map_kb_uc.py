@@ -69,8 +69,12 @@ class CallCount:
     certain: int = 0
     uncertain: int = 0  # the name exists here, but which one is meant was not decided
     outside: int = 0  # names this source does not define
+    by_server: int = 0  # the language server found the definition outside this source
+    by_receiver: int = 0  # the type it is called on belongs to a library
     choice: int = 0  # of the uncertain ones, those with candidates a model may choose from
     repeated: int = 0  # certain, but the function calls itself; no relation is stored
+    read: int = 0  # all calls that were read; the first five add up to it
+    unaccounted: dict[str, int] = field(default_factory=dict)  # file -> calls that were read and are nowhere
 
 
 @dataclass(frozen=True)
@@ -281,6 +285,11 @@ class _Translator:
         unsure: list[tuple[str, int, int]] = []
         choices: dict[tuple[CodePlace, int, int, str], list[OpenCall]] = {}
         for reader, item in [(r, f) for r in self.callers for f in self.found.facts[name].get(r.name, ()) if not f.error]:
+            count.read += item.calls_read
+            count.by_server += item.outside_by_server
+            count.by_receiver += item.outside_by_receiver
+            if item.unaccounted:
+                count.unaccounted[item.path] = count.unaccounted.get(item.path, 0) + item.unaccounted
             for ref in item.refs:
                 target = places.get(ref.target) if ref.target else None
                 if target is None:
@@ -518,6 +527,7 @@ class _Translator:
                 unread=frozenset(self.unread[name]),
                 methods=self.methods[name],
                 called=self._called_files(name),
+                unaccounted=self.inside[name].unaccounted if name in self.inside else None,
                 inputs={k: v for k, v in self.inputs.get(name, {}).items() if k != _CALLS or name in self.found.facts},
             )
             for name in read

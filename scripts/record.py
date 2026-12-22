@@ -1,5 +1,8 @@
-"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--gap ID] [--kb DIR]
-     uv run scripts/record.py none --gap ID [--kb DIR]   (the call means none of the listed candidates)
+"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence PLACE ...] [--gap ID] [--kb DIR]
+     uv run scripts/record.py none --gap ID --evidence PLACE [--kb DIR]   (the call means none of the listed candidates)
+
+PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
+<source>:<document>:<heading> in documents (#2 behind it: its second paragraph). Commit and hash are worked out from the pushed state.
 
 A decision has a state in its attrs_json. Name a role, not a person:
   open:  {"state": "open", "question": "...", "owner": "<role that decides>", "default": "<what is used until then, or none>"}
@@ -19,13 +22,16 @@ if str(ROOT) not in sys.path:
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
+from kagkit.application.cite_uc import evidence_at  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
-from kagkit.application.proof_uc import CitedCode, host_problem  # noqa: E402
+from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
-from kagkit.domain.writer_rules import attrs_of  # noqa: E402
+from kagkit.domain.node_id import evidence_by_key  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
@@ -34,12 +40,30 @@ def _chunk_kind(ctx, source: str) -> str:
     return next((str(r["kind"]) for r in rows if r["name"] == source), "")
 
 
-def _none_fits(gap_id: str, kb: str) -> int:
+def _cited(ctx, values: list[str]) -> list[dict]:
+    """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
+    if not values:
+        return []
+    adapters = make_evidence_adapters(ctx.kb_dir)
+    found = evidence_at(values, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
+    for ev in found:
+        normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
+            k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
+    return found
+
+
+def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
     try:
         ctx = load_kb_context(kb, sources="read")
+        evidence = _cited(ctx, values)
+        if stale := stale_evidence(
+            ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
+        ):
+            raise ValueError("; ".join(stale))
         among, found, problem = prepare_none(
             ctx.fs, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"],
-            make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), gap_id,
+            make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), gap_id, evidence,
         )
         if not problem:
             done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, gap_id, among, found)
@@ -63,9 +87,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument(
         "--evidence",
-        dest="ev_json",
-        default=None,
-        help="Optional evidence row object or JSON list of evidence rows",
+        dest="places",
+        action="append",
+        default=[],
+        metavar="PLACE",
+        help="What the row rests on; may be given more than once. Also takes evidence rows as JSON",
     )
     parser.add_argument(
         "--gap", default="", metavar="GAP_ID", help="The open gap this row fills (relations that tools write need one)"
@@ -74,9 +100,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.table == "none":
-        if not args.gap or args.row_json or args.ev_json:
-            parser.error("none takes --gap and no row")
-        return _none_fits(args.gap, args.kb)
+        if not args.gap or args.row_json:
+            parser.error("none takes --gap, --evidence and no row")
+        return _none_fits(args.gap, args.kb, args.places)
     if args.row_json is None:
         parser.error("--json is required")
     if args.table not in TABLE_SPECS:
@@ -87,10 +113,6 @@ def main(argv: list[str] | None = None) -> int:
         row_data = json.loads(args.row_json)
         if not isinstance(row_data, dict):
             raise ValueError("--json must be a JSON object")
-        ev_list = None
-        if args.ev_json:
-            parsed_ev = json.loads(args.ev_json)
-            ev_list = parsed_ev if isinstance(parsed_ev, list) else [parsed_ev]
     except ValueError as exc:
         print(f"FAIL record invalid JSON: {exc}", file=sys.stderr)
         return 2
@@ -101,34 +123,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record invalid row for {args.table}: {exc}", file=sys.stderr)
         return 2
 
-    if ev_list is not None:
-        try:
-            for ev in ev_list:
-                if not isinstance(ev, dict):
-                    raise ValueError("each evidence item must be a JSON object")
-                for req_key in ("kind", "source", "locator_json", "anchor_json"):
-                    if req_key not in ev:
-                        raise ValueError(f"evidence missing column {req_key}")
-                normalize_row(
-                    "evidence",
-                    {
-                        "row_key": "node:_check",
-                        "seq": int(ev.get("seq", 1)),
-                        "kind": ev["kind"],
-                        "source": ev["source"],
-                        "locator_json": ev["locator_json"],
-                        "anchor_json": ev["anchor_json"],
-                    },
-                )
-        except (ValueError, KeyError, TypeError) as exc:
-            print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
-            return 2
-
     try:
-        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.gap or args.table == "chunk" else "skip")
+        ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.table == "chunk" else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
+
+    try:
+        ev_list = _cited(ctx, args.places) or None
+    except (ValueError, KeyError, TypeError) as exc:
+        print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
+        return 2
 
     found: list[Change] = []
     unproven = ""
@@ -150,6 +155,18 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             print(f"FAIL record {problem}", file=sys.stderr)
             return 1
+
+    elif args.table == "edge" and ev_list and row_data.get("rel") == "calls" and row_data.get("origin") == "agent":
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        if fills_no_gap(rows, ctx.pack, normalize_row("edge", row_data)):
+            code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+            if problem := kept_call_problem(row_data, ev_list, evidence_by_key(rows), code):
+                print(f"FAIL record {problem}", file=sys.stderr)
+                return 1
+            # What it cited before may have changed since: a review could never pass it.
+            old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row_data)]
+            found = [Change("delete", "evidence", e) for e in old if stale_evidence(
+                ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), [e], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))]
 
     claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
     if claims:

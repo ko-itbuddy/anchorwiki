@@ -12,9 +12,11 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.base_uc import binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.proof_uc import CitedCode, host_problem  # noqa: E402
+from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.application.review_uc import promote_row  # noqa: E402
-from kagkit.domain.row_hash import checked_by_person  # noqa: E402
+from kagkit.domain.node_id import evidence_by_key  # noqa: E402
+from kagkit.domain.row_hash import checked_by_person, row_key_for_row  # noqa: E402
+from kagkit.domain.writer_rules import fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
@@ -52,6 +54,13 @@ def main(argv: list[str] | None = None) -> int:
     if problem := binding_problem(ctx.fs, rows, str(ctx.kb_dir), binding, args.row_key in checked_by_person(rows), host):
         print(f"FAIL promote {problem}", file=sys.stderr)
         return 1
+
+    edge = next((e for e in rows.table("edge") if row_key_for_row("edge", e) == args.row_key), None)
+    if edge is not None and edge["rel"] == "calls" and args.row_key not in checked_by_person(rows) and fills_no_gap(rows, ctx.pack, edge):
+        code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+        if problem := kept_call_problem(edge, evidence, evidence_by_key(rows), code):
+            print(f"FAIL promote {problem}", file=sys.stderr)
+            return 1
 
     res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, args.row_key)
     if not res.ok:

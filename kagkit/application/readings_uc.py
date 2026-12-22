@@ -72,6 +72,8 @@ class Shelf:
         mine = [u for u in uses if u.source == source and u.language in languages]
         if any(u.state != "used" or u.version != self.pinned.get(u.server, u.version) for u in mine):
             return
+        if not isinstance(found, ReadResult) and any(f.unaccounted for f in found):
+            return  # a miscount is read again, not repeated
         if code and languages and languages[0] not in {u.language for u in mine}:
             return
         data: dict[str, Any] = {"sites": sites, "servers": sorted({(u.language, u.server, u.version) for u in mine})}
@@ -79,7 +81,8 @@ class Shelf:
             data.update({part: [_flat(x) for x in getattr(found, part)] for part in _PARTS})
         else:
             data["facts"] = [
-                [f.path, [_flat(s) for s in f.symbols], [_flat(r) for r in f.refs], f.error, f.doc, f.line_count] for f in found]
+                [f.path, [_flat(s) for s in f.symbols], [_flat(r) for r in f.refs], f.error, f.doc, f.line_count,
+                 f.calls_read, f.outside_by_server, f.outside_by_receiver] for f in found]
         self.store.put(source, name, key, data)
 
 
@@ -98,6 +101,8 @@ def _made(cls: type, values: list[Any]) -> Any:
 
 
 def _facts(item: list[Any]) -> FileFacts:
-    path, symbols, refs, error, doc, line_count = item
+    path, symbols, refs, error, doc, *counts = item
+    if len(counts) != 4:
+        raise ValueError("FileFacts has other fields")
     return FileFacts(
-        path, tuple(_made(SymbolFact, s) for s in symbols), tuple(_made(RefFact, r) for r in refs), error, doc, line_count)
+        path, tuple(_made(SymbolFact, s) for s in symbols), tuple(_made(RefFact, r) for r in refs), error, doc, *counts)
