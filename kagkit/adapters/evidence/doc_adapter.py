@@ -8,13 +8,14 @@ remote content is never committed to git or dumps.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.source_files import files_under, read_json, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.model import (
@@ -30,8 +31,20 @@ from kagkit.ports.protocols import RevisionedDocPort, SourceCache
 _PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d+)$")
 
 
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+class _Blocks:
+    """The blocks of one document, looked up by place or by content hash."""
+
+    def __init__(self, source: str, doc_id: str, raw: str) -> None:
+        self.by_place: dict[tuple[str, int], str] = {}
+        self.by_sha: dict[str, list[tuple[dict[str, Any], str]]] = {}
+        for chunk in chunk_markdown_sections(source, doc_id, raw):
+            place = (str(chunk.locator["section"]), int(chunk.locator["paragraph"]))
+            self.by_place.setdefault(place, chunk.text)
+            self.by_sha.setdefault(sha256_text(chunk.text), []).append((chunk.locator, chunk.text))
+
+
+def _blocks(source: str, doc_id: str, raw: str) -> _Blocks:
+    return once(("doc_blocks", source, doc_id, raw), lambda: _Blocks(source, doc_id, raw))
 
 
 class FixtureRevisionedDocAdapter:
@@ -104,7 +117,7 @@ class DocEvidenceAdapter:
         manifest = (base.parent if base.is_file() else base) / ".revisions.json"
         if manifest.is_file():
             try:
-                data = json.loads(manifest.read_text(encoding="utf-8"))
+                data = read_json(manifest)
                 if isinstance(data, dict) and doc_id in data:
                     return str(data[doc_id])
             except ValueError:
@@ -132,7 +145,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             full_text = self.revision_port.fetch_doc(src, doc_id, revision)
         else:
-            full_text = self._doc_path(src, doc_id).read_text(encoding="utf-8")
+            full_text = read_text(self._doc_path(src, doc_id))
 
         cache_ok = True
         if self.cache is not None:
@@ -176,28 +189,25 @@ class DocEvidenceAdapter:
         path = self._doc_path(src, doc_id)
         if not path.is_file():
             raise FileNotFoundError(f"doc not found: {path}")
-        return path.read_text(encoding="utf-8")
+        return read_text(path)
 
     def _load_chunks(
         self, src: Source, doc_id: str, revision: str | None = None
-    ) -> tuple[str, list[tuple[dict[str, Any], str]]]:
+    ) -> tuple[str, _Blocks]:
         raw = self._load_raw_doc(src, doc_id, revision=revision)
-        return raw, [(c.locator, c.text) for c in chunk_markdown_sections(src.name, doc_id, raw)]
+        return raw, _blocks(src.name, doc_id, raw)
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         doc_id = str(loc.data["doc_id"])
         rev = str(anc.data["revision"]) if anc.data.get("revision") else None
-        full, chunks = self._load_chunks(src, doc_id, revision=rev)
+        full, blocks = self._load_chunks(src, doc_id, revision=rev)
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get("paragraph", 1))
-        for cloc, ctext in chunks:
-            if cloc.get("section") == section and int(cloc.get("paragraph", 0)) == para:
-                return full, ctext
-        expected_sha = str(anc.data.get("sha256", ""))
-        if expected_sha:
-            for _, ctext in chunks:
-                if _sha256_text(ctext) == expected_sha:
-                    return full, ctext
+        if (section, para) in blocks.by_place:
+            return full, blocks.by_place[section, para]
+        same = blocks.by_sha.get(str(anc.data.get("sha256", "")))
+        if same:
+            return full, same[0][1]
         raise FileNotFoundError(f"doc block not found: {doc_id}#{section}:{para}")
 
     def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
@@ -209,7 +219,7 @@ class DocEvidenceAdapter:
         rev = self.current_revision(src, doc_id)
         anc_stub = Anchor(kind=self.kind, data={"doc_id": doc_id, "revision": rev} if rev else {})
         snippet = self.read(src, loc, anc_stub)
-        data: dict[str, Any] = {"sha256": _sha256_text(snippet)}
+        data: dict[str, Any] = {"sha256": sha256_text(snippet)}
         if rev is not None:
             data["doc_id"] = doc_id
             data["revision"] = rev
@@ -229,7 +239,7 @@ class DocEvidenceAdapter:
             return Drift(status=DriftStatus.SAME, detail=f"revision unchanged ({cur_rev})")
 
         try:
-            _, chunks = self._load_chunks(src, doc_id, revision=cur_rev)
+            _, blocks = self._load_chunks(src, doc_id, revision=cur_rev)
         except FileNotFoundError:
             return Drift(status=DriftStatus.GONE, detail=f"{doc_id} missing")
         except (OSError, ValueError) as exc:
@@ -249,15 +259,15 @@ class DocEvidenceAdapter:
                 new_anchor=new_anc,
             )
 
-        for cloc, ctext in chunks:
-            if cloc.get("section") == section and int(cloc.get("paragraph", 0)) == para:
-                if _sha256_text(ctext) == expected_sha:
-                    if expected_rev is not None and cur_rev is not None and cur_rev != expected_rev:
-                        return moved(cloc, f"revision {expected_rev} -> {cur_rev}, block unchanged")
-                    return Drift(status=DriftStatus.SAME, detail="unchanged")
+        # The same heading can occur twice, so several blocks can share a place.
+        hits = [mloc for mloc, _ in blocks.by_sha.get(expected_sha, [])]
+        for mloc in hits:
+            if (mloc["section"], mloc["paragraph"]) == (section, para):
+                if expected_rev is not None and cur_rev is not None and cur_rev != expected_rev:
+                    return moved(mloc, f"revision {expected_rev} -> {cur_rev}, block unchanged")
+                return Drift(status=DriftStatus.SAME, detail="unchanged")
 
         # Moved only inside the same section, and only when the block is unambiguous.
-        hits = [mloc for mloc, mtext in chunks if _sha256_text(mtext) == expected_sha]
         if len(hits) == 1 and hits[0].get("section") == section:
             return moved(hits[0], f"moved to paragraph {hits[0].get('paragraph')}")
         return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
@@ -276,24 +286,20 @@ class DocEvidenceAdapter:
                 if cur_rev is None:
                     return False
                 raw = self._load_raw_doc(src, str(doc_id), revision=cur_rev)
-                return any(
-                    _sha256_text(c.text) == expected_sha
-                    for c in chunk_markdown_sections(src.name, str(doc_id), raw)
-                )
+                return expected_sha in _blocks(src.name, str(doc_id), raw).by_sha
             except FileNotFoundError:
                 return False
 
         base = Path(src.location).resolve()
-        files = [base] if base.is_file() else sorted(base.rglob("*.md")) + sorted(base.rglob("*.txt"))
-        for p in files:
-            if not p.is_file():
-                continue
-            did = p.name if base.is_file() else p.relative_to(base).as_posix()
-            raw = p.read_text(encoding="utf-8")
-            for c in chunk_markdown_sections(src.name, did, raw):
-                if _sha256_text(c.text) == expected_sha:
-                    return True
-        return False
+
+        def hashes() -> set[str]:
+            found: set[str] = set()
+            for p in files_under(base, "*.md", "*.txt"):
+                doc = p.name if base.is_file() else p.relative_to(base).as_posix()
+                found.update(_blocks(src.name, doc, read_text(p)).by_sha)
+            return found
+
+        return expected_sha in once(("doc_hashes", src.name, str(base)), hashes)
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
         doc_id = str(loc.data.get("doc_id", ""))
