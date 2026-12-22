@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import expand_terms
 from kagkit.domain.derived import compute_fingerprint
@@ -20,6 +21,7 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Loc
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
 from kagkit.ports.protocols import (
     Clock,
@@ -29,6 +31,8 @@ from kagkit.ports.protocols import (
     SourceCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 
 @dataclass
@@ -215,6 +219,8 @@ def execute_query(
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
     with_dates: bool = False,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
@@ -656,6 +662,7 @@ def execute_query(
     bundle = last_data.get("bundle", {last_var: last_data})
     bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
     dates: dict[Cited, SourceDate] = {}
+    written: dict[str, RecordDate] = {}
     if with_dates:
         shown: list[Mapping[str, Any]] = []
         for vdata in bundle.values():
@@ -668,6 +675,14 @@ def execute_query(
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
         dates = date_citations(shown, pack, src_map, evidence_adapters)
+        listed = [n["id"] for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
+        written = date_records(
+            [("node", node_by_id[i], ev_by_key.get(format_row_key("node", (i,)), [])) for i in listed if i in node_by_id],
+            codec, records, kept_records,
+        )
+
+    def written_at(key: str) -> str:
+        return f"; {describe_record(written[key])}" if key in written else ""
 
     def when(key: str, seq: int) -> str:
         return f" · {describe(dates[key, seq], clock.now())}" if (key, seq) in dates else ""
@@ -684,7 +699,7 @@ def execute_query(
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}")
+                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{written_at(rk)}{marks.get(rk, '')}")
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:

@@ -29,7 +29,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
-from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, unknown
+from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from kagkit.ports.protocols import RevisionedDocPort, SourceCache
 
 _PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d+)$")
@@ -298,17 +298,28 @@ class DocEvidenceAdapter:
             return moved(hits[0], f"moved to paragraph {hits[0].get('paragraph')}")
         return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
 
-    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
-        """A block has no line numbers of its own: it is looked up in the committed document."""
-        names = {str(loc.data.get("doc_id") or "") for loc, _ in cited}
-        if self.revision_port is not None:
-            return [unknown(NOT_STORED)] * len(cited)
+    @staticmethod
+    def _as_files(src: Source, names: set[str]) -> tuple[Source, dict[str, str]]:
+        """The folder to ask git about, and the file of each document in it."""
         base = Path(src.location).resolve()
         if base.is_file():  # the source is this one document
-            src = replace(src, location=str(base.parent))
-            path_of = dict.fromkeys(names, base.name)
-        else:
-            path_of = {name: name for name in names}
+            return replace(src, location=str(base.parent)), dict.fromkeys(names, base.name)
+        return src, {name: name for name in names}
+
+    def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        """The day of the commit since which no block of the document says this."""
+        name, sha = str(loc.data.get("doc_id") or ""), str(anc.data.get("sha256") or "")
+        if self.revision_port is not None or not name or not sha:
+            return ""
+        place, path_of = self._as_files(src, {name})
+        versions = self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name])
+        return since_missing(versions, lambda text: sha in _blocks(src.name, name, text).by_sha)
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """A block has no line numbers of its own: it is looked up in the committed document."""
+        if self.revision_port is not None:
+            return [unknown(NOT_STORED)] * len(cited)
+        src, path_of = self._as_files(src, {str(loc.data.get("doc_id") or "") for loc, _ in cited})
         try:
             head = self.vcs.head(src, "HEAD")
             texts = self.vcs.read_files(src, head, sorted(set(path_of.values()) - {""}))

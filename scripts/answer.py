@@ -21,7 +21,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_markdown,
 )
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_records, make_vcs_by_kind, make_view  # noqa: E402
 
 
 @closes_snapshots("answer")
@@ -130,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
             include_refuted=args.include_refuted,
             latest_sources=ctx.snapshotted,
             history=make_history(),
+            **make_records(ctx.cfg, ctx.kb_dir, ctx.dump_dir),
             notes=ctx.notes,
             fs=ctx.fs,
             codec=ctx.codec,

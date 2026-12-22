@@ -29,6 +29,7 @@ from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
+from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
@@ -86,6 +87,12 @@ def read_at_origin(name: str, folder: str, branch: str | None) -> tuple[str, str
 
 def make_history() -> GitVersionControl:
     return GitVersionControl()
+
+
+def make_records(cfg: KBConfig, kb_dir: Path, dump_dir: Path) -> dict[str, Any]:
+    """The history of the KB itself, and where what was read of it is kept."""
+    kept = None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "records", Path(kb_dir))
+    return {"records": GitDumpHistory(dump_dir), "kept_records": kept}
 
 
 def close_snapshots() -> None:

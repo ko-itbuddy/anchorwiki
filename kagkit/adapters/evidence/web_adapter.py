@@ -19,6 +19,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
 
 _PARSE_RE = re.compile(r"^(?P<url>https?://[^#]+)#(?P<fragment>.+)$")
 
@@ -78,10 +79,10 @@ class WebEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         path = self._snapshot_path(src, loc, Anchor(kind=self.kind, data={}))
         raw = read_text(path)
-        ret = str(src.settings.get("retrieved_at", "2026-12-21"))
+        ret = str(src.settings.get("retrieved_at") or "")  # never invented: without one there is no date
         return Anchor(
             kind=self.kind,
-            data={"retrieved_at": ret, "snapshot": path.name, "sha256": text_sha256(raw)},
+            data={**({"retrieved_at": ret} if ret else {}), "snapshot": path.name, "sha256": text_sha256(raw)},
         )
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
@@ -107,6 +108,9 @@ class WebEvidenceAdapter:
         if fragment and fragment not in raw:
             return Drift(status=DriftStatus.CHANGED, detail="fragment absent from snapshot")
         return Drift(status=DriftStatus.SAME, detail="snapshot intact")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        return [unknown(NO_PAGE_DATE)] * len(cited)
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

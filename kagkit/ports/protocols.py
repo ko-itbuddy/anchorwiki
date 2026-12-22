@@ -125,6 +125,10 @@ class DatedEvidence(Protocol):
         """One date per citation, in order. What cannot be known is `unknown`, never a guess."""
         ...
 
+    def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        """Optional: date of the change since which the cited text is gone, "" when nobody can tell."""
+        ...
+
 
 class LineHistory(Protocol):
     """When lines of a file last changed, from the version history."""

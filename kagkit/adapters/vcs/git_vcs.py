@@ -12,8 +12,9 @@ from typing import IO
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
+from kagkit.adapters.vcs.git_stream import git_stream
 from kagkit.domain.model import Source, unsafe_relpath
-from kagkit.domain.source_date import EXACT, NO_GIT, OR_EARLIER, UNREADABLE, SourceDate, unknown
+from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
 _BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
@@ -315,19 +316,32 @@ class GitVersionControl:
         args = ["-c", "log.follow=false", "-c", "log.diffMerges=separate", "log", "--first-parent", "-m", "--no-renames"]
         args += ["--no-show-signature", "--raw", "--no-abbrev", "-z", "--format=%x01%H", self._ref(repo_root, src, sha), "--"]
         found: dict[str, str] = {}
-        with subprocess.Popen(
-            ["git", *SAFE_CONFIG, *args, *([prefix] if prefix else [])],
-            cwd=str(repo_root), env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        ) as log:
-            assert log.stdout is not None
-            for commit, blob, full in _raw_changes(log.stdout):
+        with git_stream(repo_root, [*args, *([prefix] if prefix else [])]) as log:
+            for commit, blob, full in _raw_changes(log.out):
                 for path in waiting.pop(full, ()):
                     if blob == blobs[path]:
                         found[path] = commit
                 if not waiting:
                     break
-            log.kill()
         return found
+
+    def dated_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[tuple[str, str | None]]:
+        """(author date, text) of each version of a file on the way to `sha`, the newest first.
+
+        The text is None where the file was gone. They are read some at a time: most callers stop early.
+        """
+        repo_root, _ = self._repo_and_prefix(src)
+        full = self._path_at(src, sha, rel_path)
+        args = ["-c", "log.follow=false", "log", "--first-parent", "-m", "--no-renames", "--no-show-signature", "--format=%H %aI"]
+        commits = [line.split(" ", 1) for line in self._read(repo_root, [*args, sha, "--", full]).splitlines() if line]
+        for start in range(0, len(commits), 50):
+            part = commits[start : start + 50]
+            self.prefetch_all(src, {commit: [rel_path] for commit, _ in part})
+            for commit, at in part:
+                try:
+                    yield at, self.show(src, commit, rel_path)
+                except FileNotFoundError:
+                    yield at, None
 
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
@@ -421,10 +435,13 @@ class GitVersionControl:
         args += [part for start, end in wanted for part in ("-L", f"{start},{end}")]
         try:
             out = self._bytes(repo_root, [*args, sha, "--", self._path_at(src, sha, rel_path)])
-        except (RuntimeError, OSError):
+        except (RuntimeError, OSError) as exc:
+            if "object name list" in str(exc):  # git refuses to blame at all, whatever the option says
+                return dict.fromkeys(wanted, unknown(IGNORE_LIST))
             if len(wanted) > 1:  # one range outside the file must not hide the others
                 return {r: self.line_dates(src, sha, rel_path, [r])[r] for r in wanted}
-            return {wanted[0]: unknown(UNREADABLE)}
+            shallow = self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "true"
+            return {wanted[0]: unknown(SHALLOW if shallow else UNREADABLE)}
         by_line = _blamed_lines(out)
         found = {}
         for start, end in wanted:

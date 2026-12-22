@@ -20,15 +20,17 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
 from kagkit.domain.model import Anchor, Locator, Source  # noqa: E402
 from kagkit.domain.source_date import (  # noqa: E402
-    COMMIT_GONE, EXACT, IN_FORCE, NO_GIT, NOT_COMMITTED, NOT_STORED, OR_EARLIER, TICKET, UNREADABLE,
+    COMMIT_GONE, EXACT, IGNORE_LIST, IN_FORCE, NO_GIT, NO_PAGE_DATE, NO_PAPER_DATE, NOT_COMMITTED, NOT_STORED, OR_EARLIER, SHALLOW, TICKET, UNREADABLE,
     SourceDate, describe, describe_korean, unknown,
 )
-from test_fresh_read import GitKBCase  # noqa: E402
+from test_fresh_read import CODE_V2, GitKBCase, commit_push  # noqa: E402
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
 DOC = "# Guide\n\nFirst rule.\n\nSecond rule\ngoes on.\n\n## More\n\nFirst rule.\n"
@@ -44,16 +46,16 @@ class WordingTest(unittest.TestCase):
     def test_every_case_is_worded(self) -> None:
         day = "2024-03-02T10:00:00+09:00"
         for when, english, korean in (
-            (SourceDate(day, EXACT), "changed 2024-03-02 (2 y 9 m)", "2024-03-02 변경 (2년 9개월 전)"),
-            (SourceDate("2026-12-19", EXACT), "changed 2026-12-19 (3 d)", "2026-12-19 변경 (3일 전)"),
-            (SourceDate("2026-12-22T01:00:00Z", EXACT), "changed 2026-12-22 (today)", "2026-12-22 변경 (오늘)"),
-            (SourceDate("2027-01-01", EXACT), "changed 2027-01-01", "2027-01-01 변경"),
+            (SourceDate(day, EXACT), "lines changed 2024-03-02 (2 y 9 m)", "2024-03-02 변경 (2년 9개월 전)"),
+            (SourceDate("2026-12-19", EXACT), "lines changed 2026-12-19 (3 d)", "2026-12-19 변경 (3일 전)"),
+            (SourceDate("2026-12-22T01:00:00Z", EXACT), "lines changed 2026-12-22 (today)", "2026-12-22 변경 (오늘)"),
+            (SourceDate("2027-01-01", EXACT), "lines changed 2027-01-01", "2027-01-01 변경"),
             (SourceDate(day, OR_EARLIER), "in this repository since 2024-03-02 or earlier", "2024-03-02 또는 그 이전부터 이 저장소에 있음"),
             (SourceDate("2025-03-01", EXACT, meaning=IN_FORCE), "in force from 2025-03-01 (1 y 9 m)", "2025-03-01 시행 (1년 9개월 전)"),
             (SourceDate(day, OR_EARLIER, meaning=TICKET), "ticket updated 2024-03-02, this text then or earlier",
              "티켓 수정일 2024-03-02, 이 글은 그날 또는 그 이전"),
             (unknown(NO_GIT), "source date unknown (not in git)", "원본 날짜 알 수 없음 (git 에 없음)"),
-            (unknown(COMMIT_GONE), "source date unknown (commit no longer exists)", "원본 날짜 알 수 없음 (커밋이 더는 없음)"),
+            (unknown(COMMIT_GONE), "source date unknown (commit left the history)", "원본 날짜 알 수 없음 (커밋이 이력에서 빠짐)"),
             (unknown(NOT_COMMITTED), "source date unknown (not committed yet)", "원본 날짜 알 수 없음 (아직 커밋 안 됨)"),
             (unknown(NOT_STORED), "source date unknown (the service's date is not stored)", "원본 날짜 알 수 없음 (서비스의 날짜가 저장되지 않음)"),
             (unknown(UNREADABLE), "source date unknown (git could not tell)", "원본 날짜 알 수 없음 (git 이 답하지 못함)"),
@@ -101,7 +103,7 @@ class LineDatesTest(RepoCase):
         git(self.repo, "config", "blame.ignoreRevsFile", "skipped")
         self.assertEqual(self.dates(self.second, (2, 2), (4, 4)), [("2020-01-01", OR_EARLIER), ("2022-05-06", EXACT)])
         git(self.repo, "config", "blame.ignoreRevsFile", "no-such-file")  # then git refuses to blame at all
-        self.assertEqual(self.dates(self.second, (4, 4)), [("", UNREADABLE)])
+        self.assertEqual(self.dates(self.second, (4, 4)), [("", IGNORE_LIST)])
 
     def test_a_range_outside_the_file_does_not_hide_the_others(self) -> None:
         self.assertEqual(self.dates(self.second, (4, 4), (90, 91)), [("2022-05-06", EXACT), ("", UNREADABLE)])
@@ -112,7 +114,7 @@ class LineDatesTest(RepoCase):
         src = Source("s", "code", str(shallow), "main")
         self.assertEqual(self.dates(self.second, (2, 2), src=src), [("2022-05-06", OR_EARLIER)])
         old = CodeEvidenceAdapter(self.vcs).source_dates(src, [cited("a.py", 1, 1, self.first)])
-        self.assertEqual(old, [unknown(UNREADABLE)])  # the clone cannot say that the commit is gone
+        self.assertEqual(old, [unknown(SHALLOW)])  # the clone cannot say that the commit is gone
 
     def test_a_renamed_file_keeps_the_dates_of_its_lines(self) -> None:
         git(self.repo, "mv", "a.py", "b.py")
@@ -172,6 +174,19 @@ class OtherSourcesTest(unittest.TestCase):
             (Locator("law", {}), Anchor("law", {"effective_from": "2025-03-01"})), (Locator("law", {}), Anchor("law", {}))])
         self.assertEqual(found, [SourceDate("2025-03-01", EXACT, meaning=IN_FORCE), unknown()])
 
+    def test_a_web_page_and_a_paper_say_why_there_is_no_date(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "page.txt"
+            page.write_text("A saved page.\n", encoding="utf-8")
+            place = Locator("web", {"url": "https://example.com/a", "fragment": ""})
+            bare = Source("s", "web", str(page))
+            self.assertNotIn("retrieved_at", WebEvidenceAdapter().anchor(bare, place).data)  # never invented
+            told = Source("s", "web", str(page), settings_json='{"retrieved_at": "2025-01-02"}')
+            self.assertEqual(WebEvidenceAdapter().anchor(told, place).data["retrieved_at"], "2025-01-02")
+            cited_page = [(place, Anchor("web", {}))]
+            self.assertEqual(WebEvidenceAdapter().source_dates(bare, cited_page), [unknown(NO_PAGE_DATE)])
+            self.assertEqual(PaperEvidenceAdapter().source_dates(bare, cited_page), [unknown(NO_PAPER_DATE)])
+
     def test_only_a_ticket_has_a_version_that_is_a_date(self) -> None:
         at = "2026-01-02T03:04:05.000+0900"
         places = [("jira", at), ("jira", "7"), ("confluence", at), ("figma", "123")]
@@ -180,7 +195,43 @@ class OtherSourcesTest(unittest.TestCase):
         self.assertEqual(found, [SourceDate(at, OR_EARLIER, meaning=TICKET), *[unknown(NOT_STORED)] * 3])
 
 
+class OutdatedSinceTest(RepoCase):
+    def test_the_commit_since_which_the_text_is_gone(self) -> None:
+        old = "def f():\n    return 1\n"
+        first = self.commit({"a.py": old}, "2020-01-01T12:00:00Z")
+        self.commit({"a.py": "# moved\n" + old}, "2021-01-01T12:00:00Z")
+        self.commit({"a.py": "def f():\n    return 2\n"}, "2022-01-01T12:00:00Z")
+        self.commit({"a.py": old}, "2023-01-01T12:00:00Z")  # put back
+        adapter, place = CodeEvidenceAdapter(self.vcs), Locator("code", {"path": "a.py", "line": 1, "line_end": 2})
+        anchor = Anchor("code", {"commit": first, "sha256": sha256_text("def f():\n    return 1")})
+        self.assertEqual(adapter.outdated_since(self.src, place, anchor), "")
+        self.commit({"a.py": "def f():\n    return 3\n"}, "2024-01-01T12:00:00Z")
+        self.commit({"a.py": "def f():\n    return 4\n"}, "2025-01-01T12:00:00Z")
+        self.assertEqual(adapter.outdated_since(self.src, place, anchor)[:10], "2024-01-01")
+        never = Anchor("code", {"commit": first, "sha256": sha256_text("something else")})
+        self.assertEqual(adapter.outdated_since(self.src, place, never), "")
+        git(self.repo, "rm", "-q", "a.py")
+        self.commit({}, "2026-01-01T12:00:00Z")
+        self.assertEqual(adapter.outdated_since(self.src, place, anchor)[:10], "2024-01-01")
+
+    def test_a_block_of_a_document(self) -> None:
+        self.commit({"docs/guide.md": DOC}, "2020-01-01T12:00:00Z")
+        self.commit({"docs/guide.md": DOC.replace("goes on", "went on")}, "2021-02-03T12:00:00Z")
+        anchor = Anchor("doc", {"sha256": sha256_text("Second rule\ngoes on.")})
+        for location, name in ((self.repo / "docs", "guide.md"), (self.repo / "docs" / "guide.md", "any")):
+            src = Source("s", "doc", str(location))
+            self.assertEqual(DocEvidenceAdapter().outdated_since(src, Locator("doc", {"doc_id": name}), anchor)[:10], "2021-02-03")
+
+
 class ShownDatesTest(GitKBCase):
+    def test_a_changed_original_says_since_when(self) -> None:
+        self.register()
+        commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
+        today = datetime.now().astimezone().date().isoformat()
+        self.assertIn(f"changed since {today})", self.ok("answer", "apply_refund"))
+        packet = json.loads(self.ok("answer", "apply_refund", "--format", "json"))
+        self.assertTrue(packet["stale"] and all(e["outdated_since"][:10] == today and "place" not in e for e in packet["stale"]))
+
     def test_query_and_answer_show_the_dates_and_store_nothing(self) -> None:
         self.register()
         before = self.dumps()
@@ -193,7 +244,7 @@ class ShownDatesTest(GitKBCase):
         packet = json.loads(self.ok("answer", "apply_refund", "--format", "json"))
         self.assertEqual(packet["schema_version"], 3)
         pins = [ev for fact in packet["facts"] for ev in fact["evidence"]]
-        self.assertTrue(pins and all(ev["date_precision"] == OR_EARLIER and ev["source_changed_at"][:10] == today for ev in pins), pins)
+        self.assertTrue(pins and all(ev["date_precision"] == OR_EARLIER and ev["source_date"][:10] == today for ev in pins), pins)
         self.assertEqual(self.dumps(), before)
 
 

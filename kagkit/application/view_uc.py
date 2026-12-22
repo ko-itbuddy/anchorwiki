@@ -37,6 +37,8 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _WHOLE_FILE = 10**9
@@ -358,6 +360,7 @@ def build_view(
                     "recorded": mask_values(recorded, code=adapter_name == "code"),
                     "current": mask_values(current, code=adapter_name == "code"),
                     "current_version": version,
+                    "place": json.dumps([record["locator_json"], record["anchor_json"], adapter_name]),
                 }
             )
         return record
@@ -444,6 +447,21 @@ def _cited_items(bundle: dict) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def _with_outdated_since(
+    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter]
+) -> dict[str, str]:
+    """The entry as it is shown: with the date of the commit that made it outdated, "" when nobody can tell."""
+    locator, anchor, name = json.loads(entry["place"])
+    since = ""
+    ask = getattr(adapters.get(name), "outdated_since", None)
+    if ask and entry["source"] in sources and entry["status"] != DriftStatus.UNCHECKED.value:
+        try:
+            since = ask(sources[entry["source"]], Locator(name, json.loads(locator)), Anchor(name, json.loads(anchor)))
+        except Exception:  # noqa: BLE001  # a date is an extra: failing to get it must not fail the answer
+            since = ""
+    return {**{k: v for k, v in entry.items() if k != "place"}, "outdated_since": since}
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -460,6 +478,8 @@ def query_view(
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     with_dates: bool = False,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -476,13 +496,16 @@ def query_view(
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
             by_person=view.by_person, addresses=view.addresses,
             with_dates=with_dates and searched is store,  # only for the text that is shown
+            records=records, kept_records=kept_records,
         )
 
     full = run(view.full)
     if not full.ok:
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
-    matched = [entry for item in cited for entry in view.stale.get(item, [])]
+    found = [entry for item in cited for entry in view.stale.get(item, [])]
+    named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
+    matched = [_with_outdated_since(entry, named, evidence_adapters) for entry in found]
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]

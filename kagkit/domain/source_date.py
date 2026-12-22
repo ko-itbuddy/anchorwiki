@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 EXACT, OR_EARLIER, UNKNOWN = "exact", "or_earlier", "unknown"
 # What the date is the date of.
-CHANGED, IN_FORCE, TICKET = "changed", "in force from", "ticket updated"
+CHANGED, IN_FORCE, TICKET = "lines_changed", "in_force_from", "ticket_updated"
 # Why there is no date.
 NO_GIT = "not in git"
-COMMIT_GONE = "commit no longer exists"
+COMMIT_GONE = "commit left the history"
+SHALLOW = "shallow clone"
 NOT_COMMITTED = "not committed yet"
 NOT_STORED = "the service's date is not stored"
 UNREADABLE = "git could not tell"
+IGNORE_LIST = "git's setting blame.ignoreRevsFile names a missing file"
+NO_PAGE_DATE = "a saved page does not say when it changed"
+NO_PAPER_DATE = "a paper is cited by version, without a date"
 
 _KOREAN = {
     NO_GIT: "git 에 없음",
-    COMMIT_GONE: "커밋이 더는 없음",
+    COMMIT_GONE: "커밋이 이력에서 빠짐",
+    SHALLOW: "얕은 복제",
     NOT_COMMITTED: "아직 커밋 안 됨",
     NOT_STORED: "서비스의 날짜가 저장되지 않음",
     UNREADABLE: "git 이 답하지 못함",
+    IGNORE_LIST: "git 설정 blame.ignoreRevsFile 의 파일이 없음",
+    NO_PAGE_DATE: "저장한 웹 페이지에는 바뀐 날짜가 없음",
+    NO_PAPER_DATE: "논문은 날짜 없이 버전으로 인용함",
 }
 
 
@@ -33,7 +42,7 @@ class SourceDate:
 
     def to_dict(self) -> dict[str, str]:
         return {
-            "source_changed_at": self.at,
+            "source_date": self.at,
             "date_precision": self.precision,
             "date_unknown_reason": self.reason,
             "date_meaning": self.meaning,
@@ -42,6 +51,16 @@ class SourceDate:
 
 def unknown(reason: str = "") -> SourceDate:
     return SourceDate(reason=reason)
+
+
+def since_missing(versions: Iterable[tuple[str, str | None]], has_it: Callable[[str], bool]) -> str:
+    """`versions` newest first: the date since when none has the text; "" when that cannot be told."""
+    since = ""
+    for at, text in versions:
+        if text is not None and has_it(text):
+            return since
+        since = at
+    return ""  # no version had it: the text came from somewhere else
 
 
 def _moment(at: str) -> datetime | None:
@@ -85,7 +104,8 @@ def describe(when: SourceDate, now: datetime) -> str:
     if when.precision == OR_EARLIER:
         return f"in this repository since {day} or earlier"
     age = _age(when.at, now, (" y", " m", " d"), "today")
-    return f"{when.meaning} {day}" + (f" ({age})" if age else "")
+    words = "in force from" if when.meaning == IN_FORCE else "lines changed"
+    return f"{words} {day}" + (f" ({age})" if age else "")
 
 
 def describe_korean(when: SourceDate, now: datetime) -> str:

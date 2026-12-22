@@ -24,7 +24,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
-from kagkit.domain.source_date import COMMIT_GONE, SourceDate, unknown
+from kagkit.domain.source_date import COMMIT_GONE, SourceDate, since_missing, unknown
 
 _AT_ONCE = 4
 _PARSE_RE = re.compile(
@@ -272,6 +272,19 @@ class CodeEvidenceAdapter:
             jobs = [pool.submit(copy_context().run, self.vcs.line_dates, src, c, p, ranges[c, p]) for c, p in asked]
             dated |= {place: job.result() for place, job in zip(asked, jobs, strict=True)}
         return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
+
+    def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        """The day of the commit since which the cited lines are nowhere in the file."""
+        path, sha = str(loc.data.get("path") or ""), str(anc.data.get("sha256") or "")
+        line = int(loc.data.get("line", 1))
+        span = max(1, int(loc.data.get("line_end") or line) - line + 1)
+
+        def has_it(text: str) -> bool:
+            lines = text.replace("\r\n", "\n").split("\n")
+            blocks = ("\n".join(lines[at : at + span]) for at in range(max(1, len(lines) - span + 1)))
+            return any(sha in (_sha256_text(b), _sha256_text(b.strip("\n"))) for b in blocks)
+
+        return since_missing(self.vcs.dated_versions(src, self.vcs.head(src), path), has_it) if path and sha else ""
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None
