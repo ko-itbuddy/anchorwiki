@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
 import unittest
@@ -14,6 +15,12 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
 
+_spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
+assert _spec and _spec.loader
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+READS_CODE = guard.READS_CODE_RE  # the guard and this test mean the same by "reads code"
+
 MAP_STEP = "scripts/map.py"
 # The reviewer gets one row picked by the review queue and reads only its evidence, so the queue is its static step.
 OTHER_STATIC_STEP = {"review": "scripts/review.py next"}
@@ -22,12 +29,6 @@ STARTS_AGENT = re.compile(
     r"\bkb-(?:reader|writer|reviewer)\b|\bsub-?agents?\b|\bopen-space\b"
     r"|\b(?:spawn|launch|start|invoke|dispatch|ask|give|use|delegate to|hand \w+ to)\b[^.\n]{0,30}\bagents?\b"
     r"|에이전트[^.\n]{0,20}(?:띄|시작|맡|실행|부르)",
-    re.IGNORECASE,
-)
-READS_CODE = re.compile(
-    r"\b(?:read|open|inspect|inspecting|reading|browse|scan|grep|search|explore|look (?:at|through|into))\b[^.\n]{0,40}"
-    r"\b(?:code|codebase|source files?|sources|source tree|repository|repositories|repos?|controllers?)\b"
-    r"|(?:코드|소스|저장소)[^.\n]{0,20}(?:읽|열어|훑|뒤져|살펴)",
     re.IGNORECASE,
 )
 
