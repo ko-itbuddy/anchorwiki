@@ -20,6 +20,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 검토 3회 제한을 행이 아니라 행의 내용마다 셉니다.
 - 같은 코드가 여러 곳에 있는지는 기록한 범위 안에서만 셉니다. `클래스.메서드` 심볼도 찾습니다.
 - Python 코드는 표준 라이브러리 `ast`로 읽고, 모듈 요약은 docstring에서 가져옵니다.
+- `scripts/map.py`(읽기 전용 미리 보기)를 더했습니다. TypeScript의 HTTP 호출을 Spring·Laravel 라우트와 잇고, 잇지 못한 것은 목록으로 보여 줍니다.
 
 ## 0.1.0
 
