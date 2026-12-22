@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
+from typing import NoReturn
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import is_address, not_accepted, run_git
@@ -28,6 +29,7 @@ _TIMEOUT_SECONDS = 120
 _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
 
+_TRIES = 3  # git lists all worktrees when it adds or removes one, and stops when another command removes one just then
 _AT_ONCE = 6  # repositories asked at the same time; more could be refused by a git server
 
 
@@ -64,7 +66,7 @@ class GitWorktreeSnapshotter:
             self._fail(name, f"{what}: {cp.stderr.strip()}")
         return cp.stdout.strip()
 
-    def _fail(self, name: str, reason: str) -> None:
+    def _fail(self, name: str, reason: str) -> NoReturn:
         reason = re.sub(r"://[^/@\s']+@", "://", reason)
         raise SourceUnreachableError(
             f"source {name!r}: cannot read the latest remote state ({reason}); local content was not used"
@@ -274,24 +276,40 @@ class GitWorktreeSnapshotter:
                 self._fail(name, f"cannot reach origin: {error}")
         tip = self._tips.get((repo, remote_branch), "")
         if not tip or tip != self._here(repo, tracking):
-            self._require(
-                name, repo, f"git fetch of branch {remote_branch!r} failed",
+            fetch = (
                 "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
                 "origin", f"+refs/heads/{remote_branch}:{tracking}",
             )
+            # Another command may hold the branch to write the same commit: then it is here, or the second try gets it.
+            if self._git(repo, *fetch).returncode != 0 and (not tip or tip != self._here(repo, tracking)):
+                self._require(name, repo, f"git fetch of branch {remote_branch!r} failed", *fetch)
         commit = self._require(
             name, repo, f"origin/{remote_branch} not found", "rev-parse", f"{tracking}^{{commit}}"
         )
-        tree = Path(tempfile.mkdtemp(prefix="kag-snapshot-")).resolve()
-        self._created.append((repo, tree))
-        self._require(
-            name, repo, "git worktree add failed", "worktree", "add", "--quiet", "--detach", str(tree), commit,
-            env=self._lfs(repo, commit),
-        )
+        tree = self._add(name, repo, commit)
         self._pinned[tree] = commit
         self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
         git_facts.forget()
         return tree, commit, remote_branch
+
+    def _add(self, name: str, repo: Path, commit: str) -> Path:
+        env = self._lfs(repo, commit)
+        for left in reversed(range(_TRIES)):
+            tree = Path(tempfile.mkdtemp(prefix="kag-snapshot-")).resolve()
+            self._created.append((repo, tree))
+            cp = self._git(repo, "worktree", "add", "--quiet", "--detach", str(tree), commit, env=env)
+            if cp.returncode == 0:
+                return tree
+            if not left or any(tree.iterdir()):  # with files in it, it was not the start that failed
+                break
+        self._fail(name, f"git worktree add failed: {cp.stderr.strip()}")
+
+    def _remove(self, repo: Path, tree: Path) -> None:
+        for _ in range(_TRIES):
+            if self._git(repo, "worktree", "remove", "--force", str(tree)).returncode == 0:
+                return
+        # What a broken off add or remove leaves is no worktree to git. The random name is only ours.
+        shutil.rmtree(Path(self._common_dir(repo)) / "worktrees" / tree.name, ignore_errors=True)
 
     def _lfs(self, repo: Path, commit: str) -> dict[str, str]:
         """git-lfs of the user takes addresses from a file in the repository: anyone who can push
@@ -336,7 +354,7 @@ class GitWorktreeSnapshotter:
 
         def remove(repo: Path) -> None:
             for tree in mine[repo]:
-                self._git(repo, "worktree", "remove", "--force", str(tree))
+                self._remove(repo, tree)
 
         if mine:
             with ThreadPoolExecutor(max_workers=min(_AT_ONCE, len(mine))) as pool:
