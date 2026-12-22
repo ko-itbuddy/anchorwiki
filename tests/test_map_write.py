@@ -155,10 +155,10 @@ class MapCase(unittest.TestCase):
         done = promote_row(self.codec, self.dumps, PACK, row_key)
         self.assertTrue(done.ok, done.error)
 
-    def check(self, name: str):
+    def check(self, name: str, merge_gate: bool = False):
         results = run_checks(
             fs=self.fs, codec=self.codec, store=None, pack=PACK, kb_dir=str(self.kb), dump_dir=self.dumps,
-            enable_review_checks=True, enable_index_check=True, code_vcs=self.vcs,
+            enable_review_checks=True, enable_index_check=True, code_vcs=self.vcs, merge_gate=merge_gate,
         )
         return next(r for r in results if r.name.startswith(name + "_"))
 
@@ -424,7 +424,7 @@ class TestRerunAfterAFill(MapCase):
 
 
 class TestChecks(MapCase):
-    def test_c15_red_without_an_index_green_with_one_red_when_behind(self) -> None:
+    def test_c15_red_without_an_index_green_with_one_yellow_when_behind(self) -> None:
         red = self.check("C15")
         self.assertFalse(red.ok)
         self.assertIn("web: not indexed", red.detail)
@@ -433,8 +433,9 @@ class TestChecks(MapCase):
         self.assertEqual((green.ok, green.detail), (True, "2 (open gaps=1)"))
         commit(self.root / "web", {"src/more.ts": "export const x = 1;\n"})
         behind = self.check("C15")
-        self.assertFalse(behind.ok)
-        self.assertIn("web: indexed at", behind.detail)
+        self.assertTrue(behind.ok)
+        self.assertTrue(behind.format().startswith("WARN C15_sources_indexed web: indexed at"))
+        self.assertFalse(self.check("C15", merge_gate=True).ok)
         self.assertNotIn("api:", behind.detail)
         self.draw()
         self.assertTrue(self.check("C15").ok)
@@ -471,7 +472,7 @@ class TestChecks(MapCase):
         self.assertEqual(web.open_gaps, {"base-unbound": 1, "url-dynamic": 1})
         self.assertEqual((api.source, api.behind, api.links, api.open_gaps), ("api", False, 0, {}))
 
-    def test_a_second_analyzer_joins_the_index_of_the_same_content_only(self) -> None:
+    def test_a_second_analyzer_joins_the_index_and_makes_the_other_stale_when_content_changed(self) -> None:
         self.assertTrue(self.write(indexed=("web",)).ok)
 
         def rules() -> tuple[str, str]:
@@ -482,7 +483,7 @@ class TestChecks(MapCase):
 
         self.assertEqual(rules(), ("rules@2 tree@1", "calls=none requests=full"))
         commit(self.root / "web", {"src/more.ts": "export const x = 1;\n"})
-        self.assertEqual(rules(), ("rules@2", "calls=none"))
+        self.assertEqual(rules(), ("rules@2", "calls=none requests=stale"))
 
 
 class TestGradeAndSearch(MapCase):

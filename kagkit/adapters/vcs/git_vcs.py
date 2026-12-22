@@ -210,6 +210,41 @@ class GitVersionControl:
         shown = (self._run(repo_root, ["show", f"{sha}:{full_rel}"]) for sha in log.stdout.split())
         return [cp.stdout for cp in shown if cp.returncode == 0]
 
+    def read_files(self, src: Source, sha: str, paths: list[str]) -> dict[str, bytes]:
+        """Contents of many files of one commit from two git processes; symlinks are left out."""
+        if not paths:
+            return {}
+        repo_root, prefix = self._repo_and_prefix(src)
+        ref = self._ref(repo_root, src, sha)
+        args = ["ls-tree", "-r", "-z", ref, *(["--", prefix] if prefix else [])]
+        blobs: dict[str, bytes] = {}
+        for entry in self._bytes(repo_root, args).split(b"\0"):
+            meta, tab, path = entry.partition(b"\t")
+            if tab and meta.startswith(b"100"):  # regular files only
+                blobs[path.decode("utf-8", "replace")] = meta.split()[2]
+        wanted = [(p, blobs[full]) for p in paths if (full := self._full_repo_path(prefix, p)) in blobs]
+        out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for _, blob in wanted))
+        found: dict[str, bytes] = {}
+        at = 0
+        for path, blob in wanted:
+            end = out.index(b"\n", at)
+            header = out[at:end].split()
+            if len(header) != 3 or header[0] != blob:
+                raise RuntimeError(f"git cat-file could not read {path}")
+            size = int(header[2])
+            found[path] = out[end + 1 : end + 1 + size]
+            at = end + size + 2
+        return found
+
+    @staticmethod
+    def _bytes(cwd: Path, args: list[str], given: bytes = b"") -> bytes:
+        cp = subprocess.run(
+            ["git", *SAFE_CONFIG, *args], cwd=str(cwd), env=git_env(), input=given, capture_output=True, check=False
+        )
+        if cp.returncode != 0:
+            raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
+        return cp.stdout
+
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, sha)

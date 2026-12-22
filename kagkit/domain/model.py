@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -175,6 +176,8 @@ class KBConfig:
     store: str = "sqlite"
     codec: str = "sqldump"
     cache: str = "sqlite-cache"
+    # source -> why it may be read by parsing alone, without a language server
+    fallback_ok: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

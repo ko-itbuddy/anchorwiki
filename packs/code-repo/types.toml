@@ -33,8 +33,30 @@ writer = "tool-only"
 
 [types.source_index]
 label_ko = "소스 색인"
-fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text" }
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?" }
 writer = "tool-only"
+
+# Database structure read from definition files or a catalog export; never data values.
+# `environment` (dev, live, ...) is set on facts from a catalog: one environment proves nothing about another.
+[types.database]
+label_ko = "DB 묶음"
+fields = { environment = "text?" }
+writer = "tool"
+
+[types.schema]
+label_ko = "스키마"
+fields = { database = "text", environment = "text?" }
+writer = "tool"
+
+[types.table]
+label_ko = "테이블"
+fields = { database = "text", schema = "text", engine = "text?", charset = "text?", collation = "text?", comment = "text?", indexes = "text?", incomplete = "bool?", environment = "text?" }
+writer = "tool"
+
+[types.column]
+label_ko = "열"
+fields = { type = "text", nullable = "bool?", key = "text?", has_default = "bool?", auto_increment = "bool?", generated = "bool?", charset = "text?", collation = "text?", comment = "text?", environment = "text?" }
+writer = "tool"
 
 [rels.contains]
 label_ko = "포함"
@@ -63,6 +85,18 @@ writer = "tool"
 label_ko = "라우트 처리"
 src = ["route"]
 dst = ["function"]
+writer = "tool"
+
+[rels.has]
+label_ko = "가짐"
+src = ["database", "schema", "table"]
+dst = ["schema", "table", "column"]
+writer = "tool"
+
+[rels.references]
+label_ko = "외래 키 참조"
+src = ["column"]
+dst = ["column"]
 writer = "tool"
 
 [rels.implements]

@@ -62,8 +62,9 @@ class MapLink:
 class MapGap:
     """One statement the tool could not join. `at` is the enclosing function.
 
-    A missing base address is one gap per client and base: `at` names its definition, `rel` is
-    `binding` and `waits` counts the calls that wait for it.
+    A gap of the whole source (`per_source`: a missing base address, files that could not be
+    parsed) is one row however many places wait for it; its id does not name a file.
+    `route` ("GET /orders/{}") makes a route of the same map the start of the missing relation.
     """
 
     at: CodePlace
@@ -77,16 +78,20 @@ class MapGap:
     candidates: tuple[str, ...] = ()
     waits: int = 1
     tool: str = ""
+    per_source: bool = False
+    route: str = ""
 
 
 @dataclass(frozen=True)
 class SourceIndex:
-    """One source that was read completely. Leave out a source that failed: nothing of it is deleted."""
+    """One source that was read. Leave out a source that failed: nothing of it is deleted."""
 
     source: str
     commit: str
     analyzers: Mapping[str, str] = field(default_factory=dict)  # name -> version
     coverage: Mapping[str, str] = field(default_factory=dict)  # kind -> full | partial | none
+    methods: Mapping[str, str] = field(default_factory=dict)  # kind -> server | parse | none
+    unread: frozenset[str] = frozenset()  # files that could not be read or parsed: their rows stay
 
 
 @dataclass(frozen=True)

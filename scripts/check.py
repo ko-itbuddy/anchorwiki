@@ -1,4 +1,8 @@
-"""CLI: uv run scripts/check.py [--kb DIR]"""
+"""CLI: uv run scripts/check.py [--kb DIR] [--gate merge]
+
+A line starts with ok, WARN or FAIL; only FAIL gives exit code 1. An index older than the
+files of its source is a warning, and a failure with `--gate merge`.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ from scripts._wiring import (  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KB verification checks C1-C16.")
     parser.add_argument("--kb", default="kb", help="KB directory")
+    parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     args = parser.parse_args(argv)
 
     kb_path = Path(args.kb).resolve()
@@ -62,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         enable_projection_check=True,
         enable_index_check=True,
         code_vcs=make_vcs_by_kind()["code"],
+        merge_gate=args.gate == "merge",
+        fallback_ok=ctx.cfg.fallback_ok,
     )
     ok = True
     for r in results:

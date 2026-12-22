@@ -33,6 +33,12 @@ def new_id(node_type: str, source: str, path: str, qualname: str = "") -> str:
     return f"{head}::{_escape(qualname)}" if qualname else head
 
 
+def source_of(node_id: str) -> str:
+    """The source named in an id made by `new_id`."""
+    name = node_id.split("/", 1)[0].split(".", 1)[1]
+    return re.sub(r"%([0-9A-F]{2})", lambda m: chr(int(m.group(1), 16)), name)
+
+
 def gap_id(source: str, path: str, qualname: str, kind: str, key: dict[str, str]) -> str:
     """Where it is and what is missing, never the line: the id survives moved lines."""
     digest = hashlib.sha256(canonical_json(key).encode("utf-8")).hexdigest()[:8]

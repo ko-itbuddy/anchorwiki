@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from kagkit.domain.model import Rows
-from kagkit.domain.node_id import new_id
+from kagkit.domain.node_id import new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import row_key_for_row
 
@@ -57,7 +57,12 @@ def _gap_problem(rows: Rows, pack: Pack, table: str, row: dict[str, Any], gap_id
         return f"gap {gap_id!r} asks for {attrs['rel']!r}, not {wanted!r}"
     if table == "edge" and attrs.get("from") != row["src"]:
         return f"gap {gap_id!r} starts at {attrs.get('from')!r}, not {row['src']!r}"
-    if table == "node":
+    if wanted == "route":
+        new, source = attrs_of(row), source_of(str(gap["id"]))
+        expected = new_id("route", source, f"{new.get('method')} {new.get('path')}")
+        if row["id"] != expected:
+            return f"a route that fills gap {gap_id!r} must have the id {expected!r}"
+    if wanted == "binding":
         new = attrs_of(row)
         same_client = str(gap["id"]).startswith(new_id(GAP, str(new.get("client", "")), ""))
         if not same_client or attrs.get("base") != new.get("base"):
