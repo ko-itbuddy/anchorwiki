@@ -16,6 +16,26 @@ fields = { path = "text", symbol = "text", language = "text?" }
 label_ko = "정책 규칙"
 fields = { doc_id = "text", section = "text?" }
 
+[types.route]
+label_ko = "라우트"
+fields = { method = "text", path = "text" }
+writer = "tool"
+
+[types.binding]
+label_ko = "주소 연결"
+fields = { client = "text", base = "text", server = "text", prefix = "text?" }
+writer = "tool"
+
+[types.gap]
+label_ko = "아직 잇지 못한 곳"
+fields = { kind = "text", reason = "text", rel = "text", from = "text?", method = "text?", path = "text?", base = "text?", raw = "text?", candidates = "text?", waits = "int", tool = "text", state = "text", filled_by = "text?" }
+writer = "tool-only"
+
+[types.source_index]
+label_ko = "소스 색인"
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text" }
+writer = "tool-only"
+
 [rels.contains]
 label_ko = "포함"
 src = ["module", "class"]
@@ -25,11 +45,25 @@ dst = ["function", "class"]
 label_ko = "호출"
 src = ["function"]
 dst = ["function"]
+writer = "tool"
 
 [rels.imports]
 label_ko = "임포트"
 src = ["module"]
 dst = ["module"]
+writer = "tool"
+
+[rels.requests]
+label_ko = "요청"
+src = ["function", "module"]
+dst = ["route"]
+writer = "tool"
+
+[rels.routes]
+label_ko = "라우트 처리"
+src = ["route"]
+dst = ["function"]
+writer = "tool"
 
 [rels.implements]
 label_ko = "구현"
@@ -40,3 +74,16 @@ dst = ["policy_rule"]
 label_ko = "설명"
 src = ["policy_rule"]
 dst = ["module", "function", "class"]
+
+# Reason code -> who may close the gap: model (also a person), person, or tool (index or analyzer work).
+[gap_reasons]
+base-unbound = "model"
+base-ambiguous = "person"
+url-dynamic = "model"
+path-not-literal = "model"
+handler-unresolved = "model"
+route-ambiguous = "model"
+no-route = "person"
+target-not-indexed = "tool"
+parse-error = "tool"
+no-analyzer = "tool"

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, line, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Route, Unread, split_path
 from kagkit.ports.route_map import ReadResult
 
 _VERBS = {"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE",
@@ -32,6 +33,7 @@ _RESOURCE = (
     ("update", "PATCH", PARAM), ("destroy", "DELETE", PARAM),
 )
 _ROUTE_FILE = re.compile(r"(^|/)routes/.+\.php$")
+_CONTROLLER = re.compile(r"(^|/)app/Http/Controllers/.+\.php$")
 _BOOTSTRAP = re.compile(r"(^|/)(app/Providers/[^/]+\.php|bootstrap/app\.php)$")
 _SITE = re.compile(r"(?:Route::|\$router->)(?:get|post|put|patch|delete|options|any|match|resource|apiResource)\s*\(")
 _Link = tuple[str, list[Node], int]  # (method, arguments, line)
@@ -41,6 +43,7 @@ _Link = tuple[str, list[Node], int]  # (method, arguments, line)
 class _Context:
     prefix: str = ""
     controller: str = ""
+    controller_class: str = ""  # as written, for the lookup of its file
     broken: str = ""  # reason code that makes every route in this scope unreadable
 
 
@@ -84,13 +87,64 @@ def _strings(node: Node) -> list[str]:
     return [_literal(node)] if items is None else [_literal(item[-1]) for item in items]
 
 
-def _class_name(node: Node) -> str:
-    """`Ns\\UserController::class` -> UserController."""
+def _class_written(node: Node) -> str:
+    """The name in front of `::class`, as written."""
     if node.type == "class_constant_access_expression":
         parts = named(node)
         if len(parts) == 2 and text(parts[1]) == "class":
-            return text(parts[0]).rsplit("\\", 1)[-1]
+            return text(parts[0])
     return ""
+
+
+def _class_name(node: Node) -> str:
+    """`Ns\\UserController::class` -> UserController."""
+    return _class_written(node).rsplit("\\", 1)[-1]
+
+
+class _Controllers:
+    """Where the controller methods of the source are, by module and full class name."""
+
+    def __init__(self, trees: dict[str, Node]) -> None:
+        self.found: dict[tuple[str, str], tuple[str, dict[str, Lines]]] = {}
+        self.imports: dict[str, dict[str, str]] = {}  # file -> short name -> full name
+        for name, tree in trees.items():
+            space = next((text(child(n, "name")) for n in named(tree) if n.type == "namespace_definition"), "")
+            if _ROUTE_FILE.search(name):
+                self.imports[name] = dict(self._imports(tree))
+            elif (at := _CONTROLLER.search(name)) is not None:
+                module = name[: at.start()] + at.group(1)
+                for node in named(tree):
+                    if node.type == "class_declaration":
+                        methods = {text(child(m, "name")): lines(m) for m in named(child(node, "body"))
+                                   if m.type == "method_declaration"}
+                        full = f"{space}\\{text(child(node, 'name'))}".lstrip("\\")
+                        self.found[(module, full)] = (name, methods)
+
+    @staticmethod
+    def _imports(tree: Node) -> Iterator[tuple[str, str]]:
+        for node in walk(tree):
+            if node.type != "namespace_use_declaration":
+                continue
+            for clause in named(node):  # `use A\{B, C}` is a namespace_use_group and is not read
+                parts = named(clause) if clause.type == "namespace_use_clause" else []
+                if parts:
+                    yield text(parts[-1]).rsplit("\\", 1)[-1], text(parts[0]).lstrip("\\")
+
+    def locate(self, route_file: str, written: str, method: str) -> tuple[str, Lines]:
+        """(file, lines) of the method; ("", (0, 0)) unless the class and method are both seen."""
+        head, slash, rest = written.partition("\\")
+        full = written.lstrip("\\") if not head else self.imports.get(route_file, {}).get(head, head) + slash + rest
+        file, methods = self.found.get((_module_of(route_file), full), ("", {}))
+        return (file, methods[method]) if method in methods else ("", (0, 0))
+
+
+def _handler_class(node: Node, context: _Context) -> str:
+    """The controller class as written; empty when it is not a `::class` constant."""
+    items = _array(node)
+    if items is not None and len(items) == 2:
+        return _class_written(items[0][-1])
+    value = _string(node)
+    return _class_written(node) or (context.controller_class if value is not None and "@" not in value else "")
 
 
 def _handler(node: Node, context: _Context) -> str:
@@ -159,10 +213,11 @@ class _Walker:
 
     def __init__(self, repo: str, file: str, result: ReadResult | None,
                  mounts: list[tuple[str, _Context]], bootstrap: bool,
-                 root: tuple[str, ...] = ()) -> None:
+                 root: tuple[str, ...] = (), controllers: _Controllers | None = None) -> None:
         self.repo, self.file, self.result = repo, file, result
         self.root = root  # context path configured for the whole source
         self.mounts, self.bootstrap = mounts, bootstrap
+        self.controllers = controllers or _Controllers({})
 
     def gap(self, reason: str, number: int, detail: str = "") -> None:
         if self.result is not None:
@@ -207,7 +262,7 @@ class _Walker:
         if "apiPrefix" in found:
             value = _string(found["apiPrefix"])
             prefix, broken = value or "", broken or ("" if value is not None else "non_literal_path")
-        for label, scope in (("web", context), ("api", _Context(prefix, "", broken))):
+        for label, scope in (("web", context), ("api", _Context(prefix, broken=broken))):
             if label in found:
                 items = _array(found[label])
                 for expression in [found[label]] if items is None else [i[-1] for i in items]:
@@ -244,7 +299,8 @@ class _Walker:
                 if name == "prefix" and args:
                     context = replace(context, prefix=f"{context.prefix}/{_literal(args[0])}")
                 elif name == "controller" and args:
-                    context = replace(context, controller=_class_name(args[0]))
+                    context = replace(context, controller=_class_name(args[0]),
+                                      controller_class=_class_written(args[0]))
                 elif name == "group" and len(args) > 1:
                     items = _array(args[0])
                     if items is None:
@@ -269,9 +325,10 @@ class _Walker:
             verbs = [v.upper() for v in _strings(args[0])] if name == "match" else [_VERBS[name]]
             path = f"{context.prefix}/{_literal(args[offset])}"
             handler = _handler(args[offset + 1], context) if len(args) > offset + 1 else "?"
+            written = _handler_class(args[offset + 1], context) if len(args) > offset + 1 else ""
             for segments in _variants(path):
                 for verb in verbs:
-                    self.add(number, verb, segments, handler)
+                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written)
         elif name in ("resource", "apiResource"):
             self.resource(chain, name, args, number, context)
         else:
@@ -301,20 +358,24 @@ class _Walker:
         for action, verb, tail in _RESOURCE:
             if action in actions:
                 path = tuple(PARAM if s.startswith("{") else s for s in split_path(f"{base}/{tail}"))
-                self.add(number, verb, path, f"{controller}.{action}")
+                self.add((number, lines(args[-1])[1]), verb, path, f"{controller}.{action}", _class_written(args[1]))
 
-    def add(self, number: int, verb: str, path: tuple[str, ...], handler: str) -> None:
+    def add(self, at: Lines, verb: str, path: tuple[str, ...], handler: str, written: str) -> None:
         path = self.root + path
-        route = Route(self.repo, self.file, number, verb, path, handler, ordered=True)
+        file, where = self.controllers.locate(self.file, written, handler.rpartition(".")[2])
+        route = Route(self.repo, self.file, at[0], verb, path, handler, ordered=True, lines=at,
+                      handler_file=file, handler_lines=where)
         if self.result is not None and route not in self.result.routes:
             self.result.routes.append(route)
 
 
 class LaravelRouteReader:
+    name = "laravel-routes"
+    version = f"1+{grammar_version('tree-sitter-php')}"
     side = "route"
 
     def language(self, rel_path: str) -> str | None:
-        return "php" if _ROUTE_FILE.search(rel_path) or _BOOTSTRAP.search(rel_path) else None
+        return "php" if any(p.search(rel_path) for p in (_ROUTE_FILE, _BOOTSTRAP, _CONTROLLER)) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
         return sum(len(_SITE.findall(s)) for n, s in files.items() if _ROUTE_FILE.search(n))
@@ -330,6 +391,7 @@ class LaravelRouteReader:
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
 
+        controllers = _Controllers(trees)
         mounted: dict[str, list[_Context]] = {}
         pending: list[tuple[str, _Context]] = []
 
@@ -360,7 +422,7 @@ class LaravelRouteReader:
         def read_file(name: str, context: _Context) -> None:
             walked.add(name)
             found: list[tuple[str, _Context]] = []
-            _Walker(repo, name, result, found, False, root).walk(trees[name], context)
+            _Walker(repo, name, result, found, False, root, controllers).walk(trees[name], context)
             mount([(t, c) for t, c in found if t != name])
 
         while pending:

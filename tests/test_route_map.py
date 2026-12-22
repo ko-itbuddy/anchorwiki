@@ -292,6 +292,37 @@ class TestServerReaders(unittest.TestCase):
             ({"GET /tower/api/bells/{} BellController.getBell"}, {"handler_unresolved"}),
         )
 
+    def test_line_ranges_of_calls_routes_and_handlers(self) -> None:
+        files = {"a.ts": "const o = { q: fetch('/top') };\nclass Kites {\n  load = async () => {\n"
+                         "    [1].map(n =>\n      fetch('/kites', {\n        method: 'POST',\n      }));\n  };\n"
+                         "  one(u) { return fetch(u); }\n}\n"}
+        read = TsCallReader().read("web", files, MapConfig())
+        self.assertEqual(
+            {(show_path(c.path), c.function, c.line, c.line_end, c.function_lines) for c in read.calls},
+            {("/top", "", 1, 1, (0, 0)), ("/kites", "Kites.load", 5, 7, (3, 8))},
+        )
+        self.assertEqual([(g.function, g.line_end, g.function_lines) for g in read.gaps], [("Kites.one", 9, (9, 9))])
+
+        java = "@RestController\nclass Kites {\n  @GetMapping(\n    \"/kites\")\n  Kite all() {\n    return null;\n  }\n}\n"
+        route = SpringRouteReader().read("api", {"src/main/java/Kites.java": java}, MapConfig()).routes[0]
+        self.assertEqual((route.line, route.lines), (5, (3, 5)))
+        self.assertEqual((route.handler_file, route.handler_lines), ("src/main/java/Kites.java", (3, 7)))
+
+    def test_laravel_handler_is_found_only_through_its_import(self) -> None:
+        controller = "<?php\nnamespace App\\Http\\Controllers;\nclass KiteController {\n  function show() {}\n}\n"
+        routes = ("<?php\nuse App\\Http\\Controllers\\KiteController;\n"
+                  "Route::get('a', [KiteController::class, 'show']);\n"
+                  "Route::controller(KiteController::class)->group(function () { Route::get('b', 'show'); });\n"
+                  "Route::get('c', [\\App\\Http\\Controllers\\KiteController::class, 'show']);\n"
+                  "Route::get('d', [KiteController::class, 'inherited']);\n"
+                  "Route::get('e', 'KiteController@show');\n"
+                  "Route::get('f', [Other\\KiteController::class, 'show']);\n")
+        path = "app/Http/Controllers/KiteController.php"
+        read = LaravelRouteReader().read("api", {"routes/web.php": routes, path: controller}, MapConfig())
+        at = {show_path(r.path): (r.handler_file, r.handler_lines) for r in read.routes}
+        found, unknown = (path, (4, 4)), ("", (0, 0))
+        self.assertEqual(at, {"/a": found, "/b": found, "/c": found, "/d": unknown, "/e": unknown, "/f": unknown})
+
 
 @NEEDS_PARSERS
 class TestCommand(unittest.TestCase):

@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-CONFIDENCE_VALUES: tuple[str, ...] = ("heuristic", "confirmed")
+# tool-checked: running the tool again on the indexed commit gives the same row. Not a review.
+TOOL_CHECKED = "tool-checked"
+CONFIDENCE_VALUES: tuple[str, ...] = ("heuristic", TOOL_CHECKED, "confirmed")
 ORIGIN_VALUES: tuple[str, ...] = ("extract", "agent", "owner")
 VERDICT_VALUES: tuple[str, ...] = ("pass", "refuted", "unresolved")
 CORE_CONCEPT_RELS: tuple[str, ...] = ("synonym", "isA", "partOf", "causes")
