@@ -1,3 +1,5 @@
+<img src="../assets/banner.svg" alt="AnchorWiki: jede Antwort mit ihrer Quelle" width="100%">
+
 # AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | **Deutsch**
@@ -8,6 +10,19 @@ Statische Python-Skripte (`sync.py` / `answer.py`) prüfen **Git-Repositories un
 
 - **Archify-Diagramme**: [Architektur](../diagrams/kag-architecture.html) · [12-Tabellen-ERD](../diagrams/kag-schema-erd.html)
 - **Doku**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Konventionen](../conventions.md) · [Lizenzen](../../THIRD_PARTY_LICENSES.md) · [Mitwirken](../../CONTRIBUTING.md)
+
+## Cross-Agent / Cross-AI
+
+Eine Wissensbasis für Claude Code, Codex CLI, Antigravity und Gemini CLI.
+Egal, womit Sie fragen: dieselben Python-Skripte durchsuchen die Wissensbasis und hängen die Quellen an; die Erklärung kann anders formuliert sein.
+Die Konfiguration aller Agenten wird aus dem einen `agent-src/` erzeugt.
+
+| Agent | Installation: Dateien im geklonten Repo · Plugin-Datei |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · Plugin `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · Plugin `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · Plugin `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · Plugin `gemini-extension.json` |
 
 ## Warum ich AnchorWiki gebaut habe
 
@@ -71,7 +86,7 @@ Klone https://github.com/ko-itbuddy/anchorwiki, führe `uv run scripts/install.p
 ```
 
 ## 5 Betriebsmodi
-Plugins (`claude`/`codex`/`agy`/`gemini`) · Orchestratoren (`herdr-core`/`herdr`/`orca`) · `skillshare` Minimal-Kontext · externes `context-mode` MCP (ELv2) · lokales kostenloses `Ollama`.
+Plugins · Orchestratoren (`herdr-core`/`herdr`/`orca`) · `skillshare` Minimal-Kontext · externes `context-mode` MCP (ELv2) · lokales kostenloses `Ollama`.
 
 ## Agenda
 - [ ] **Native Rust-GUI (`anchorwiki-gui`)**: Cross-Repo-Graph-Explorer, Bild+Dokument-Bundle-Viewer und Drift-/Review-Posteingang.

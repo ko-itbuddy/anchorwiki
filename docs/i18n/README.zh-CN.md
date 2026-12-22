@@ -1,3 +1,5 @@
+<img src="../assets/banner.svg" alt="AnchorWiki: 每个回答都附有出处" width="100%">
+
 # AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Deutsch](README.de.md)
@@ -8,6 +10,19 @@ AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git
 
 - **交互式 Archify 图表**: [架构图](../diagrams/kag-architecture.html) · [12 表 ERD](../diagrams/kag-schema-erd.html)
 - **文档**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma/Confluence/Jira 规范](../conventions.md) · [第三方许可证](../../THIRD_PARTY_LICENSES.md) · [贡献指南](../../CONTRIBUTING.md)
+
+## 跨智能体 (Cross-AI)
+
+一个知识库，可在 Claude Code、Codex CLI、Antigravity 和 Gemini CLI 中使用。
+无论从哪个工具提问，都由同一套 Python 脚本查询知识库并附上出处；解释的措辞可能不同。
+各智能体的配置都从唯一的 `agent-src/` 生成。
+
+| 智能体 | 安装: 打开 clone 的仓库时读取的文件 · 插件文件 |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · 插件 `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 插件 `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · 插件 `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 插件 `gemini-extension.json` |
 
 ## 为什么做 AnchorWiki
 
@@ -71,7 +86,7 @@ uv run scripts/answer.py --kb kb-test "问题"
 ```
 
 ## 5 种运行方式
-1. **插件安装**: 支持 Claude Code / Codex CLI / Antigravity / Gemini CLI
+1. **插件安装**
 2. **多空间编排协作**: 自动探测 `herdr-core` / `herdr` CLI / `orca`（`scripts/collab.py`）
 3. **`skillshare` 最小初始上下文**: 通过 `.skillignore` 切换技能配置（`scripts/skill_share.py`）
 4. **`context-mode` MCP 协作**: 隔离大体积输出（外部可选工具，ELv2 许可）

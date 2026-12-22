@@ -1,3 +1,5 @@
+<img src="../assets/banner.svg" alt="AnchorWiki: every answer, pinned to its source" width="100%">
+
 # AnchorWiki
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
@@ -8,6 +10,19 @@ Static Python tools (`sync.py` & `answer.py`) check **Git repositories and docum
 
 - **Interactive Archify Diagrams**: [Architecture](../diagrams/kag-architecture.html) · [12-Table ERD](../diagrams/kag-schema-erd.html)
 - **Deep Dives**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Architecture](../architecture.md) · [Figma / Confluence / Jira Conventions](../conventions.md) · [Third-Party Licenses](../../THIRD_PARTY_LICENSES.md) · [Contributing](../../CONTRIBUTING.md)
+
+## Cross-Agent / Cross-AI
+
+One knowledge base, used from Claude Code, Codex CLI, Antigravity and Gemini CLI.
+Whichever you ask from, the same Python scripts query the knowledge base and attach the sources; the wording of the explanation can differ.
+Every agent's configuration is generated from the single `agent-src/`.
+
+| Agent | Install: files read when you open the cloned repo · plugin file |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · plugin `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · plugin `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · plugin `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · plugin `gemini-extension.json` |
 
 ## Why I Built AnchorWiki
 
@@ -67,7 +82,7 @@ The files above are enough for ingest, build and answering. Automatic item extra
 
 ## 1-Prompt Install
 
-Paste this into Claude Code, Codex CLI, Antigravity, or Gemini CLI:
+Paste this into your AI agent:
 
 ```text
 Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify --print-modes`, and summarize the setup status.
@@ -76,7 +91,7 @@ Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv 
 Behind a TLS-inspecting proxy (`UnknownIssuer`), prefix `uv` commands with `UV_SYSTEM_CERTS=1`.
 
 ## 5 Operating Modes
-1. **Installable Plugins**: `.claude-plugin/marketplace.json` (Claude Code / Codex), `plugins/anchorwiki/plugin.json` (Antigravity), `gemini-extension.json` (Gemini CLI).
+1. **Installable Plugins**: `.claude-plugin/marketplace.json`, `plugins/anchorwiki/plugin.json`, `gemini-extension.json`.
 2. **Orchestrator Multi-Space Collaboration**: Auto-detects `herdr-core` (`hc` + `herdr-app`) → `herdr` CLI → `orca` (`uv run scripts/collab.py detect`).
 3. **Minimal Context with `skillshare`**: `.skillignore` profiles (`uv run scripts/skill_share.py budget` / `profile minimal|core|connectors|all`).
 4. **Companion `context-mode` MCP**: Isolate large outputs outside context (optional external tool, ELv2 license — not bundled).

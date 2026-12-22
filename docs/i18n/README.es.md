@@ -1,3 +1,5 @@
+<img src="../assets/banner.svg" alt="AnchorWiki: cada respuesta unida a su fuente" width="100%">
+
 # AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | **Español** | [Deutsch](README.de.md)
@@ -8,6 +10,19 @@ Las herramientas estáticas de Python (`sync.py` y `answer.py`) comprueban cambi
 
 - **Diagramas Archify**: [Arquitectura](../diagrams/kag-architecture.html) · [ERD de 12 tablas](../diagrams/kag-schema-erd.html)
 - **Guías**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Convenciones](../conventions.md) · [Licencias](../../THIRD_PARTY_LICENSES.md) · [Contribuir](../../CONTRIBUTING.md)
+
+## Cross-Agent / Cross-AI
+
+Una sola base de conocimiento para Claude Code, Codex CLI, Antigravity y Gemini CLI.
+Pregunte desde cualquiera: los mismos scripts de Python consultan la base y adjuntan las fuentes; la redacción de la explicación puede variar.
+La configuración de todos los agentes se genera desde un único `agent-src/`.
+
+| Agente | Instalación: archivos del repo clonado · archivo de plugin |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · plugin `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · plugin `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · plugin `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · plugin `gemini-extension.json` |
 
 ## Por qué creé AnchorWiki
 
@@ -71,7 +86,7 @@ Clona https://github.com/ko-itbuddy/anchorwiki, ejecuta `uv run scripts/install.
 ```
 
 ## 5 Modos de uso
-Plugins (`claude`/`codex`/`agy`/`gemini`) · Orquestadores (`herdr-core`/`herdr`/`orca`) · `skillshare` mínimo contexto · MCP `context-mode` (ELv2 externo) · `Ollama` local gratuito.
+Plugins · Orquestadores (`herdr-core`/`herdr`/`orca`) · `skillshare` mínimo contexto · MCP `context-mode` (ELv2 externo) · `Ollama` local gratuito.
 
 ## Agenda
 - [ ] **GUI nativa en Rust (`anchorwiki-gui`)**: explorador de grafo multi-repo, visor de paquetes imagen+documento y bandeja de revisión.

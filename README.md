@@ -1,3 +1,5 @@
+<img src="docs/assets/banner.svg" alt="AnchorWiki: 모든 답에 근거를 걸어 둡니다" width="100%">
+
 # AnchorWiki
 
 > **한국어** | [English](docs/i18n/README.en.md) | [日本語](docs/i18n/README.ja.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [Deutsch](docs/i18n/README.de.md)
@@ -13,6 +15,19 @@
 
 > 인터랙티브 다이어그램 (Archify): [아키텍처](docs/diagrams/kag-architecture.html) · [12개 테이블 ERD](docs/diagrams/kag-schema-erd.html)  
 > 심화 문서: [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [아키텍처 상세](docs/architecture.md) · [Figma/Confluence 규격](docs/conventions.md) · [오픈소스 라이선스](THIRD_PARTY_LICENSES.md) · [기여 가이드](CONTRIBUTING.md)
+
+## 크로스 에이전트 (Cross-AI)
+
+지식 베이스 하나를 Claude Code · Codex CLI · Antigravity · Gemini CLI에서 함께 씁니다.
+어느 도구에서 물어도 같은 파이썬 스크립트가 지식 베이스를 조회해 근거(출처)를 붙여 줍니다. 설명하는 문장은 도구마다 다를 수 있습니다.
+에이전트별 설정은 `agent-src/` 한 곳에서 생성합니다.
+
+| 에이전트 | 설치: 저장소를 clone 해 열면 읽는 파일 · 플러그인 파일 |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · 플러그인 `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 플러그인 `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
 ---
 
@@ -78,7 +93,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 ## 1. 프롬프트 한 줄로 설치하기 (1-Prompt Install)
 
-사용 중인 AI 에이전트(Claude Code · Codex CLI · Antigravity · Gemini CLI)에 아래 문장을 그대로 붙여 넣으세요.
+사용 중인 AI 에이전트에 아래 문장을 그대로 붙여 넣으세요.
 
 ```text
 https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify --print-modes` 를 실행해 설치·검증 결과를 한국어로 알려줘.
@@ -100,7 +115,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | Claude Code / Codex CLI / Antigravity / Gemini CLI에 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |

@@ -1,3 +1,5 @@
+<img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に出典を付ける" width="100%">
+
 # AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
@@ -8,6 +10,19 @@ AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma �
 
 - **Archify 図**: [アーキテクチャ](../diagrams/kag-architecture.html) · [12 テーブル ERD](../diagrams/kag-schema-erd.html)
 - **詳細文書**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma / Confluence / Jira 規約](../conventions.md) · [ライセンス一覧](../../THIRD_PARTY_LICENSES.md) · [コントリビューション](../../CONTRIBUTING.md)
+
+## クロスエージェント (Cross-AI)
+
+1 つのナレッジベースを Claude Code · Codex CLI · Antigravity · Gemini CLI で共有します。
+どれから聞いても同じ Python スクリプトがナレッジベースを検索し、根拠（出典）を付けます。解説の文章はツールごとに異なる場合があります。
+各エージェントの設定は `agent-src/` 一か所から生成します。
+
+| エージェント | 導入: clone したリポジトリで読むファイル · プラグインファイル |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · プラグイン `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · プラグイン `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · プラグイン `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · プラグイン `gemini-extension.json` |
 
 ## AnchorWiki を作った理由
 
@@ -71,7 +86,7 @@ https://github.com/ko-itbuddy/anchorwiki を clone し、`uv run scripts/install
 ```
 
 ## 5 つの運用モード
-1. **プラグイン導入**: Claude Code / Codex / Antigravity / Gemini CLI 対応（`.claude-plugin/`・`plugins/anchorwiki/`・`gemini-extension.json`）
+1. **プラグイン導入**: （`.claude-plugin/`・`plugins/anchorwiki/`・`gemini-extension.json`）
 2. **オーケストレーター協調**: `herdr-core` / `herdr` CLI / `orca` で別スペース運用（`scripts/collab.py`）
 3. **`skillshare` 最小初期コンテキスト**: `.skillignore` プロファイル切替（`scripts/skill_share.py`）
 4. **`context-mode` MCP 併用**: 大容量出力をコンテキスト外で分離（外部ツール、ELv2）
