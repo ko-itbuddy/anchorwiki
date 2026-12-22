@@ -1,0 +1,92 @@
+"""Do the lines a hand-written row cites show what it rests on? Asked when it is written, when a
+base address is confirmed, and by `check.py` of the rows that are stored already."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from kagkit.application.code_rows import resolve_source
+from kagkit.domain.model import Anchor, Locator, Rows
+from kagkit.domain.node_id import evidence_by_key
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.proof import Lines, host_of, missing_receiver, names_host
+from kagkit.domain.refuted import without_refuted
+from kagkit.domain.row_hash import checked_by_person, format_row_key
+from kagkit.domain.writer_rules import FILLED, GAP, attrs_of
+from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
+
+
+class CitedCode:
+    """The text of cited code lines, at the commit they were cited at."""
+
+    def __init__(self, fs: WorkspaceFS, rows: Rows, pack: Pack, adapter: EvidenceAdapter, kb_dir: str) -> None:
+        self.adapter = adapter
+        self.sources = {
+            str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+            if (kind := pack.evidence_kinds.get(str(raw["kind"]))) is not None and kind.adapter == "code"
+        }
+
+    def read(self, evidence: Iterable[Mapping[str, Any]]) -> list[tuple[Lines, str]]:
+        """What cannot be read shows nothing and is left out."""
+        found = []
+        for item in evidence:
+            src = self.sources.get(str(item["source"]))
+            if src is None:
+                continue
+            try:
+                where, anchor = (v if isinstance(v, dict) else json.loads(v) for v in (item["locator_json"], item["anchor_json"]))
+                first = int(where["line"])
+                lines = Lines(src.name, str(where["path"]), first, int(where.get("line_end", first)))
+                found.append((lines, self.adapter.read(src, Locator("code", where), Anchor("code", anchor))))
+            except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+                continue
+        return found
+
+
+def host_problem(row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], code: CitedCode) -> str:
+    """Why nothing cited shows that the host in a base address is the bound server."""
+    attrs = attrs_of(dict(row))
+    base, server = str(attrs.get("base") or ""), str(attrs.get("server") or "")
+    host = host_of(base)
+    if host is None:
+        return ""
+    if any(names_host(host, text) for lines, text in code.read(evidence) if lines.source == server):
+        return ""
+    return f"{base!r} names {host.said}, and no cited line of {server!r} says that this is {server!r}; cite the setting of {server!r} that names it"
+
+
+def rows_without_proof(rows: Rows, code: CitedCode) -> list[str]:
+    """Stored rows of a model that would be refused now. A row that a person checked is not among them."""
+    rows = without_refuted(rows)
+    proofs, by_person = evidence_by_key(rows), checked_by_person(rows)
+    found = []
+    for node in rows.table("node"):
+        key = format_row_key("node", (node["id"],))
+        if node["type"] == "binding" and node["origin"] == "agent" and node["confidence"] == "confirmed" and key not in by_person:
+            if problem := host_problem(node, proofs.get(key, []), code):
+                found.append(f"{key}: {problem}")
+        if node["type"] != GAP or (gap := attrs_of(node))["state"] != FILLED or gap["rel"] != "calls":
+            continue
+        filled = str(gap.get("filled_by"))
+        src, _, dst = filled.removeprefix("edge:").split("|", 2)
+        edge = rows.get("edge", (src, "calls", dst))
+        target = next(iter(proofs.get(f"node:{dst}", [])), None)
+        at = next(iter(proofs.get(key, [])), None)
+        if edge is None or edge["origin"] != "agent" or filled in by_person or at is None or target is None:
+            continue
+        problem = call_problem(str(gap.get("raw") or ""), dst, at, target, proofs.get(filled, []), code)
+        if problem:
+            found.append(f"{filled}: {problem}")
+    return found
+
+
+def call_problem(
+    name: str, dst: str, at: Mapping[str, Any], target: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], code: CitedCode
+) -> str:
+    """`at` and `target`: the evidence of the statement and of the definition it is said to call."""
+    statement, defined = code.read([at]), code.read([target])
+    if not statement or not defined:
+        return ""  # stale: reported as such
+    return missing_receiver(name, statement[0][1], statement[0][0], defined[0][0], dst.partition("::")[2], code.read(evidence))

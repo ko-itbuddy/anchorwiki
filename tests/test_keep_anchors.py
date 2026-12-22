@@ -1,0 +1,180 @@
+"""A source commit rewrites only the evidence of the files it changed."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "tests")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.application.keep_anchors import keep_stored_anchors  # noqa: E402
+from kagkit.application.migrate_uc import _set_codec  # noqa: E402
+from kagkit.domain.model import Rows, Source  # noqa: E402
+from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
+
+OTHER = "def other():\n    return 1\n"
+
+
+def lines(kb: Path) -> set[str]:
+    return {f"{p.name}:{line}" for p in (kb / "dumps").glob("*.sql") for line in p.read_text(encoding="utf-8").splitlines()}
+
+
+class ExtractAndIngestTest(GitKBCase):
+    def again(self) -> set[str]:
+        before = lines(self.kb)
+        for script in ("fetch", "ingest", "extract"):
+            self.ok(script)
+        return lines(self.kb) - before
+
+    def setUp(self) -> None:
+        super().setUp()
+        commit_push(self.author, {"code/other.py": OTHER}, "other")
+        self.register()
+
+    def test_an_unrelated_commit_rewrites_no_evidence(self) -> None:
+        self.assertEqual(self.again(), set())
+        commit_push(self.author, {"code/README": "x\n"}, "unrelated")
+        self.assertEqual({row.split(":")[0] for row in self.again()}, {"node.sql"})  # the index of the source
+
+    def test_a_table_of_a_newer_version_stops_every_command(self) -> None:
+        (self.kb / "dumps" / "later.sql").write_text("", encoding="utf-8")
+        for script, *args in (("query", "app"), ("answer", "app"), ("ingest",), ("extract",), ("check",), ("build",)):
+            with self.subTest(script):
+                cp = self.cli(script, *args)
+                self.assertNotEqual(cp.returncode, 0)
+                self.assertIn("unknown dump table file: later.sql", cp.stdout + cp.stderr)
+                self.assertNotIn("Traceback", cp.stderr)
+
+    def test_a_changed_file_gets_new_anchors_and_the_others_stay(self) -> None:
+        tip = commit_push(self.author, {"code/app.py": "# moved\n" + CODE_V1}, "moved")
+        changed = {row for row in self.again() if row.startswith(("evidence", "chunk"))}
+        self.assertTrue(changed)
+        self.assertTrue(all("app.py" in row and tip in row for row in changed), changed)
+
+    def test_a_commit_that_left_the_history_is_not_kept(self) -> None:
+        git(self.author, "commit", "-q", "--amend", "-m", "another first line")
+        git(self.author, "push", "-qf", "origin", "HEAD:main")
+        tip = git(self.author, "rev-parse", "HEAD")
+        self.assertIn(tip, "".join(self.again()))
+
+
+class RuleTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        git(self.repo, "init", "-q", "-b", "main")
+        self.commits = []
+        for n in range(3):
+            (self.repo / "f.py").write_text("x = 1\n", encoding="utf-8")
+            (self.repo / f"n{n}").write_text("", encoding="utf-8")
+            git(self.repo, "add", "-A")
+            git(self.repo, "commit", "-qm", str(n))
+            self.commits.append(git(self.repo, "rev-parse", "HEAD"))
+        self.vcs = GitVersionControl()
+        self.src = Source("s", "code", str(self.repo), "main")
+
+    def row(self, key: str, commit: str, blob: str = "b", path: str = "f.py") -> dict:
+        anchor = {"commit": commit, "blob_sha": blob, "sha256": "t"}
+        return {"row_key": key, "seq": 1, "kind": "code", "source": "s",
+                "locator_json": json.dumps({"path": path, "line": 1}), "anchor_json": json.dumps(anchor)}
+
+    def kept(self, stored: list[dict], written: list[dict]) -> list[str]:
+        rows = keep_stored_anchors(Rows({"evidence": stored}), Rows({"evidence": written}), {"s": self.src}, self.vcs)
+        return [json.loads(r["anchor_json"])["commit"] for r in rows.table("evidence")]
+
+    def test_the_rule(self) -> None:
+        first, second, tip = self.commits
+        gone = "0" * 40
+        for name, stored, written, wanted in (
+            ("same file", [self.row("node:a", first)], [self.row("node:a", tip)], [first]),
+            ("other content", [self.row("node:a", first, "old")], [self.row("node:a", tip)], [tip]),
+            ("other file", [self.row("node:a", first, path="g.py")], [self.row("node:a", tip)], [tip]),
+            ("a commit that is gone", [self.row("node:a", gone)], [self.row("node:a", tip)], [tip]),
+            ("a new fact in a known file", [self.row("node:a", first)], [self.row("node:b", tip)], [first]),
+            ("each keeps its own", [self.row("node:a", first), self.row("node:b", second)],
+             [self.row("node:a", tip), self.row("node:b", tip)], [first, second]),
+            ("its own before the latest", [self.row("node:a", first), self.row("node:b", tip)],
+             [self.row("node:a", tip), self.row("node:b", tip)], [first, tip]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.kept(stored, written), wanted)
+
+    def test_ancestry_says_the_same_from_one_list(self) -> None:
+        git(self.repo, "checkout", "-q", "-b", "side", self.commits[0])
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "side")
+        side = git(self.repo, "rev-parse", "HEAD")
+        asked = {**dict.fromkeys(self.commits, True), side: False, "0" * 40: False, self.commits[1][:9]: True}
+        with command_scope():
+            self.assertEqual({c: self.vcs.ancestry(self.src, c) for c in asked}, asked)
+            self.assertEqual({c: self.vcs.is_ancestor(self.src, c) for c in asked}, asked)
+        shallow = self.repo.parent / f"{self.repo.name}-shallow"
+        git(self.repo, "clone", "-q", "--depth", "1", "-b", "main", self.repo.as_uri(), str(shallow))
+        self.addCleanup(shutil.rmtree, shallow, ignore_errors=True)
+        src = Source("s", "code", str(shallow), "main")
+        self.assertEqual([self.vcs.ancestry(src, c) for c in self.commits], [None, None, True])
+
+
+    def test_one_process_answers_for_all_commits(self) -> None:
+        with command_scope(), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+            for commit in [*self.commits, "0" * 40]:
+                self.vcs.ancestry(self.src, commit)
+            asked = [" ".join(call.args[0]) for call in run.call_args_list]
+        self.assertEqual(sum("rev-list" in a for a in asked), 1, asked)
+        self.assertFalse([a for a in asked if "merge-base" in a])
+
+    def test_a_path_that_named_another_file_then_is_not_kept(self) -> None:
+        (self.repo / "app").mkdir()
+        (self.repo / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "outer only")
+        before = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "app" / "app").mkdir()
+        (self.repo / "app" / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "the same path in the source")
+        now = git(self.repo, "rev-parse", "HEAD")
+        self.src = Source("s", "code", str(self.repo / "app"), "main")
+        blob = self.vcs.blob_sha(self.src, now, "app/a.py")
+        self.assertEqual(self.vcs.blob_sha(self.src, before, "app/a.py"), blob)  # same content, another file
+        row = lambda commit: self.row("node:a", commit, blob, "app/a.py")  # noqa: E731
+        self.assertEqual(self.kept([row(before)], [row(now)]), [now])
+        self.assertEqual(self.kept([self.row("node:a", before, blob, "a.py")], [self.row("node:a", now, blob, "a.py")]), [before])
+
+
+class FormatTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_the_codec_is_never_lowered(self) -> None:
+        for before, after in (("sqldump", "sqldump-2"), ("sqldump-2", "sqldump-2"), ("sqldump-3", "sqldump-3")):
+            with self.subTest(before):
+                (self.dir / "kb.toml").write_text(f'pack = "p"\ncodec = "{before}"\n', encoding="utf-8")
+                _set_codec(LocalFS(ROOT), str(self.dir))
+                self.assertIn(f'codec = "{after}"', (self.dir / "kb.toml").read_text(encoding="utf-8"))
+
+    def test_an_unknown_table_stops_every_read_and_write(self) -> None:
+        dumps, codec = self.dir / "dumps", SqlDumpCodec()
+        codec.write(str(dumps), Rows.empty())
+        (dumps / "later.sql").write_text("", encoding="utf-8")
+        for name, use in (
+            ("read", lambda: codec.read(str(dumps))), ("load", lambda: codec.load(str(dumps))),
+            ("one table", lambda: codec.read_table(str(dumps), "source")), ("write", lambda: codec.write(str(dumps), Rows.empty())),
+        ):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "unknown dump table file: later.sql"):
+                use()
+
+
+if __name__ == "__main__":
+    unittest.main()

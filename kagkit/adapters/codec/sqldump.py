@@ -214,6 +214,8 @@ def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, li
     for table, data in files.items():
         if table not in TABLE_SPECS:
             errors.append(f"unknown dump table file: {table}.sql")
+            if strict:
+                raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki, or take the file away)")
             continue
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text and not text.endswith("\n"):
@@ -277,6 +279,8 @@ class SqlDumpCodec:
             return []
         with self.locked(dump_dir):
             files = {table: path.read_bytes()} if path.is_file() else {}
+            # Their content is not needed, but a table this program does not know must not go unnoticed.
+            files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in TABLE_SPECS}
         return Rows(_parse_files(files, strict=True)[0]).table(table)
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:

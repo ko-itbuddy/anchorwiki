@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows, resolve_source
 from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
+from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
@@ -487,6 +488,7 @@ def extract_sources(
             )
             edges_added += 1
 
+    working = keep_stored_anchors(rows, working, {s.name: s for s in all_code_sources}, vcs)
     refused = codec.write(dump_dir, working)
     return ExtractOutcome(
         ok=True,
