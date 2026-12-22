@@ -1,4 +1,4 @@
 pack = "packs/code-repo"
 store = "sqlite"
-codec = "sqldump"
+codec = "sqldump-2"
 cache = "sqlite-cache"

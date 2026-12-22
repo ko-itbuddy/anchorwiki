@@ -161,7 +161,7 @@ class TestQueryAlignment(unittest.TestCase):
                     {
                         "op": "Path",
                         "args": {
-                            "a": "fn.refunds.check_refund_window",
+                            "a": "fn.shop-code/refunds.py::check_refund_window",
                             "b": "rule.refund_window",
                             "max": 4,
                         },
@@ -187,7 +187,7 @@ class TestQueryAlignment(unittest.TestCase):
         self.assertEqual(len(edges), 1)
         self.assertEqual(edges[0]["rel"], "implements")
 
-        # Default plan surfaces confirmed fn.refunds.check_refund_window inside top-5 Source excerpts.
+        # Default plan surfaces confirmed fn.shop-code/refunds.py::check_refund_window inside top-5 Source excerpts.
         dres = execute_query(
             fs=fs,
             codec=codec,
@@ -202,7 +202,7 @@ class TestQueryAlignment(unittest.TestCase):
         self.assertTrue(dres.ok, dres.errors)
         src_items = dres.bundle["s4"]["items"]
         self.assertTrue(
-            any(s["id"] == "fn.refunds.check_refund_window" for s in src_items),
+            any(s["id"] == "fn.shop-code/refunds.py::check_refund_window" for s in src_items),
             src_items,
         )
 

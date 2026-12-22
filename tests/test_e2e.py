@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.migrate_uc import migrate_ids  # noqa: E402
-from scripts._wiring import make_code_analyzers  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -66,13 +64,6 @@ class TestE2E(unittest.TestCase):
                 new_sources.append(dict(s, location=abs_loc))
             rows.set_table("source", new_sources)
             codec.write(str(kb_copy / "dumps"), rows)
-
-            git_vcs = vcs_map["code"]
-            migrated = migrate_ids(
-                fs, fs, codec, pack, git_vcs, git_vcs, adapters["code"], make_code_analyzers(pack),
-                kb_dir=str(kb_copy), dump_dir=str(kb_copy / "dumps"), apply=True,
-            )
-            self.assertTrue(migrated.ok, migrated.errors)
 
             self.assertTrue(
                 fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_copy), dump_dir=str(kb_copy / "dumps")).ok

@@ -18,7 +18,7 @@ from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_ada
 @closes_snapshots("promote")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Promote a reviewed row to confirmed.")
-    parser.add_argument("row_key", help="Canonical row key (e.g. node:fn.refunds.check_refund_window)")
+    parser.add_argument("row_key", help="Canonical row key (e.g. node:fn.shop-code/refunds.py::check_refund_window)")
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 
