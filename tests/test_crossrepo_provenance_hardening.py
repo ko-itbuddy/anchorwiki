@@ -83,9 +83,9 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
 
     def test_git_dotdir_and_explicit_commit_anchor(self) -> None:
         vcs = GitVersionControl()
-        self.assertEqual(vcs._full_repo_path("", ".github/workflows/ci.yml"), ".github/workflows/ci.yml")
-        self.assertEqual(vcs._full_repo_path("", "./.github/ci.yml"), ".github/ci.yml")
-        self.assertEqual(vcs._full_repo_path("sub", "./.hidden.py"), "sub/.hidden.py")
+        self.assertEqual(vcs._readings("", ".github/workflows/ci.yml")[0], ".github/workflows/ci.yml")
+        self.assertEqual(vcs._readings("", "./.github/ci.yml")[0], ".github/ci.yml")
+        self.assertEqual(vcs._readings("sub", "./.hidden.py")[0], "sub/.hidden.py")
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "r"

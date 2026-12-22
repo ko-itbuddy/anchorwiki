@@ -172,6 +172,16 @@ class CodeEvidenceAdapter:
                 old = self.vcs.show(src, commit, rel_path).replace("\r\n", "\n") if commit else None
             except FileNotFoundError:
                 old = None
+            blob = str(anc.data.get("blob_sha", ""))
+            if commit and (old is not None or blob != self.vcs.blob_sha(src, tip, rel_path)):
+                then, now = self.vcs.resolve(src, commit, rel_path), self.vcs.resolve(src, tip, rel_path)
+                if then != now:
+                    # The path from the root of the repository is the shorter one of the two.
+                    gone = len(now) < len(then)
+                    detail = f"{then} is gone" if gone else f"{rel_path} named {then} and now names {now}"
+                    return Drift(status=DriftStatus.GONE if gone else DriftStatus.CHANGED, detail=detail)
+                if self.vcs.is_misread(src, commit, rel_path, blob):
+                    return Drift(status=DriftStatus.CHANGED, detail=f"recorded from another file than {now}")
             untouched = old == full_tip  # then no definition can have moved or gone
             if symbol and old is not None and not untouched and _defined(symbol, rel_path, old):
                 if not _defined(symbol, rel_path, full_tip):
