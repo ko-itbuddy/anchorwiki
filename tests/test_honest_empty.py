@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import tempfile
+import unicodedata
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
@@ -84,6 +85,11 @@ class HonestEmptyTest(unittest.TestCase):
         self.assertIn('searched "부분환불" as ', shown)
         self.assertNotIn("RESULT", shown)
         self.assertFalse(self.missed.exists())
+
+    def test_korean_in_pieces_is_the_same_question(self) -> None:
+        pieces = unicodedata.normalize("NFD", "부분환불은 어떻게 계산해?")
+        self.assertIn('searched "부분환불" as ', self.ask(query, pieces))
+        self.assertIn("부분환불", self.ask(answer, pieces))
 
     def test_the_list_can_be_switched_off(self) -> None:
         config = self.kb / "kb.toml"

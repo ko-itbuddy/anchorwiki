@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
     args = parser.parse_args(argv)
+    if args.question:  # text copied on macOS can hold Korean syllables in pieces
+        args.question = unicodedata.normalize("NFC", args.question)
 
     if not args.question and not args.plan:
         print("FAIL query provide a question or --plan", file=sys.stderr)

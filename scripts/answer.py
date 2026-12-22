@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     args = parser.parse_args(argv)
+    if args.question:  # text copied on macOS can hold Korean syllables in pieces
+        args.question = unicodedata.normalize("NFC", args.question)
 
     if args.validate_file:
         fp = Path(args.validate_file)
