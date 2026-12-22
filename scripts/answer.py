@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,16 +163,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL answer {e}", file=sys.stderr)
         return res.exit_code
 
-    fmt = args.fmt or str(cfg["answer"]["default_format"])
-    if fmt == "json":
-        print(json.dumps(res.packet.to_dict(), ensure_ascii=False, indent=2))
-    else:
-        print(render_answer_markdown(res.packet), end="")
+    packet = res.packet
     if res.result == NOTHING:
         try:
-            note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.packet.question)
+            if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):
+                packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {kept} 에 남겼습니다 (kb.toml 의 missed)"))
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
+
+    fmt = args.fmt or str(cfg["answer"]["default_format"])
+    if fmt == "json":
+        print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(render_answer_markdown(packet), end="")
     return 0
 
 

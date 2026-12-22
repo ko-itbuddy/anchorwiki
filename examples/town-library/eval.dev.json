@@ -1,6 +1,6 @@
 {
-  "about": "Written by a model that saw the rows and their sources, never the terms or the code. Do not tune on it.",
-  "blind": true,
+  "about": "A development set. It was written blind, but rules and weights of the search were chosen with it, so it shows that nothing got worse, not how good a search is.",
+  "blind": false,
   "floor": {"first": 11, "first5": 13, "first20": 13, "nothing": 6},
   "questions": [
     {"question": "책 빌리면 며칠 안에 갖다 줘야 해요?", "expected": ["art.개정_2025.제4조"]},

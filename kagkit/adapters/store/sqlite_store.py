@@ -177,7 +177,7 @@ class SqliteStore:
                 self._insert_rows(conn, table, rows.table(table))
 
             # Derived tables
-            own_words = row_words(rows)
+            own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
             searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
             for docid, node in enumerate(searchable, start=1):
                 conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
@@ -185,6 +185,8 @@ class SqliteStore:
                     "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
                     (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
                 )
+                if words := said.get(node["id"]):
+                    conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
             for docid, chunk in enumerate(rows.table("chunk"), start=1):
                 conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))
                 conn.execute(
@@ -257,6 +259,14 @@ class SqliteStore:
     def search_nodes(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
     ) -> list[dict[str, Any]]:
+        return self._search_rows("node_fts", query_terms, types, limit)
+
+    def search_said(
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        return self._search_rows("said_fts", query_terms, types, limit)
+
+    def _search_rows(self, index: str, query_terms: list[str], types: list[str] | None, limit: int) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
         expr = match_expr(query_terms)
@@ -266,11 +276,11 @@ class SqliteStore:
         try:
             sql = (
                 "SELECT n.id, n.type, n.label, n.summary, n.attrs_json, n.origin, n.confidence, "
-                "bm25(node_fts) AS rank "
-                "FROM node_fts "
-                "JOIN node_fts_key k ON k.docid = node_fts.rowid "
+                f"bm25({index}) AS rank "
+                f"FROM {index} "
+                f"JOIN node_fts_key k ON k.docid = {index}.rowid "
                 "JOIN node n ON n.id = k.id "
-                "WHERE node_fts MATCH ? "
+                f"WHERE {index} MATCH ? "
             )
             params: list[Any] = [expr]
             if types:
@@ -316,7 +326,7 @@ class SqliteStore:
         finally:
             conn.close()
 
-    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+    def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         out: dict[str, tuple[int, set[str]]] = {}
         if not self.db_path.is_file():
             return 0, out
@@ -324,7 +334,7 @@ class SqliteStore:
         conn = self._connect()
         try:
             total = 0
-            for name, key in (("node_fts", "id"), ("chunk_fts", "chunk_id")):
+            for name, key, also in (("node_fts", "id", " UNION SELECT rowid FROM said_fts WHERE said_fts MATCH ?" if said else ""), ("chunk_fts", "chunk_id", "")):
                 total += conn.execute(f"SELECT count(*) FROM {name}_key").fetchone()[0]
                 docs = {
                     r[0]: r[1] for r in conn.execute(
@@ -333,7 +343,7 @@ class SqliteStore:
                 for word in words:
                     if not (expr := match_expr([word])):
                         continue
-                    found = [r[0] for r in conn.execute(f"SELECT rowid FROM {name} WHERE {name} MATCH ?", (expr,))]
+                    found = [r[0] for r in conn.execute(f"SELECT rowid FROM {name} WHERE {name} MATCH ?{also}", (expr, expr) if also else (expr,))]
                     count, holding = out.get(word, (0, set()))
                     out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out

@@ -9,13 +9,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, words_version  # noqa: E402
+from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
+from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
@@ -32,7 +36,7 @@ def _line(score: SetScore, counts: dict[str, int]) -> str:
 
 @closes_snapshots("eval")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Score KB retrieval with and without word groups.")
+    parser = argparse.ArgumentParser(description="Score KB retrieval as it is, without everyday words, and without word groups.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
@@ -45,11 +49,15 @@ def main(argv: list[str] | None = None) -> int:
         if not paths:
             raise ValueError(f"file not found: {beside / 'eval.json'}")
         sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
-        scores = run_eval(
-            fs=ctx.fs, codec=ctx.codec, store=ctx.store, clock=ctx.clock, pack=ctx.pack,
-            evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
-        )
-        version = words_version(ctx.store.load_all(without=("evidence",)))
+        if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
+            print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
+                  "The scores below are of the dumps.", file=sys.stderr)
+        with tempfile.TemporaryDirectory(prefix="kag-eval-") as folder:
+            scores = run_eval(
+                fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(Path(folder) / f"{name}.db"),
+                evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
+            )
+        version = search_version(ctx.codec.read(str(ctx.dump_dir)), program_id())
         met = {s.name: count_blind_use(ctx.fs, str(ctx.kb_dir), s, version) for s in sets if s.blind}
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL eval {exc}", file=sys.stderr)
@@ -60,13 +68,14 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(score.details))
         kind = " blind" if score.name in met else ""
         print(f"{'FAIL' if score.below else 'ok'} eval {score.name}{kind} {_line(score, score.aligned)}")
+        print(f"  without everyday words: {_line(score, score.bare)}")
         print(f"  without word groups: {_line(score, score.plain)}")
         for miss in score.below:
             print(f"FAIL eval {score.name} is below its floor: {miss}", file=sys.stderr)
         if met.get(score.name, 0) >= WORN_OUT:
             print(
-                f"WARN eval {score.name} has met {met[score.name]} versions of the words on this machine: "
-                "it measures the tuning now. Have new questions written by someone who has not seen the words.",
+                f"WARN eval {score.name} has met {met[score.name]} versions of the search (words, rules or weights) on this machine: "
+                "it measures the tuning now. Have new questions written by someone who has seen neither the words nor these questions.",
                 file=sys.stderr,
             )
     return 1 if any(s.below for s in scores) else 0

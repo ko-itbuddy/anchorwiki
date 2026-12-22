@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
+import threading
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.codec.sqldump import _lock_file as lock_file
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 
@@ -54,7 +58,7 @@ class LocalFS:
         fallback = data.get("fallback_ok", {})
         if not isinstance(fallback, dict) or not all(isinstance(v, str) for v in fallback.values()):
             raise ValueError(f'{cfg_path}: [fallback_ok] takes lines like <source> = "<why>"')
-        missed = data.get("missed", "on")
+        missed = data.get("missed", "off")
         if missed not in ("on", "off"):
             raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
         return KBConfig(
@@ -85,9 +89,34 @@ class LocalFS:
 
     def replace_text(self, path: str, text: str) -> None:
         """Write through a temporary file and a rename: the old content or the new, never half."""
-        temporary = f"{path}.tmp"
-        self.write_text(temporary, text)
-        os.replace(temporary, path)
+        temporary = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"  # two writers must not share one
+        try:
+            self.write_text(temporary, text)
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def change_private(self, path: str, change: Callable[[str], str]) -> None:
+        """Replace a file that only this user may read by `change` of its text; one writer at a time."""
+        target = Path(path)
+        target.parent.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(mode=0o700, exist_ok=True)
+        if target.parent.is_symlink():
+            raise OSError(f"{target.parent} is a link; not writing to what it points at")
+        target.parent.chmod(0o700)
+        with os.fdopen(os.open(target.parent / ".lock", os.O_RDWR | os.O_CREAT, 0o600), "r+b") as lock:  # closing it unlocks
+            lock_file(lock)
+            try:
+                before = target.read_text(encoding="utf-8")
+            except (FileNotFoundError, UnicodeDecodeError):
+                before = ""
+            handle, temporary = tempfile.mkstemp(dir=target.parent, suffix=".tmp")  # 0600
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+                    out.write(change(before))
+                os.replace(temporary, target)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
 
     def resolve_path(self, base: str, rel: str) -> str:
         p = Path(rel)

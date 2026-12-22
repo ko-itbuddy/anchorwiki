@@ -11,19 +11,22 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.query_uc import _resolve_source, execute_query
+from kagkit.domain.alignment import OWN_WORDS, WEAK
 from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 COUNTS = ("first", "first5", "first20", "nothing", "cited")
 DEPTH = 20  # rows of one search that are looked at
-WORN_OUT = 4  # a blind set scored against this many versions of the words is no longer blind
+WORN_OUT = 4  # a blind set scored against this many versions of the search is no longer blind
+OWN = (("term", "concept"), ("node_concept", "concept"), ("concept", "key"))  # where everyday words of a row are kept
 
 
 @dataclass(frozen=True)
@@ -36,13 +39,17 @@ class EvalSet:
 
 @dataclass(frozen=True)
 class SetScore:
-    """How many questions of a set came out right; `plain` is the same without word groups."""
+    """How many questions of a set came out right; `plain` is the same without word groups.
+
+    `bare` is the same without the everyday words of single rows: what a KB that has none can expect.
+    """
 
     name: str
     answerable: int  # questions with `expected` rows
     empty: int  # questions whose right result is empty
     citing: int  # questions with `expected_citations`
     aligned: dict[str, int]
+    bare: dict[str, int]
     plain: dict[str, int]
     details: tuple[str, ...] = ()
     below: tuple[str, ...] = ()  # floors that were missed
@@ -75,14 +82,17 @@ def parse_set(name: str, data: Any) -> EvalSet:
     return EvalSet(name, tuple(data["questions"]), data.get("blind", False), floor)
 
 
-def words_version(rows: Rows) -> str:
-    """Differs whenever a term, a concept or a link between them does."""
+def search_version(rows: Rows, program: str) -> str:
+    """Differs whenever a term, a concept or a link between them does, or the program (`program`: its hash).
+
+    A changed weight or rule can be tuned on a set just as well as a word, so every version counts.
+    """
     kept = [[t, sorted(json.dumps(r, sort_keys=True) for r in rows.table(t))] for t in ("term", "concept", "concept_rel", "node_concept")]
-    return hashlib.sha256(json.dumps(kept).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([program, kept]).encode("utf-8")).hexdigest()[:16]
 
 
 def count_blind_use(fs: WorkspaceFS, kb_dir: str, tested: EvalSet, version: str) -> int:
-    """Remember on this machine that a blind set met this version of the words; how many it met."""
+    """Remember on this machine that a blind set met this version of the search; how many it met."""
     folder = fs.join_path(kb_dir, ".state")
     path = fs.join_path(folder, "eval-blind.json")
     try:
@@ -128,28 +138,38 @@ def run_eval(
     *,
     fs: WorkspaceFS,
     codec: DumpCodec,
-    store: KnowledgeStore,
     clock: Clock,
     pack: Pack,
     evidence_adapters: dict[str, EvidenceAdapter],
     kb_dir: str,
     dump_dir: str,
     sets: list[EvalSet],
+    stores: Callable[[str], KnowledgeStore],
 ) -> list[SetScore]:
-    """Score each set. Expected rows that the KB does not have raise ValueError: the set is out of date."""
-    rows = store.load_all()
+    """Score each set on the dumps as they are now; `stores` makes the indexes for it.
+
+    Expected rows that the KB does not have raise ValueError: the set is out of date.
+    """
+    rows = without_refuted(codec.read(dump_dir))
+    bare = rows.copy()
+    for table, column in OWN:
+        bare.set_table(table, [r for r in rows.table(table) if not str(r[column]).startswith(OWN_WORDS)])
+    indexes = {"aligned": stores("eval"), "bare": stores("eval-bare")}
+    indexes["aligned"].rebuild(rows, pack, "eval")
+    indexes["bare"].rebuild(bare, pack, "eval")
+    indexes["plain"] = indexes["bare"]
     known = {n["id"] for n in rows.table("node")}
     for tested in sets:
         if lost := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
             raise ValueError(f"{tested.name}: the KB has no row {', '.join(lost)}")
     superseded = _superseded(rows, pack, evidence_adapters, kb_dir, fs)
 
-    def right(item: dict[str, Any], aligned: bool) -> tuple[list[str], str]:
+    def right(item: dict[str, Any], how: str) -> tuple[list[str], str]:
         """(the counts this question adds to, what to show for it)."""
         citing = "expected_citations" in item
         done = execute_query(
-            fs=fs, codec=codec, store=store, clock=clock, pack=pack, evidence_adapters=evidence_adapters,
-            kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=aligned,
+            fs=fs, codec=codec, store=indexes[how], clock=clock, pack=pack, evidence_adapters=evidence_adapters,
+            kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=how != "plain",
             check_store_fresh=False, superseded=superseded,
         )
         if not done.ok:
@@ -160,7 +180,7 @@ def run_eval(
             return (["cited"], "HIT") if hit else ([], "MISS")
         found = [n["id"] for n in done.bundle["s1"]["items"]]
         if not item["expected"]:
-            return ([], f"{len(found)} unrelated") if found else (["nothing"], "nothing, right")
+            return ([], f"{len(found)} {'weak' if done.result == WEAK else 'unrelated'}") if found else (["nothing"], "nothing, right")
         rank = next((at for at, node in enumerate(found, start=1) if node in item["expected"]), 0)
         if not rank:
             return [], "MISS"
@@ -168,21 +188,21 @@ def run_eval(
 
     scores = []
     for tested in sets:
-        totals = {True: dict.fromkeys(COUNTS, 0), False: dict.fromkeys(COUNTS, 0)}
+        totals = {how: dict.fromkeys(COUNTS, 0) for how in indexes}
         details = []
         for item in tested.questions:
             shown = {}
-            for aligned in (False, True):
-                names, shown[aligned] = right(item, aligned)
+            for how in indexes:
+                names, shown[how] = right(item, how)
                 for name in names:
-                    totals[aligned][name] += 1
-            details.append(f"plain={shown[False]} aligned={shown[True]} Q={item['question']}")
-        below = tuple(f"{name} {totals[True][name]} < {least}" for name, least in tested.floor.items() if totals[True][name] < least)
+                    totals[how][name] += 1
+            details.append(f"plain={shown['plain']} bare={shown['bare']} aligned={shown['aligned']} Q={item['question']}")
+        below = tuple(f"{name} {totals['aligned'][name]} < {least}" for name, least in tested.floor.items() if totals["aligned"][name] < least)
         scores.append(SetScore(
             name=tested.name,
             answerable=sum(bool(q.get("expected")) for q in tested.questions),
             empty=sum(q.get("expected") == [] for q in tested.questions),
             citing=sum("expected_citations" in q for q in tested.questions),
-            aligned=totals[True], plain=totals[False], details=tuple(details), below=below,
+            aligned=totals["aligned"], bare=totals["bare"], plain=totals["plain"], details=tuple(details), below=below,
         ))
     return scores

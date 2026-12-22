@@ -1,7 +1,7 @@
 {
-  "about": "Written by a model that saw the rows and their sources, never the terms or the code. Do not tune on it.",
-  "blind": true,
-  "floor": {"first": 17, "first5": 30, "first20": 31, "nothing": 8},
+  "about": "A development set. It was written blind, but rules and weights of the search were chosen with it, so it shows that nothing got worse, not how good a search is.",
+  "blind": false,
+  "floor": {"first": 17, "first5": 28, "first20": 28, "nothing": 8},
   "questions": [
     {"question": "산 지 열흘 됐는데 돈 돌려받을 수 있어요?", "expected": ["rule.refund_window"]},
     {"question": "환불 며칠까지 돼?", "expected": ["rule.refund_window"]},

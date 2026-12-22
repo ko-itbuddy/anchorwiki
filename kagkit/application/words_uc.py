@@ -2,20 +2,24 @@
 
 A row gets a concept of its own (`say.<node id>`) with the words as its terms, so they are
 reviewed, refuted and merged like every other word. They help a search and are no evidence.
+Until a word is confirmed, a row that only it leads to says so; a refuted word leads nowhere.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
-from kagkit.domain.alignment import OWN_WORDS
-from kagkit.domain.derived import is_searchable
-from kagkit.domain.model import Change, Rows
+from kagkit.application.review_uc import add_review_verdict, promote_row, review_items
+from kagkit.domain.alignment import OWN_WORDS, letter_pairs
+from kagkit.domain.derived import is_searchable, row_words
+from kagkit.domain.model import VERDICT_VALUES, Change, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.ports.protocols import DumpCodec
+from kagkit.domain.row_hash import latest_verdicts
+from kagkit.ports.protocols import Clock, DumpCodec
 
 
 @dataclass(frozen=True)
@@ -35,17 +39,80 @@ def without_words(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     ]
 
 
+def _tidy(word: str) -> str:
+    return " ".join(word.lower().split())
+
+
+def _squeezed(word: str) -> str:
+    return "".join(word.lower().split())
+
+
+@dataclass(frozen=True)
+class WordsReview:
+    """The unreviewed everyday words of one row, and what a reviewer needs to try to refute them."""
+
+    row: dict[str, str]
+    words: tuple[dict[str, str], ...]  # row_key, word, row_sha256, reason
+    beside: tuple[dict[str, str], ...]  # the other rows that one of the words could mean
+
+
+def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview | None:
+    """The next row (or this one) with words that nobody has judged yet."""
+    nodes = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
+    judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
+    open_words: dict[str, list[dict[str, str]]] = {}
+    for item in review_items(rows, "term"):
+        node = str(item.row["concept"]).removeprefix(OWN_WORDS)
+        if str(item.row["concept"]).startswith(OWN_WORDS) and node in nodes and node_id in ("", node) and judged.get(item.row_key) != item.row_sha256:
+            open_words.setdefault(node, []).append({
+                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+    if not open_words:
+        return None
+
+    def shown(node: str) -> dict[str, str]:
+        return {k: nodes[node][k] for k in ("id", "type", "label", "summary")}
+
+    node = min(open_words)
+    words = [w["word"] for w in open_words[node]]
+    said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
+    pairs = set(letter_pairs(words))
+    alike = {
+        other: len(pairs & set(letter_pairs([n["label"], n["summary"], *(s.get(other, "") for s in said)])))
+        for other, n in nodes.items() if other != node
+    }
+    best = sorted((o for o, count in alike.items() if count), key=lambda o: (-alike[o], o))[:8]
+    return WordsReview(shown(node), tuple(open_words[node]), tuple(shown(o) for o in best))
+
+
 @locks_dumps
 def add_words(
-    codec: DumpCodec, dump_dir: str, pack: Pack, given: Mapping[str, Sequence[str]], *, evidence: str = ""
+    codec: DumpCodec, dump_dir: str, pack: Pack, given: Mapping[str, Sequence[str]], *, reason: str = ""
 ) -> WordsOutcome:
-    """Add words to rows in one write; an unknown row or an empty word writes nothing."""
+    """Add words to rows in one write; an unknown row or an empty word writes nothing.
+
+    A word that is a term already, or a word of another row, leads to two things. It needs a
+    `reason`, which is kept with it for the reviewer.
+    """
     if not given:
         return WordsOutcome(False, errors=("empty input: no row was given words",))
     rows = codec.read(dump_dir)
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
     errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if w.strip()]]
+    taken: dict[str, set[str]] = {}
+    for word, concept in [(t["term"], t["concept"]) for t in rows.table("term")] + [
+        (c["phrase"], c["key"]) for c in rows.table("concept") if not c["key"].startswith(OWN_WORDS)
+    ] + [(w, OWN_WORDS + node) for node, words in given.items() for w in words]:
+        taken.setdefault(_squeezed(str(word)), set()).add(str(concept))
+    shared = {
+        (node, w): others for node, words in given.items() for w in words
+        if w.strip() and (others := taken[_squeezed(w)] - {OWN_WORDS + node}) and rows.get("term", (_tidy(w), OWN_WORDS + node)) is None
+    }
+    if not reason.strip():
+        errors += [
+            f"{node}: {_tidy(w)!r} already belongs to {', '.join(sorted(others))}; choose a word that means only this row, "
+            "or say with --reason why both have it" for (node, w), others in shared.items()
+        ]
     if errors:
         return WordsOutcome(False, errors=tuple(errors))
     changes: list[Change] = []
@@ -56,12 +123,14 @@ def add_words(
             changes.append(Change("upsert", "concept", {"key": concept, "phrase": nodes[node]["label"], "confidence": "heuristic"}))
         if rows.get("node_concept", (node, concept)) is None:
             changes.append(Change("upsert", "node_concept", {
-                "node_id": node, "concept": concept, "evidence": evidence, "confidence": "heuristic"}))
-        for word in dict.fromkeys(" ".join(w.lower().split()) for w in words if w.strip()):
+                "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
+        why = {_tidy(w) for w in words if (node, w) in shared}
+        for word in dict.fromkeys(_tidy(w) for w in words if w.strip()):
             if rows.get("term", (word, concept)) is None:
                 new += 1
                 changes.append(Change("upsert", "term", {
-                    "term": word, "concept": concept, "origin": "agent", "evidence": evidence, "confidence": "heuristic"}))
+                    "term": word, "concept": concept, "origin": "agent",
+                    "evidence": f"shared: {reason.strip()}" if word in why else "", "confidence": "heuristic"}))
     if not new:
         return WordsOutcome(True, len(given), 0)
     updated, result = apply_gateway_changes(rows, changes, pack)
@@ -70,3 +139,30 @@ def add_words(
     if refused := codec.write(dump_dir, updated):
         return WordsOutcome(False, errors=tuple(r.format() for r in refused))
     return WordsOutcome(True, len(given), new)
+
+
+@locks_dumps
+def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, verdicts: Any) -> list[str]:
+    """Record the verdicts of an independent reviewer and confirm the words that passed; returns what was refused.
+
+    All of them are looked at first: a mistake in one writes none.
+    """
+    if not isinstance(verdicts, list) or not verdicts:
+        return ["empty input: a list of verdicts is needed"]
+    waiting = {i.row_key: i.row_sha256 for i in review_items(codec.read(dump_dir), "term") if str(i.row["concept"]).startswith(OWN_WORDS)}
+    errors = []
+    for v in verdicts:
+        if not isinstance(v, dict) or not all(isinstance(v.get(k), str) and v[k].strip() for k in ("row_key", "row_sha256", "verdict", "reason")):
+            errors.append(f"a verdict needs row_key, row_sha256, verdict and reason: {v!r}")
+        elif v["verdict"] not in VERDICT_VALUES:
+            errors.append(f"{v['row_key']}: verdict is one of {', '.join(sorted(VERDICT_VALUES))}")
+        elif waiting.pop(v["row_key"], None) != v["row_sha256"]:
+            errors.append(f"{v['row_key']}: no everyday word with this content waits for a verdict")
+    for v in [] if errors else verdicts:
+        done = add_review_verdict(
+            codec, clock, dump_dir, pack, row_key=v["row_key"], verdict=v["verdict"], reason=v["reason"], expected_sha256=v["row_sha256"])
+        if done.ok and v["verdict"] == "pass":
+            done = promote_row(codec, dump_dir, pack, v["row_key"])
+        if not done.ok:
+            errors.append(f"{v['row_key']}: {done.error}")
+    return errors
