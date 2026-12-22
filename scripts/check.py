@@ -29,8 +29,8 @@ from scripts._wiring import (  # noqa: E402
 )
 
 
-def check_kb(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> tuple[int, int]:
-    """Print the checks of a loaded KB: (exit code, pieces of evidence that are out of date)."""
+def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
+    """Every check of a loaded KB."""
     code_vcs = make_vcs_by_kind()["code"]
     if code_vcs.tracked(str(ctx.kb_dir / ".state")):
         print(
@@ -38,7 +38,7 @@ def check_kb(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, st
             "Add `.state/` to .gitignore and run `git rm -r --cached` on that folder",
             file=sys.stderr,
         )
-    results = run_checks(
+    return run_checks(
         fs=ctx.fs,
         codec=ctx.codec,
         store=ctx.store,
@@ -58,9 +58,14 @@ def check_kb(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, st
         unreached=unreached,
         peers=ctx.peers,
     )
+
+
+def check_kb(ctx: KBContext, gate: str | None = None) -> int:
+    """Print the checks of a loaded KB; the exit code."""
+    results = check_results(ctx, gate)
     for r in results:
         print(r.format())
-    return (0 if all(r.ok for r in results) else 1), sum(r.stale for r in results)
+    return 0 if all(r.ok for r in results) else 1
 
 
 @closes_snapshots("check")
@@ -90,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    return check_kb(ctx, args.gate)[0]
+    return check_kb(ctx, args.gate)
 
 
 if __name__ == "__main__":

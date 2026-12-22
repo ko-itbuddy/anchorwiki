@@ -21,7 +21,9 @@ pages, tickets or designs from other services (scripts/connect.py does). What on
 model can do is counted at the end.
 When the KB needs something that you have not accepted on this machine, it says so before it fetches
 anything, and scripts/trust.py asks you about all of it.
-Exit codes: 0 = done and every check passes, 1 = something failed, 4 = a source cannot be fetched.
+A new KB has no confirmed row and no relation between concepts yet: these two checks are then shown as
+NOT YET with the next step, not as passed. check.py itself fails for them.
+Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
     load_states,
     map_reason,
+    not_begun,
     save_states,
     source_states,
     what_is_left,
@@ -66,10 +69,11 @@ from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
+    make_records,
     make_vcs_by_kind,
     program_version,
 )
-from scripts.check import check_kb  # noqa: E402
+from scripts.check import check_results  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
@@ -329,14 +333,23 @@ class Update:
         save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed})
         return what
 
-    def check(self) -> tuple[int, str]:
+    def check(self) -> tuple[int, str, str]:
         missing = {f.source: f.why for f in self.failures if f.step == "fetch"}
         try:
-            code, self.stale = check_kb(self.ctx, unreached=missing)
+            results = check_results(self.ctx, unreached=missing)
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL check {exc}", file=sys.stderr)
-            code = 1
-        return code, "every check passes" if code == 0 else "the FAIL lines above need someone"
+            return 1, "exit 1", "the FAIL lines above need someone"
+        self.stale = sum(r.stale for r in results)
+        records = make_records(self.ctx.cfg, self.ctx.kb_dir, self.ctx.dump_dir)["records"]
+        waits = {} if self.failures else not_begun(self.ctx.codec.read(self.dump_dir), results, records)
+        for r in results:
+            print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
+        if waits:
+            return 0, "NOT YET", f"{len(waits)} check(s) had nothing to check, every other one passes"
+        if all(r.ok for r in results):
+            return 0, "ok", "every check passes"
+        return 1, "exit 1", "the FAIL lines above need someone"
 
     def left(self) -> Iterator[str]:
         ctx = self.ctx
@@ -383,8 +396,8 @@ def run_steps(update: Update) -> int:
         took = f"{time.monotonic() - started:.1f} s"
         print(f"[{name}] {f'{failed} FAILED' if failed else 'ok'}, {took}{': ' + what if what else ''}", flush=True)
     started = time.monotonic()
-    code, what = update.check()
-    print(f"[check] {'ok' if code == 0 else f'exit {code}'}, {time.monotonic() - started:.1f} s: {what}", flush=True)
+    code, how, what = update.check()
+    print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
     for line in update.left():
         print(line)
     if update.failures:

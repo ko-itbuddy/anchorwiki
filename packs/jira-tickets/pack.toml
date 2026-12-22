@@ -1,7 +1,7 @@
 name = "jira-tickets"
 version = "0.1.0"
 description_ko = "Jira 티켓·원본 링크(/browse/KEY)·상태·라벨 키워드를 다루는 도메인 팩"
-checklist_version = "1"
+checklist_version = "2"
 
 [budget]
 max_steps = 12

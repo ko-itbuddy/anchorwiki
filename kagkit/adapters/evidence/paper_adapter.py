@@ -19,6 +19,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import NO_PAPER_DATE, SourceDate, unknown
 
 _PARSE_RE = re.compile(
     r"^(?P<doi>[^#]+)#p(?P<page>\d+):(?P<paragraph>\d+)(?:@(?P<version>v\d+))?$"
@@ -166,6 +167,9 @@ class PaperEvidenceAdapter:
                     new_anchor=anc,
                 )
         return Drift(status=DriftStatus.GONE, detail=f"paragraph p{page}:{para} gone")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        return [unknown(NO_PAPER_DATE)] * len(cited)
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

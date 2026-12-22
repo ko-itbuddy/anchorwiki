@@ -11,9 +11,9 @@
 **남이 만든 KB나 소스 폴더를 받아서 여는 사람은 바로 올려야 합니다.** 이전 버전은 압축 파일이나 공유 폴더로 받은 폴더의 git 설정과 KB 안의 임시 파일을 그대로 믿었습니다. 그래서 폴더를 만든 사람이 여는 사람의 컴퓨터에서 프로그램을 실행하거나 KB 밖의 파일을 바꿀 수 있었습니다. 직접 `git clone` 한 저장소라도 KB를 남이 만들었다면 해당합니다. 내가 만들고 나만 고치는 KB와 소스만 쓴다면 해당하지 않습니다.
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
-- 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. `uv run scripts/trust.py --kb <dir>`를 직접 실행하면 하나씩 보여 주고 묻습니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
 - GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
-- KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
+- KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈춥니다.** 멈추면 필요한 것을 한 번에 모두 보여 주니, 같은 `trust.py` 명령으로 허락하세요. `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
 
@@ -33,9 +33,10 @@
 
 명령은 모두 AnchorWiki 폴더에서 실행합니다. `<dir>`은 KB 폴더 경로입니다.
 
-1. 모두 KB에 적어 둔 내용을 푸시합니다. 4단계가 끝날 때까지 KB에 새로 기록하지 않습니다.
+1. 모두 KB에 적어 둔 내용을 푸시합니다. 5단계가 끝날 때까지 KB에 새로 기록하지 않습니다.
 2. 모두 AnchorWiki 폴더에서 `git pull`을 실행하고 에이전트를 새로 시작합니다. Codex를 쓰면 바뀐 훅을 다시 승인합니다. 이제 uv가 없는 컴퓨터에서는 가드 훅이 에이전트의 도구 호출을 모두 막으니, uv가 있는지 확인하세요.
-3. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
+3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **대부분은 여기서 처음으로 질문을 받습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 바로 끝납니다. 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트는 이 질문에 대신 답할 수 없습니다.
+4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
    uv run scripts/migrate.py --ids --kb <dir>
@@ -46,7 +47,7 @@
    - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 두 저장소에 이름이 같은 함수가 있을 때 주로 생기고, 고를 수 있는 id가 괄호 안에 나옵니다. 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 `held` 줄마다 하나씩 붙이세요. 그대로 두면 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있고, 나중에 같은 명령으로 고를 수 있습니다.
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
    - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
-4. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
 
 확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
 
@@ -59,6 +60,7 @@
 - **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
+- **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
 - **큰 저장소:** 회사 규모의 큰 저장소에서 걸리는 시간은 재지 않았습니다.
 
 ### 0.2.0 in English
@@ -72,9 +74,9 @@ The full list of changes below is in Korean.
 Earlier versions trusted the git settings of a folder you got as an archive or from a shared drive, and temporary files inside a KB. Whoever made the folder could run programs on your computer or change files outside the KB. This also concerns a repository you cloned yourself when someone else made the KB. It does not concern you if you only use KBs and sources that you alone make and change.
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
-- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file, a signing program or the loading of another settings file into the settings of the repository itself, or when its address is a folder on your computer. Run `uv run scripts/trust.py --kb <dir>` yourself: it shows each one and asks. Your global git settings are used as before.
 - In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
-- A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
+- A KB that names sources or packs outside its own repository and the folder that holds the KB has to be accepted once on each computer. **Such a KB stops with exit code 4 on the first run after the upgrade.** It then shows everything it needs at once; accept it with the same `trust.py` command. Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
 
@@ -92,9 +94,10 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder.
 
-1. Everyone pushes what they recorded in the KB. Nobody records anything new until step 4 is done.
+1. Everyone pushes what they recorded in the KB. Nobody records anything new until step 5 is done.
 2. Everyone runs `git pull` in the AnchorWiki folder and restarts the agent. Codex users approve the changed hooks again. On a computer without uv the guard hook now blocks every tool call of the agent, so make sure uv is installed.
-3. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
+3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **For most people this is the first thing they are asked.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command ends at once. If you skip this step, the next command stops with exit code 4 and names the same command. Your agent cannot answer for you.
+4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash
    uv run scripts/migrate.py --ids --kb <dir>
@@ -105,7 +108,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name; the ids to choose from are shown in brackets. Add one `--resolve '<row name>=<new id>'` to the second command for each `held` line. Left alone, the row keeps its old name, so the same function can appear twice in an answer; you can still choose later with the same command.
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
    - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
-4. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+5. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
 
 Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
 
@@ -118,6 +121,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
+- **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
 - **Large repositories:** the time needed for a company-sized repository has not been measured.
 
 ### 자세한 변경
@@ -135,6 +139,11 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 옮길 대상이 하나로 정해지지 않는 검토·수작업 행은 옛 id에 남고(`held`) `--resolve <row_key>=<새 id>`로 고릅니다.
 - 옮길 때 여러 행이 하나로 합쳐지면, 지금 내용이 검토를 통과한 행이 남습니다. 그다음이 사람이 고친 행, 그다음이 새 커밋의 행입니다. 통과한 내용이 서로 다르면 둘 다 `held`로 남깁니다.
 - 옮긴 뒤 덤프를 다시 읽어 계획과 비교합니다. 다르면 해당 키를 알려 주고 종료코드 1로 끝납니다.
+- 답의 근거마다 원본 날짜를 함께 보여 줍니다. 코드와 git에 있는 문서는 인용한 줄을 마지막으로 바꾼 커밋의 날짜, 법령은 시행일, Jira는 티켓 수정일입니다. 정확히 알 수 없으면 "또는 그 이전" 또는 "알 수 없음"과 이유를 적습니다. 원본이 바뀐 근거에는 날짜 대신 그 이유를 적습니다. 작성일이 아니라 커밋 날짜이므로 rebase 하면 더 최근 날짜가 됩니다.
+- 사실과 연결마다 위키에 지금 내용이 커밋된 날과 처음 커밋된 날을 보여 줍니다. 내용이나 근거를 바꿨다가 되돌리면 되돌린 날부터 셉니다. KB의 git 이력에서 읽으며, 아직 커밋하지 않은 내용은 그렇다고 알려 줍니다. 원본이 바뀐 항목에는 언제부터 맞지 않는지도 적습니다.
+- 읽은 KB 이력은 `~/.cache/kag-harness/records/`에 보관해 다음 질문에서는 새 커밋만 읽습니다. 언제든 지워도 됩니다.
+- `answer.py --format json`의 `schema_version`이 3이 되고 날짜 항목과, 어느 KB에서 온 내용인지 적는 `kb`·`kbs`가 더해집니다. 아직은 빈 값입니다.
+- 저장한 웹 페이지에 받은 날짜를 지어 넣지 않습니다. 설정에 `retrieved_at`이 있을 때만 적습니다. 지어 넣은 날짜(2026-12-21)가 있는 근거를 다시 저장하면 그 날짜가 빠지고, 그 근거로 통과한 검토는 다시 해야 합니다. 해당 행은 `grep '"retrieved_at":"2026-12-21"' <KB>/dumps/evidence.sql`로 찾습니다. 각 줄의 첫 값이 다시 검토할 행입니다.
 - 자세한 설정 설명을 README에서 `docs/reference.md`로 옮겼습니다.
 - 소스에 새 커밋이 생겨도 바뀌지 않은 파일의 근거는 다시 쓰지 않습니다. 바뀐 파일의 근거와 소스의 색인 한 줄만 바뀝니다.
 - 새 근거에는 최신 커밋이 아니라 그 파일을 마지막으로 바꾼 커밋을 적습니다. 두 사람이 서로 다른 때에 같은 변경을 읽어도 같은 줄이 적혀, 합칠 때 충돌하지 않습니다.
@@ -217,7 +226,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 에이전트가 사람 이름으로 확정하는 명령(`review.py add --by-person`)을 실행하면 가드 훅이 막습니다. 사람은 터미널에서 직접 실행합니다.
 - 검색이 여러 낱말로 된 말도 알아봅니다. 띄어쓰기나 조사가 달라도 `부분환불은`에서 `부분 환불`을 찾고, 그 말에 묶인 행을 위로 올립니다. 확정된 행이라도 질문과 덜 맞으면 더 이상 무조건 앞에 오지 않습니다.
 - 행마다 사람들이 평소에 쓰는 말을 적어 둘 수 있습니다(`words.py --row <id> --add "말; 다른 말"`). 검토 전의 말은 답을 바꾸지 않습니다. 답은 그 말 없이 정하고, 그 말로만 찾은 행은 답 뒤에 단서로 세 개까지 따로 보여 줍니다(`query.py`의 `[leads]`, 표의 6번, JSON의 `leads`). 어떤 말로 찾았는지도 적습니다. `words.py --review`가 검토할 행과 말을 내주고 `--judge`가 판정을 받습니다. 통과한 말은 용어처럼 쓰고, 반박된 말은 띄어쓰기를 바꿔 적어도 더 쓰지 않습니다. 다른 행의 말이나 용어와 겹치는 말은 `--reason` 없이는 받지 않습니다. `--missing`은 아직 적지 않은 행을 보여 줍니다. 색인 형식이 바뀌어 KB마다 `build.py`를 한 번 실행해야 합니다.
-- KB에 없는 내용을 물으면 관계없는 행 대신 `RESULT nothing`과 비슷한 기록어를 보여 줍니다. 질문의 일부만 맞는 행뿐이면 `RESULT weak`라고 밝히고, 그런 행마다 `[weak]`를 붙여 다섯 개까지만 보여 줍니다. 덜 맞아 뺀 행이 몇 건인지도 알려 줍니다. `undecided` 개념에 묶은 행은 `RESULT undecided`(기록은 있으나 아직 정해지지 않음)로 구분하고, 첫째가 아니어도 행마다 표시합니다. 그 행의 발췌문, 그 행이 불러온 본문, 그 행으로 이어지는 관계에도 표시합니다. 어떤 말로 넓혀 찾았는지도 보여 줍니다.
+- KB에 없는 내용을 물으면 관계없는 행 대신 `RESULT nothing`과 비슷한 기록어를 보여 줍니다. 질문의 일부만 맞는 행뿐이면 `RESULT weak`라고 밝히고, 그런 행마다 `[weak]`를 붙여 다섯 개까지만 보여 줍니다. 덜 맞아 뺀 행이 몇 건인지도 알려 줍니다. 가장 잘 맞는 행이 아직 정하지 않은 결정이면 `RESULT undecided`(기록은 있으나 아직 정해지지 않음)로 구분하고, 첫째가 아니어도 행마다 표시합니다. 그 행의 발췌문, 그 행이 불러온 본문, 그 행으로 이어지는 관계에도 표시합니다. 어떤 말로 넓혀 찾았는지도 보여 줍니다.
 - 답이 없던 질문을 모아 둘 수 있습니다. 사람들이 물은 내용이 남으므로 기본은 꺼짐이고, `kb.toml`에 `missed = "on"`을 적어야 이 컴퓨터의 `.state/missed/questions.json`에 남습니다. 남길 때마다 어디에 남겼는지 알려 줍니다. 파일은 본인만 읽을 수 있고, git에 올라가지 않으며, 어디로도 보내지 않습니다. AWS·GitHub 키와 웹 주소 속 비밀번호는 가리지만, 평범한 낱말로 적은 비밀번호는 알아보지 못합니다.
 - `eval.py`가 기대한 행의 순위(첫째, 5위 안, 20위 안)와 빈 답이 맞는 질문을 셉니다. 단서로만 찾은 행은 따로 셉니다(`leads`). 일상어가 모두 검토를 통과했을 때와 일상어가 없을 때의 점수도 나란히 보여 줍니다. 질문 묶음마다 하한선을 둘 수 있고, 밑돌면 종료코드 1입니다. 블라인드 묶음은 질문을 보여 주지 않으며, 말이나 코드를 바꿔 가며 여러 번 돌리면 경고합니다. 색인이 오래됐으면 알려 줍니다.
   - 두 예제의 점수입니다. 새로 쓴 질문(`eval.blind.json`)은 검색 코드와 일상어를 보지 않은 모델이 썼습니다. 그 뒤 검색 코드의 여러 판에 돌렸으므로 이제 처음 보는 질문은 아닙니다. 전부터 있던 질문(`eval.dev.json`)은 규칙과 가중치를 고를 때 썼으므로 성능의 근거가 되지 않습니다.
@@ -234,6 +243,11 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 에이전트가 다른 저장소 폴더로 옮겨 가면 가드 훅을 찾지 못해 모든 도구 호출이 막히던 문제를 고쳤습니다. 옮겨 간 저장소에 `agent-src/hooks/guard.py`가 있으면 그 파일이 대신 판단하던 문제도 함께 고쳤습니다. 이제 Claude Code와 Gemini CLI에서는 세션을 시작한 폴더의 가드가 판단합니다. Codex는 시작한 폴더를 알려 주지 않으므로 전처럼 세션의 폴더에 있는 가드가 판단합니다. Codex 세션을 다른 저장소에서 열면 그 저장소의 가드가 돕니다.
 - uv가 없거나 가드가 오류로 끝나면 이제 도구 호출을 막습니다. 전에는 그대로 통과했습니다. macOS의 sh·bash·dash·zsh에서 확인했고, Windows에서는 CI가 powershell.exe와 pwsh로 확인했습니다. Windows의 실제 Claude Code·Gemini CLI 세션에서는 아직 확인하지 않았습니다. **Codex를 쓰면 바뀐 훅을 다시 신뢰하도록 승인해야 합니다.**
 - `add_source.py`가 코드나 문서 소스의 위치로 웹 주소를 받지 않습니다. 전에는 등록된 뒤 `fetch.py`가 오류로 끝났습니다. 이제 바로 거절하고, 저장소를 내려받아 그 폴더를 적으라고 명령과 함께 알려 줍니다.
+- 결정을 상태와 함께 적습니다(`code-repo`·`jira-tickets` 팩의 `decision`). 정하지 않은 것(`open`)에는 질문, 정할 역할, 그때까지 쓰는 것(없으면 `none`)을, 정한 것(`valid`)에는 날짜, 정한 역할, 원문 인용을 적어야 저장됩니다. 답은 정해진 것을 먼저 보여 주고, 정하지 않은 것은 「아직 정해지지 않은 것」에 따로 모읍니다.
+- 새 결정을 `replaces` 관계로 옛 결정에 이으면 옛 결정은 `[replaced by ...]`로 표시되고 늘 새 결정 뒤에 나옵니다. 옛 결정만 검색돼도 새 결정을 함께 가져옵니다. 새 결정이 반박됐거나 인용한 원문이 바뀌었으면 그렇다고 알려 주고, 옛 결정을 다시 유효한 것처럼 보여 주지 않습니다.
+- 같은 주제로 이은(`same_subject`) 유효한 결정 둘이 어긋나면 둘 다 보여 주고 경고합니다. 팩이 정한 근거 순위(`authority`: 회의록, 문서·티켓, 메모 순)가 높은 쪽을 먼저 보여 줍니다.
+- `check.py`에 C17을 더했습니다. 빠진 항목이 있는 결정과 서로 돌아가며 대체하는 결정은 실패, 상태가 없는 예전 `decision` 행과 이메일 주소로 보이는 담당자는 경고입니다. 팩이 바뀌었으므로 KB마다 `build.py`를 한 번 실행해야 합니다.
+- 새 KB에서 `anc update`가 늘 종료코드 1로 끝나던 문제를 고쳤습니다. 아직 확정한 행이나 개념 관계를 한 번도 적지 않은 KB라면 해당 검사를 `NOT YET`과 다음 할 일로 보여 주고 0으로 끝납니다. 있던 것이 없어졌거나 다른 실패가 있으면 전처럼 실패합니다. `check.py`는 그대로입니다.
 
 ## 0.1.0
 

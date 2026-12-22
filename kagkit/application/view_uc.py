@@ -23,7 +23,9 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftSt
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
+from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -38,6 +40,8 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _WHOLE_FILE = 10**9
@@ -54,6 +58,7 @@ class View:
     refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
     by_person: frozenset[str] = frozenset()
     addresses: list[Address] = field(default_factory=list)
+    decisions: dict[str, Standing] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,7 @@ class CheckedView:
     refuted: frozenset[str] = frozenset()
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
+    decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
 
 
 @dataclass(frozen=True)
@@ -220,6 +226,7 @@ def open_view(
                 frozenset(kept["refuted"]),
                 frozenset(kept["by_person"]),
                 kept["addresses"],
+                kept["decisions"],
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -278,9 +285,10 @@ def open_view(
                 "refuted": sorted(view.refuted),
                 "by_person": sorted(view.by_person),
                 "addresses": view.addresses,
+                "decisions": view.decisions,
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions), []
 
 
 def build_view(
@@ -306,6 +314,7 @@ def build_view(
     errors = list(migration.errors)
     # A migration may change what a row says, but not that review refuted it.
     refuted = refuted_rows(stored) | refuted_rows(rows)
+    everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
     rows = without(rows, refuted - shown)
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
@@ -365,6 +374,7 @@ def build_view(
                     "recorded": mask_values(recorded, code=adapter_name == "code"),
                     "current": mask_values(current, code=adapter_name == "code"),
                     "current_version": version,
+                    "place": json.dumps([record["locator_json"], record["anchor_json"], adapter_name]),
                 }
             )
         return record
@@ -402,6 +412,11 @@ def build_view(
             rows.upsert(table, dict(row, confidence="heuristic"))
             view.downgraded.append(item)
     view.addresses = addresses(rows, view.by_person)
+    unchecked = {DriftStatus.UNCHECKED.value}
+    view.decisions = standing(
+        everything, pack, refuted=themselves,
+        changed={k: NOT_CHECKED if {e["status"] for e in found} == unchecked else QUOTE_CHANGED for k, found in view.stale.items()},
+    )
     errors.extend(validate_rows(rows, pack))
     return view, errors
 
@@ -451,6 +466,28 @@ def _cited_items(bundle: dict) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
+    """What is wrong with a piece of evidence, for each that no longer holds as it was recorded."""
+    found = dict.fromkeys(view.superseded, DriftStatus.SUPERSEDED.value)
+    return found | {(item, int(e["seq"])): e["status"] for item, entries in view.stale.items() for e in entries}
+
+
+def _with_outdated_since(
+    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], now: datetime
+) -> dict[str, str]:
+    """The entry as it is shown: with the date of the commit that made it outdated, "" when nobody can tell."""
+    locator, anchor, name = json.loads(entry["place"])
+    since = ""
+    ask = getattr(adapters.get(name), "outdated_since", None)
+    if ask and entry["source"] in sources and entry["status"] != DriftStatus.UNCHECKED.value:
+        try:
+            since = ask(sources[entry["source"]], Locator(name, json.loads(locator)), Anchor(name, json.loads(anchor)))
+        except Exception:  # noqa: BLE001  # a date is an extra: failing to get it must not fail the answer
+            since = ""
+    since = "" if in_future(since, now) else since
+    return {**{k: v for k, v in entry.items() if k != "place"}, "outdated_since": since}
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -466,27 +503,36 @@ def query_view(
     plan: QueryPlan | None = None,
     use_alignment: bool = True,
     cache: SourceCache | None = None,
+    with_dates: bool = False,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
     labels = {item: f" [{entries[0]['status']}]" for item, entries in view.stale.items()}
     labels.update({item: f"{labels.get(item, '')} [refuted]" for item in view.refuted})
 
-    def run(store: KnowledgeStore) -> QueryOutcome:
+    store = view.full if include_stale else view.current
+
+    def run(searched: KnowledgeStore) -> QueryOutcome:
         return execute_query(
-            fs=fs, codec=codec, store=store, clock=clock, pack=pack,
+            fs=fs, codec=codec, store=searched, clock=clock, pack=pack,
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
-            by_person=view.by_person, addresses=view.addresses,
+            by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
+            with_dates=with_dates and searched is store,  # only for the text that is shown
+            drift=drift_of(view),
+            records=records, kept_records=kept_records,
         )
 
     full = run(view.full)
     if not full.ok:
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
-    matched = [entry for item in cited for entry in view.stale.get(item, [])]
-    store = view.full if include_stale else view.current
+    found = [entry for item in cited for entry in view.stale.get(item, [])]
+    named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
+    matched = [_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found]
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]

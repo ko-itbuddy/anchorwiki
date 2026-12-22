@@ -15,7 +15,7 @@
    ```
 
 3. 지식 베이스에 등록된 코드 저장소도 모두 내려받습니다. 지식 베이스를 만든 사람과 같은 위치 관계로 두어야 하니 폴더 배치를 팀에 물어보세요. 저장소가 제자리에 없으면 `answer.py`가 `FAIL ... not a git repository`로 멈춥니다.
-4. `anchorwiki` 폴더에서 [물어봅니다](ask.md). 처음에는 `names places outside its own repository`가 나오며 멈출 수 있습니다. 지식 베이스가 옆에 있는 코드 저장소를 읽어도 되는지 컴퓨터마다 한 번 묻는 것입니다. 메시지에 나온 폴더가 3번에서 받은 저장소가 맞는지 보고, 메시지가 알려 주는 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 직접 붙여 넣은 뒤 다시 물어보세요. 에이전트는 이 파일을 대신 고치지 않습니다.
+4. `anchorwiki` 폴더에서 [물어봅니다](ask.md). 처음에는 `names places outside its own repository`가 나오며 멈출 수 있습니다. 지식 베이스가 옆에 있는 코드 저장소를 읽어도 되는지 컴퓨터마다 한 번 묻는 것입니다. 메시지에 나온 폴더가 3번에서 받은 저장소가 맞는지 보고, 터미널 창에서 `uv run scripts/trust.py --kb ../team-wiki/kb`를 직접 실행하세요. 하나씩 보여 주고 허락할지 묻습니다. 모두 답한 뒤 다시 물어보세요. 에이전트는 이 질문에 대신 답하지 않습니다.
 5. `build.py`와 언어 서버는 필요 없습니다. 새 지식은 `git -C ../team-wiki pull`로, AnchorWiki의 새 버전은 `git pull`로 받습니다. 버전은 팀이 함께 올리세요. 올린 뒤 할 일이 있으면 [변경 기록](../../CHANGELOG.md)에 적혀 있습니다.
 
 ## 1. 저장소와 지식 베이스 만들기

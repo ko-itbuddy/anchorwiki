@@ -15,7 +15,7 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,15 @@ def program_id() -> str:
     h = hashlib.sha256(sys.version.encode("utf-8") + b"\0")
     for path in sorted(p for part in ("kagkit", "scripts") for p in (root / part).rglob("*.py")):
         h.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def files_id(files: Iterable[str]) -> str:
+    """Hash of these files of the program alone, for what depends on nothing else."""
+    root = Path(__file__).resolve().parents[3]
+    h = hashlib.sha256()
+    for name in sorted(files):
+        h.update(name.encode("utf-8") + b"\0" + (root / name).read_bytes() + b"\0")
     return h.hexdigest()
 
 

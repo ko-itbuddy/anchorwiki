@@ -17,10 +17,10 @@ _KB = "kb.path"
 
 
 class FolderReadings:
-    def __init__(self, base: Path, kb_dir: Path) -> None:
+    def __init__(self, base: Path, kb_dir: Path, program: str = "") -> None:
         self.base, self.kb_dir = base, kb_dir.resolve()
         self.kept = base / hashlib.sha256(str(self.kb_dir).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-        self.program = program_id()
+        self.program = program or program_id()
 
     def _file(self, source: str, reader: str) -> Path:
         return self.kept / f"{hashlib.sha256(json.dumps([source, reader]).encode('utf-8')).hexdigest()[:32]}.json"

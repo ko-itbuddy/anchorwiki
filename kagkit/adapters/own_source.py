@@ -45,7 +45,15 @@ def addresses_of(folders: Iterable[Path]) -> list[str]:
 
 
 def _even(text: str) -> str:
-    return re.sub(r"[-_\s]+", "_", unicodedata.normalize("NFC", text).casefold())
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def _whole(word: str) -> re.Pattern[str]:
+    """The word itself, not a part of a longer one. `-`, `_` and a space inside it are the same."""
+    parts = [re.escape(part) for part in re.split(r"[-_]+", _even(word)) if part]
+    inside = r"[-_\s]+".join(parts)
+    beside = r"[\w-]" if len(parts) > 1 else r"\w"
+    return re.compile(rf"(?<!{beside})_*{inside}_*(?!{beside})")
 
 
 class OwnSource:
@@ -68,8 +76,9 @@ class OwnSource:
         words = [w for w in re.split(r"[\s.:/|#]+", text) if w]
         if text in self._ids:
             words = words[1:]  # `fn.` is no word of the source
+        whole = [_whole(word) for word in words]
         return bool(words) and any(
-            all(_even(word) in there for word in words) for cited in self._cited.get(text, ()) for there in self._read(cited)
+            all(word.search(there) for word in whole) for cited in self._cited.get(text, ()) for there in self._read(cited)
         )
 
     @cached_property

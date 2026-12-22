@@ -17,6 +17,7 @@ from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.own_source import _whole
 from kagkit.adapters.peers import list_file, read_identity, read_list
 from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
@@ -627,6 +628,15 @@ class TestTellingOfAPrivateKB(NamingCase):
         self.assertEqual(self.write(home, self.one(summary=f"see {node_id}"))[1], "")
         (code / "app" / "refunds.py").write_text("def other(order):\n    return order\n", encoding="utf-8")
         self.assertIn("approve_refund_now' of the knowledge base shop", c18())
+
+    def test_a_part_of_a_longer_word_in_the_own_file_is_no_proof(self) -> None:
+        for name, text, stands in (
+            ("rate", "generate(x)", False), ("rate", "a rate of", True), ("net_value", "net_value_added = 1", False),
+            ("net_value", "x.net_value = 1", True), ("net_value", "my_net_value", False), ("net_value", "the net value is", True),
+            ("refund-desk", "refund-desk-old", False), ("load", "load_all()", False), ("환불", "환불창구", False), ("__init", "def __init(", True),
+        ):
+            with self.subTest(name, text=text):
+                self.assertEqual(bool(_whole(name).search(text)), stands)
 
     def test_names_that_every_program_has_identify_nothing(self) -> None:
         shared = ("src/main/java/UserController.java", "lib/middleware/http.py", "docs/config.yml")

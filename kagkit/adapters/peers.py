@@ -124,6 +124,10 @@ class PeersOfThisMachine:
             return KnownPeers(problem=f"your list of knowledge bases cannot be used: {exc}")
         return KnownPeers(tuple(_as_it_is(entry) for entry in listed))
 
+    def itself(self) -> dict[str, str]:
+        me = self._me
+        return {"name": me.name, "id": me.id, "visibility": me.visibility} if me.id else {}
+
     def state(self) -> str:
         if self._me.visibility == PRIVATE:
             return PRIVATE

@@ -19,6 +19,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.source_date import EXACT, IN_FORCE, SourceDate, day_of, unknown
 
 _PARSE_RE = re.compile(
     r"^(?P<act>.+?)\s+(?P<article>제\d+조(?:의\d+)?)"
@@ -221,6 +222,11 @@ class LawEvidenceAdapter:
                 ),
             )
         return Drift(status=DriftStatus.GONE, detail=f"{act} {art} ({eff}) missing")
+
+    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
+        """A law has the day it came into force, which is not the day its text was changed."""
+        days = [day_of(str(anc.data.get("effective_from") or "")) for _, anc in cited]
+        return [SourceDate(day, EXACT, meaning=IN_FORCE) if day else unknown() for day in days]
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None
