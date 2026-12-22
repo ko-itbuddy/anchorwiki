@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -741,7 +742,7 @@ class TestLinksOutOfAFolder(Folder):
 
     def test_nothing_is_written_through_a_link(self) -> None:
         stamp = self.kb / ".state" / "fetch-stamp.json"
-        self.link(Path(f"{stamp}.tmp"), self.own / "note.md")
+        self.link(Path(f"{stamp}.{os.getpid()}-{threading.get_ident()}.tmp"), self.own / "note.md")
         with self.assertRaisesRegex(ValueError, "link"):
             LocalFS(ROOT).write_json(str(stamp), {})
         self.assertEqual((self.own / "note.md").read_text(encoding="utf-8"), "my own words")

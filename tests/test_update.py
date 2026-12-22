@@ -351,7 +351,7 @@ class TestOrigin(GitKBCase):
         self.assertNotIn("only_local", self.dumps() + cp.stdout)  # local content never stands in
         self.assertEqual(self.cli("answer", "First").returncode, 4)  # nobody is told that this is fresh
         self.assert_no_leftovers()
-        run_git(self.user, "remote", "set-url", "origin", str(self.remote))
+        run_git(self.user, "remote", "set-url", "origin", f"{HOST}remote.git")
         self.assertIn("to read again: app, guide", self.run_update())
 
     def test_a_rewritten_history_is_read_again(self) -> None:
