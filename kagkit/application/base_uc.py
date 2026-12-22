@@ -17,12 +17,13 @@ from kagkit.application.index_uc import INDEX
 from kagkit.domain.model import Locator, Rows, canonical_json
 from kagkit.domain.node_id import source_of
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.route_map import Call, Prefix, Route, fitting, fitting_prefixes, split_path
+from kagkit.domain.route_map import Call, Fit, Prefix, Route, fit_of, fitting_prefixes, split_path
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, VersionControl, WorkspaceFS
 
 REQUESTS_REL = ".state/requests.json"
 _FORMAT = 1
+_FOR_A_PERSON = "needs a person: review.py add --by-person"
 _OTHER_BASES = ("db:", "mq:")  # connections, not addresses of requests
 
 
@@ -83,8 +84,14 @@ def _routes(rows: Rows) -> dict[str, list[Route]]:
     return found
 
 
-def binding_problem(fs: WorkspaceFS, rows: Rows, kb_dir: str, row: Mapping[str, Any] | None) -> str:
-    """Why this binding cannot be confirmed; "" when it can, or when the row is no binding of an address."""
+def binding_problem(
+    fs: WorkspaceFS, rows: Rows, kb_dir: str, row: Mapping[str, Any] | None, by_person: bool = False
+) -> str:
+    """Why this binding cannot be confirmed; "" when it can, or when the row is no binding of an address.
+
+    A model's review is enough only when every call fits and no other address fits as many. A person
+    can also decide a tie or a partial fit, but not for an address when another one fits more calls.
+    """
     if row is None or row.get("type") != "binding":
         return ""
     attrs = attrs_of(dict(row))
@@ -97,14 +104,34 @@ def binding_problem(fs: WorkspaceFS, rows: Rows, kb_dir: str, row: Mapping[str, 
     if listed is None:
         return f"the requests of {client!r} are not known on this machine or are from other files; run map.py --full first"
     calls = [c for c in listed.calls if c.base == base]
-    routes = _routes(rows).get(server, [])
-    fit = fitting(calls, routes, prefix)
-    if fit:
+    routes = _routes(rows)
+    this = fit_of(calls, routes.get(server, []), prefix)
+    said = f"{this.calls} of the {len(calls)} calls to {base!r} in {client!r} match a route of {server!r} with the prefix {prefix!r}"
+    # This server's own prefixes come first, so that `max` names one of them when several are as good.
+    others = [
+        (name, fit) for name in sorted(routes, key=lambda n: (n != server, n))
+        for fit in fitting_prefixes(calls, routes[name])
+        if (name, split_path(fit.prefix)) != (server, split_path(prefix))
+    ]
+
+    def named(where: str, fit: Fit) -> str:
+        return f"the prefix {fit.prefix!r}" + (f" of {where!r}" if where != server else "")
+
+    # A word of the call that only fits as the value of a route parameter is no proof against this one.
+    where, better = max(others, key=lambda x: x[1].exact, default=("", Fit("", 0, 0)))
+    if better.exact > this.calls:
+        return f"{said}; {named(where, better)} fits more ({better.exact} of {len(calls)})"
+    if not this.calls:
+        if not others:
+            return f"{said}, and no other prefix would match either"
+        where, better = max(others, key=lambda x: x[1].calls)
+        return f"{said}; {named(where, better)} fits more ({better.calls} of {len(calls)})"
+    if by_person:
         return ""
-    said = f"{fit} of the {len(calls)} calls to {base!r} in {client!r} match a route of {server!r} with the prefix {prefix!r}"
-    better = fitting_prefixes(calls, routes, prefix)
-    return f"{said}; nearest prefix that would match: {better[0][0]!r} ({better[0][1]} of {len(calls)})" if better else (
-        f"{said}, and no other prefix would match either")
+    rival = next((x for x in others if x[1].calls > this.calls or x[1].calls == this.calls and x[1].exact >= this.exact), None)
+    if rival:
+        return f"{said}; {named(*rival)} fits as well ({rival[1].calls} of {len(calls)}), and that {_FOR_A_PERSON}"
+    return "" if this.calls == len(calls) else f"{said}; a partial fit {_FOR_A_PERSON}"
 
 
 def offered_prefixes(fs: WorkspaceFS, rows: Rows, kb_dir: str, client: str, base: str, limit: int = 3) -> list[dict[str, Any]]:
@@ -116,10 +143,10 @@ def offered_prefixes(fs: WorkspaceFS, rows: Rows, kb_dir: str, client: str, base
     found = []
     for server, routes in sorted(_routes(rows).items()):
         settings = known[server].prefixes if server in known else ()
-        for prefix, fit in fitting_prefixes(calls, routes)[:limit]:
-            said = [p for p in settings if _is_part(p.path, prefix)]
+        for fit in fitting_prefixes(calls, routes)[:limit]:
+            said = [p for p in settings if _is_part(p.path, fit.prefix)]
             found.append({
-                "server": server, "prefix": prefix, "matches": fit, "of": len(calls),
+                "server": server, "prefix": fit.prefix, "matches": fit.calls, "of": len(calls),
                 "settings": [f"{server}:{p.file}:{p.line} {p.path}" for p in said],
             })
     # The same number of matches: a prefix that a setting of the server states comes first.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -30,7 +31,7 @@ from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, 
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
-from scripts import add_source, check, extract, fetch, init, promote, record, review  # noqa: E402
+from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
@@ -140,6 +141,7 @@ class KbCase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.root / "cache")))
         self.kb = self.root / "kb"
         self.dumps = str(self.kb / "dumps")
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
@@ -720,7 +722,7 @@ class TestMapIntoKb(KbCase):
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
         said = "0 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/api'; " \
-            "nearest prefix that would match: '/v1' (2 of 3)"
+            "the prefix '/v1' fits more (2 of 3)"
         self.assertIn(f"note record promote.py will refuse this binding: {said}", self.bind("/api"))
         code, _, err = self.confirm()
         self.assertEqual((code, said in err), (1, True), err)
@@ -732,11 +734,67 @@ class TestMapIntoKb(KbCase):
         (self.kb / ".state" / "requests.json").unlink()
         self.assertIn("not known on this machine", run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[2])
 
-    def test_a_prefix_that_some_calls_fit_is_confirmed(self) -> None:
+    def by_a_person(self) -> tuple[int, str, str]:
+        with mock.patch("scripts.review._typed_by_person", lambda *_: True):
+            passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass",
+                         "--reason", "x", "--by-person")
+        self.assertEqual(passed[0], 0, passed)
+        return run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
+
+    def test_a_partial_fit_needs_a_person(self) -> None:
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        said = "2 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/v1'; a partial fit needs a person"
+        self.assertIn(said, self.bind())
+        code, _, err = self.confirm()
+        self.assertEqual((code, said in err), (1, True), err)
+        self.assertEqual(self.by_a_person()[0], 0)
+
+    def test_an_address_that_every_call_fits_and_a_tie(self) -> None:
+        commit(self.root / "web", {"src/orders.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
         self.assertNotIn("note record", self.bind())
+        commit(self.root / "api", {"src/main/java/Old.java": API.replace("Orders", "Old").replace('"/orders"', '"/old/orders"')})
+        self.map()
+        code, _, err = self.confirm()
+        self.assertEqual((code, "the prefix '/v1/old' fits as well (1 of 1), and that needs a person" in err), (1, True), err)
+        self.assertEqual(self.by_a_person()[0], 0)
+
+    def test_not_even_a_person_confirms_what_another_prefix_fits_better(self) -> None:
+        commit(self.root / "api", {"src/main/java/Old.java": API.replace("Orders", "Old").replace('"/orders"', '"/old/orders"')
+                                   .replace('  @GetMapping("/{id}")\n  Order one(Long id) { return find(id); }\n', "")})
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.bind("/v1/old")
+        code, _, err = self.by_a_person()
+        self.assertEqual((code, "1 of the 3 calls" in err, "'/v1' fits more (2 of 3)" in err), (1, True, True), err)
+
+    def test_a_link_says_that_a_model_reviewed_its_address(self) -> None:
+        commit(self.root / "web", {"src/orders.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.bind()
         self.assertEqual(self.confirm()[0], 0)
+        self.map()
+        plan = self.root / "plan.json"
+        plan.write_text(json.dumps({"question": "q", "steps": [
+            {"op": "Path", "args": {"a": "fn.web/src/orders.ts::list", "b": LIST}, "out": "p"}]}), encoding="utf-8")
+
+        def shown() -> tuple[str, str, list]:
+            asked = [run(m, "--plan", str(plan), "--kb", str(self.kb), *more) for m, more in (
+                (query.main, ()), (answer.main, ()), (answer.main, ("--format", "json")))]
+            self.assertEqual([a[0] for a in asked], [0, 0, 0], asked)
+            lines = [next(x for x in a[1].splitlines() if "requests" in x and LIST in x) for a in asked[:2]]
+            return *lines, json.loads(asked[2][1])["edges"][0].get("rests_on")
+
+        note = f"[address reviewed by a model only: {BIND}]"
+        first, second, data = shown()
+        self.assertEqual(("[tool-checked]" in first, note in first, note in second), (True, True, True), (first, second))
+        self.assertEqual(data, [{"id": BIND, "checked_by": "model"}])
+        self.assertEqual(self.by_a_person()[0], 0)
+        first, second, data = shown()
+        self.assertEqual(("[address" in first, "[address" in second, data), (False, False, None))
 
     def test_a_binding_to_a_server_without_an_index_is_not_confirmed(self) -> None:
         self.allow("")  # shop cannot be read: its language server is missing
@@ -758,7 +816,6 @@ class TestMapIntoKb(KbCase):
         self.bind()
         proof = [json.loads(e["locator_json"]) for e in self.rows().table("evidence") if e["row_key"] == f"node:{BIND}"]
         self.assertIn(("src/main/resources/application.properties", 2), [(p["path"], p["line"]) for p in proof])
-        self.assertEqual(self.confirm()[0], 0)
 
     def test_parsing_alone_is_stored_only_with_a_reason(self) -> None:
         self.allow("")

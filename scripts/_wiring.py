@@ -19,6 +19,7 @@ for _stream in (sys.stdout, sys.stderr):
 from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
@@ -151,6 +152,11 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
         return make_store(cfg.store, work / part)
 
     return stores, None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+
+
+def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
+    """What the readers of the map found last time; a KB with `cache = "null"` keeps nothing."""
+    return None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "readings", Path(kb_dir))
 
 
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:

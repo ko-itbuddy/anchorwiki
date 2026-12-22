@@ -230,7 +230,7 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"2+{grammar_version('tree-sitter-php')}"
+    version = f"3+{grammar_version('tree-sitter-php')}"
     server = "php"
 
     def language(self, rel_path: str) -> str | None:
@@ -245,7 +245,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"3+{grammar_version('tree-sitter-typescript')}"
+    version = f"4+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 

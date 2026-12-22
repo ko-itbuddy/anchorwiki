@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.addresses import address_note
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 
 
@@ -277,6 +278,8 @@ def build_answer_packet(
         }
         if info["confidence"] == "confirmed":
             info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
+        if erow.get("rests_on"):
+            info["rests_on"] = list(erow["rests_on"])
         evs = ev_by_key.get(rk, [])
         if evs:
             ev0 = evs[0]
@@ -485,7 +488,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             ebadge = grade_badge(e, packet.unverified_badge)
             extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{mark}")
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{address_note(e)}{mark}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
@@ -536,6 +539,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         confirmed = [x for x in (*(f.to_dict() for f in packet.facts), *packet.edges) if x.get("confidence") == "confirmed"]
         if any(x.get("confirmed_by") != PERSON for x in confirmed):
             lines.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
+        if any(e.get("rests_on") for e in packet.edges):
+            lines.append("- `[address ...]` 가 붙은 관계는 도구가 이었지만, 그 주소가 어느 서버인지는 사람이 확인하지 않았습니다.")
         if any(x.get("confirmed_by") == PERSON for x in confirmed):
             lines.append("- `[confirmed:person]` 행은 사람이 직접 확인한 것입니다.")
         if grades - {"confirmed", TOOL_CHECKED}:
