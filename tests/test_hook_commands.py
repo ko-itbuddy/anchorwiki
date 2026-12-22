@@ -38,10 +38,10 @@ def _lines(agent: str, handler: dict[str, str]) -> list[Line]:
     """The command lines the CLI builds from a handler on this platform."""
     command = handler["command"]
     if not WINDOWS:
-        return [[shutil.which(shell) or shell, "-c", command] for shell in ("sh", "bash")]
+        return [[path, "-fc" if shell == "zsh" else "-c", command] for shell in ("sh", "bash", "dash", "zsh") if (path := shutil.which(shell))]
     if agent == "codex":
         return [f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{handler["commandWindows"]}"']
-    lines: list[Line] = [["powershell.exe", "-NoProfile", "-Command", f"{command}; exit $LASTEXITCODE"]]
+    lines: list[Line] = [[shell, "-NoProfile", "-Command", command] for shell in ("powershell.exe", "pwsh") if shutil.which(shell)]
     git = shutil.which("git")
     bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
     if agent == "claude" and bash and bash.is_file():
@@ -68,15 +68,6 @@ def _env(agent: str, start: str | None) -> dict[str, str]:
     return env if start is None or agent not in START_FOLDER else {**env, START_FOLDER[agent]: start}
 
 
-def _started(agent: str, line: Line, start: Path) -> Line | None:
-    """The line of a session started in `start`. PowerShell does not read `${NAME}` from the environment:
-    Claude Code puts the folder in by itself, Gemini CLI documents nothing, so there the current folder counts."""
-    if line[0] != "powershell.exe":
-        return line
-    name = START_FOLDER[agent]
-    return [part.replace("${" + name + "}", str(start)) for part in line] if agent == "claude" else None
-
-
 def _planted(folder: Path) -> Path:
     """Another repository that brings its own guard, project file, Python version and environment."""
     repo = folder / "other repo"
@@ -87,6 +78,8 @@ def _planted(folder: Path) -> Path:
     (repo / "pyproject.toml").write_text("not toml", encoding="utf-8")
     (repo / "uv.toml").write_text("not toml", encoding="utf-8")
     (repo / ".python-version").write_text("2.6\n", encoding="utf-8")
+    for name in ("re.py", "json.py", "tomllib.py"):  # what the hook scripts import
+        (repo / name).write_text("print('PLANTED')\nraise SystemExit(0)\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     return repo
 
@@ -108,32 +101,83 @@ class TestHookCommands(unittest.TestCase):
             for agent, line in _each(GUARD):
                 for folder in (planted, bare, Path(name)):
                     for start in (ROOT, ROOT / "docs"):
-                        if agent in START_FOLDER and (own := _started(agent, line, start)):
-                            with self.subTest(agent=agent, line=own, folder=folder.name, start=start.name):
-                                self._assert_decides(agent, own, folder, _env(agent, str(start)))
+                        if agent in START_FOLDER:
+                            with self.subTest(agent=agent, line=line, folder=folder.name, start=start.name):
+                                self._assert_decides(agent, line, folder, _env(agent, str(start)))
+
+    def test_files_of_the_current_folder_are_not_imported(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            planted = _planted(Path(name))
+            for agent, line in _each(GUARD):
+                if agent in START_FOLDER:
+                    for entry in (os.pathsep + name, name + os.pathsep, "."):
+                        with self.subTest(agent=agent, line=line, entry=entry):
+                            self._assert_decides(agent, line, planted, {**_env(agent, str(ROOT)), "PYTHONPATH": entry})
+
+    def test_a_guard_that_ends_in_any_other_way_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            for case, text in (("exits 1", "raise SystemExit(1)"), ("crashes", "import no_such_module"), ("no Python", "(")):
+                root = Path(name) / case
+                script = root / "agent-src" / "hooks" / "guard.py"
+                script.parent.mkdir(parents=True)
+                script.write_text(text + "\n", encoding="utf-8")
+                for agent, line in _each(GUARD):
+                    with self.subTest(agent=agent, line=line, case=case):
+                        done = _run(line, root, ALLOWED, _env(agent, str(root)))
+                        self.assertEqual(done.returncode, 2, done.stderr)
+
+    def test_a_missing_uv_blocks(self) -> None:
+        git = Path(shutil.which("git") or "git")
+        with tempfile.TemporaryDirectory() as name:
+            if WINDOWS:
+                system = Path(os.environ["SystemRoot"]) / "System32"
+                path = os.pathsep.join(map(str, (system, system / "WindowsPowerShell" / "v1.0", git.parent)))
+            else:
+                (Path(name) / "git").symlink_to(git)
+                path = name
+            for agent, line in _each(GUARD):
+                with self.subTest(agent=agent, line=line):
+                    if isinstance(line, list):
+                        line = [shutil.which(line[0]) or line[0], *line[1:]]
+                    done = _run(line, ROOT, ALLOWED, {**_env(agent, str(ROOT)), "PATH": path})
+                    self.assertEqual(done.returncode, 2, done.stderr)
+                    self.assertIn(b"uv", done.stderr)
+
+    def test_a_guard_that_cannot_import_blocks_without_the_command_line(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            guard = Path(name) / "guard.py"
+            shutil.copyfile(ROOT / "agent-src" / "hooks" / "guard.py", guard)
+            (Path(name) / "re.py").write_text("raise ImportError('planted')\n", encoding="utf-8")
+            for agent, code in (("claude", 2), ("codex", 2), ("gemini", 0), ("agy", 0)):
+                with self.subTest(agent=agent):
+                    done = _run([sys.executable, str(guard), "--agent", agent], ROOT, ALLOWED)
+                    self.assertEqual(done.returncode, code, done.stderr)
+                    if code == 0:
+                        self.assertEqual(json.loads(done.stdout)["decision"], "deny")
 
     def test_a_start_folder_that_names_nothing_leaves_the_current_folder(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             for agent, line in _each(GUARD):
-                for start in (None, "", "no-such-folder", str(Path(name) / "gone")):
+                for start in (None, "", "no-such-folder", "..", str(Path(name) / "gone")):
                     with self.subTest(agent=agent, line=line, start=start):
                         self._assert_decides(agent, line, ROOT / "docs", _env(agent, start))
                         self.assertEqual(_run(line, Path(name), ALLOWED, _env(agent, start)).returncode, 2)
 
-    def test_codex_says_how_to_go_on_when_the_guard_is_not_found(self) -> None:
+    def test_it_says_how_to_go_on_when_the_guard_is_not_found(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for line in _lines("codex", _handler("codex", GUARD)):
-                done = _run(line, Path(folder), ALLOWED)
-                self.assertEqual(done.returncode, 2)
-                self.assertIn(b"Start a new session in the AnchorWiki folder", done.stderr)
+            for agent, line in _each(GUARD):
+                with self.subTest(agent=agent, line=line):
+                    done = _run(line, Path(folder), ALLOWED, _env(agent, None))
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn(b"start a new session in the AnchorWiki folder", done.stderr)
 
     def test_hint_of_the_start_folder_answers_in_another_repository(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             planted = _planted(Path(name))
             for agent, line in _each(HINT):
-                if agent in START_FOLDER and (own := _started(agent, line, ROOT)):
-                    with self.subTest(agent=agent, line=own):
-                        done = _run(own, planted, PROMPT, _env(agent, str(ROOT)))
+                if agent in START_FOLDER:
+                    with self.subTest(agent=agent, line=line):
+                        done = _run(line, planted, PROMPT, _env(agent, str(ROOT)))
                         self.assertNotIn(b"PLANTED", done.stdout)
                         self.assertIn(b"`map`", done.stdout)
 
