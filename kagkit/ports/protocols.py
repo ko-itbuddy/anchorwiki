@@ -183,8 +183,15 @@ class VersionControl(Protocol):
     def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
         """Was `blob`, recorded for this path, the content of another file that the path can also name?"""
         ...
+    def last_changes(self, src: Source, sha: str, blobs: dict[str, str]) -> dict[str, str]:
+        """Path -> the commit that last changed it on the way to `sha`, where that commit holds
+        exactly this content (`blobs`: path -> content id). A path that cannot be told is left out."""
+        ...
     def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
         """A hint that these files of one commit are read next; never fails."""
+        ...
+    def prefetch_all(self, src: Source, files: dict[str, list[str]]) -> None:
+        """The same for files of many commits (commit -> paths)."""
         ...
 
 

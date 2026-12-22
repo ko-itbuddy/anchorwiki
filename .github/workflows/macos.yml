@@ -1,0 +1,29 @@
+# Not on pushes to main: hosted macOS runners are often not assigned within 15 minutes.
+# The steps are in .github/actions/verify.
+name: macOS
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  verify:
+    name: verify (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/verify
+        with:
+          shard: 1/1
+          checks: "true"
