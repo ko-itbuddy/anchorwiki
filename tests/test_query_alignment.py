@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,10 +20,41 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E40
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from kagkit.application.build_uc import build_kb  # noqa: E402
+from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.query_uc import execute_query  # noqa: E402
 from kagkit.domain.alignment import expand_terms, strip_korean_particle  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+
+
+def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
+    """Temporary copy of the shop KB with its own build and fetch record."""
+    fs = LocalFS(ROOT)
+    codec = SqlDumpCodec()
+    clock = FixedClock(datetime.now(timezone.utc))
+    pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+    # The example lives in this repository: read the local checkout, no network.
+    git = GitVersionControl(is_kb_repo=lambda root: Path(root).resolve() == ROOT)
+    original = ROOT / "examples" / "shop" / "kb"
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    kb_dir = Path(tmp.name) / "kb"
+    shutil.copytree(original, kb_dir, ignore=shutil.ignore_patterns("kb.db*", ".state"))
+    dump_dir = str(kb_dir / "dumps")
+    rows = codec.read(dump_dir)
+    sources = [dict(s, location=str((original / s["location"]).resolve())) for s in rows.table("source")]
+    rows.set_table("source", sources)
+    codec.write(dump_dir, rows)
+    vcs_map = {"code": git, "doc": NoneVersionControl(), "none": NoneVersionControl()}
+    fetched = fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_dir), dump_dir=dump_dir)
+    case.assertTrue(fetched.ok, fetched.errors)
+    store = SqliteStore(str(kb_dir / "kb.db"))
+    built = build_kb(codec, store, clock, dump_dir, pack)
+    case.assertTrue(built.ok, built.errors)
+    return kb_dir, store, {"code": CodeEvidenceAdapter(vcs=git), "doc": DocEvidenceAdapter()}
 
 
 class TestQueryAlignment(unittest.TestCase):
@@ -62,15 +95,10 @@ class TestQueryAlignment(unittest.TestCase):
             parse_plan({"question": "q", "steps": too_many}, max_steps=12)
 
     def test_query_all_operators_and_stale_exit_codes(self) -> None:
-        kb_dir = ROOT / "examples" / "shop" / "kb"
+        kb_dir, store, adapters = _shop_kb_copy(self)
         fs = LocalFS(ROOT)
         codec = SqlDumpCodec()
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-        store = SqliteStore(str(kb_dir / "kb.db"))
-        adapters = {"code": CodeEvidenceAdapter(), "doc": DocEvidenceAdapter()}
-        # Ensure built store exists.
-        if store.fingerprint() is None:
-            self.skipTest("examples/shop/kb/kb.db not built")
 
         plan = parse_plan(
             {
@@ -120,14 +148,10 @@ class TestQueryAlignment(unittest.TestCase):
         self.assertEqual(stale_res.exit_code, 4)
 
     def test_path_accepts_literal_node_ids_and_default_source_includes_confirmed(self) -> None:
-        kb_dir = ROOT / "examples" / "shop" / "kb"
+        kb_dir, store, adapters = _shop_kb_copy(self)
         fs = LocalFS(ROOT)
         codec = SqlDumpCodec()
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-        store = SqliteStore(str(kb_dir / "kb.db"))
-        adapters = {"code": CodeEvidenceAdapter(), "doc": DocEvidenceAdapter()}
-        if store.fingerprint() is None:
-            self.skipTest("examples/shop/kb/kb.db not built")
 
         # Literal node IDs directly in Path (no intermediate Seed needed for endpoints).
         path_plan = parse_plan(
@@ -183,10 +207,6 @@ class TestQueryAlignment(unittest.TestCase):
         )
 
     def test_docs_only_kb_without_nodes_returns_matching_chunks_on_default_plan(self) -> None:
-        import tempfile
-        from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-        from kagkit.application.build_uc import build_kb
-        from kagkit.application.fetch_uc import fetch_sources
         from kagkit.application.gateway import init_kb, record_row
         from kagkit.application.ingest_uc import ingest_sources
 
