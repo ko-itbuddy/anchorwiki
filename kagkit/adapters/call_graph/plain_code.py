@@ -27,7 +27,8 @@ _STRINGS = frozenset({
     "regex", "jsx_text",
 })
 _PIECES = re.compile(r"string_|escape_sequence|heredoc_(?:start|end)|nowdoc_|regex_|multiline_string")  # of a string, not code in it
-_PLAINLY = re.compile(r"\s*(?:#|//|/\*|\*|--|<!--|;)")
+# `#include <mail.h>`, `#[Route]` and `*mail = x` are code.
+_PLAINLY = re.compile(r"\s*(?:#(?!\[|!\[|\s*(?:include|import|define|using)\b)|//|/\*|\*(?=[\s*/]|$)|--|<!--|;)")
 _IMPORTS = frozenset({
     "import_statement", "export_statement", "import_require_clause",
     "include_expression", "include_once_expression", "require_expression", "require_once_expression",

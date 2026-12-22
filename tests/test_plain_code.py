@@ -49,6 +49,8 @@ x = '한 Drop'; KEEP = 1
 Drop\"\"\"
 """,
     "a.yml": "# Drop\nmail: KEEP\n",
+    "a.c": "#include \"KEEP.h\"\n/* Drop\n * Drop\n */\n*KEEP = 1;\n",
+    "a.rs": "#[KEEP]\n# Drop\n",
     "a.go": "// Drop\nmail := KEEP\n",
 }
 
