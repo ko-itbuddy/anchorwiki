@@ -13,6 +13,7 @@ import tempfile
 import unicodedata
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -21,7 +22,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from kagkit.adapters.clock import FixedClock, SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
@@ -40,7 +41,7 @@ from kagkit.domain.chunking import (  # noqa: E402
 )
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json  # noqa: E402
 from hosted import accept_places  # noqa: E402
-from scripts import query  # noqa: E402
+from scripts import _wiring, query  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
@@ -243,6 +244,7 @@ class ReadOnceTest(_TempCase):
             return call
 
         with mock.patch.dict(os.environ, KAG_CACHE_DIR=str(kb.parent / "cache")), \
+                mock.patch.object(_wiring, "SystemClock", return_value=FixedClock(datetime.now(timezone.utc))), \
                 mock.patch.object(SqliteStore, "load_all", counted("load_all", loaded)), \
                 mock.patch.object(SqliteStore, "_connect", counted("connect", connected)), \
                 mock.patch.object(SqliteStore, "rebuild", counted("rebuild", built)):
