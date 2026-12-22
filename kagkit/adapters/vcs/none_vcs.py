@@ -40,6 +40,9 @@ class NoneVersionControl:
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
         return self._base(src).exists()
 
+    def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
+        return None  # a plain folder has no history
+
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         base = self._base(src)
         target = base if base.is_file() else (base / rel_path).resolve()

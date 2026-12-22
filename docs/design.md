@@ -349,6 +349,8 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 **Writing safely.**
 
 - SQL dumps are the source of truth; SQLite is only ever produced from them by `build.py`.
+- **A stored anchor stays while its file is the same** (`application/keep_anchors.py`). `ingest`, `extract`, `map` and `ddl` make their anchors at the latest commit; before saving, an anchor takes the stored commit of the same source, path and `blob_sha`, unless that commit is known to be outside the history. So a commit rewrites only the evidence of the files it changed, plus the one index row of the source.
+- A dump file of a table the program does not know stops every read and write. `migrate.py` never sets `codec` back to an older format.
 - Every write command takes an exclusive lock, checks that the rows survive a round trip and add no broken references, skips unchanged files, and replaces the changed files as one set (staged, committed by one rename, finished by the next lock holder after a crash).
 - `build.py` stores a hash of the database's own core tables. If an existing database no longer matches it, something wrote to it directly: it is copied to a recovery file and not replaced (`--discard-db-changes` overrides). A database without a hash is copied aside once and rebuilt with a warning. Deletions and pulls do not trigger this.
 

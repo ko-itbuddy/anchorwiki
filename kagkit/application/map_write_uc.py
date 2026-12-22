@@ -10,6 +10,7 @@ from typing import Any
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
+from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
@@ -437,6 +438,7 @@ def write_map(
     after = {row_key_for_row(t, r) for t in ("node", "edge") for r in updated.table(t)}
     if set(merge.stored) - after != set(merge.deleted):
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
+    updated = keep_stored_anchors(rows, updated, sources, vcs)
     refused = () if dry_run else codec.write(dump_dir, updated)
     return replace(
         stored_counts(updated),

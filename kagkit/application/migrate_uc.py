@@ -31,6 +31,7 @@ from kagkit.ports.protocols import (
 # Written to kb.toml by the id migration: 0.1.0 does not know it, so it stops instead of
 # extracting the old ids again. The dump format itself is unchanged.
 CURRENT_CODEC = "sqldump-2"
+OLDER_CODECS = frozenset({"sqldump"})
 
 
 @dataclass(frozen=True)
@@ -460,6 +461,9 @@ def _set_codec(fs: WorkspaceFS, kb_dir: str) -> None:
     path = fs.join_path(kb_dir, "kb.toml")
     text = fs.read_text(path)
     line = f'codec = "{CURRENT_CODEC}"'
+    current = re.search(r"(?m)^codec[ \t]*=[ \t]*[\"']([^\"']*)", text)
+    if current and current[1] not in OLDER_CODECS:
+        return  # never back to an older format: an old program would then read a KB it does not know
     replaced, count = re.subn(r"(?m)^codec[ \t]*=.*$", line, text)
     if not count:
         replaced = f"{line}\n{text}"
