@@ -1,7 +1,7 @@
 {
   "about": "A development set. It was written blind, but rules and weights of the search were chosen with it, so it shows that nothing got worse, not how good a search is.",
   "blind": false,
-  "floor": {"first": 3, "first5": 3, "first20": 3, "leads": 9, "nothing": 7},
+  "floor": {"first": 13, "first5": 14, "first20": 14, "leads": 0, "nothing": 7},
   "questions": [
     {"question": "책 빌리면 며칠 안에 갖다 줘야 해요?", "expected": ["art.개정_2025.제4조"]},
     {"question": "요즘은 몇 주까지 갖고 있어도 되나요", "expected": ["art.개정_2025.제4조"]},

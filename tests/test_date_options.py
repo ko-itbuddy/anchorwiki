@@ -264,7 +264,8 @@ class DateOptionsTest(unittest.TestCase):
 
     def test_the_dates_are_right_whatever_the_user_has_set(self) -> None:
         old, new = ("2020-01-01", "or_earlier"), ("2021-06-01", "exact")
-        for settings in ("user", "other", os.devnull):
+        (self.top / "none").write_text("", encoding="utf-8")
+        for settings in ("user", "other", "none"):
             with self.subTest(settings), mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(self.top / settings)):
                 lines = self.all.lines()
                 self.assertEqual({k: v for k, v in lines.items() if k[:6] not in ("indent", "patien")}, {
