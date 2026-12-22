@@ -16,7 +16,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import SERVER, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, SourceIndex
+from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
@@ -482,11 +482,16 @@ class _Translator:
             )
             for name in read
         )
+        uses = tuple(
+            MapUse(u.rel, self._place(u.repo, u.file, u.function, u.function_lines), u.line, max(u.line, u.line_end),
+                   u.type, u.owner, u.name, u.attrs)
+            for u in self.found.uses if u.repo not in self.failed
+        )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind == "http")
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside), self.failed, calls, accounted, self.inside
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses), self.failed, calls, accounted, self.inside
         )
 
 

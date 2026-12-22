@@ -39,6 +39,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -81,6 +82,11 @@ def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
 
 def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
     return tuple(reader(servers) for reader in CALL_READERS)
+
+
+# Commands that store relations of their own after the map did, each `(ctx, sources, dry_run, full)
+# -> exit code`. One is called on every run, also when the map had nothing to read.
+AFTER_DRAW: tuple[Callable[[KBContext, list[str], bool, bool], int], ...] = ()
 
 
 def make_servers(choice: str) -> Servers | None:
@@ -287,6 +293,8 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
         for item in items:
             print(f"  {label} {item}")
     code = report_refused(written.refused)
+    for step in AFTER_DRAW:
+        code = max(code, step(ctx, only, dry_run, full))
     if dry_run:
         return 1 if done.failed else code
     print_status(ctx)

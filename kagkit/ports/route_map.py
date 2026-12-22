@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from kagkit.domain.route_map import Call, Gap, MapConfig, Route, Unread
+from kagkit.domain.route_map import Call, Gap, MapConfig, Route, Unread, Use
 
 
 @dataclass
@@ -14,6 +14,7 @@ class ReadResult:
     routes: list[Route] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
     unread: list[Unread] = field(default_factory=list)  # wanted files that could not be parsed
+    uses: list[Use] = field(default_factory=list)  # any reader may add these; an unsure one is a gap
 
 
 class RouteMapReader(Protocol):

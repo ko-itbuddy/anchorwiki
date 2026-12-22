@@ -108,6 +108,25 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Use:
+    """A function that certainly uses a named thing, e.g. it publishes to a queue: stored as the
+    node `<type>.<owner>/<name>` and the relation to it. Uses of one name in several sources meet
+    in one node only when they name the same `owner`, the source that a binding gives."""
+
+    rel: str  # publishes | consumes | a pack's own relation
+    repo: str
+    file: str
+    line: int
+    line_end: int
+    function: str  # enclosing function, dotted; "" = the file
+    function_lines: Lines
+    type: str  # node type of the thing
+    owner: str  # a registered source
+    name: str
+    attrs: Mapping[str, str] = field(default_factory=dict)  # the fields the pack has for the type
+
+
+@dataclass(frozen=True)
 class Unread:
     repo: str
     file: str

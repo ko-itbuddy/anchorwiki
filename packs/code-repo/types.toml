@@ -21,9 +21,15 @@ label_ko = "라우트"
 fields = { method = "text", path = "text" }
 writer = "tool"
 
+# One name at one broker: the source in its id is what the binding of the using sources names.
+[types.queue]
+label_ko = "큐"
+fields = { broker = "text?", kind = "text?" }
+writer = "tool"
+
 [types.binding]
 label_ko = "주소 연결"
-fields = { client = "text", base = "text", server = "text", prefix = "text?" }
+fields = { client = "text", base = "text", server = "text", prefix = "text?", schema = "text?" }
 writer = "tool"
 
 [types.gap]
@@ -88,6 +94,18 @@ src = ["function", "module"]
 dst = ["route"]
 writer = "tool"
 
+[rels.publishes]
+label_ko = "메시지 보냄"
+src = ["function", "class", "module"]
+dst = ["queue"]
+writer = "tool"
+
+[rels.consumes]
+label_ko = "메시지 받음"
+src = ["function", "class", "module"]
+dst = ["queue"]
+writer = "tool"
+
 [rels.routes]
 label_ko = "라우트 처리"
 src = ["route"]
@@ -104,6 +122,18 @@ writer = "tool"
 label_ko = "외래 키 참조"
 src = ["column"]
 dst = ["column"]
+writer = "tool"
+
+[rels.reads]
+label_ko = "읽음"
+src = ["function", "class", "module"]
+dst = ["table"]
+writer = "tool"
+
+[rels.writes]
+label_ko = "씀"
+src = ["function", "class", "module"]
+dst = ["table"]
 writer = "tool"
 
 [rels.implements]
@@ -129,3 +159,6 @@ no-route = "person"
 target-not-indexed = "tool"
 parse-error = "tool"
 no-analyzer = "tool"
+ddl-unsupported = "tool"
+table-dynamic = "model"
+no-table = "person"

@@ -53,8 +53,10 @@ class _Read:
         return (file, found.symbol.qualname) if found is not None and found.symbol.kind == "function" else None
 
 
-def _call(site: Site, target: Target | None, reason: str = "") -> RefFact:
-    return RefFact("calls", site.caller, target, site.line, site.line_end, "" if target else reason)
+def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[Target] = ()) -> RefFact:
+    return RefFact(
+        "calls", site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
+        () if target else tuple(sorted(among)))
 
 
 def _resolve(
@@ -82,7 +84,7 @@ def _resolve(
             if site.form == "new" and len(found) == 2:  # the class and its own constructor
                 found = {t for t in found if (t[0], t[1].rpartition(".")[0]) in found} or found
             if not unknown:
-                return _call(site, found.pop() if len(found) == 1 else None, SEVERAL)
+                return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)
     return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
 
