@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
@@ -118,21 +119,27 @@ def derive_chunk_node_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
         if isinstance(symbol, str) and len(symbol.strip()) >= 3 and symbol.strip() != label:
             candidates.append((symbol.strip(), symbol.strip().lower(), node["id"]))
 
+    # A name (three letters or more, see above) only stands in a text that holds all its pieces of three. Each waits
+    # at the piece that the fewest names have, so a text is compared with few of them.
+    pieces = [_pieces(low) for _, low, _ in candidates]
+    common = Counter(piece for found in pieces for piece in found)
+    waiting: dict[str, list[int]] = {}
+    for at, found in enumerate(pieces):
+        waiting.setdefault(min(found, key=lambda piece: (common[piece], piece)), []).append(at)
+
     seen: dict[tuple[str, str], dict[str, str]] = {}
     for chunk in rows.table("chunk"):
-        text = chunk["text"]
-        text_low = text.lower()
+        text_low = chunk["text"].lower()
         cid = chunk["chunk_id"]
-        for literal, literal_low, nid in candidates:
+        for at in sorted(at for piece in waiting.keys() & _pieces(text_low) for at in waiting[piece]):
+            literal, literal_low, nid = candidates[at]
             if literal_low in text_low:
-                key = (cid, nid)
-                if key not in seen:
-                    seen[key] = {
-                        "chunk_id": cid,
-                        "node_id": nid,
-                        "matched_literal": literal,
-                    }
+                seen.setdefault((cid, nid), {"chunk_id": cid, "node_id": nid, "matched_literal": literal})
     return [seen[k] for k in sorted(seen)]
+
+
+def _pieces(text: str) -> set[str]:
+    return {text[i : i + 3] for i in range(len(text) - 2)}
 
 
 def chunk_title(chunk: dict[str, Any]) -> str:

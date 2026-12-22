@@ -83,7 +83,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Filling gaps:** tell your agent "fill the map" and it reads the code for the links the tools could not make. What it fills is confirmed only after another agent has reviewed it.
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
-- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster.
+- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
 **Upgrading from 0.1.0**
