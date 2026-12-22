@@ -316,6 +316,7 @@ def build_answer_packet(
             info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
         if erow.get("rests_on"):
             info["rests_on"] = list(erow["rests_on"])
+        info |= records.get(rk, RecordDate()).to_dict()
         if beside := stands_beside(info, decisions or {}):
             info["decisions"] = beside.strip()
         evs = ev_by_key.get(rk, [])
@@ -328,7 +329,6 @@ def build_answer_packet(
             info["source"] = str(ev0["source"])
             info["locator"] = loc_s
             info["version"] = ver_s
-            info |= records.get(rk, RecordDate()).to_dict()
             info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
             if status in _NOT_CURRENT:
@@ -570,7 +570,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
             extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}")
+            written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])

@@ -125,7 +125,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 답과 메시지에서 화면을 조작하는 문자는 다른 글자로 바꿔 보여 줍니다.
 - KB나 소스 폴더에 있는 링크가 폴더 밖을 가리키면 따라가지 않고 알려 줍니다. 그 폴더가 필요하면 소스로 따로 등록하세요.
 - 읽을 도구가 없는 근거는 이제 「확인 못 함」으로 빠집니다. 전에는 최신인 것처럼 나왔습니다.
-- 새 KB는 `.state/`를 git에서 빼는 `.gitignore`를 함께 만듭니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
+- 새 KB는 `.state/`와 검색 DB(`kb.db`)를 git에서 빼는 `.gitignore`를 함께 만듭니다. 전에 만든 KB라면 `kb/.gitignore`에 `.state/`, `kb.db`, `kb.db-*` 세 줄을 직접 넣으세요. `kb.db`가 이미 git에 들어 있으면 `git rm --cached kb/kb.db`로 뺍니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
 - 코드 노드 id가 `fn.<소스>/<경로>::<전체 이름>` 형식으로 바뀝니다. 소스를 더해도 바뀌지 않지만 파일을 옮기면 바뀝니다. `extract.py`가 `stranded`로 알려 주면 `migrate.py --ids --resolve-path <소스>:<옛 경로>=<새 경로>`로 옮깁니다.
 - 이름만 같으면 잇던 호출 연결을 없앴습니다. 분석기가 대상을 확인한 연결만 남고, 저장소 간 호출 연결은 생기지 않습니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않으며 `pack.py lint`가 경고합니다.
 - 옮길 대상이 하나로 정해지지 않는 검토·수작업 행은 옛 id에 남고(`held`) `--resolve <row_key>=<새 id>`로 고릅니다.

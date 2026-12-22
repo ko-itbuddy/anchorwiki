@@ -81,16 +81,24 @@ class _Known:
             if change.parents and change.parents[0] in states:
                 held = dict(held)
             more: dict[str, Counter[str]] = {}
+            came: Counter[str] = Counter()  # the row itself, not only evidence for it
             older: set[str] = set()
+            begun: set[str] = set()
             for line, step in [*((a, 1) for a in change.added), *((r, -1) for r in change.removed)]:
                 if (read := lines.read(line)) is None:
                     continue
                 more.setdefault(read[0], Counter())[read[1]] += step
                 if line.or_earlier:
                     older.add(read[0])
-                if step > 0 and line.table != "evidence":
-                    here = Seen(change.at, line.or_earlier)
-                    self.first[read[0]] = min(self.first.get(read[0], here), here, key=_age)
+                if line.table != "evidence":
+                    came[read[0]] += step
+                    if line.or_earlier:
+                        begun.add(read[0])
+            for key in (k for k, n in came.items() if n > 0):
+                # A merge does not bring what one of its branches had already.
+                if key not in self.first or not any(key in b for b in before[1:]):
+                    here = Seen(change.at, key in begun)
+                    self.first[key] = min(self.first.get(key, here), here, key=_age)
             for key, steps in more.items():
                 had = held.get(key)
                 counts = Counter(had[0] if had else ())
@@ -103,7 +111,7 @@ class _Known:
                     continue
                 # What a merge takes over from a branch is as old as on that branch.
                 taken = next((b[key][1] for b in before[1:] if key in b and b[key][0] == said), None)
-                held[key] = said, taken or Seen(change.at, had is None and key in older)
+                held[key] = said, taken or Seen(change.at, came[key] > 0 and key in older)
             states[change.commit] = self.held = held
 
     def dump(self, head: str) -> dict[str, Any]:
