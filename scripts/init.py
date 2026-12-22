@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
     parser.add_argument("--codec", default="sqldump-2", choices=["sqldump-2", "sqldump"])
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])
+    parser.add_argument("--force", action="store_true", help="Empty an existing knowledge base and start over")
     args = parser.parse_args(argv)
 
     pack_abs = resolve_pack_path(args.pack)
@@ -41,18 +42,23 @@ def main(argv: list[str] | None = None) -> int:
     loader = TomlPackLoader()
     codec = make_codec(args.codec)
     clock = SystemClock()
-    init_kb(
-        fs,
-        loader,
-        codec,
-        clock,
-        kb_dir=str(kb_dir),
-        pack_rel=pack_rel,
-        pack_abs=str(pack_abs),
-        store_name=args.store,
-        codec_name=args.codec,
-        cache_name=args.cache,
-    )
+    try:
+        init_kb(
+            fs,
+            loader,
+            codec,
+            clock,
+            kb_dir=str(kb_dir),
+            pack_rel=pack_rel,
+            pack_abs=str(pack_abs),
+            store_name=args.store,
+            codec_name=args.codec,
+            cache_name=args.cache,
+            overwrite=args.force,
+        )
+    except ValueError as exc:
+        print(f"FAIL init {exc}; nothing changed (--force empties it)", file=sys.stderr)
+        return 1
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
     return 0
 
