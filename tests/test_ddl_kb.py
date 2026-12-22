@@ -1,0 +1,335 @@
+"""`ddl.py --kb` on invented repositories: tables, who uses them, and one path from a screen to a table."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.domain.table_paths import reach  # noqa: E402
+from kagkit.domain.validator import validate_rows  # noqa: E402
+from kagkit.domain.writer_rules import attrs_of  # noqa: E402
+from scripts import add_source, build, check, ddl, init, record  # noqa: E402
+from scripts import map as map_cli  # noqa: E402
+from test_map_kb import run  # noqa: E402
+from test_map_write import commit, git  # noqa: E402
+from test_table_access import needs_parsers  # noqa: E402
+
+DDL = """CREATE TABLE orders (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  state VARCHAR(10) COMMENT 'progress',
+  PRIMARY KEY (id)
+) ENGINE=InnoDB COMMENT='what was ordered';
+CREATE TABLE order_item (
+  order_id BIGINT NOT NULL,
+  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders (id)
+);
+CREATE TABLE old.orders (id INT);
+"""
+WEB = "export function showOrder(id: string) {\n  return fetch(`${API_URL}/orders/${id}`);\n}\n"
+CONTROLLER = """package shop;
+import org.springframework.web.bind.annotation.*;
+@RestController
+class OrderController {
+  private final OrderService service;
+  @GetMapping("/orders/{id}")
+  Object one(Long id) { return service.load(id); }
+}
+"""
+SERVICE = """package shop;
+class OrderService {
+  private final OrderMapper mapper;
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  Object load(Long id) { return mapper.find(id); }
+  void any(String table) { jdbc.update("DELETE FROM " + table); }
+  void none() { jdbc.update("DELETE FROM missing_table"); }
+}
+"""
+MAPPER = "package shop;\ninterface OrderMapper {\n  Object find(Long id);\n}\n"
+XML = """<mapper namespace="shop.OrderMapper">
+  <select id="find">
+    SELECT * FROM orders WHERE id = #{id}
+  </select>
+</mapper>
+"""
+ORDERS, OLD = "table.db/shop/orders", "table.db/old/orders"
+FIND = "fn.api/src/OrderMapper.java::OrderMapper.find"
+
+
+class TestReach(unittest.TestCase):
+    def test_it_follows_the_run_of_the_program_only(self) -> None:
+        edges = [
+            ("screen", "requests", "route"), ("route", "routes", "handler"), ("handler", "calls", "port"),
+            ("adapter", "overrides", "port"), ("adapter", "reads", "a"), ("other", "calls", "handler"), ("other", "writes", "b"),
+            ("port", "calls", "handler"), ("a", "references", "c"),
+        ]
+        found, visited = reach(["screen"], edges)
+        self.assertEqual({k: [h.dst for h in v] for k, v in found.items()}, {
+            ("reads", "a"): ["route", "handler", "port", "adapter", "a"]})
+        self.assertNotIn("other", visited)
+
+
+@needs_parsers
+class TestTablesInKb(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        kb = str(cls.template / "kb")
+        assert run(init.main, "--kb", kb, "--pack", str(ROOT / "packs" / "code-repo"))[0] == 0
+        for name, files, settings in (
+            ("web", {"src/order.ts": WEB}, {}),
+            ("api", {"src/OrderController.java": CONTROLLER, "src/OrderService.java": SERVICE,
+                     "src/OrderMapper.java": MAPPER, "res/OrderMapper.xml": XML}, {}),
+            ("db", {"V1__start.sql": DDL}, {"ddl": {"schema": "shop"}}),
+        ):
+            (cls.template / name).mkdir()
+            git(cls.template / name, "init", "-b", "main")
+            commit(cls.template / name, files)
+            done = run(add_source.main, name, f"../{name}", "--kb", kb, "--kind", "code", "--branch", "main",
+                       "--settings", json.dumps(settings))
+            assert done[0] == 0, done
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copytree(self.template, self.root, dirs_exist_ok=True)
+        self.kb = self.root / "kb"
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[fallback_ok]\nweb = "test"\napi = "test"\n')
+
+    def ddl(self, *args: str, code: int = 0) -> str:
+        done = run(ddl.main, "--kb", str(self.kb), *args)
+        self.assertEqual(done[0], code, done)
+        return done[1] + done[2]
+
+    def rows(self):
+        return SqlDumpCodec().read(str(self.kb / "dumps"))
+
+    def bytes(self) -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir()}
+
+    def edges(self, *rels: str) -> dict[tuple[str, str, str], str]:
+        return {(e["src"], e["rel"], e["dst"]): e["confidence"] for e in self.rows().table("edge") if e["rel"] in rels}
+
+    def gaps(self) -> dict[str, dict]:
+        return {n["id"]: attrs_of(n) for n in self.rows().table("node") if n["type"] == "gap"}
+
+    def gap(self, reason: str) -> tuple[str, dict]:
+        found = [(i, a) for i, a in self.gaps().items() if a["reason"] == reason and a["state"] == "open"]
+        self.assertEqual(len(found), 1, found)
+        return found[0]
+
+    def record(self, table: str, row: dict, gap: str) -> None:
+        row = {"origin": "agent", "confidence": "heuristic", **row}
+        done = run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), "--gap", gap)
+        self.assertEqual(done[0], 0, done)
+
+    def bind(self, base: str = "db:default", server: str = "db", client: str = "api", **more: str) -> None:
+        gap = next(i for i, a in self.gaps().items() if a.get("base") == base and a["state"] == "open")
+        attrs = {"client": client, "base": base, "server": server, **more}
+        row = {"id": f"bind.{client}/{base.replace(':', '%3A')}", "type": "binding", "label": base, "summary": "", "attrs_json": json.dumps(attrs)}
+        self.record("node", row, gap)
+
+    def test_the_definitions_are_stored_with_their_lines(self) -> None:
+        self.ddl()
+        rows = self.rows()
+        self.assertEqual(validate_rows(rows, map_cli.load_kb_context(str(self.kb)).pack), [])
+        nodes = {n["id"]: n for n in rows.table("node")}
+        self.assertEqual(attrs_of(nodes[ORDERS]), {
+            "database": "db", "schema": "shop", "engine": "InnoDB", "comment": "what was ordered", "indexes": "primary(id)"})
+        self.assertEqual(attrs_of(nodes["column.db/shop/orders::id"]), {
+            "type": "bigint", "nullable": False, "auto_increment": True, "key": "primary"})
+        self.assertIn(OLD, nodes)
+        self.assertIn(("database.db/", "has", "schema.db/shop"), self.edges("has"))
+        self.assertEqual(set(self.edges("references")), {("column.db/shop/order_item::order_id", "references", "column.db/shop/orders::id")})
+        self.assertEqual(set(self.edges("references").values()), {"tool-checked"})
+        proof = {e["row_key"]: json.loads(e["locator_json"]) for e in rows.table("evidence")}
+        self.assertEqual(proof["node:column.db/shop/orders::state"], {"path": "V1__start.sql", "line": 3, "line_end": 3})
+
+    def test_a_second_run_writes_nothing(self) -> None:
+        self.ddl()
+        before = self.bytes()
+        self.assertIn("unchanged", self.ddl())
+        self.assertEqual(self.bytes(), before)
+        self.assertNotIn("unchanged", self.ddl("--full"))
+        self.assertEqual(self.bytes(), before)
+
+    def test_a_dry_run_writes_nothing(self) -> None:
+        before = self.bytes()
+        self.assertIn("dry run", self.ddl("--dry-run"))
+        self.assertEqual(self.bytes(), before)
+
+    def test_what_is_gone_is_deleted_and_what_is_unread_is_a_gap(self) -> None:
+        self.ddl()
+        commit(self.root / "db", {"V2__drop.sql": "DROP TABLE order_item;\nALTER TABLE orders DROP COLUMN state;\nALTER TABLE nowhere ADD x INT;\n"})
+        self.ddl()
+        ids = {n["id"] for n in self.rows().table("node")}
+        self.assertFalse([i for i in ids if "order_item" in i or i.endswith("::state")])
+        self.assertEqual(self.edges("references"), {})
+        gap = self.gap("ddl-unsupported")[1]
+        self.assertEqual((gap["kind"], gap["rel"]), ("ddl", "table"))
+        self.assertIn("nowhere", gap["raw"])
+        commit(self.root / "db", {"V2__drop.sql": "DROP TABLE order_item;\n"})
+        self.ddl()
+        self.assertFalse([a for a in self.gaps().values() if a["kind"] == "ddl"])
+
+    def test_no_link_without_a_binding(self) -> None:
+        self.ddl()
+        self.assertEqual(self.edges("reads", "writes"), {})
+        gap = self.gap("base-unbound")[1]
+        self.assertEqual((gap["base"], gap["waits"], gap["rel"]), ("db:default", 2, "binding"))
+
+    def test_the_binding_links_one_of_two_tables_with_the_same_name(self) -> None:
+        self.ddl()
+        self.bind()
+        self.ddl()
+        self.assertEqual(self.edges("reads", "writes"), {(FIND, "reads", ORDERS): "heuristic"})
+        self.assertIn("table-dynamic", {a["reason"] for a in self.gaps().values()})
+        self.assertEqual(self.gap("no-table")[1]["raw"], "missing_table")
+        before = self.bytes()
+        self.ddl("--full")
+        self.assertEqual(self.bytes(), before)
+
+    def test_the_schema_of_the_binding_decides(self) -> None:
+        self.ddl()
+        self.bind(schema="old")
+        self.ddl()
+        self.assertEqual(set(self.edges("reads", "writes")), {(FIND, "reads", OLD)})
+
+    def test_a_model_fills_a_table_from_a_variable(self) -> None:
+        self.ddl()
+        self.bind()
+        self.ddl()
+        gap_id, gap = self.gap("table-dynamic")
+        self.assertEqual(gap["rel"], "writes")
+        self.record("edge", {"src": gap["from"], "rel": "writes", "dst": ORDERS}, gap_id)
+        self.ddl("--full")
+        self.assertEqual(self.gaps()[gap_id]["state"], "filled")
+        self.assertIn((gap["from"], "writes", ORDERS), self.edges("writes"))
+        code = SERVICE.replace('"DELETE FROM " + table', '"DELETE FROM order_item"')
+        commit(self.root / "api", {"src/OrderService.java": code})
+        self.ddl()
+        self.assertEqual(self.gaps()[gap_id]["state"], "void")
+        self.assertEqual(self.edges("writes")[gap["from"], "writes", "table.db/shop/order_item"], "heuristic")
+
+    def test_a_file_that_breaks_keeps_its_rows(self) -> None:
+        self.ddl()
+        self.bind()
+        self.ddl()
+        commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("</mapper>", "")})
+        self.ddl()
+        self.assertIn((FIND, "reads", ORDERS), self.edges("reads"))
+        self.assertEqual(self.gap("parse-error")[1]["from"], "mod.api/res/OrderMapper.xml")
+        commit(self.root / "api", {"res/OrderMapper.xml": XML, "src/OrderMapper.java": "interface {"})
+        self.ddl()
+        self.assertIn((FIND, "reads", ORDERS), self.edges("reads"))
+        commit(self.root / "api", {"src/OrderMapper.java": MAPPER})
+        self.ddl()
+        self.assertNotIn("parse-error", {a["reason"] for a in self.gaps().values()})
+
+    def test_odd_definition_files_are_gaps(self) -> None:
+        (self.root / "db" / "V2__odd.sql").write_bytes(b"CREATE TABLE x (\xff\xfe\x80 INT);\n")
+        (self.root / "db" / "V3__link.sql").symlink_to("V1__start.sql")
+        commit(self.root / "db", {"V4__empty.sql": ""})
+        self.ddl()
+        self.assertEqual({(a["reason"], a["raw"]) for a in self.gaps().values() if a["kind"] == "ddl"}, {
+            ("parse-error", "not_utf8"), ("parse-error", "symlink")})
+        self.bind()
+        self.ddl()
+        self.assertNotIn("no-table", {a["reason"] for a in self.gaps().values()})  # it may be in the file that was not read
+
+    def test_a_default_name_needs_an_existing_table_and_cites_its_class(self) -> None:
+        up = "<?php\nuse Illuminate\\Database\\Migrations\\Migration;\nreturn new class extends Migration { public function up() {\n"
+        php = "<?php\nnamespace App;\nuse Illuminate\\Database\\Eloquent\\Model;\nclass Parcel extends Model {}\nclass Ghost extends Model {}\n"
+        commit(self.root / "db", {"database/migrations/2024_01_01_000000_a.php": up + "Schema::create('parcels', function ($t) { $t->id(); });\n} };\n"})
+        commit(self.root / "api", {"app/M.php": php, "app/f.php": "<?php\nnamespace App;\nfunction all() { Parcel::all(); Ghost::all(); }\n"})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        edge = ("fn.api/app/f.php::all", "reads", "table.db/shop/parcels")
+        self.assertIn(edge, self.edges("reads"))
+        self.assertIn("ghosts", {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
+        shown = self.ddl("--touched-by", "fn.api/app/f.php::all")
+        self.assertIn("table named at api:app/M.php:4 (the framework's default name for Parcel)", shown)
+
+    def test_without_definitions_nothing_happens(self) -> None:
+        kb = self.root / "other"
+        self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
+        run(add_source.main, "db", "../db", "--kb", str(kb), "--kind", "code", "--branch", "main")
+        before = {p.name: p.read_bytes() for p in (kb / "dumps").iterdir()}
+        done = run(ddl.main, "--kb", str(kb))
+        self.assertEqual(done[0], 0, done)
+        self.assertIn("1 .sql files of db hold CREATE TABLE", done[1])
+        self.assertEqual({p.name: p.read_bytes() for p in (kb / "dumps").iterdir()}, before)
+
+    def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:
+        def draw() -> None:
+            done = run(map_cli.main, "--kb", str(self.kb), "--servers", "off")
+            self.assertEqual(done[0], 0, done)
+
+        draw()
+        self.bind()
+        self.bind("API_URL", "api", "web")
+        draw()
+        # The calls inside a source need its language server, which these tests do not start.
+        controller, load = "fn.api/src/OrderController.java::OrderController.one", "fn.api/src/OrderService.java::OrderService.load"
+        rows = self.rows()
+        proof = {e["row_key"]: e for e in rows.table("evidence")}
+        from kagkit.domain.model import TOOL_CHECKED, Change
+        from kagkit.application.gateway import apply_gateway_changes
+
+        ctx = map_cli.load_kb_context(str(self.kb))
+        adapter = map_cli.make_evidence_adapters(ctx.kb_dir)["code"]
+        source = next(s for n, s in ddl.code_sources(rows, ctx.pack, ctx.fs, str(ctx.kb_dir)).items() if n == "api")
+        changes = []
+        for src, dst, path, line in ((controller, load, "src/OrderController.java", 7), (load, FIND, "src/OrderService.java", 5)):
+            if f"node:{load}" not in proof and dst == load:
+                changes.append(Change("upsert", "node", {
+                    "id": load, "type": "function", "label": "OrderService.load", "summary": "", "origin": "extract",
+                    "attrs_json": json.dumps({"path": path, "symbol": "OrderService.load"}), "confidence": TOOL_CHECKED}))
+            from kagkit.domain.model import Locator
+
+            where = {"path": path, "line": line, "line_end": line}
+            anchor = adapter.anchor(source, Locator("code", where)).to_json()
+            keys = [f"edge:{src}|calls|{dst}"] + ([f"node:{load}"] if dst == load else [])
+            changes.append(Change("upsert", "edge", {"src": src, "rel": "calls", "dst": dst, "origin": "extract", "confidence": TOOL_CHECKED}))
+            changes += [Change("upsert", "evidence", {
+                "row_key": k, "seq": 1, "kind": "code", "source": "api", "locator_json": json.dumps(where), "anchor_json": anchor}) for k in keys]
+        updated, result = apply_gateway_changes(rows, changes, ctx.pack, by_tool=True)
+        self.assertTrue(result.ok, result.error)
+        ctx.codec.write(str(ctx.dump_dir), updated)
+
+        found = json.loads(self.ddl("--touched-by", "showOrder", "--json"))
+        self.assertEqual([(t["rel"], t["table"]) for t in found["touches"]], [("reads", ORDERS)])
+        self.assertEqual([(s["rel"], s["at"], s["current"]) for s in found["touches"][0]["steps"]], [
+            ("requests", "web:src/order.ts:2", True),
+            ("routes", "api:src/OrderController.java:6", True),
+            ("calls", "api:src/OrderController.java:7", True),
+            ("calls", "api:src/OrderService.java:5", True),
+            ("reads", "api:res/OrderMapper.xml:2", True),
+        ])
+        commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
+        self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
+        self.ddl("--touched-by", "nobody", code=1)
+
+    def test_the_checks_pass(self) -> None:
+        self.ddl()
+        self.bind()
+        self.ddl()
+        self.assertEqual(run(build.main, "--kb", str(self.kb))[0], 0)
+        done = run(check.main, "--kb", str(self.kb))
+        failed = [x for x in done[1].splitlines() if x.startswith("FAIL")]
+        self.assertFalse([x for x in failed if "empty input" not in x and "C15" not in x], done)
+
+
+if __name__ == "__main__":
+    unittest.main()
