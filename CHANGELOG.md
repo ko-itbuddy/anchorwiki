@@ -57,6 +57,7 @@
 - **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
+- **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
 - **큰 저장소:** 회사 규모의 큰 저장소에서 걸리는 시간은 재지 않았습니다.
 
 ### 0.2.0 in English
@@ -70,7 +71,7 @@ The full list of changes below is in Korean.
 Earlier versions trusted the git settings of a folder you got as an archive or from a shared drive, and temporary files inside a KB. Whoever made the folder could run programs on your computer or change files outside the KB. This also concerns a repository you cloned yourself when someone else made the KB. It does not concern you if you only use KBs and sources that you alone make and change.
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
-- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file, a signing program or the loading of another settings file into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
 - A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
@@ -114,6 +115,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
+- **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
 - **Large repositories:** the time needed for a company-sized repository has not been measured.
 
 ### 자세한 변경
