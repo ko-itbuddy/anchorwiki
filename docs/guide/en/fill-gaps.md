@@ -32,12 +32,11 @@ Once these two were decided, the 2 requests from the screen were linked to the s
 ## 2. See the result
 
 ```bash
-uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
-uv run scripts/check.py --kb ../team-wiki/kb
 ```
 
-`build.py` puts what was filled into the search. The last line of `--status` looks like this.
+`update.py` draws the map again with the confirmed addresses, puts it into the search and runs the checks. On the bookshop example it ends with exit code 1 because of one `empty input`, which is normal on a new knowledge base. The last line of `--status` looks like this.
 
 ```text
 relations drawn by tool=16 model=0 person=0, not reviewed 0 | open 0, for a model 0

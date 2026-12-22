@@ -43,7 +43,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      uv run scripts/record.py none --kb <dir> --gap '<id>'
      ```
    - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code shows neither that the receiver's type is the candidate's class nor that it is something else, leave the gap open. "I could not find it" is open, not `none`.
-5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself. After the last `promote.py`, run `build.py` and `check.py` again: until then the search database is stale.
+5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself. After the last `promote.py`, run `uv run scripts/update.py --kb <dir>`: until then links over a confirmed address still show as unconfirmed and the search database is stale.
 6. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
 
 Without a knowledge base there is nothing to fill: report the gaps. A base address can be tied in the config file, `[sources.<client>.bindings]` `"<base>" = { server = "<server source>", prefix = "/api" }`, with a setting you can cite as `file:line`.

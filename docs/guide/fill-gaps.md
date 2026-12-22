@@ -32,12 +32,11 @@ Claude Code(Sonnet)로 실행했을 때 서점 예제의 빈 곳 2개는 약 3�
 ## 2. 결과 보기
 
 ```bash
-uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
-uv run scripts/check.py --kb ../team-wiki/kb
 ```
 
-`build.py`는 채운 내용을 검색에 반영합니다. `--status`의 마지막 줄은 이렇게 나옵니다.
+`update.py`는 확정된 주소로 지도를 다시 그리고 검색에 반영한 뒤 검사합니다. 서점 예제에서는 `empty input` 하나 때문에 종료코드 1로 끝나는데, 새 지식 베이스에서는 정상입니다. `--status`의 마지막 줄은 이렇게 나옵니다.
 
 ```text
 relations drawn by tool=16 model=0 person=0, not reviewed 0 | open 0, for a model 0
