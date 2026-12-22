@@ -17,7 +17,14 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from scripts._wiring import close_snapshots, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    close_snapshots,
+    closes_snapshots,
+    load_kb_context,
+    make_evidence_adapters,
+    make_vcs_by_kind,
+)
 
 
 def load_effective_yaml(kb_dir: Path) -> dict:
@@ -26,6 +33,23 @@ def load_effective_yaml(kb_dir: Path) -> dict:
     if errs:
         raise ValueError("; ".join(errs))
     return cfg
+
+
+def _refused_sources(ctx: KBContext) -> dict[str, str]:
+    """Sources that no command would open, with the reason. Nothing is fetched to find out."""
+    vcs, refused = make_vcs_by_kind()["code"], {}
+    vcs.tracked(str(ctx.kb_dir))  # the KB's own repository: refused, it ends the command
+    for raw in ctx.codec.read_table(str(ctx.dump_dir), "source"):
+        if str(raw["location"]).startswith(("http://", "https://")):
+            continue
+        place = Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(raw["location"])))
+        try:
+            if why := ctx.fs.refusal_to_read(str(ctx.kb_dir), [str(place)]):
+                raise SourceUnreachableError(why)
+            vcs.tracked(str(place if place.is_dir() else place.parent))
+        except SourceUnreachableError as exc:
+            refused[str(raw["name"])] = str(exc)
+    return refused
 
 
 def _run_once(args: argparse.Namespace) -> int:
@@ -131,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             ctx = load_kb_context(args.kb, sources="skip")
             cfg = load_effective_yaml(ctx.kb_dir)
+            refused = _refused_sources(ctx)
             plan = plan_sync_kb(
                 ctx.fs,
                 ctx.codec,
@@ -141,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 dump_dir=str(ctx.dump_dir),
                 mode=args.mode or str(cfg["sync"]["mode"]),
                 ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+                refused=refused,
             )
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL sync plan {exc}", file=sys.stderr)
@@ -152,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
             for row in plan["sources"]:
                 print(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}")
             print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
-        return 0
+        for name, why in refused.items():
+            print(f"FAIL sync plan source {name!r}: {why}", file=sys.stderr)
+        return 4 if refused else 0
 
     if args.cmd == "schedule":
         kb_abs = str(Path(args.kb).resolve())

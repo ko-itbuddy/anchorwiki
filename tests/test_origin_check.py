@@ -9,14 +9,19 @@ import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
 
+from hosted import HOST, use_host  # noqa: E402
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from kagkit.adapters.vcs import git_env  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -35,12 +40,12 @@ class Counted(GitWorktreeSnapshotter):
         self.network: list[tuple[str, str]] = []
         self.gate: threading.Barrier | None = None
 
-    def _git(self, repo, *args):
+    def _git(self, repo, *args, env=None):
         if args[0] in ("ls-remote", "fetch"):
             self.network.append((args[0], Path(repo).name))
             if self.gate is not None:
                 self.gate.wait(timeout=20)  # passes only when all remotes are asked at the same time
-        return super()._git(repo, *args)
+        return super()._git(repo, *args, env=env)
 
 
 class OriginCheckTest(unittest.TestCase):
@@ -48,6 +53,7 @@ class OriginCheckTest(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.kb = self.root / "kb"
         self.kb.mkdir()
+        use_host(self, self.root)
         self.clones = [self.repo(name) for name in ("one", "two")]
 
     def repo(self, name: str) -> Path:
@@ -58,7 +64,7 @@ class OriginCheckTest(unittest.TestCase):
         git(work, "branch", "side")
         git(self.root, "clone", "-q", "--bare", str(work), f"{name}.git")
         git(work, "remote", "add", "origin", str(self.root / f"{name}.git"))
-        git(self.root, "clone", "-q", str(self.root / f"{name}.git"), name)
+        git(self.root, "clone", "-q", f"{HOST}{name}.git", name)
         return self.root / name
 
     def commit(self, work: Path, file: str, text: str, *, push: bool = True) -> None:
@@ -133,6 +139,35 @@ class OriginCheckTest(unittest.TestCase):
         again = Counted()
         self.assertEqual(again.check_kb_repo(str(kb)), note)
         self.assertEqual(again.network, [("ls-remote", "one")])
+
+    def test_settings_nobody_accepted_stop_their_source_and_are_never_passed_over(self) -> None:
+        one, two = self.clones
+        git(one, "config", "core.sshCommand", "touch started")
+        snap = Counted()
+        with self.assertRaises(UntrustedRepositoryError):
+            self.read([(two, None), (one, None)], snap)
+        self.assertNotIn("one", [name for _, name in snap.network])
+        self.assertTrue(snap.snapshot("s0", str(two), None, kb_dir=str(self.kb), require_path=True))  # the other one is read
+        kb = Counted()
+        with self.assertRaises(UntrustedRepositoryError):  # the repository of the KB itself: everything stops
+            kb.prepare(str(one), [(str(two), None)])
+        self.assertEqual(kb.network, [])
+
+    def test_the_settings_are_examined_once_for_each_folder_also_in_threads(self) -> None:
+        with command_scope(), mock.patch.object(git_env, "_examine", side_effect=git_env._examine) as examined:
+            self.read([(c, None) for c in self.clones])
+        folders = [str(call.args[0]) for call in examined.call_args_list]
+        self.assertLess(len(folders), 14, folders)
+
+    def test_a_tip_that_is_not_here_is_fetched(self) -> None:
+        """The reference names the new commit already, its objects are missing."""
+        work, one = self.root / "one-work", self.clones[0]
+        self.commit(work, "a.txt", "new")
+        new = git(work, "rev-parse", "HEAD")
+        (one / ".git" / "refs" / "remotes" / "origin" / "main").write_text(new + "\n", encoding="utf-8")
+        snap, (path,) = self.read([(one, None)])
+        self.assertIn(("fetch", "one"), snap.network)
+        self.assertEqual((Path(path) / "a.txt").read_text(encoding="utf-8"), "new")
 
     def test_nothing_is_left_behind(self) -> None:
         snap, paths = self.read([(c, None) for c in self.clones])

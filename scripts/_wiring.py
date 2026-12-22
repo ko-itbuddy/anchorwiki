@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import functools
 import signal
 import sys
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,6 @@ RECORD_READERS = (
     "kagkit/adapters/codec/sqldump.py",
     "kagkit/adapters/vcs/dump_history.py",
     "kagkit/adapters/vcs/git_env.py",
-    "kagkit/adapters/vcs/git_stream.py",
     "kagkit/application/record_dates_uc.py",
     "kagkit/domain/model.py",
     "kagkit/domain/record_date.py",
@@ -137,6 +137,37 @@ def report_refused(refused: Iterable[Any]) -> int:
     return code
 
 
+# What a terminal acts on, and marks that show text in another order than it has.
+_CONTROLS = {
+    c: "\N{REPLACEMENT CHARACTER}"
+    for c in (*range(9), *range(11, 32), *range(127, 160), 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+}
+
+
+class _PlainStream:
+    """Text of a KB can come from anyone: a terminal must show it, not obey it."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    def write(self, text: str) -> int:
+        self._stream.write(text.replace("\r\n", "\n").translate(_CONTROLS))
+        return len(text)
+
+    def writelines(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+@contextlib.contextmanager
+def plain_output() -> Iterator[None]:
+    with contextlib.redirect_stdout(_PlainStream(sys.stdout)), contextlib.redirect_stderr(_PlainStream(sys.stderr)):
+        yield
+
+
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
     """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots."""
 
@@ -147,7 +178,7 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             if threading.current_thread() is threading.main_thread():
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
             try:
-                with command_scope():
+                with command_scope(), plain_output():
                     return main(*args, **kwargs)
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
@@ -341,6 +372,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
     pack_path = resolve_pack_path(cfg.pack)
+    if not pack_path.is_relative_to(REPO_ROOT) and (refusal := fs.refusal_to_read(str(kb_dir), [str(pack_path)])):
+        raise SourceUnreachableError(refusal)
     pack = loader.load(str(pack_path))
     codec = make_codec(cfg.codec)
     store = make_store(cfg.store, kb_dir)

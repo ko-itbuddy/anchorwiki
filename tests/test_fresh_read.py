@@ -12,8 +12,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for place in (str(ROOT), str(ROOT / "tests")):
+    if place not in sys.path:
+        sys.path.insert(0, place)
+
+from hosted import HOST, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
@@ -47,16 +50,17 @@ class GitKBCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
+        self.global_config = use_host(self, self.tmp)
         self.scratch = self.tmp / "scratch"
         self.scratch.mkdir()
         self.remote = self.tmp / "remote.git"
         git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.remote))
         self.author = self.tmp / "author"
-        git(self.tmp, "clone", "-q", str(self.remote), str(self.author))
+        git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(self.author))
         git(self.author, "checkout", "-qB", "main")
         commit_push(self.author, {"code/app.py": CODE_V1, "docs/guide.md": DOC_V1}, "v1")
         self.user = self.tmp / "user"
-        git(self.tmp, "clone", "-q", str(self.remote), str(self.user))
+        git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(self.user))
         self.kb = self.tmp / "kb"
         self.kb.mkdir()
         self._write_kb_toml(ROOT / "packs" / "code-repo")
@@ -158,7 +162,7 @@ class FreshReadTest(GitKBCase):
         git(self.user, "commit", "-qam", "local only")  # code sources read the local branch, as before
         self.assertIn("return 7", self.ok("answer", "apply_refund"))
 
-        git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
         for script, args in (("fetch", ()), ("answer", ("apply_refund",))):
             cp = self.cli(script, *args)
             self.assertEqual(cp.returncode, 0, cp.stderr)
@@ -193,7 +197,7 @@ class FreshReadTest(GitKBCase):
     def test_unreachable_remote_exits_4_without_touching_the_kb(self) -> None:
         self.register()
         before = self.dumps()
-        git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
         for script, args in (
             ("answer", ("refund",)), ("query", ("refund",)), ("check", ()), ("ingest", ()),
             ("extract", ()), ("refresh", ()), ("fetch", ()), ("review", ("next",)),

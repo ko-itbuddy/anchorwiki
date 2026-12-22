@@ -23,6 +23,7 @@ from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import add_source, build, check, extract, fetch, ingest, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
+from hosted import HOST  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run_git  # noqa: E402
 from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import CLOCK, PACK, commit  # noqa: E402
@@ -406,7 +407,7 @@ class TestOrigin(GitKBCase):
         self.assertIn("to read again: app", self.run_update())
         self.assertIn("amount - 1", self.dumps())
         self.assertIn("to read again: none", self.run_update())
-        run_git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        run_git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
         (self.user / "code" / "app.py").write_text("def only_local():\n    return 0\n", encoding="utf-8")
         (notes / "a.md").write_text("# A\n\nSecond.\n", encoding="utf-8")
         cp = self.cli("update")
@@ -420,7 +421,7 @@ class TestOrigin(GitKBCase):
         self.assertNotIn("only_local", self.dumps() + cp.stdout)  # local content never stands in
         self.assertEqual(self.cli("answer", "First").returncode, 4)  # nobody is told that this is fresh
         self.assert_no_leftovers()
-        run_git(self.user, "remote", "set-url", "origin", str(self.remote))
+        run_git(self.user, "remote", "set-url", "origin", f"{HOST}remote.git")
         self.assertIn("to read again: app, guide", self.run_update())
 
     def test_a_rewritten_history_is_read_again(self) -> None:
