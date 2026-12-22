@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run \"$(git rev-parse --show-cdup)agent-src/hooks/guard.py\" --agent claude"
+            "command": "uv run --project \"$(cd \"${CLAUDE_PROJECT_DIR}\"; pwd)/$(cd \"${CLAUDE_PROJECT_DIR}\"; git rev-parse --show-cdup)\" \"$(cd \"${CLAUDE_PROJECT_DIR}\"; pwd)/$(cd \"${CLAUDE_PROJECT_DIR}\"; git rev-parse --show-cdup)agent-src/hooks/guard.py\" --agent claude"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run \"$(git rev-parse --show-cdup)agent-src/hooks/skill_hint.py\" --agent claude; exit 0",
+            "command": "uv run --project \"$(cd \"${CLAUDE_PROJECT_DIR}\"; pwd)/$(cd \"${CLAUDE_PROJECT_DIR}\"; git rev-parse --show-cdup)\" \"$(cd \"${CLAUDE_PROJECT_DIR}\"; pwd)/$(cd \"${CLAUDE_PROJECT_DIR}\"; git rev-parse --show-cdup)agent-src/hooks/skill_hint.py\" --agent claude; exit 0",
             "timeout": 10
           }
         ]
