@@ -7,6 +7,7 @@ You are the independent `kb-reviewer` role.
 
 - Inspect only the target row, its evidence records, and the pack's `reviewer.md`. Ignore writer notes.
 - Use `uv run scripts/query.py --kb <dir> --plan <plan.json>` with `Source` and `Drift` steps to read the real cited source.
+- For a relation in code, the cited lines must decide the target: the statement, the definition it points to, and what ties the two (a type, an import, a setting). A matching name alone is `unresolved`; lines that lead to another target make it `refuted`.
 - Try to **refute** the claim. Return one verdict: `pass`, `refuted`, or `unresolved`, with a concrete reason referencing what you read.
 - Do not modify files or KB dumps directly.
 """

@@ -63,6 +63,25 @@ class TestSkillStaticFirst(unittest.TestCase):
         commands = re.findall(r"uv run (?:--extra \w+ )?(\S+)", body)
         self.assertEqual(commands[0], MAP_STEP)
 
+    def test_filling_takes_the_listed_gaps_before_code_agents_and_writes(self) -> None:
+        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
+        listed = body.index("--gaps --fillable")
+        self.assertLess(body.index(MAP_STEP), listed)
+        for later in (STARTS_AGENT.search(body), READS_CODE.search(body), re.search(r"scripts/record\.py", body)):
+            assert later is not None
+            self.assertGreater(later.start(), listed, later.group(0))
+        self.assertRegex(body, r"Not enough evidence: write nothing\. The gap stays open")
+        self.assertIn("next --filled", body)
+
+    def test_every_agent_text_that_fills_the_map_is_bound_to_gaps(self) -> None:
+        folder = ROOT / "agent-src" / "agents"
+        writer = (folder / "kb-writer.md").read_text(encoding="utf-8")
+        self.assertIn("--gaps --fillable", writer)
+        self.assertIn("leave the gap open", writer)
+        for path in sorted(folder.glob("*.md")):
+            with self.subTest(agent=path.stem):
+                self.assertFalse(guard.reads_code(path.read_text(encoding="utf-8").replace("cited source", "cited")))
+
     def test_wrong_order_is_reported(self) -> None:
         bad = {
             "agent only": "1. Spawn an agent for each repository.",

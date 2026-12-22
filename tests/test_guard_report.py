@@ -27,6 +27,12 @@ CASES: list[tuple[str, dict, list[str] | None]] = [
     ("writer reads code freely, Korean", claude("kb-writer", "web 저장소 코드를 읽고 연결을 찾아 줘"), [NO_GAP]),
     ("reader told to browse", claude("kb-reader", "Browse the repository and tell me what calls what."), [NO_GAP]),
     ("writer with gaps", claude("kb-writer", f"Fill these rows. Read the code at each row.\n{GAP}"), [""]),
+    (
+        "gap id with a space and a second hash",
+        claude("kb-writer", "Read the code at gap.api/src/My Store.java::Service.run#call:1a2b3c4d~5e6f7a8b only."),
+        [""],
+    ),
+    ("gap id cut short", claude("kb-writer", "Read the code at gap.api/src/Store.java#call:1a2b3c."), [NO_GAP]),
     ("writer without code", claude("kb-writer", "Record this paragraph of the policy document."), [""]),
     ("reader asks the KB", claude("kb-reader", 'Run scripts/query.py --kb kb "late fee".'), [""]),
     ("told not to read code", claude("kb-reader", "Use query.py only. Do not read the source files."), [""]),
@@ -140,7 +146,7 @@ class TestGuardReport(unittest.TestCase):
 
     def test_replay_of_nothing_is_not_a_pass(self) -> None:
         empty = self.folder / "empty.jsonl"
-        empty.write_text(json.dumps(CASES[13][1]) + "\n", encoding="utf-8")
+        empty.write_text(json.dumps(next(call for label, call, _ in CASES if label == "plain tool")) + "\n", encoding="utf-8")
         self.assertEqual(self._guard("--replay", str(empty)).returncode, 1)
         self.assertEqual(self._guard("--replay", str(self.folder / "missing")).returncode, 2)
         self.assertEqual(self._guard("--replay").returncode, 2)

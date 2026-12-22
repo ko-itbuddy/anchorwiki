@@ -22,16 +22,21 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
    - The parsers are missing (the command needs `--extra map`), or a source could not be read or nothing in it was recognised.
 
    Exit 4: `origin` unreachable; fetch and rerun.
-2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist".
-3. Close base-address gaps before anything else (`base-unbound`; `unbound_base` in the preview), then rerun step 1: one binding can close many rows. Take the server from a setting you can cite as `file:line`, or ask the user. The printed candidates are not proof.
-   - Knowledge base: record a `binding` node with `--gap` as in step 5.
-   - Preview: `[sources.<client>.bindings]` `"<base>" = { server = "<server source>", prefix = "/api" }` in the config file.
-4. Only for the gap rows still left, read the code at that row's `file:line` and what it directly refers to. Do not read files that have no gap row. With many rows, give one agent the rows of one source and nothing else.
-   - No route, wrong method, or an ambiguous base address: findings for the user. Report the candidates; do not choose one.
-   - Any other reason: name the target only when the code shows it, citing both the call line and the route line. Otherwise the row stays a gap.
-5. Write what you filled, one row per gap; the gateway refuses a relation without its open gap:
+2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist". For a question like that, stop here.
+3. To fill the map, take the open gaps you may fill, a batch at a time:
    ```bash
-   uv run scripts/record.py edge --kb <dir> --gap "<gap id>" --json '{...}' --evidence '[...]'
+   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 20 [--after <next>] [--reason <code>]
    ```
-   Use `confidence: "heuristic"`, then rebuild, run `check.py` and hand the rows to `review`. In a preview, only report them.
-6. Report filled rows as `미확인` with both citations, separate from the links the tool made, and list the gaps that remain.
+   It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it.
+   Start with `--reason base-unbound`: one server found closes many calls. Then rerun step 1.
+4. For each row, read the code at its `at` line, at its `candidates`, and at what those lines directly refer to. Nothing else: do not look for links in other files. With many rows, start `kb-writer` with the rows of one source, ids included.
+   - Evidence decides the target: write it with the row's own `fill`, setting only its empty fields.
+     ```bash
+     uv run scripts/record.py <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>' [--evidence '[...]']
+     ```
+     The gateway cites the statement and the target by itself. Add `--evidence` for the further line that decided it, such as the declaration of the field's type. For a call, the target is one of `candidates` and never one in `refuted`. For a base address, `server` comes from a setting you can cite.
+   - Not enough evidence: write nothing. The gap stays open; go on to the next row. A matching name, a single candidate or "probably" is not evidence.
+5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself.
+6. Report: links the tool made, rows filled and confirmed, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
+
+Without a knowledge base there is nothing to fill: report the gaps. A base address can be tied in the config file, `[sources.<client>.bindings]` `"<base>" = { server = "<server source>", prefix = "/api" }`, with a setting you can cite as `file:line`.

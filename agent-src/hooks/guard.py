@@ -211,7 +211,8 @@ _PROMPT_KEYS = ("prompt", "message", "Prompt")
 _KB_ROLE_RE = re.compile(r"\bkb-(reader|writer|reviewer)\b")
 _KB_WORK_RE = re.compile(r"\bscripts/(?:record|map|review)\.py\b|\bknowledge base\b|지식 ?베이스|위키|지도", re.IGNORECASE)
 _OPEN_SPACE_RE = re.compile(r"\bscripts/collab\.py\b.*\bopen-space\b", re.DOTALL)
-GAP_ID_RE = re.compile(r"\bgap\.[^\s'\"`]+#[\w.-]+:[0-9a-f]{8}\b")
+# gap.<source>/<path>(::<function>)#<kind>:<8 hex>(~<8 hex>); path and function may hold spaces.
+GAP_ID_RE = re.compile(r"\bgap\.[^/|\n]+/[^|\n]*?#[\w.-]+:[0-9a-f]{8}(?:~[0-9a-f]{8})?(?![0-9A-Za-z])")
 _ROW_RE = re.compile(r"\brow_key\b")
 READS_CODE_RE = re.compile(
     r"\b(?:read|open|inspect|inspecting|reading|browse|scan|grep|search|explore|look (?:at|through|into))\b[^.\n]{0,40}"
@@ -223,7 +224,7 @@ _NOT_BEFORE_RE = re.compile(r"\b(?:not|never|don't|without|no need to)\b[^.\n]{0
 _NOT_AFTER_RE = re.compile(r"^[^.\n]{0,6}(?:지 ?마|지 ?말|지 ?않)")
 
 
-def _reads_code(text: str) -> bool:
+def reads_code(text: str) -> bool:
     return any(
         not _NOT_BEFORE_RE.search(text[: m.start()]) and not _NOT_AFTER_RE.match(text[m.end() :])
         for m in READS_CODE_RE.finditer(text)
@@ -251,13 +252,13 @@ def judge_agent_start(tool_name: str, tool_input: dict[str, Any]) -> list[tuple[
     for role_text, prompt in _agent_starts(tool_name, tool_input):
         named = _KB_ROLE_RE.search(role_text)
         role = named.group(0) if named else "other"
-        if not named and not (_KB_WORK_RE.search(prompt) and _reads_code(prompt)):
+        if not named and not (_KB_WORK_RE.search(prompt) and reads_code(prompt)):
             continue  # ordinary development work is none of this rule's business
         reason = ""
         if role == "kb-reviewer":
             if not _ROW_RE.search(prompt):
                 reason = "reviewer started without a row to review"
-        elif _reads_code(prompt) and not GAP_ID_RE.search(prompt):
+        elif reads_code(prompt) and not GAP_ID_RE.search(prompt):
             reason = "told to read code without a gap id"
         verdicts.append((role, reason))
     return verdicts

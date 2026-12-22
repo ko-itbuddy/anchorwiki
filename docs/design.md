@@ -364,7 +364,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 | Skill | When | Steps |
 |---|---|---|
 | `ask` | Any question about the sources | `answer.py` (remote sources are re-read every time; others if older than 30 min) → `build.py` if dumps changed → `query.py` (default plan, then written plans, ≤ 3 rounds) → answer citing evidence; anything without evidence is "미확인" |
-| `map` | "지도 채워", "다 연결됐어?" | `map.py` first → counts and gaps to the user → bindings close gaps → an agent reads code only at the gap rows left; what it fills stays "미확인" until reviewed |
+| `map` | "지도 채워", "다 연결됐어?" | `map.py` first → counts and gaps to the user → `map.py --gaps --fillable` gives the only rows an agent may fill → code is read at those rows → `record.py --gap`, or nothing when the evidence does not decide → `review.py next --filled` hands just those rows to the reviewer |
 | `record` | A fact worth keeping was learned | `record.py` as `heuristic` with an evidence record → `check.py`. Never edit `kb/` dumps by hand |
 | `add-source` | "이 폴더/규정/논문도 넣어줘" | `add_source.py` → `fetch.py` → `ingest.py` / `extract.py` → `build.py` → `check.py` |
 | `build-terms` | After new sources, or when answers miss everyday words | Read chunks and labels → propose terms and concept relations → `record.py` → hand to `review` |
