@@ -1,4 +1,4 @@
-# RAG vs CAG vs KAG — 왜 KAG Wiki Harness인가?
+# RAG vs CAG vs KAG — 왜 AnchorWiki인가?
 
 AI 에이전트가 여러 Git 저장소(**Cross-Git-Repo**), Figma 화면·컴포넌트, Confluence 위키, 규정을 정확히 읽고 답하게 만드는 세 가지 대표 방식을 비교합니다.
 
@@ -20,7 +20,7 @@ AI 에이전트가 여러 Git 저장소(**Cross-Git-Repo**), Figma 화면·컴�
    - RAG는 문장이 비슷한 조각을 뽑을 뿐 "누가 누구를 호출·참조하는지" 알지 못합니다.
 2. **바뀐 코드·문서의 즉시 감지**
    - 코드 한 줄만 바뀌어도 커밋 해시(`git:<sha>`)와 블롭 해시(`blob:<sha>`)가 바뀝니다.
-   - KAG Wiki Harness는 `scripts/sync.py`가 **AI 호출 0회**로 커밋·리비전·이미지 해시 변화를 먼저 감지해, 이동된 라인은 자동으로 갱신하고 내용이 바뀐 행은 `heuristic`(미확인)으로 내립니다.
+   - AnchorWiki는 `scripts/sync.py`가 **AI 호출 0회**로 커밋·리비전·이미지 해시 변화를 먼저 감지해, 이동된 라인은 자동으로 갱신하고 내용이 바뀐 행은 `heuristic`(미확인)으로 내립니다.
 3. **DB 원천 결과 → AI 해설 분리**
    - AI가 기억이나 추측으로 답하는 대신 `scripts/answer.py`가 먼저 SQLite에서 **근거 명세표(출처·위치·버전·신뢰도)**를 만들고, AI는 그 검증된 패킷만 사용자 언어로 쉽게 설명합니다.
 

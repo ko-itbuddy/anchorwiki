@@ -385,7 +385,7 @@ def _cell(text: str) -> str:
 def render_answer_markdown(packet: AnswerPacket) -> str:
     has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
     lines: list[str] = [
-        f"# KAG Wiki 응답: {packet.question}",
+        f"# AnchorWiki 응답: {packet.question}",
         "",
         "## 1. 핵심 결과 (DB Query Summary)",
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",

@@ -136,7 +136,7 @@ class LocalFS:
             ".claude/skills",
             ".agents/skills",
             ".gemini/skills",
-            "plugins/kag-wiki-harness/skills",
+            "plugins/anchorwiki/skills",
         )
         found: list[str] = []
         for base_rel in skill_roots:

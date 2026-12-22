@@ -3,7 +3,7 @@ revision = 1
 requires-python = ">=3.11"
 
 [[package]]
-name = "kag-wiki-harness"
+name = "anchorwiki"
 version = "0.2.0"
 source = { virtual = "." }
 

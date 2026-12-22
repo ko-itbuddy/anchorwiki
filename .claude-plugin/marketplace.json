@@ -1,13 +1,13 @@
 {
-  "name": "kag-wiki-marketplace",
+  "name": "anchorwiki-marketplace",
   "owner": {
     "name": "ko-itbuddy"
   },
   "plugins": [
     {
-      "name": "kag-wiki-harness",
-      "source": "./plugins/kag-wiki-harness",
-      "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, agents)."
+      "name": "anchorwiki",
+      "source": "./plugins/anchorwiki",
+      "description": "Zero-vector Cross-Git-Repo AnchorWiki (skills, rules, agents)."
     }
   ]
 }

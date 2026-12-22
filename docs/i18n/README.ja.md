@@ -1,15 +1,32 @@
-# KAG Wiki Harness
+# AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
 
-**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識グラフに統合する、**API キー不要・ベクトル DB 不要**のローカル KAG Wiki ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
+AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識グラフに統合する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
 
 静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、既定では 30 分以内に再実行しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。
 
 - **Archify 図**: [アーキテクチャ](../diagrams/kag-architecture.html) · [12 テーブル ERD](../diagrams/kag-schema-erd.html)
 - **詳細文書**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma / Confluence / Jira 規約](../conventions.md) · [ライセンス一覧](../../THIRD_PARTY_LICENSES.md) · [コントリビューション](../../CONTRIBUTING.md)
+
+## AnchorWiki を作った理由
+
+RAG は似て見える断片を持ってきて、もっともらしく作り話をすることがありました。資料を丸ごと入れる CAG は、資料が増えるほど費用も増えました。苦労して集めた知識が決まった形式なしに保存されるのも嫌でした。
+
+方法を探すうちに KAG（知識拡張生成）にたどり着きました。知識は決まった形式に合わなければ保存されず、回答にはどこから来た話かが付きます。確認されていないものは「미확인」（未確認）と記します。
+
+仕事はまず静的解析ツールが行います。Git ハッシュなどで変わったものを見分け、必要なものを探しておくと、AI はその結果を読んで説明します。AI が使うトークンをできる限り減らしていきたいと考えています。
+
+### [KAG から取り入れたもの](https://arxiv.org/abs/2409.13731)
+
+- **三層の知識:** レビューを通った事実、まだ未確認の事実、原文の断片を分けて置きます。
+- **知識と原文をつなぐ:** 事実から原文へ、原文から事実へ直接たどれます。
+- **言葉を合わせる:** 同じ意味の別の言葉を登録しておくと、一緒に検索します。
+- **段階に分けて探す:** 検索の順序を決めるとプログラムがそのとおりに実行し、足りなければ AI が最大 3 回計画し直します。
+
+ベクトル検索、計画専用モデル、ページランク方式の順位付けは取り入れていません。
 
 ## 標準で読めるものと、他のツールのつなぎ方
 
@@ -52,18 +69,18 @@ uv run scripts/answer.py --kb kb-test "質問"
 
 ## ワンプロンプト導入
 ```text
-https://github.com/ko-itbuddy/kag-wiki-harness を clone し、`uv run scripts/install.py --verify --print-modes` を実行して結果を日本語で教えてください。
+https://github.com/ko-itbuddy/anchorwiki を clone し、`uv run scripts/install.py --verify --print-modes` を実行して結果を日本語で教えてください。
 ```
 
 ## 5 つの運用モード
-1. **プラグイン導入**: Claude Code / Codex / Antigravity / Gemini CLI 対応（`.claude-plugin/`・`plugins/kag-wiki-harness/`・`gemini-extension.json`）
+1. **プラグイン導入**: Claude Code / Codex / Antigravity / Gemini CLI 対応（`.claude-plugin/`・`plugins/anchorwiki/`・`gemini-extension.json`）
 2. **オーケストレーター協調**: `herdr-core` / `herdr` CLI / `orca` で別スペース運用（`scripts/collab.py`）
 3. **`skillshare` 最小初期コンテキスト**: `.skillignore` プロファイル切替（`scripts/skill_share.py`）
 4. **`context-mode` MCP 併用**: 大容量出力をコンテキスト外で分離（外部ツール、ELv2）
 5. **ローカル Ollama モード**: `KAG_READER_BACKEND=ollama` で無料要約・キーワード抽出
 
 ## ロードマップ
-- [ ] **Rust 製ネイティブ GUI ツール（`kag-wiki-gui`）**: マルチリポジトリ知識グラフ探索・画像+文書バンドル表示・ドリフト/レビュー受信箱
+- [ ] **Rust 製ネイティブ GUI ツール（`anchorwiki-gui`）**: マルチリポジトリ知識グラフ探索・画像+文書バンドル表示・ドリフト/レビュー受信箱
 
 ## ライセンス / License
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — 一般利用は MIT 無料。Anthropic, PBC および関連会社は別途有償ライセンス契約が必要です。

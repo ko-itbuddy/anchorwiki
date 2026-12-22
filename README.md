@@ -1,10 +1,12 @@
-# KAG Wiki Harness
+# AnchorWiki
 
 > **한국어** | [English](docs/i18n/README.en.md) | [日本語](docs/i18n/README.ja.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [Deutsch](docs/i18n/README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
+이전 이름은 KAG Wiki Harness입니다.
 
-**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG Wiki 하네스입니다.
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
+
+**Cross-Git-Repo**(여러 Git 저장소) + **Figma 단위 화면** + **Confluence 위키** + 규정을 하나의 지식 그래프로 묶어, **정적 파이썬 도구가 Git 저장소와 문서 폴더의 변경을 먼저 확인·조회한 뒤 AI가 최소 토큰으로 해설하게 만드는** 로컬 KAG 하네스 AnchorWiki입니다.
 
 - **Cross-Git-Repo 중심**: `auth-repo` · `order-repo` · Figma · Confluence를 한 KB에 연결해 멀티홉 관계를 추적합니다.
 - **정적 도구로 AI 호출 최소화**: `sync.py`(Git 해시·문서 폴더 내용 확인)와 `answer.py`(SQLite FTS5/그래프 원천 결과표 생성)는 **AI 호출 0회**로 동작합니다.
@@ -13,6 +15,25 @@
 
 > 인터랙티브 다이어그램 (Archify): [아키텍처](docs/diagrams/kag-architecture.html) · [12개 테이블 ERD](docs/diagrams/kag-schema-erd.html)  
 > 심화 문서: [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [아키텍처 상세](docs/architecture.md) · [Figma/Confluence 규격](docs/conventions.md) · [오픈소스 라이선스](THIRD_PARTY_LICENSES.md) · [기여 가이드](CONTRIBUTING.md)
+
+---
+
+## AnchorWiki를 만든 이유
+
+RAG는 비슷해 보이는 조각을 가져다 그럴듯하게 지어내곤 했습니다. 자료를 통째로 넣는 CAG는 자료가 늘수록 비용도 늘었습니다. 애써 모은 지식이 정해진 형식 없이 저장되는 것도 싫었습니다.
+
+방법을 찾다 보니 KAG(지식 증강 생성)가 되었습니다. 지식은 정해진 형식에 맞아야 저장되고, 답에는 어디서 온 말인지 붙습니다. 확인되지 않은 것은 "미확인"이라고 적습니다.
+
+일은 정적 분석 도구가 먼저 합니다. Git 해시 등으로 바뀐 것을 가려내고 필요한 것을 찾아 두면, AI는 그 결과를 읽고 설명합니다. AI가 쓰는 토큰을 최대한 줄여 나가려고 합니다.
+
+### [KAG에서 가져온 것](https://arxiv.org/abs/2409.13731)
+
+- **세 겹의 지식:** 검토를 통과한 사실, 아직 미확인인 사실, 원문 조각을 나눠 둡니다.
+- **지식과 원문 잇기:** 사실에서 원문으로, 원문에서 사실로 바로 갑니다.
+- **말 맞추기:** 뜻이 같은 다른 말을 등록해 두면 함께 찾습니다.
+- **단계로 나눠 찾기:** 검색 순서를 정하면 프로그램이 그대로 실행하고, 부족하면 AI가 최대 3번 다시 계획합니다.
+
+벡터 검색, 계획 전용 모델, 페이지랭크 방식의 순위 매기기는 가져오지 않았습니다.
 
 ---
 
@@ -62,14 +83,14 @@ uv run scripts/answer.py --kb kb-test "질문"
 사용 중인 AI 에이전트(Claude Code · Codex CLI · Antigravity · Gemini CLI)에 아래 문장을 그대로 붙여 넣으세요.
 
 ```text
-https://github.com/ko-itbuddy/kag-wiki-harness 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify --print-modes` 를 실행해 설치·검증 결과를 한국어로 알려줘.
+https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify --print-modes` 를 실행해 설치·검증 결과를 한국어로 알려줘.
 ```
 
 직접 실행하려면:
 
 ```bash
-git clone https://github.com/ko-itbuddy/kag-wiki-harness.git
-cd kag-wiki-harness
+git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
 uv run scripts/install.py --verify --print-modes
 ```
 
@@ -81,7 +102,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | Claude Code / Codex CLI / Antigravity / Gemini CLI에 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/kag-wiki-harness/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | Claude Code / Codex CLI / Antigravity / Gemini CLI에 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
@@ -93,7 +114,7 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 자세한 분석은 [docs/rag-vs-cag-vs-kag.md](docs/rag-vs-cag-vs-kag.md)에 정리되어 있습니다.
 
-| 항목 | 벡터 RAG | 장기 컨텍스트 CAG | **KAG Wiki Harness** |
+| 항목 | 벡터 RAG | 장기 컨텍스트 CAG | **AnchorWiki** |
 |---|---|---|---|
 | **Cross-Git-Repo 관계 추적** | 청크 경계에서 단절 | 레포 증가 시 비용·품질 저하 | `Expand`/`Path` **멀티홉 그래프 경로** |
 | **변경 감지** | 구버전 청크 혼입 위험 | 매번 전체 재주입 필요 | **Git 해시 · 문서 내용 해시** 정적 감지 (AI 0회) |
@@ -197,7 +218,7 @@ uv run scripts/security_audit.py --include-git-history
 - [x] Figma · Confluence · Jira 커넥터 + 원본 링크(`origin_url`) 강제 + 이미지+문서 번들 + 키워드 스키마 자동 추출
 - [x] Claude · Codex · Antigravity · Gemini 플러그인 & `herdr-core` · `herdr` · `orca` 협업
 - [x] `skillshare` 최소 초기 컨텍스트 + `kag.yaml` 통합 설정 + Linux/macOS/Windows CI
-- [ ] **Rust 기반 네이티브 GUI 툴 (`kag-wiki-gui`)**: 멀티 레포 지식 그래프 탐색기, Figma/Confluence 이미지+문서 번들 뷰어, 드리프트·독립 검토 인박스, 원클릭 정적 동기화 대시보드
+- [ ] **Rust 기반 네이티브 GUI 툴 (`anchorwiki-gui`)**: 멀티 레포 지식 그래프 탐색기, Figma/Confluence 이미지+문서 번들 뷰어, 드리프트·독립 검토 인박스, 원클릭 정적 동기화 대시보드
 - [ ] 추가 커넥터(Notion · Linear · GitLab) 및 다국어 문서 확충
 
 ---

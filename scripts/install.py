@@ -52,7 +52,7 @@ def _modes_payload() -> dict[str, object]:
     return {
         "plugin_mode": {
             "claude_codex_marketplace": ".claude-plugin/marketplace.json",
-            "agy_plugin": "agy plugin validate plugins/kag-wiki-harness --strict",
+            "agy_plugin": "agy plugin validate plugins/anchorwiki --strict",
             "gemini_extension": "gemini-extension.json",
         },
         "orchestrator_collab_mode": "uv run scripts/collab.py detect",
@@ -71,7 +71,7 @@ def _modes_payload() -> dict[str, object]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify or bootstrap KAG Wiki Harness in one command.")
+    parser = argparse.ArgumentParser(description="Verify or bootstrap AnchorWiki in one command.")
     parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and example KB.")
     parser.add_argument("--init-kb", default=None, help="Optional KB directory to initialize.")
     parser.add_argument("--pack", default="packs/code-repo", help="Domain pack used with --init-kb.")

@@ -1,10 +1,10 @@
 {
-  "name": "kag-wiki-harness",
+  "name": "anchorwiki",
   "version": "0.2.0",
-  "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
+  "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
   "author": {
     "name": "ko-itbuddy"
   },
-  "repository": "https://github.com/ko-itbuddy/kag-wiki-harness",
+  "repository": "https://github.com/ko-itbuddy/anchorwiki",
   "license": "SEE LICENSE IN LICENSE"
 }

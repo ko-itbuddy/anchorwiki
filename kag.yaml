@@ -1,8 +1,8 @@
-# KAG Wiki Harness 통합 설정 (모든 값에 기본값이 있으며 자유롭게 수정 가능)
+# AnchorWiki 통합 설정 (모든 값에 기본값이 있으며 자유롭게 수정 가능)
 # 선택적으로 `<kb_dir>/kag.yaml`을 두면 해당 KB에만 부분 덮어쓰기(deep merge)됩니다.
 
 project:
-  name: "kag-wiki-harness"
+  name: "anchorwiki"
   cross_git_repo: true
   default_kb: "kb"
 

@@ -1,12 +1,12 @@
-# 아키텍처 및 KAG 설계 가이드 (`KAG Wiki Harness`)
+# 아키텍처 및 KAG 설계 가이드 (`AnchorWiki`)
 
-`KAG Wiki Harness` (`kag-wiki-harness`)는 **벡터 임베딩·도커·외부 서버 없이** 여러 Git 저장소·Figma·Confluence·Jira·규정 문서를 하나로 묶는 **Cross-Git-Repo 로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 엄격한 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
+`AnchorWiki` (`anchorwiki`)는 **벡터 임베딩·도커·외부 서버 없이** 여러 Git 저장소·Figma·Confluence·Jira·규정 문서를 하나로 묶는 **Cross-Git-Repo 로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 엄격한 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
 
 ---
 
 ## 1. 왜 일반 벡터 RAG 대신 KAG인가?
 
-| 비교 항목 | 일반 벡터 RAG | KAG Wiki Harness (KAG) |
+| 비교 항목 | 일반 벡터 RAG | AnchorWiki (KAG) |
 |---|---|---|
 | **인프라 비용** | 벡터 DB, 임베딩 API, GPU/서버 필요 | **SQLite(FTS5) + 로컬 파일 + git**만 사용 (서버·API 키 불필요) |
 | **다단계 관계 추론** | 비슷한 조각 몇 개만 가져와 연결 고리가 끊김 | `Expand` / `Path` 연산자로 **멀티홉 그래프 경로**를 추적 |

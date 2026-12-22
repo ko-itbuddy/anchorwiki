@@ -1,15 +1,32 @@
-# KAG Wiki Harness
+# AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | **Español** | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
 
-Un **KAG Wiki Harness local Cross-Git-Repo** sin claves API ni bases vectoriales. Unifica múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en SQLite FTS5 + grafo de conocimiento hexagonal, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa.
+AnchorWiki es un **harness KAG local Cross-Git-Repo** sin claves API ni bases vectoriales. Unifica múltiples repositorios Git, unidades Figma, páginas de Confluence, tickets de **Jira** (`packs/jira-tickets`) y normas en SQLite FTS5 + grafo de conocimiento hexagonal, exigiendo enlaces `origin_url` y plantillas Markdown estándar en cada evidencia externa.
 
 Las herramientas estáticas de Python (`sync.py` y `answer.py`) comprueban cambios en **repositorios Git y carpetas de documentos** con **0 llamadas a IA** (`answer.py` lo hace antes de responder, por defecto no más de una vez cada 30 minutos; Figma, Confluence y Jira se actualizan con `connect.py <name> sync`), generando un `AnswerPacket` estandarizado para que la IA lo explique con el mínimo consumo de tokens.
 
 - **Diagramas Archify**: [Arquitectura](../diagrams/kag-architecture.html) · [ERD de 12 tablas](../diagrams/kag-schema-erd.html)
 - **Guías**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Convenciones](../conventions.md) · [Licencias](../../THIRD_PARTY_LICENSES.md) · [Contribuir](../../CONTRIBUTING.md)
+
+## Por qué creé AnchorWiki
+
+RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.
+
+Buscando una solución llegué a KAG (generación aumentada con conocimiento). El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
+
+El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica. Quiero seguir reduciendo al máximo los tokens que usa la IA.
+
+### [Lo que se tomó de KAG](https://arxiv.org/abs/2409.13731)
+
+- **Conocimiento en tres capas:** los hechos que pasaron la revisión, los hechos aún sin verificar y los fragmentos del texto original se guardan por separado.
+- **Unir conocimiento y original:** se va directamente del hecho al original y del original al hecho.
+- **Alinear palabras:** si se registran otras palabras con el mismo significado, se buscan juntas.
+- **Buscar por pasos:** una vez fijado el orden de búsqueda, el programa lo ejecuta tal cual, y si no basta, la IA replanifica hasta 3 veces.
+
+No se tomaron la búsqueda vectorial, el modelo dedicado a planificar ni la clasificación al estilo PageRank.
 
 ## Qué viene incluido y cómo conectar otra herramienta
 
@@ -52,14 +69,14 @@ Con los archivos anteriores funcionan la ingesta, la compilación y las respuest
 
 ## Instalación en 1 prompt
 ```text
-Clona https://github.com/ko-itbuddy/kag-wiki-harness, ejecuta `uv run scripts/install.py --verify --print-modes` y resume el estado en español.
+Clona https://github.com/ko-itbuddy/anchorwiki, ejecuta `uv run scripts/install.py --verify --print-modes` y resume el estado en español.
 ```
 
 ## 5 Modos de uso
 Plugins (`claude`/`codex`/`agy`/`gemini`) · Orquestadores (`herdr-core`/`herdr`/`orca`) · `skillshare` mínimo contexto · MCP `context-mode` (ELv2 externo) · `Ollama` local gratuito.
 
 ## Agenda
-- [ ] **GUI nativa en Rust (`kag-wiki-gui`)**: explorador de grafo multi-repo, visor de paquetes imagen+documento y bandeja de revisión.
+- [ ] **GUI nativa en Rust (`anchorwiki-gui`)**: explorador de grafo multi-repo, visor de paquetes imagen+documento y bandeja de revisión.
 
 ## Licencia
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — MIT gratuito para uso general; Anthropic, PBC y afiliados requieren licencia comercial de pago.

@@ -18,7 +18,7 @@ VALID_ANSWER_FORMATS: frozenset[str] = frozenset({"markdown", "json"})
 
 DEFAULT_KAG_CONFIG: dict[str, Any] = {
     "project": {
-        "name": "kag-wiki-harness",
+        "name": "anchorwiki",
         "cross_git_repo": True,
         "default_kb": "kb",
     },

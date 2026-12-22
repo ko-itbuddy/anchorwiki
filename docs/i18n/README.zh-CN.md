@@ -1,15 +1,32 @@
-# KAG Wiki Harness
+# AnchorWiki
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Deutsch](README.de.md)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/kag-wiki-harness&type=Date)](https://star-history.com/#ko-itbuddy/kag-wiki-harness&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
 
-一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG Wiki Harness**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档统一到六边形 SQLite FTS5 + 知识图谱中。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。
+AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档统一到六边形 SQLite FTS5 + 知识图谱中。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。
 
 静态 Python 工具（`sync.py` / `answer.py`）检查 **Git 仓库与文档文件夹**的变化（零 AI 调用；`answer.py` 在回答前自动执行，默认 30 分钟内不重复；Figma、Confluence、Jira 用 `connect.py <name> sync` 更新），先输出标准化证据表（`AnswerPacket`），再由 AI 用最少 Token 进行解释。
 
 - **交互式 Archify 图表**: [架构图](../diagrams/kag-architecture.html) · [12 表 ERD](../diagrams/kag-schema-erd.html)
 - **文档**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma/Confluence/Jira 规范](../conventions.md) · [第三方许可证](../../THIRD_PARTY_LICENSES.md) · [贡献指南](../../CONTRIBUTING.md)
+
+## 为什么做 AnchorWiki
+
+RAG 常常拿来看似相似的片段,然后编得像模像样。把资料整个塞进去的 CAG,资料越多费用也越高。辛苦收集的知识没有固定格式就被保存下来,我也不喜欢。
+
+寻找办法的结果就是 KAG(知识增强生成)。知识必须符合固定格式才能保存,回答会附上说法的出处。未经确认的内容标为“미확인”(未确认)。
+
+工作先由静态分析工具完成。它用 Git 哈希等分辨出变化的部分,找好需要的内容,AI 读取这些结果再作说明。我想尽可能不断减少 AI 使用的 Token。
+
+### [从 KAG 借鉴的内容](https://arxiv.org/abs/2409.13731)
+
+- **三层知识:** 通过审核的事实、尚未确认的事实、原文片段分开存放。
+- **连接知识与原文:** 从事实直达原文,从原文直达事实。
+- **对齐用语:** 把意思相同的其他说法登记好,就会一起查找。
+- **分步查找:** 定好检索顺序后,程序照此执行;如果不够,AI 最多重新规划 3 次。
+
+向量检索、专用规划模型、PageRank 式排序没有引入。
 
 ## 内置支持的内容与接入其他工具
 
@@ -52,7 +69,7 @@ uv run scripts/answer.py --kb kb-test "问题"
 
 ## 一句提示词安装
 ```text
-请 clone https://github.com/ko-itbuddy/kag-wiki-harness 并运行 `uv run scripts/install.py --verify --print-modes`，用中文汇报结果。
+请 clone https://github.com/ko-itbuddy/anchorwiki 并运行 `uv run scripts/install.py --verify --print-modes`，用中文汇报结果。
 ```
 
 ## 5 种运行方式
@@ -63,7 +80,7 @@ uv run scripts/answer.py --kb kb-test "问题"
 5. **本地免费 Ollama**: `KAG_READER_BACKEND=ollama`
 
 ## 路线图 (Agenda)
-- [ ] **基于 Rust 的原生 GUI 工具（`kag-wiki-gui`）**: 多仓库知识图谱浏览器、图文包查看器、漂移与独立审核收件箱
+- [ ] **基于 Rust 的原生 GUI 工具（`anchorwiki-gui`）**: 多仓库知识图谱浏览器、图文包查看器、漂移与独立审核收件箱
 
 ## 许可证
 **[MIT License with Anthropic Commercial Exception](../../LICENSE)**（普通用户免费 MIT；Anthropic, PBC 及其关联方须另行签署付费商业许可）。

@@ -12,7 +12,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_skillignore,
 )
 
-REPO_URL = "https://github.com/ko-itbuddy/kag-wiki-harness"
+REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
 
 
 class PluginProjection:
@@ -24,44 +24,44 @@ class PluginProjection:
 
         # Claude Code & Codex CLI plugin manifest + marketplace catalog
         claude_plugin = {
-            "name": "kag-wiki-harness",
+            "name": "anchorwiki",
             "version": "0.2.0",
-            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
+            "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
             "author": {"name": "ko-itbuddy"},
             "repository": REPO_URL,
             "license": "SEE LICENSE IN LICENSE",
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
-        out["plugins/kag-wiki-harness/.claude-plugin/plugin.json"] = (
+        out["plugins/anchorwiki/.claude-plugin/plugin.json"] = (
             json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
         )
 
         marketplace = {
-            "name": "kag-wiki-marketplace",
+            "name": "anchorwiki-marketplace",
             "owner": {"name": "ko-itbuddy"},
             "plugins": [
                 {
-                    "name": "kag-wiki-harness",
-                    "source": "./plugins/kag-wiki-harness",
-                    "description": "Zero-vector Cross-Git-Repo KAG Wiki Harness (skills, rules, agents).",
+                    "name": "anchorwiki",
+                    "source": "./plugins/anchorwiki",
+                    "description": "Zero-vector Cross-Git-Repo AnchorWiki (skills, rules, agents).",
                 }
             ],
         }
         out[".claude-plugin/marketplace.json"] = json.dumps(marketplace, indent=2, ensure_ascii=False) + "\n"
 
-        # Antigravity native plugin bundle (`plugins/kag-wiki-harness/`)
+        # Antigravity native plugin bundle (`plugins/anchorwiki/`)
         agy_plugin = {
-            "name": "kag-wiki-harness",
+            "name": "anchorwiki",
             "version": "0.2.0",
-            "description": "Cross-Git-Repo hexagonal KAG Wiki Harness with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
+            "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
             "author": {"name": "ko-itbuddy"},
             "homepage": REPO_URL,
             "repository": REPO_URL,
         }
-        out["plugins/kag-wiki-harness/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
+        out["plugins/anchorwiki/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
 
         if "instructions.md" in agent_src:
-            out["plugins/kag-wiki-harness/rules/AGENTS.md"] = (
+            out["plugins/anchorwiki/rules/AGENTS.md"] = (
                 agent_src["instructions.md"].replace("\r\n", "\n").rstrip() + "\n"
             )
 
@@ -70,12 +70,12 @@ class PluginProjection:
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f"plugins/kag-wiki-harness/{rel}"] = normalize_skill_frontmatter(content)
+                out[f"plugins/anchorwiki/{rel}"] = normalize_skill_frontmatter(content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
-                out[f"plugins/kag-wiki-harness/agents/{name}.md"] = (
+                out[f"plugins/anchorwiki/agents/{name}.md"] = (
                     f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}\n"
                 )
 

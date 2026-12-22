@@ -37,7 +37,7 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         self.assertIn(".gemini/settings.json", rendered)
         self.assertIn("gemini-extension.json", rendered)
         ext = json.loads(rendered["gemini-extension.json"])
-        self.assertEqual(ext["name"], "kag-wiki-harness")
+        self.assertEqual(ext["name"], "anchorwiki")
         self.assertIn("gemini-2.5-flash-lite", rendered[".gemini/agents/kb-reader.md"])
 
     def test_plugin_projection_emits_claude_codex_and_agy_bundles(self) -> None:
@@ -45,9 +45,9 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         rendered = PluginProjection().render(agent_src)
         self.assertIn(".claude-plugin/plugin.json", rendered)
         self.assertIn(".claude-plugin/marketplace.json", rendered)
-        self.assertIn("plugins/kag-wiki-harness/plugin.json", rendered)
-        self.assertIn("plugins/kag-wiki-harness/rules/AGENTS.md", rendered)
-        self.assertIn("plugins/kag-wiki-harness/skills/ask/SKILL.md", rendered)
+        self.assertIn("plugins/anchorwiki/plugin.json", rendered)
+        self.assertIn("plugins/anchorwiki/rules/AGENTS.md", rendered)
+        self.assertIn("plugins/anchorwiki/skills/ask/SKILL.md", rendered)
 
     def test_security_audit_passes_clean(self) -> None:
         cp = subprocess.run(

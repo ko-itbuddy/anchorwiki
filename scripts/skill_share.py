@@ -85,7 +85,7 @@ def _apply_profile(root: Path, profile: str) -> None:
         root / ".claude" / "skills",
         root / ".agents" / "skills",
         root / ".gemini" / "skills",
-        root / "plugins" / "kag-wiki-harness" / "skills",
+        root / "plugins" / "anchorwiki" / "skills",
     ):
         for d in disabled:
             target = proj_base / d

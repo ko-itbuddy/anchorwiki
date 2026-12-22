@@ -49,9 +49,9 @@ class GeminiProjection:
         out[".gemini/settings.json"] = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
 
         extension = {
-            "name": "kag-wiki-harness",
+            "name": "anchorwiki",
             "version": "0.2.0",
-            "description": "Zero-vector hexagonal KAG Wiki Harness (Cross-Git-Repo, Figma, Confluence, static sync).",
+            "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
             "contextFileName": "GEMINI.md",
         }
         out["gemini-extension.json"] = json.dumps(extension, indent=2, ensure_ascii=False) + "\n"
