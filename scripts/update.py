@@ -10,13 +10,16 @@ Runs what this KB needs, in this order, and says what each step did and how long
   extract   the code, rule and design rows of the sources that changed
   build     the search database, when the stored rows changed
   check     the same result as check.py
-A source that did not change is not read again; `--full` reads them all. The first step that fails
-ends the run with its exit code; what was stored before stays, and the same command goes on.
+A source that did not change is not read again; `--full` reads them all.
+
+One source, file or text piece that fails does not hold up the others: it keeps the rows it had, the
+last lines name it with the command that shows more, and it is read again next time. A KB that is not
+sound (its dumps cannot be read or written, or the database cannot be built) stops the run at once.
 
 It never confirms, reviews or deletes what a person wrote, asks no model, and does not download
 pages, tickets or designs from other services (scripts/connect.py does). What only a person or a
 model can do is counted at the end.
-Exit codes: 0 = done and every check passes, 1 = a step or a check failed, 4 = a source cannot be fetched.
+Exit codes: 0 = done and every check passes, 1 = something failed, 4 = a source cannot be fetched.
 """
 
 from __future__ import annotations
@@ -28,8 +31,10 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -58,9 +63,9 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_code_analyzers,
     make_evidence_adapters,
+    make_readings,
     make_vcs_by_kind,
     program_version,
-    report_refused,
 )
 from scripts.check import check_kb  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
@@ -73,178 +78,329 @@ class NeedsParsers(Exception):
     """The map needs parser packages that this Python does not have."""
 
 
+class Unsound(Exception):
+    """The KB itself cannot be read, written or built: no later step may run."""
+
+
+class SoundCodec:
+    """The codec of the KB; what goes wrong in it is never the fault of one source."""
+
+    def __init__(self, codec: Any) -> None:
+        self._codec = codec
+
+    def __getattr__(self, name: str) -> Any:
+        found = getattr(self._codec, name)
+        if not callable(found) or name == "locked":  # a lock also passes on what fails while it is held
+            return found
+
+        def run(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return found(*args, **kwargs)
+            except Exception as exc:
+                raise Unsound(str(exc)) from exc
+
+        return run
+
+
+@dataclass(frozen=True)
+class Failure:
+    step: str
+    source: str  # "" when it cannot be laid to one source
+    why: str
+
+
+_SHOWS_MORE = {
+    "fetch": "scripts/fetch.py --kb {kb}",
+    "evidence": "scripts/refresh.py --kb {kb}",
+    "ingest": "scripts/ingest.py --kb {kb}{source}",
+    "map": "--extra map --extra ddl scripts/map.py --kb {kb}{source}",
+    "extract": "scripts/extract.py --kb {kb}{source}",
+}
+
+
 class Update:
     """The steps on one loaded KB. Each reads the stored rows anew: it sees what the one before wrote."""
 
-    def __init__(self, ctx: KBContext, full: bool, no_map: bool) -> None:
-        self.ctx, self.full, self.no_map = ctx, full, no_map
+    def __init__(self, ctx: KBContext, full: bool, no_map: bool, unreached: dict[str, str]) -> None:
+        self.ctx, self.full, self.no_map = replace(ctx, codec=SoundCodec(ctx.codec)), full, no_map
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
         self.vcs, self.adapters = make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir)
-        self.program = program_version()
-        self.known = {} if full else load_states(ctx.fs, self.kb_dir)
+        self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
+        self.known = {} if full else load_states(self.readings)
         self.stale = 0
+        self.unreached = unreached
+        self.failures: list[Failure] = []
+        self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
 
-    def _states(self, known: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
-        ctx = self.ctx
-        return source_states(ctx.fs, ctx.pack, ctx.codec.read(self.dump_dir), self.vcs, self.kb_dir, self.program, known)
+    def fail(self, step: str, source: str, why: str, out: bool = False) -> None:
+        self.failures.append(Failure(step, source, " ".join(why.split())))
+        if out:
+            self.out[source] = why
 
-    def _changed(self) -> list[str]:
-        now = self._states(self.known)
+    def _states(self, known: dict[str, tuple[str, str]], step: str) -> dict[str, tuple[str, str]]:
+        ctx, broken = self.ctx, dict[str, str]()
+        found = source_states(
+            ctx.fs, ctx.pack, ctx.codec.read(self.dump_dir), self.vcs, self.kb_dir, self.program, known, self.out, broken)
+        for name, why in broken.items():
+            self.fail(step, name, why, out=True)
+        return found
+
+    def _changed(self, step: str) -> list[str]:
+        now = self._states(self.known, step)
         return sorted(name for name, (state, _) in now.items() if self.known.get(name, ("",))[0] != state)
 
-    def fetch(self) -> tuple[int, str]:
+    def _each(self, step: str, groups: Iterable[Collection[str]], run: Callable[[list[str]], Any]) -> list[Any]:
+        """`run` for all sources at once; when that fails, for one group after the other, to find the one at fault."""
+        groups = [sorted(group) for group in groups if group]
+        if not groups:
+            return []
+        try:
+            return [run(sorted({name for group in groups for name in group}))]
+        except Unsound:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if len(groups) == 1:
+                self._group_failed(step, groups, str(exc))
+                return []
+        done, lost = [], dict[str, list[list[str]]]()
+        for group in groups:
+            try:
+                done.append(run(group))
+            except Unsound:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                lost.setdefault(str(exc), []).append(group)
+        for why, failed in lost.items():
+            self._group_failed(step, failed, why)
+        return done
+
+    def _group_failed(self, step: str, groups: list[list[str]], why: str) -> None:
+        """One line for one reason, however many sources it stops."""
+        names = [name for group in groups for name in group]
+        self.fail(step, ", ".join(names), why)
+        self.out |= dict.fromkeys(names, why)
+
+    def _refused(self, step: str, refused: Iterable[Any]) -> None:
+        for item in refused:
+            print(item.format())
+            self.fail(step, item.source, item.format())
+
+    def fetch(self) -> str:
         ctx = self.ctx
-        res = fetch_sources(ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir)
-        for error in res.errors:
-            print(f"FAIL fetch {error}", file=sys.stderr)
-        if not res.ok:
-            return 1, ""
-        changed = self._changed()
-        return 0, f"{len(res.fetched)} sources, to read again: {', '.join(changed) or 'none'}"
+        for name, why in self.unreached.items():
+            self.fail("fetch", name, f"not checked, its latest state could not be read: {why}", out=True)
+        if not ctx.codec.read_table(self.dump_dir, "source"):
+            raise Unsound("empty input: zero sources registered")
+        res = fetch_sources(
+            ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
+        for name, why in res.failed.items():
+            self.fail("fetch", name, f"not checked: {why}", out=True)
+        return f"{len(res.fetched)} sources, to read again: {', '.join(self._changed('fetch')) or 'none'}"
 
-    def evidence(self) -> tuple[int, str]:
-        ctx, changed = self.ctx, self._changed()
+    def evidence(self) -> str:
+        ctx, changed = self.ctx, self._changed("evidence")
         if not changed:
-            return 0, "nothing changed"
-        res = refresh_evidence(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir, only=changed,
-            code_vcs=self.vcs["code"],
-        )
-        for error in res.errors:
-            print(f"FAIL evidence {error}", file=sys.stderr)
-        if not res.ok:
-            return res.exit_code, ""
-        for key in res.downgraded:
-            print(f"  no longer confirmed, its text changed: {key}")
-        for item in res.superseded:
-            print(f"  superseded: {item}")
-        return report_refused(res.refused), f"moved={res.moved} no_longer_confirmed={len(res.downgraded)}"
+            return "nothing changed"
 
-    def ingest(self) -> tuple[int, str]:
-        ctx, changed = self.ctx, self._changed()
+        def run(names: list[str]) -> Any:
+            res = refresh_evidence(
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
+                only=names, code_vcs=self.vcs["code"],
+            )
+            if not res.ok:
+                raise ValueError("; ".join(res.errors))
+            return res
+
+        done = self._each("evidence", [[name] for name in changed], run)
+        for res in done:
+            for key in res.downgraded:
+                print(f"  no longer confirmed, its text changed: {key}")
+            for item in res.superseded:
+                print(f"  superseded: {item}")
+            self._refused("evidence", res.refused)
+        return f"moved={sum(r.moved for r in done)} no_longer_confirmed={sum(len(r.downgraded) for r in done)}"
+
+    def ingest(self) -> str:
+        ctx, changed = self.ctx, self._changed("ingest")
         if not changed:
-            return 0, "nothing changed"
-        res = ingest_sources(
-            ctx.fs, ctx.codec, ctx.pack, self.vcs, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
-            source_filter=changed, may_be_empty=True,
-        )
-        for error in res.errors:
-            print(f"FAIL ingest {error}", file=sys.stderr)
-        return report_refused(res.refused) if res.ok else 1, f"read {', '.join(changed)}: chunks={res.chunks_written}"
+            return "nothing changed"
 
-    def map(self) -> tuple[int, str]:
+        def run(names: list[str]) -> Any:
+            res = ingest_sources(
+                ctx.fs, ctx.codec, ctx.pack, self.vcs, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
+                source_filter=names, go_on=True,
+            )
+            if not res.ok:
+                raise ValueError("; ".join(res.errors))
+            return res
+
+        done = self._each("ingest", [[name] for name in changed], run)
+        for res in done:
+            for (source, file), why in res.unread.items():
+                self.fail("ingest", source, f"{file} cannot be read: {why}")
+            self._refused("ingest", res.refused)
+        return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
+
+    def _read(self, names: Iterable[str]) -> str:
+        return ", ".join(name for name in names if name not in self.out) or "nothing"
+
+    def map(self) -> str:
         ctx = self.ctx
         if self.no_map:
-            return 0, "left out (--no-map)"
+            return "left out (--no-map)"
         readers = [r for r in make_readers() if r.language("x.py") is None]
         why = map_reason(
             ctx.codec.read(self.dump_dir), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
-            lambda path: any(r.language(path) for r in readers),
+            lambda path: any(r.language(path) for r in readers), self.out,
         )
         if not why:
-            return 0, "not needed: this KB has no map, and no web, Java or PHP code"
+            return "not needed: this KB has no map, and no web, Java or PHP code"
         if any(importlib.util.find_spec(name) is None for name in _PARSERS):
-            raise NeedsParsers
-        return draw_into_kb(ctx, [], False, "auto", self.full, last=False), why
+            if can_get_parsers():
+                raise NeedsParsers
+            self.fail("map", "", "its parsers are missing")
+            return why
+        failed: list[tuple[str, str]] = []
+        code = draw_into_kb(ctx, [], False, "auto", self.full, last=False, leave=self.out, failed=failed)
+        for name, reason in dict.fromkeys(failed):
+            if name not in self.out:
+                self.fail("map", name, reason)
+        if code and not failed:
+            self.fail("map", "", "see the lines above")
+        return why
 
-    def extract(self) -> tuple[int, str]:
-        ctx, changed = self.ctx, self._changed()
+    def extract(self) -> str:
+        ctx, changed = self.ctx, self._changed("extract")
         if not changed:
-            return 0, "nothing changed"
+            return "nothing changed"
         kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in ctx.codec.read_table(self.dump_dir, "source")}
         # Rules may amend each other, and designs share ids, across sources: one of them reads its whole kind.
-        whole = {kinds[name] for name in changed} & {"law", "design"}
-        chosen = [n for n, kind in kinds.items() if n in changed or kind in whole]
-        res = extract_sources(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.vcs, self.adapters, analyzers=make_code_analyzers(ctx.pack),
-            kb_dir=self.kb_dir, dump_dir=self.dump_dir, source_filter=chosen,
-        )
-        if res.nothing_matched:
-            return 0, f"no rule of the pack reads {', '.join(changed)}"
-        for error in res.errors:
-            print(f"FAIL extract {error}", file=sys.stderr)
-        for label, items in (
-            ("dropped (it was read from another file)", res.dropped), ("unparsed", res.unparsed),
-            ("no longer confirmed", res.downgraded), ("its file is gone or moved", res.stranded),
-        ):
-            for item in items:
-                print(f"  {label}: {item}")
-        if res.stranded:
-            print("  a file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
-        if not res.ok:
-            return res.exit_code, ""
-        return report_refused(res.refused), f"read {', '.join(chosen)}: nodes={res.nodes_written} edges={res.edges_written}"
+        groups = [
+            [n for n, kind in kinds.items() if kind == whole and n not in self.out]
+            for whole in ("law", "design") if whole in {kinds[name] for name in changed}
+        ]
+        groups += [[name] for name in changed if kinds[name] not in ("law", "design")]
+
+        def run(names: list[str]) -> Any:
+            res = extract_sources(
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.vcs, self.adapters, analyzers=make_code_analyzers(ctx.pack),
+                kb_dir=self.kb_dir, dump_dir=self.dump_dir, source_filter=names,
+            )
+            if not res.ok and not res.nothing_matched:
+                raise ValueError("; ".join(res.errors))
+            return res
+
+        done = [res for res in self._each("extract", groups, run) if not res.nothing_matched]
+        for res in done:
+            for label, items in (
+                ("dropped (it was read from another file)", res.dropped), ("unparsed", res.unparsed),
+                ("no longer confirmed", res.downgraded), ("its file is gone or moved", res.stranded),
+            ):
+                for item in items:
+                    print(f"  {label}: {item}")
+            if res.stranded:
+                print("  a file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
+            self._refused("extract", res.refused)
+        names = self._read(sorted(name for group in groups for name in group))
+        if not done:
+            return f"no rule of the pack reads {names}"
+        return f"read {names}: nodes={sum(r.nodes_written for r in done)} edges={sum(r.edges_written for r in done)}"
 
     def _adapter(self, kind: str) -> str:
         spec = self.ctx.pack.evidence_kinds.get(kind)
         return spec.adapter if spec else kind
 
-    def build(self) -> tuple[int, str]:
+    def build(self) -> str:
         ctx = self.ctx
         wanted = compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(self.dump_dir))
-        if ctx.store.fingerprint() == wanted:
-            what = "the database is up to date"
-        else:
+        what = "the database is up to date"
+        if ctx.store.fingerprint() != wanted:
             res = build_kb(ctx.codec, ctx.store, ctx.clock, self.dump_dir, ctx.pack)
             if res.warning:
                 print(f"WARN build {res.warning}", file=sys.stderr)
-            for error in res.errors or []:
-                print(f"FAIL build {error}", file=sys.stderr)
             if not res.ok:
-                return 1, ""
+                raise Unsound("; ".join(res.errors or []) or "the database was not built")
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
-        save_states(ctx.fs, self.kb_dir, self._states({}))
-        return 0, what
+        states = self._states({}, "build")
+        failed = {name for failure in self.failures for name in failure.source.split(", ")}
+        # What cannot be laid to one source may concern each of them.
+        save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed})
+        return what
 
     def check(self) -> tuple[int, str]:
-        code, self.stale = check_kb(self.ctx)
+        missing = {f.source: f.why for f in self.failures if f.step == "fetch"}
+        try:
+            code, self.stale = check_kb(self.ctx, unreached=missing)
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL check {exc}", file=sys.stderr)
+            code = 1
         return code, "every check passes" if code == 0 else "the FAIL lines above need someone"
 
-    def left(self) -> str:
+    def left(self) -> Iterator[str]:
         ctx = self.ctx
         rows = ctx.codec.read(self.dump_dir)
-        statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir)
+        statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
         left = what_is_left(rows, statuses, len(gaps), self.stale)
-        return (
+        yield (
             f"left for a person or a model: open gaps {left.open_gaps} ({left.for_model} a model may fill),"
             f" unreviewed rows {left.unreviewed}, stale evidence {left.stale}"
         )
+        if self.failures:
+            yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
+        for failure in self.failures:
+            source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
+            shows = _SHOWS_MORE[failure.step].format(kb=self.kb_dir, source=source)
+            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more: uv run {shows}"
 
 
-STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build", "check")
+STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build")
 
 
 def run_steps(update: Update) -> int:
     for number, name in enumerate(STEPS):
-        started = time.monotonic()
-        step: Callable[[], tuple[int, str]] = getattr(update, name)
+        started, before = time.monotonic(), len(update.failures)
+        step: Callable[[], str] = getattr(update, name)
         try:
-            code, what = step()
+            what = step()
         except (NeedsParsers, SourceUnreachableError):
             raise
         except Exception as exc:  # noqa: BLE001
-            code, what = 1, ""
-            print(f"FAIL {name} {exc}", file=sys.stderr)
-        took = time.monotonic() - started
-        print(f"[{name}] {'ok' if code == 0 else f'exit {code}'}, {took:.1f} s{': ' + what if what else ''}", flush=True)
-        if code and name != "check":
-            print(
-                f"STOPPED at {name}. Stored: {', '.join(STEPS[:number]) or 'nothing'}, and of {name} only what it reports above."
-                f" Not run: {', '.join(STEPS[number + 1:])}. Run the same command again to go on.", file=sys.stderr,
-            )
-            return code
-    print(update.left())
+            if not isinstance(exc, Unsound) and name in ("evidence", "ingest", "map", "extract"):
+                what = ""
+                update.fail(name, "", str(exc) or type(exc).__name__)
+            else:
+                print(f"FAIL {name} {exc}", file=sys.stderr)
+                print(f"[{name}] exit 1, {time.monotonic() - started:.1f} s", flush=True)
+                print(
+                    f"STOPPED at {name}: the KB itself is not sound. Stored: {', '.join(STEPS[:number]) or 'nothing'}."
+                    f" Not run: {', '.join((*STEPS[number + 1:], 'check'))}.", file=sys.stderr,
+                )
+                return 1
+        failed = len(update.failures) - before
+        took = f"{time.monotonic() - started:.1f} s"
+        print(f"[{name}] {f'{failed} FAILED' if failed else 'ok'}, {took}{': ' + what if what else ''}", flush=True)
+    started = time.monotonic()
+    code, what = update.check()
+    print(f"[check] {'ok' if code == 0 else f'exit {code}'}, {time.monotonic() - started:.1f} s: {what}", flush=True)
+    for line in update.left():
+        print(line)
+    if update.failures:
+        return 4 if update.failures[0].step == "fetch" else 1
     return code
 
 
-def _with_parsers(argv: list[str]) -> int | None:
-    """Start again with the parser packages; None when that is not possible."""
-    uv = shutil.which("uv")
-    if uv is None or os.environ.get(_AGAIN):
-        return None
+def can_get_parsers() -> bool:
+    return shutil.which("uv") is not None and not os.environ.get(_AGAIN)
+
+
+def _with_parsers(argv: list[str]) -> int:
+    """Start again with the parser packages."""
     print("the map needs its parsers: starting again with them", flush=True)
-    command = [uv, "run", "--project", str(ROOT), "--extra", "map", "--extra", "ddl", str(Path(__file__).resolve()), *argv]
+    command = [
+        str(shutil.which("uv")), "run", "--project", str(ROOT), "--extra", "map", "--extra", "ddl",
+        str(Path(__file__).resolve()), *argv,
+    ]
     return subprocess.run(command, env={**os.environ, _AGAIN: "1"}, check=False).returncode
 
 
@@ -257,7 +413,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     started = time.monotonic()
     try:
-        ctx = load_kb_context(args.kb)
+        unreached: dict[str, str] = {}
+        ctx = load_kb_context(args.kb, unreached=unreached)
     except SourceUnreachableError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -265,14 +422,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"[load] ok, {time.monotonic() - started:.1f} s: sources read at their latest commit", flush=True)
     try:
-        return run_steps(Update(ctx, args.full, args.no_map))
+        return run_steps(Update(ctx, args.full, args.no_map, unreached))
     except NeedsParsers:
         close_snapshots()
-        code = _with_parsers(list(sys.argv[1:] if argv is None else argv))
-        if code is None:
-            print("FAIL map parsers are missing. Run with: uv run --extra map --extra ddl scripts/update.py ...", file=sys.stderr)
-            return 1
-        return code
+        return _with_parsers(list(sys.argv[1:] if argv is None else argv))
 
 
 if __name__ == "__main__":
