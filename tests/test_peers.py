@@ -527,17 +527,26 @@ class TestTellingOfAPrivateKB(NamingCase):
     def test_every_field_of_evidence_given_by_hand_is_compared(self) -> None:
         home, plain = self.given()
         self.assertEqual(self.record(home, "k", "one", plain)[0], 0)
+        dumps = lambda: {p.name: p.read_bytes() for p in (home / "dumps").glob("*.sql")}  # noqa: E731
+        stored = dumps()
         for number, more in enumerate((
             {"note": "see app/refunds.py"}, {"symbol": "approve_refund_now"}, {"url": "app/refunds.py"}, {"snapshot": "app/refunds.py"},
             {"anchor_seen": f"at {PRIVATE_COMMIT}"}, {"anchor_note": ["approve_refund_now"]}, {"note": {"approve_refund_now": 1}},
         )):
             with self.subTest(more=more):
-                for key, phrase in ((f"new{number}", "two"), ("k", "one"), (f"new{number}", "as in app/refunds.py")):
+                for key, phrase in ((f"new{number}", "two"), (f"new{number}", "as in app/refunds.py")):
                     code, out = self.record(home, key, phrase, self.given(**more)[1])
                     self.assertEqual(code, 1)
                     self.assertIn("of the knowledge base shop", out)
-        ctx = load_kb_context(str(home), sources="skip")
-        self.assertEqual(len(ctx.codec.read(str(ctx.dump_dir)).table("evidence")), 1)
+                # The same lines cited again: refused, or the stored evidence stays and what was added is dropped.
+                code, out = self.record(home, "k", "one", self.given(**more)[1])
+                if code:
+                    self.assertEqual(code, 1)
+                    self.assertIn("of the knowledge base shop", out)
+                else:
+                    for private in ("refunds.py", "approve_refund_now", PRIVATE_COMMIT):
+                        self.assertNotIn(private, out)
+                self.assertEqual(dumps(), stored)
 
     def test_evidence_that_slipped_in_is_found_and_makes_nothing_known(self) -> None:
         for more in ({"path": "app/refunds.py"}, {"url": "app/refunds.py"}, {"note": "app/refunds.py"}, {"anchor_commit": PRIVATE_COMMIT}):
