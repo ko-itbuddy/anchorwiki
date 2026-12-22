@@ -50,21 +50,15 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 
 ## PR 전 필수 검증 체크리스트
 
+커밋한 뒤 명령 하나로 모두 돌립니다. macOS와 Linux에서 됩니다.
+
 ```bash
-uv run python -m unittest discover -s tests
-uv run scripts/pack.py lint packs/code-repo
-uv run scripts/pack.py lint packs/policy-docs
-uv run scripts/pack.py lint packs/ui-design
-uv run scripts/pack.py lint packs/confluence-wiki
-uv run scripts/pack.py lint packs/jira-tickets
-uv run scripts/build.py --kb examples/shop/kb
-uv run scripts/build.py --kb examples/town-library/kb
-uv run scripts/check.py --kb examples/shop/kb
-uv run scripts/check.py --kb examples/town-library/kb
-uv run scripts/project.py --check
-uv run scripts/skill_share.py budget
-uv run scripts/security_audit.py
+uv run python tests/verify.py
 ```
+
+지금 커밋을 임시 폴더 두 곳에 새로 받아 테스트와 CI의 검사를 모두 돌리고, 마지막 한 줄에 결과를 보여 줍니다. 종료코드가 0이면 통과입니다. 실패하면 기록이 있는 위치가 나옵니다. 커밋하지 않은 파일은 검사하지 않습니다.
+
+Windows에서는 이 명령이 돌지 않습니다. PR을 열면 CI가 같은 검사를 합니다. 테스트 파일 하나만 돌리려면 어느 운영체제에서나 `uv run python -m unittest discover -s tests -p test_version.py`처럼 실행하세요.
 
 ## 핵심 규칙
 1. **헥사고날 경계 유지**: `kagkit/domain/`·`kagkit/application/`에는 I/O import를 넣지 않습니다(`C13_layers`가 자동 검증).

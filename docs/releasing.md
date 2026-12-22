@@ -38,14 +38,15 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 ## 2. 검사하고 `main`에 푸시하기
 
-[기여 가이드의 검사 목록](../CONTRIBUTING.md#pr-전-필수-검증-체크리스트)을 macOS 컴퓨터에서 모두 돌리고, 기록까지 보는 보안 점검을 더합니다. 모두 종료코드 0이어야 합니다.
+바꾼 것을 커밋하고, 모든 검사를 macOS 컴퓨터에서 돌립니다. 둘 다 종료코드 0이어야 합니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
+uv run python tests/verify.py
 git push origin main
 ```
 
-보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요.
+보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전후에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
 
 ## 3. 같은 커밋이 CI를 통과했는지 보기
 
@@ -58,7 +59,7 @@ git rev-parse origin/main
 gh run list --commit "$(git rev-parse origin/main)" --json workflowName,event,status,conclusion
 ```
 
-`CI`와 `macOS`가 둘 다 `completed`, `success`여야 합니다. 하나라도 실패했으면 고쳐서 새 커밋을 푸시하고 2단계부터 다시 합니다. GitHub가 macOS 컴퓨터를 배정하지 않아 시작도 못 했다면, 2단계를 macOS에서 통과한 것으로 충분한지 주인이 정합니다.
+`CI`와 `macOS`가 둘 다 `completed`, `success`여야 합니다. 하나라도 실패했으면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 2단계부터 다시 합니다. 원인을 찾는 순서는 [CI가 실패했을 때](../agent-src/maintainer/publish/SKILL.md#when-ci-is-red)(영어)에 있습니다. GitHub가 macOS 컴퓨터를 배정하지 않아 시작도 못 했다면, 2단계를 macOS에서 통과한 것으로 충분한지 주인이 정합니다.
 
 ## 4. 릴리스 글 만들기
 
