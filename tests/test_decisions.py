@@ -336,16 +336,53 @@ class DecisionKbTest(unittest.TestCase):
         self.ok(words, "--row", OLD, "--add", "moneyback span")
         self.ok(build)
         packet = ask("fourteen", "moneyback span")
-        self.assertEqual({f["id"]: f["found_by"] for f in packet["facts"]}, {NEW: [], OLD: ["moneyback span"]})
+        self.assertEqual([f["id"] for f in packet["facts"]], [NEW])
 
-    def test_a_successor_says_that_only_everyday_words_led_there(self) -> None:
+    def test_the_text_and_the_table_keep_the_order_and_every_mark(self) -> None:
         self.replaced()
+        self.waits()
+        text = self.ok(query, "refund window gift card fee")
+        places = [text.index(part) for part in (f"] {NEW} (", "not decided yet: 1", f"] {WAITS} (", "no longer in force: 1", f"] {OLD} (")]
+        self.assertEqual(places, sorted(places), text)
+        shown = self.ok(answer, "refund window gift card fee").split("## 2b.")[1].split("## 3.")[0]
+        self.assertRegex(shown, rf"`\[open\]` `\[heuristic:미확인\]` `{WAITS}`.*원본 날짜.*위키에")
+        path = next(self.home.glob("*/gift.md"))
+        path.write_text(path.read_text(encoding="utf-8").replace("gift", "present"), encoding="utf-8")
+        shown = self.ok(answer, "gift card fee", "--include-stale").split("## 2b.")[1].split("## 3.")[0]
+        self.assertRegex(shown, r"\[changed\].*\[not certain: the quote of this one has changed\]")
+
+    def test_a_passage_that_an_open_decision_brought_says_so(self) -> None:
+        self.waits()
+        plan = self.home / "plan.json"
+        plan.write_text(json.dumps({"question": "gift card fee", "steps": [
+            {"op": "Seed", "args": {"text": "gift card fee"}, "out": "s1"}, {"op": "Chunks", "args": {"var": "s1"}, "out": "s2"},
+            {"op": "Source", "args": {"var": "s2"}, "out": "s3"},
+            {"op": "Output", "args": {"vars": ["s2", "s3"]}, "out": "o"}]}), encoding="utf-8")
+        text = self.ok(query, "--plan", str(plan))
+        self.assertRegex(text.split("[s2]")[1].split("[s3]")[0], rf"\[undecided: {WAITS}\]")
+        self.assertRegex(text.split("[s3]")[1], rf"\[undecided: {WAITS}\]")
+        fact = json.loads(self.ok(answer, "--plan", str(plan), "--format", "json"))["facts"][0]
+        self.assertEqual((fact["type"], fact["undecided"]), ("chunk", [WAITS]))
+        table = self.ok(answer, "--plan", str(plan))
+        for part in (table.split("## 2.")[1].split("## 3.")[0], table.split("## 4.")[1]):
+            self.assertIn(f"**[undecided: {WAITS}]**", part)
+
+    def test_a_lead_says_how_the_decision_stands(self) -> None:
+        self.replaced()
+        self.waits()
         self.ok(words, "--row", OLD, "--add", "moneyback span")
+        self.ok(words, "--row", WAITS, "--add", "wrapping cost")
         self.ok(build)
-        led = {f["id"]: f["found_by"] for f in self.packet("moneyback span")["facts"] if f["type"] == "decision"}
-        self.assertEqual(led, {NEW: [f"beside {OLD}"], OLD: ["moneyback span"]})
-        led = {f["id"]: f["found_by"] for f in self.packet("refund window fourteen moneyback span")["facts"] if f["type"] == "decision"}
-        self.assertEqual(led[NEW], [])  # it fits by itself
+        for asked, one, said, shown in (
+            ("moneyback span", OLD, rf"\[replaced by {NEW}\]", rf"replaced by {NEW}"),
+            ("wrapping cost", WAITS, r"\[undecided\] .*\[open: finance lead decides", "undecided: 아직 정해지지 않음"),
+        ):
+            with self.subTest(asked):
+                packet = self.packet(asked)
+                self.assertEqual((packet["facts"], packet["undecided"], [f["id"] for f in packet["leads"]]), ([], [], [one]))
+                self.assertEqual(packet["leads"][0]["decision"]["state"], "replaced" if one == OLD else "open")
+                self.assertRegex(self.ok(query, asked).split("[leads]")[1], rf"{one} .*in this KB: .*{said}")
+                self.assertRegex(self.ok(answer, asked).split("## 6.")[1], rf"`{one}`.*원본 날짜.*위키에.*{shown}")
 
     def test_a_changed_or_refuted_successor_is_named(self) -> None:
         self.replaced()
@@ -388,7 +425,7 @@ class DecisionKbTest(unittest.TestCase):
         self.assertIn("[f] 1 node(s)", shown)
         self.assertIn("{'group': 'replaced', 'count': 1}", shown)
         text = self.ok(answer, "refund window")
-        self.assertIn(f"`{OLD}` --`decides`--> `rule.refund` [{OLD}: replaced]", text)
+        self.assertRegex(text, rf"`{OLD}` --`decides`--> `rule.refund` .*\[{OLD}: replaced\]")
         quotes = text.partition("## 4.")[2].partition("## 5.")[0].splitlines()
         self.assertTrue(any("seven" in q and f"[replaced by {NEW}]" in q for q in quotes), quotes)
 

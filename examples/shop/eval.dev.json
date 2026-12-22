@@ -1,7 +1,7 @@
 {
   "about": "A development set. It was written blind, but rules and weights of the search were chosen with it, so it shows that nothing got worse, not how good a search is.",
   "blind": false,
-  "floor": {"first": 17, "first5": 28, "first20": 28, "nothing": 8},
+  "floor": {"first": 6, "first5": 16, "first20": 16, "leads": 10, "nothing": 10},
   "questions": [
     {"question": "산 지 열흘 됐는데 돈 돌려받을 수 있어요?", "expected": ["rule.refund_window"]},
     {"question": "환불 며칠까지 돼?", "expected": ["rule.refund_window"]},

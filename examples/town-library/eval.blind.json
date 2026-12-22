@@ -1,7 +1,7 @@
 {
   "about": "Written by a model that saw only the rows and their sources, never the everyday words, the code of the search or an earlier set. Do not tune on it.",
   "blind": true,
-  "floor": {"first": 8, "first5": 10, "first20": 10, "nothing": 4},
+  "floor": {"first": 4, "first5": 5, "first20": 5, "leads": 4, "nothing": 6},
   "questions": [
     {"question": "책 한 번에 몇 권까지 빌릴 수 있어요?", "expected": ["art.이용규칙.제3조"]},
     {"question": "저 지금 네 권 갖고 있는데 더 가져가도 되나요", "expected": ["art.이용규칙.제3조"]},

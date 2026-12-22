@@ -356,12 +356,17 @@ def arranged(ids: Iterable[str], known: Mapping[str, Standing], available: Colle
 
 
 def stands_beside(edge: Mapping[str, Any], known: Mapping[str, Standing]) -> str:
-    """What is shown beside a relation of a decision that is not in force."""
-    said = [(end, why) for end in (str(edge["src"]), str(edge["dst"])) if (why := not_in_force(known.get(end)))]
+    """What is shown beside a relation of a decision that is not in force. Open ones have a mark of their own there."""
+    ends = [end for end in (str(edge["src"]), str(edge["dst"])) if not is_open(known.get(end))]
+    said = [(end, why) for end in ends if (why := not_in_force(known.get(end)))]
     return "".join(f" [{end}: {why}]" for end, why in said)
 
 
 _TROUBLE = {REFUTED: "review refuted {it}", QUOTE_CHANGED: "the quote of {it} has changed", NOT_CHECKED: "the quote of {it} could not be checked"}
+
+
+def doubt_about(item: Mapping[str, Any]) -> str:
+    return f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
 
 
 def describe(item: Mapping[str, Any] | None) -> str:
@@ -370,7 +375,7 @@ def describe(item: Mapping[str, Any] | None) -> str:
         return ""
     if item["problem"] == REFUTED:
         return " [refuted, not in force]"
-    doubt = f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
+    doubt = doubt_about(item)
     against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
     if item["state"] == OPEN:
         until = f"until then {item['default']}" if item["default"] else "nothing is in use until then"

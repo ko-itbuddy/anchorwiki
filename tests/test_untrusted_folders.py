@@ -548,12 +548,48 @@ class TestValues(Case):
 
     def test_only_known_commands_and_options_are_started(self) -> None:
         for args in (["log", "--output=x", "HEAD"], ["log", "HEAD", "--output=x"], ["fetch", "--upload-pack=x", "origin"],
-                     ["fetch", "origin", "--upload-pack=x"], ["push", "origin"], ["worktree", "prune"], ["show", "HEAD"],
-                     ["blame", "-L:name:file", "HEAD", "--", "a"], ["blame", "-L1,2x", "HEAD", "--", "a"], ["blame", "--contents=x", "HEAD", "--", "a"],
-                     ["blame", "--ignore-revs-file=x", "HEAD", "--", "a"], ["diff-tree", "--output=x", "HEAD"], ["diff-tree", "-O", "x", "HEAD"],
-                     ["log", "-L1,2", "HEAD"]):
+                     ["fetch", "origin", "--upload-pack=x"], ["push", "origin"],
+                     ["blame", "-L:apply_refund:code/app.py", "HEAD"], ["blame", "-L1,+2", "HEAD"], ["blame", "-L1,2x", "HEAD"],
+                     ["blame", "--contents=x", "HEAD"], ["blame", "--ignore-revs-file=x", "HEAD"], ["blame", "-S", "x", "HEAD"],
+                     ["blame", "HEAD", "-L1,2"], ["log", "-L1,2", "HEAD"], ["diff-tree", "--output=x", "HEAD"],
+                     ["diff-tree", "-O", "x", "HEAD"], ["diff-tree", "HEAD", "--stdin"], ["worktree", "prune"], ["show", "HEAD"]):
             with self.subTest(args), self.assertRaises(ValueError):
                 git_env.run_git(self.user, args)
+
+    def test_blame_does_not_follow_a_list_that_leads_out(self) -> None:
+        """Git opens the list of commits to skip in any case, and people name it for all repositories."""
+        ask = ["blame", "-L1,1", "HEAD", "--", "code/app.py"]
+        first = git(self.user, "rev-parse", "HEAD")
+        self.own_setting("blame.ignoreRevsFile", ".skip")
+        (self.user / ".skip").write_text(f"{first}\n", encoding="utf-8")
+        done = git_env.run_git(self.user / "code", ["blame", "-L1,1", "HEAD", "--", "app.py"], text=True)
+        self.assertEqual((done.returncode, done.stdout.split()[0]), (0, first), done.stderr)
+        self.assertIn("\nboundary\n", done.stdout)
+        own = self.tmp / "own.txt"
+        own.write_text("my own words\n", encoding="utf-8")
+        (self.user / ".skip").unlink()
+        (self.user / ".skip").symlink_to(own)
+        for folder in (self.user, self.user / "code"):
+            with self.assertRaisesRegex(RuntimeError, "object name list") as raised:
+                git_env.run_git(folder, ask)
+            self.assertNotIn("my own", str(raised.exception))
+
+    def test_a_long_answer_that_breaks_off_is_told(self) -> None:
+        commits = self.tmp / "commits"
+        head = git(self.user, "rev-parse", "HEAD")
+        args = ["diff-tree", "--stdin", "--root", "-r", "-p", "-U0", "--format=%x01%H"]
+        commits.write_text(f"{head}\n", encoding="ascii")
+        with commits.open("rb") as given, git_env.stream_git(self.user, args, given) as answer:
+            self.assertIn(b"+def apply_refund", answer.out.read())
+            self.assertFalse(answer.failed)
+        self.assertFalse(answer.failed)
+        with git_env.stream_git(self.user, ["log", "--format=%H", head]) as answer:
+            self.assertTrue(answer.failed, "not read to its end")
+        with git_env.stream_git(self.user, ["log", "--format=%H", "0" * 40]) as answer:
+            self.assertEqual(answer.out.read(), b"")
+            self.assertTrue(answer.failed)
+        with git_env.stream_git(self.user, ["cat-file", "blob", f"{head}:gone"]) as answer:
+            self.assertTrue(answer.failed)
 
     def test_git_is_started_in_one_place(self) -> None:
         """The name of the program, in whatever form it reaches a call, stands in `git_env.py` only,
@@ -978,11 +1014,22 @@ class TestStateFolder(Case):
         kb.mkdir()
         (kb / ".gitignore").write_text("mine.txt", encoding="utf-8")
         self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))[0], 0)
-        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\n")
+        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\nkb.db\nkb.db-*\n")
         SqlDumpCodec().read(str(kb / "dumps"))
         self.assertTrue((kb / ".state").is_dir())
+        for name in ("kb.db", "kb.db-wal", "kb.db-shm"):
+            (kb / name).write_bytes(b"built")
         git(home, "add", "-A")
-        self.assertNotIn(".state", git(home, "ls-files"))
+        kept = git(home, "ls-files")
+        self.assertNotIn(".state", kept)
+        self.assertNotIn("kb.db", kept)
+        self.assertIn("kb/dumps/", kept)
+
+    def test_a_second_init_adds_no_line_twice(self) -> None:
+        kb = self.tmp / "new" / "kb"
+        for extra in ([], ["--force"]):
+            self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb), *extra)[0], 0)
+        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\nkb.db\nkb.db-*\n")
 
     def test_check_warns_when_git_keeps_it(self) -> None:
         home = self.tmp / "team"

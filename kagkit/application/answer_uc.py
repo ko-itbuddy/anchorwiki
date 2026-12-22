@@ -146,8 +146,6 @@ def produce_answer(
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings.extend(doubts(listed, view.decisions))
-    if qres.only_led:
-        warnings.append("검토 안 된 일상어로만 찾은 행입니다. 질문과 관계있는 내용인지 먼저 확인하세요.")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -170,8 +168,9 @@ def produce_answer(
     else:
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
+    parts = [*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}]
     cited: list[dict[str, Any]] = []
-    for vdata in qres.bundle.values():
+    for vdata in parts:
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
             cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
@@ -181,7 +180,7 @@ def produce_answer(
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
 
     said: list[str] = []
-    for vdata in qres.bundle.values():
+    for vdata in parts:
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
             said += [format_row_key("node", (n["id"],)) for n in items]
@@ -210,8 +209,9 @@ def produce_answer(
         sync_fetched=fetched,
         stale=result.changed,
         gone=len({e["id"] for e in result.gone}),
+        leads=qres.leads,
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

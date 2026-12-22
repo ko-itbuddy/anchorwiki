@@ -82,7 +82,7 @@ RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
 TYPED, ADDED, LIFT, CONFIRMED = 1.0, 0.7, 0.4, 0.1
 ALIKE = 1.0  # letter pairs shared with the question, rare ones more (the index weighs them)
-SAID = 0.9  # a row that only its unreviewed everyday words lead to: below one that fits as well by itself
+LEADS = 3  # how many rows that only unreviewed everyday words lead to are named behind the answer
 ALONE = 2.4  # what one word must weigh when it is all that a row holds of a longer question
 LONGER = 3  # content words of a longer question
 WEAK = "weak"  # the result when no row holds enough of the question
@@ -163,7 +163,7 @@ def find_named(question: str, phrases: dict[str, set[str]], *, every: bool = Fal
     found: list[tuple[int, Named]] = []
     squeezed: dict[str, tuple[str, set[str]]] = {}
     for phrase, concepts in sorted(phrases.items()):
-        if key := "".join(t.raw for t in _tokens(phrase)):
+        if key := squeeze(phrase):
             squeezed.setdefault(key, (phrase, set()))[1].update(concepts)
     for key, (phrase, concepts) in sorted(squeezed.items(), key=lambda item: (-len(item[0]), item[0])):
         for i, word in enumerate(tokens):
@@ -225,8 +225,13 @@ def judge(
 
 def standing_for(words: list[str], typed: str) -> list[str]:
     """Those of `words` that the typed words of a named concept cover."""
-    typed = "".join(_TOKEN_RE.findall(typed.lower()))
+    typed = squeeze(typed)
     return [w for w in words if w in typed or typed in w]
+
+
+def squeeze(text: str) -> str:
+    """How a phrase is compared with a question: no spaces, signs or capitals."""
+    return "".join(_TOKEN_RE.findall(text.lower()))
 
 
 def said_words(words: list[str], phrases: Collection[str]) -> list[str]:
@@ -243,7 +248,7 @@ def nearest(question: str, known: Collection[str], limit: int = 5) -> list[str]:
     """Known words that look most like the words of the question, by the letter pairs they share."""
 
     def pairs(text: str) -> set[str]:
-        text = "".join(_TOKEN_RE.findall(text.lower()))
+        text = squeeze(text)
         return {text[i : i + 2] for i in range(len(text) - 1)}
 
     asked = [p for p in map(pairs, content_words(question)) if p]

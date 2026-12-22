@@ -259,7 +259,10 @@ class Answer:
 
     @property
     def failed(self) -> bool:
-        """Ask only after reading `out` to its end: an answer that git broke off looks like a short one."""
+        """An answer that git broke off looks like a short one: ask after reading `out` to its end.
+        With something left to read the answer is not whole, and that counts as failed too."""
+        if not self.out.closed and self.out.read(1):
+            return True
         return self._process.wait() != 0
 
 
@@ -289,7 +292,20 @@ def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, st
             given.setdefault("GIT_ALLOW_PROTOCOL", _PROTOCOLS)
         if repo.lazy or args[0] in ("fetch", "ls-remote"):
             _tell_first_contact(repo)
+    if args[0] == "blame":
+        _refuse_skip_list_elsewhere(Path(cwd))
     return command, given
+
+
+def _refuse_skip_list_elsewhere(cwd: Path) -> None:
+    """`blame` opens the file of `blame.ignoreRevsFile` even when an option empties the list. People
+    set a plain name for all their repositories, and a pushed link can stand under that name."""
+    named = _ask(cwd, "config", "--get-all", "--type=path", "-z", "blame.ignoreRevsFile").stdout.split("\0")
+    names = [name for name in named if name and not os.path.isabs(name)]
+    if names:
+        top = Path(_ask(cwd, "rev-parse", "--show-toplevel").stdout.removesuffix("\n")).resolve()
+        if not all((top / name).resolve().is_relative_to(top) for name in names):
+            raise RuntimeError("the object name list of blame.ignoreRevsFile leads out of the checkout; git blame was not started")
 
 
 def _examine(cwd: Path) -> _Repository | None:

@@ -191,7 +191,7 @@ class StateTest(unittest.TestCase):
         full, shallow = self.tmp / "full", self.tmp / "shallow"
         git(self.tmp, "init", "-q", "-b", "main", str(full))
         for text in ("one", "two"):
-            (full / "a.py").write_text(text, encoding="utf-8")
+            (full / "a.py").write_text(text, encoding="utf-8", newline="\n")
             git(full, "add", "-A")
             git(full, "commit", "-qm", text)
         git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}full", str(shallow))
@@ -208,7 +208,7 @@ class StateTest(unittest.TestCase):
         git(self.tmp, "init", "-q", "-b", "main", str(repo))
         for version in ("v1", "v2"):
             (repo / "svc" / version).mkdir(parents=True)
-            (repo / "svc" / version / "app.py").write_text(CODE_V1 if version == "v1" else CODE_V2, encoding="utf-8")
+            (repo / "svc" / version / "app.py").write_text(CODE_V1 if version == "v1" else CODE_V2, encoding="utf-8", newline="\n")
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "one")
         return repo
@@ -255,7 +255,7 @@ class StateTest(unittest.TestCase):
     def test_replaced_objects_and_grafts_do_not_change_what_a_commit_means(self) -> None:
         repo = self.repo()
         first = git(repo, "rev-parse", "HEAD")
-        (repo / "b.py").write_text("b = 1\n", encoding="utf-8")
+        (repo / "b.py").write_text("b = 1\n", encoding="utf-8", newline="\n")
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "two")
         tip = git(repo, "rev-parse", "HEAD")
@@ -269,7 +269,7 @@ class StateTest(unittest.TestCase):
     def test_history_is_judged_at_the_commit_of_the_state(self) -> None:
         repo = self.repo()
         first = git(repo, "rev-parse", "HEAD")
-        (repo / "b.py").write_text("b = 1\n", encoding="utf-8")
+        (repo / "b.py").write_text("b = 1\n", encoding="utf-8", newline="\n")
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "two")
         later = git(repo, "rev-parse", "HEAD")

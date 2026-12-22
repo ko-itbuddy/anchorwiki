@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -26,6 +27,10 @@ class RecordDate:
             "first_recorded_precision": self.first_recorded_precision,
             "recorded_unknown_reason": self.recorded_unknown_reason,
         }
+
+    @staticmethod
+    def from_dict(found: Mapping[str, str]) -> RecordDate:
+        return RecordDate(**{name: str(found.get(name) or default) for name, default in RecordDate().to_dict().items()})
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT), str(ROOT / "tests")):
@@ -101,12 +102,16 @@ class LineDatesTest(RepoCase):
         self.assertEqual(self.dates(self.first, (3, 3)), [("2020-01-01", OR_EARLIER)])
 
     def test_settings_of_the_user_do_not_change_a_date(self) -> None:
-        git(self.repo, "config", "blame.showRoot", "true")
         (self.repo / "skipped").write_text(self.second + "\n", encoding="utf-8")
-        git(self.repo, "config", "blame.ignoreRevsFile", "skipped")
-        self.assertEqual(self.dates(self.second, (2, 2), (4, 4)), [("2020-01-01", OR_EARLIER), ("2022-05-06", EXACT)])
-        git(self.repo, "config", "blame.ignoreRevsFile", "no-such-file")  # then git refuses to blame at all
-        self.assertEqual(self.dates(self.second, (4, 4)), [("", IGNORE_LIST)])
+        (self.repo.parent / "outside").write_text("a line of another file\n", encoding="utf-8")
+        user = self.repo.parent / "settings"
+        for named, last in (("skipped", ("2022-05-06", EXACT)), ("no-such-file", ("", IGNORE_LIST)), ("../outside", ("", IGNORE_LIST))):
+            with self.subTest(named):
+                user.write_text(f"[blame]\n showRoot = true\n ignoreRevsFile = {named}\n", encoding="utf-8")
+                with mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(user)):
+                    self.assertEqual(self.dates(self.second, (4, 4)), [last])
+                    if named == "skipped":
+                        self.assertEqual(self.dates(self.second, (2, 2)), [("2020-01-01", OR_EARLIER)])
 
     def test_a_range_outside_the_file_does_not_hide_the_others(self) -> None:
         self.assertEqual(self.dates(self.second, (4, 4), (90, 91)), [("2022-05-06", EXACT), ("", UNREADABLE)])
@@ -114,6 +119,7 @@ class LineDatesTest(RepoCase):
     def test_a_shallow_clone_says_or_earlier(self) -> None:
         shallow = self.repo.parent / "shallow"
         git(self.repo, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow))
+        git(shallow, "remote", "set-url", "origin", "https://example.com/s.git")
         src = Source("s", "code", str(shallow), "main")
         self.assertEqual(self.dates(self.second, (2, 2), src=src), [("2022-05-06", OR_EARLIER)])
         old = CodeEvidenceAdapter(self.vcs).source_dates(src, [cited("a.py", 2, "one", self.first), cited("a.py", 3, "three", self.first)])

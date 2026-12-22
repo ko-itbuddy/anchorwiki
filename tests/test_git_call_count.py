@@ -24,7 +24,7 @@ class GitCallCountTest(GitKBCase):
         real_run = subprocess.run
 
         def counting_run(argv, *rest, **kwargs):
-            if argv[0] == "git":
+            if Path(argv[0]).stem == "git":  # on Windows the full path of git.exe
                 calls.append(argv)
             return real_run(argv, *rest, **kwargs)
 
@@ -53,6 +53,7 @@ class GitCallCountTest(GitKBCase):
         many_rows = self._measure(files=2, functions=20)
         many_files = self._measure(files=6, functions=2)
 
+        self.assertGreater(min(few_rows), 0, "no call was counted")
         self.assertEqual(few_rows, many_rows)
         for small, large in zip(few_rows, many_files):
             self.assertGreater(large, small)

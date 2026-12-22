@@ -35,7 +35,7 @@ def _run_script(script: str, args: list[str]) -> subprocess.CompletedProcess[str
 
 
 def _git_commit(repo: Path, filename: str, content: str, msg: str) -> str:
-    (repo / filename).write_text(content, encoding="utf-8")
+    (repo / filename).write_text(content, encoding="utf-8", newline="\n")
     subprocess.check_call(["git", "add", filename], cwd=str(repo), stdout=subprocess.DEVNULL)
     subprocess.check_call(["git", "commit", "-m", msg], cwd=str(repo), stdout=subprocess.DEVNULL)
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
