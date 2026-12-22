@@ -22,6 +22,7 @@ class RouteMapReader(Protocol):
     name: str
     version: str  # changes when the same files would give different facts
     side: str  # "call" or "route": which facts this reader finds
+    servers: tuple[str, ...]  # languages of the servers it asks (`ServerUse.language`); () = it only parses
 
     def language(self, rel_path: str) -> str | None:
         """Language name when this reader wants the file, else None."""

@@ -373,6 +373,7 @@ class LaravelRouteReader:
     name = "laravel-routes"
     version = f"1+{grammar_version('tree-sitter-php')}"
     side = "route"
+    servers: tuple[str, ...] = ()
 
     def language(self, rel_path: str) -> str | None:
         return "php" if any(p.search(rel_path) for p in (_ROUTE_FILE, _BOOTSTRAP, _CONTROLLER)) else None

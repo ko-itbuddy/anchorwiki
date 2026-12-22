@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         code_vcs=make_vcs_by_kind()["code"],
         merge_gate=args.gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
+        server_versions=pinned_versions(),
     )
     ok = True
     for r in results:

@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for folder in (ROOT, ROOT / "tests"):
@@ -26,6 +27,7 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
+from kagkit.ports.lsp import ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, check, extract, fetch, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
@@ -60,7 +62,48 @@ Route::get(PATHS['x'], 'CartController@x');
 """
 LIST, ONE = "route.api/GET /v1/orders", "route.api/GET /v1/orders/{}"
 BIND = "bind.web/API_URL"
-FALLBACK = '\n[fallback_ok]\nweb = "test"\napi = "test"\nshop = "test"\n'
+SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # no server reads Laravel routes yet
+FALLBACK = SHOP_ONLY + 'web = "test"\napi = "test"\n'
+SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",)}
+PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0"}
+
+
+class StandIn:
+    """Language servers that start and answer "I do not know", or fail the way `states` says."""
+
+    def __init__(self, states: dict[str, str], versions: dict[str, str]) -> None:
+        self.states, self.versions = states, {**PINNED, **versions}
+        self.account: list[ServerUse] = []
+        self.closed = False
+
+    def open(self, source: str, language: str, files: dict[str, str]):
+        if not any(name.endswith(SUFFIXES[language]) for name in files):
+            return None
+        state = self.states.get(language, "used")
+        self.account.append(ServerUse(
+            source, language, language, self.versions[language] if state != "missing" else "",
+            "used" if state == "breaks" else state, "" if state in ("used", "breaks") else "why"))
+        return self if state in ("used", "breaks") else None
+
+    def definition(self, file: str, row: int, column: int) -> list:
+        source, language = self.account[-1].source, self.account[-1].language
+        if self.states.get(language) == "breaks":
+            self.account[-1] = ServerUse(source, language, language, self.versions[language], "failed", "no answer")
+            raise ServerFailed("no answer")
+        return []
+
+    implementations = definition
+
+    def framework_routes(self) -> None:
+        return None
+
+    def done(self, server: object) -> None: ...
+
+    def uses(self) -> list[ServerUse]:
+        return list(self.account)
+
+    def close(self) -> None:
+        self.closed = True
 
 
 def run(main, *args: str) -> tuple[int, str, str]:
@@ -98,7 +141,26 @@ class KbCase(unittest.TestCase):
         self.kb = self.root / "kb"
         self.dumps = str(self.kb / "dumps")
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
-            config.write(FALLBACK)
+            config.write(SHOP_ONLY)
+        self.states: dict[str, str] = {}
+        self.versions: dict[str, str] = {}
+        self.started: list[StandIn] = []
+        self.enterContext(mock.patch.object(map_cli, "LocalServers", self.stand_in))
+        for module in (map_cli, check):
+            self.enterContext(mock.patch.object(module, "pinned_versions", lambda: PINNED))
+
+    def stand_in(self) -> StandIn:
+        self.started.append(StandIn(self.states, self.versions))
+        return self.started[-1]
+
+    def allow(self, fallback: str) -> None:
+        config = self.kb / "kb.toml"
+        text = config.read_text(encoding="utf-8")
+        config.write_text(text.partition("\n[fallback_ok]")[0] + fallback, encoding="utf-8")
+
+    def index(self, source: str) -> dict[str, str]:
+        row = self.rows().get("node", (f"idx.{source}/",))
+        return json.loads(row["attrs_json"]) if row else {}
 
     def map(self, *args: str, code: int = 0) -> tuple[str, str]:
         done = run(map_cli.main, "--kb", str(self.kb), *args)
@@ -173,23 +235,91 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(self.bytes(), before)
 
     def test_parsing_alone_is_stored_only_with_a_reason(self) -> None:
-        config = self.kb / "kb.toml"
-        text = config.read_text(encoding="utf-8")
-        config.write_text(text.replace(FALLBACK, ""), encoding="utf-8")
+        self.allow("")
         before = self.bytes()
-        _, err = self.map(code=1)
-        self.assertEqual(err.count("no language server read it"), 3)
-        self.assertEqual(self.bytes(), before)
+        _, err = self.map("--servers", "off", code=1)
+        self.assertEqual(err.count("to accept parsing instead"), 3)
+        self.assertEqual((self.bytes(), self.started), (before, []))
 
-        config.write_text(text.replace('api = "test"\n', ""), encoding="utf-8")
-        _, err = self.map(code=1)
-        self.assertIn("FAIL map api: no language server", err)
+        self.allow(FALLBACK.replace('api = "test"\n', ""))
+        _, err = self.map("--servers", "off", code=1)
+        self.assertIn("FAIL map api: java language server off", err)
         self.assertNotIn("FAIL map web", err)
         self.assertEqual({n["id"] for n in self.rows().table("node") if n["type"] == "source_index"}, {"idx.web/", "idx.shop/"})
         self.assertIn("api: not indexed", self.map("--status", code=1)[0])
 
-        config.write_text(text.replace('web = "test"\n', ""), encoding="utf-8")
-        self.assertIn("web: read by parsing only, and kb.toml", self.c15())
+        self.allow(FALLBACK.replace('web = "test"\n', ""))
+        self.assertIn("web: read by parsing without its language server, and kb.toml", self.c15())
+
+    def test_servers_are_asked_first_and_named_in_the_index(self) -> None:
+        out, _ = self.map()
+        self.assertIn("language server web: typescript@1.0 used", out)
+        self.assertIn("language server api: java@2.0 used", out)
+        self.assertTrue(all(s.closed for s in self.started))
+        web, api, shop = (self.index(n) for n in ("web", "api", "shop"))
+        self.assertEqual((web["methods"], api["methods"], shop["methods"]), (
+            "requests=server routes=none", "requests=none routes=server", "requests=none routes=parse"))
+        self.assertIn("lsp.typescript@1.0", web["analyzers"].split())
+        self.assertIn("lsp.java@2.0", api["analyzers"].split())
+        self.assertEqual(self.gaps("no-analyzer"), [])
+
+    def test_a_server_that_does_not_answer_stores_nothing_of_its_source(self) -> None:
+        def of_api() -> list[str]:
+            found = self.rows()
+            return [json.dumps(r, sort_keys=True) for t in ("node", "edge", "evidence") for r in found.table(t)
+                    if "Orders.java" in json.dumps(r) or r.get("source") == "api" or r.get("id") == "idx.api/"]
+
+        self.map()
+        commit(self.root / "api", {"src/main/java/Orders.java": API.replace("/orders", "/other")})
+        stored = [r for r in of_api() if "gap." not in r]
+        self.assertGreater(len(stored), 4)
+        for state, said in (("missing", "missing: why"), ("failed", "failed: why"), ("breaks", "failed: no answer")):
+            with self.subTest(state):
+                self.states["java"] = state
+                _, err = self.map(code=1)
+                self.assertIn(f"FAIL map api: java language server {said}", err)
+                self.assertNotIn("FAIL map web", err)
+                self.assertEqual(of_api(), stored)  # not even as a candidate of a waiting call
+        self.assertTrue(all(s.closed for s in self.started))
+
+    def test_an_accepted_failure_is_a_gap_until_the_server_is_back(self) -> None:
+        self.map()
+        first = self.bytes()
+        self.states["java"] = "missing"
+        self.allow(FALLBACK)
+        self.map()
+        api = self.index("api")
+        self.assertEqual((api["methods"], api["coverage"]), ("requests=none routes=parse", "requests=none routes=partial"))
+        self.assertNotIn("lsp.", api["analyzers"])
+        self.assertEqual([(g["at"], g["raw"]) for g in self.gaps("no-analyzer")], [("api:src/main/java/Orders.java:1", "java missing")])
+        self.assertIn("without a language server=2", self.c15())
+        self.states.clear()
+        self.map()
+        self.assertEqual(self.bytes(), first)
+
+    def test_only_the_pinned_version_counts(self) -> None:
+        self.allow(FALLBACK)
+        self.versions["java"] = "1.9"
+        before = self.index("api")
+        _, err = self.map(code=1)
+        self.assertIn("java language server is 1.9, pinned 2.0; run `anc install java --yes`", err)
+        self.assertEqual((before, self.index("api")), ({}, {}))
+        self.versions.clear()
+        self.map()
+        self.assertTrue(self.c15().startswith("WARN"))
+        with mock.patch.object(check, "pinned_versions", lambda: {**PINNED, "java": "2.1"}):
+            self.assertRegex(self.c15(), r"^FAIL .*api: read by lsp\.java@2\.0, pinned 2\.1")
+
+    def test_the_preview_fails_when_a_server_is_missing(self) -> None:
+        source = f"--source=api={self.root / 'api'}"
+        code, out, _ = run(map_cli.main, source, "--json")
+        self.assertEqual((code, json.loads(out)["coverage"]["servers"][0]["state"]), (0, "used"))
+        self.states["java"] = "missing"
+        code, out, err = run(map_cli.main, source)
+        self.assertEqual(code, 1)
+        self.assertIn("api: java missing, why", out)
+        self.assertIn("FAIL map api: java language server missing", err)
+        self.assertEqual(run(map_cli.main, source, "--servers", "off")[0], 0)
 
     def test_dry_run_writes_nothing(self) -> None:
         before = self.bytes()
@@ -226,7 +356,7 @@ class TestMapIntoKb(KbCase):
     def test_check_warns_when_behind_and_fails_at_the_merge_gate(self) -> None:
         self.assertTrue(self.c15().startswith("FAIL"))
         self.map()
-        self.assertRegex(self.c15("--gate", "merge"), r"^WARN .*read by parsing only=3")
+        self.assertRegex(self.c15("--gate", "merge"), r"^WARN .*read without a language server=1")
         commit(self.root / "web", {"src/more.ts": "export const x = 1;\n"})
         self.assertRegex(self.c15(), r"^WARN .*web: indexed at .*map\.py")
         self.assertRegex(self.c15("--gate", "merge"), r"^FAIL .*web: indexed at")
@@ -321,7 +451,7 @@ class TestTranslate(unittest.TestCase):
             links=[Link(self.CALL, self.ROUTE)], routes=[self.ROUTE], calls={"web": 1},
             read_by={"web": {"ts-calls": 1}, "api": {"spring-routes": 1}},
         )
-        return translate(replace(found, **parts), self.plan(), map_cli.READERS, {"web": "test", "api": "test"})
+        return translate(replace(found, **parts), self.plan(), map_cli.make_readers(), {"web": "test", "api": "test"})
 
     def test_a_link_and_its_index(self) -> None:
         done = self.translate()

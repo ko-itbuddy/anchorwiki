@@ -26,7 +26,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 화면의 HTTP 호출을 Spring·Laravel 서버 라우트에 잇는 `scripts/map.py`를 더했습니다. 못 이은 호출은 이유와 함께 목록으로 냅니다. `--source <이름>=<폴더>`로 실행하면 미리 보기만 하고 아무것도 쓰지 않습니다.
 - `map.py --kb <dir>`은 등록한 소스를 읽어 라우트·연결·못 이은 곳을 KB에 저장합니다. `--dry-run`은 쓰지 않고 바뀔 내용만, `--status`는 소스별 상태를, `--gaps`는 못 이은 곳을 보여 줍니다.
 - KB에서는 바인딩을 `binding` 행으로 적습니다(`record.py node --gap <id>`). 검토를 통과하지 않은 바인딩으로 이은 연결은 미확인입니다.
-- 언어 서버 없이 파싱만으로 읽은 소스는 `kb.toml`의 `[fallback_ok]`에 이유를 적어야 저장됩니다. 지금은 언어 서버가 연결돼 있지 않으므로 모든 소스에 필요합니다. 이유가 없으면 그 소스는 저장하지 않고 종료코드 1로 끝납니다.
+- `map.py`는 언어 서버에 먼저 묻고, 서버가 답하지 못한 것만 파싱으로 읽습니다. 서버마다 몇 번 묻고 몇 번 답을 받았는지 한 줄씩 보여 줍니다. 필요한 서버가 없거나 실패하거나 고정한 버전이 아니면 그 소스는 저장하지 않고 종료코드 1로 끝납니다.
+- 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. Laravel은 아직 읽는 서버가 없어 이유가 필요합니다. `--servers off`는 서버에 묻지 않습니다.
+- 색인에 언어 서버의 버전을 남깁니다. `lsp-servers.toml`의 버전과 다르면 `check.py`의 C15가 실패하므로 `map.py`를 다시 실행하세요.
 - `scripts/map.py`는 `uv run --extra map`으로 실행합니다. TypeScript·JavaScript(Vue 포함)·Java·PHP를 버전을 고정한 tree-sitter 파서로 읽습니다.
 - 화면 쪽 호출은 바인딩(기준 주소 → 서버 소스)이 있을 때만 서버 라우트와 잇습니다. 없으면 필요한 바인딩과 후보를 알려 줍니다.
 - `origin`이 있는 소스는 로컬 폴더가 아니라 원격에 올라간 상태를 읽습니다.
@@ -37,7 +39,6 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다. 아직 이 행을 쓰는 명령은 없습니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
-- 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없거나 그 뒤에 파일이 바뀌면 `check.py`의 C15가 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
 - 언어 서버를 `anc install`로 깔고 `anc uninstall`로 지웁니다. 받기 전에 출처·크기·라이선스·체크섬을 보여 주고, `--yes`를 붙여야 받습니다. `~/.local/share/anchorwiki/`에만 깔리고 시스템에는 손대지 않습니다. 버전은 `lsp-servers.toml`에 고정합니다.
 - `anc list`는 깔린 서버와 파서를, `anc doctor`는 서버마다 답을 아는 질문을 던져 실제로 답하는지를 보여 줍니다.

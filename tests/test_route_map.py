@@ -53,8 +53,9 @@ def write(folder: Path, files: dict[str, str]) -> Path:
 
 
 def run_map(*args: str) -> subprocess.CompletedProcess[str]:
+    """The preview by parsing; what the servers change is tested in test_map_kb and test_lsp."""
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "map.py"), *args],
+        [sys.executable, str(ROOT / "scripts" / "map.py"), "--servers=off", *args],
         capture_output=True, text=True, encoding="utf-8", check=False,
     )
 

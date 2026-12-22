@@ -15,6 +15,7 @@ from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 INDEX = "source_index"
+SERVER = "lsp."  # before the name of a language server among the analyzers
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
 
 
@@ -35,6 +36,7 @@ def index_row(
 
     Two commands may read the same content with different analyzers: then both stay listed.
     Once the content differs, what the other one read is `stale` until it runs again.
+    An analyzer with the version "" did not read it this time and is taken off the list.
     """
     tree = vcs.blob_sha(src, commit, "")
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
@@ -50,7 +52,7 @@ def index_row(
         "source": src.name,
         "commit": commit,
         "tree": tree,
-        "analyzers": " ".join(f"{k}@{v}" for k, v in sorted(analyzers.items())),
+        "analyzers": " ".join(f"{k}@{v}" for k, v in sorted(analyzers.items()) if v),
         "coverage": " ".join(f"{k}={v}" for k, v in sorted(coverage.items())),
     }
     if methods:
@@ -77,7 +79,7 @@ class SourceStatus:
     behind: bool = False  # the content changed between `indexed` and `tip`
     analyzers: dict[str, str] = field(default_factory=dict)
     coverage: dict[str, str] = field(default_factory=dict)
-    methods: dict[str, str] = field(default_factory=dict)  # kind -> server | parse | none
+    methods: dict[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     links: int = 0
     open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows
     error: str = ""  # the tip could not be read
@@ -90,6 +92,20 @@ class SourceStatus:
         if not self.indexed:
             return f"{self.source}: not indexed"
         return ""
+
+    @property
+    def parsed(self) -> bool:
+        """Parsing stood in for a language server, for all of it or a part."""
+        return bool({"parse", "mixed"} & set(self.methods.values()))
+
+    def other_versions(self, pinned: Mapping[str, str]) -> list[str]:
+        """Language servers that read it in another version than the pinned one."""
+        found = []
+        for name, version in self.analyzers.items():
+            wanted = pinned.get(name.removeprefix(SERVER)) if name.startswith(SERVER) else version
+            if version != wanted:
+                found.append(f"{self.source}: read by {name}@{version}, pinned {wanted or 'nowhere'}")
+        return found
 
     @property
     def lag(self) -> str:
