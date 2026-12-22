@@ -420,7 +420,8 @@ class TestTellingOfAPrivateKB(NamingCase):
         """What this KB has from its own sources it may say."""
         own = Rows.empty()
         own.upsert("source", {"name": "api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
-        own.upsert("node", a_node("fn.api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract"))
+        own.upsert("node", a_node(
+            "fn.api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract", confidence="tool-checked"))
         own.upsert("evidence", {
             "row_key": "node:fn.api/app/refunds.py::approve_refund_now", "seq": 1, "kind": "code", "source": "api",
             "locator_json": '{"line":3,"line_end":3,"path":"app/refunds.py"}', "anchor_json": json.dumps({"commit": PRIVATE_COMMIT}),
@@ -592,6 +593,40 @@ class TestTellingOfAPrivateKB(NamingCase):
         self.ok(add_source, "mine", str(clone("mine", "https://git.example.com/quartz/refund-desk")), "--kind", "code", "--kb", str(home))
         for text in written:
             self.assertEqual(self.write(home, self.one(summary=text))[1], "", text)
+
+    def test_a_row_that_only_says_it_is_from_a_tool_makes_nothing_known(self) -> None:
+        """Written on a machine without the list, then merged here."""
+        home = self.new_kb("home", "--visibility", "public")
+        rows = Rows.empty()
+        rows.upsert("node", a_node("fn.store-api/x::plain", label="approve_refund_now", origin="extract"))
+        codec = SqlDumpCodec()
+        merged = codec.read(str(home / "dumps"))
+        merged.upsert("node", rows.table("node")[0])
+        self.assertFalse(codec.write(str(home / "dumps"), merged))  # no guard there
+        line = next(line for line in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in line)
+        self.assertIn("x::plain tells 'approve_refund_now' of the knowledge base shop", line)
+        self.assertIn("of the knowledge base shop", self.write(home, self.one(summary="see approve_refund_now"))[1])
+
+    def test_what_a_tool_wrote_without_a_check_is_looked_up_in_the_file_it_names(self) -> None:
+        home = self.new_kb("home", "--visibility", "public")
+        code = self.tmp / "api"
+        (code / "app").mkdir(parents=True)
+        (code / "app" / "refunds.py").write_text("def approve_refund_now(order):\n    return order\n", encoding="utf-8")
+        node_id = "fn.store-api/app/refunds.py::approve_refund_now"
+        rows = Rows.empty()
+        rows.upsert("source", {"name": "store-api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
+        rows.upsert("node", a_node(node_id, label="approve_refund_now", origin="extract"))
+        rows.upsert("evidence", {
+            "row_key": f"node:{node_id}", "seq": 1, "kind": "code", "source": "store-api",
+            "locator_json": '{"line":1,"line_end":1,"path":"app/refunds.py","symbol":"approve_refund_now"}', "anchor_json": "{}",
+        })
+        self.assertEqual(self.write(home, rows)[1], "")
+        c18 = lambda: next(x for x in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in x)  # noqa: E731
+        self.assertTrue(c18().startswith("ok"), c18())
+        self.assertIn("2 that give a tool as origin without its check", c18())
+        self.assertEqual(self.write(home, self.one(summary=f"see {node_id}"))[1], "")
+        (code / "app" / "refunds.py").write_text("def other(order):\n    return order\n", encoding="utf-8")
+        self.assertIn("approve_refund_now' of the knowledge base shop", c18())
 
     def test_names_that_every_program_has_identify_nothing(self) -> None:
         shared = ("src/main/java/UserController.java", "lib/middleware/http.py", "docs/config.yml")
