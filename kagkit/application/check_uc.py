@@ -284,6 +284,7 @@ def run_checks(
                 count = sum(ev["source"] == name for ev in ev_rows)
                 c7_fails.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
 
+            by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
             for ev in ev_rows:
                 if ev["source"] in unreached:
                     continue
@@ -305,7 +306,9 @@ def run_checks(
                 conf = "heuristic"
                 try:
                     tname, pk_parts = parse_row_key(ev["row_key"])
-                    trow = rows.get(tname, pk_parts)
+                    if tname not in by_key:
+                        by_key[tname] = rows.by_key(tname)
+                    trow = by_key[tname].get(pk_parts)
                     if trow is not None:
                         conf = trow.get("confidence", "heuristic")
                 except ValueError:
