@@ -18,10 +18,11 @@ class Stream:
 
 
 @contextmanager
-def git_stream(cwd: Path, args: list[str]) -> Iterator[Stream]:
-    """`failed` is known after the block, and only when the output was read to its end."""
+def git_stream(cwd: Path, args: list[str], given: IO[bytes] | None = None) -> Iterator[Stream]:
+    """`failed` is known after the block, and only when the output was read to its end.
+    `given` is a file for the standard input of git."""
     with subprocess.Popen(
-        ["git", *SAFE_CONFIG, *args], cwd=str(cwd), env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ["git", *SAFE_CONFIG, *args], cwd=str(cwd), env=git_env(), stdin=given, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ) as process:
         assert process.stdout is not None
         stream = Stream(process.stdout)

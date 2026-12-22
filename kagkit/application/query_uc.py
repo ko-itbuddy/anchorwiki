@@ -219,6 +219,7 @@ def execute_query(
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
     with_dates: bool = False,
+    drift: Mapping[Cited, str] | None = None,
     records: RecordHistory | None = None,
     kept_records: Readings | None = None,
     refuted: Collection[str] = (),
@@ -674,12 +675,9 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
-        dates = date_citations(shown, pack, src_map, evidence_adapters)
-        listed = [n["id"] for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
-        written = date_records(
-            [("node", node_by_id[i], ev_by_key.get(format_row_key("node", (i,)), [])) for i in listed if i in node_by_id],
-            codec, records, kept_records,
-        )
+        dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
+        listed = [format_row_key("node", (n["id"],)) for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
+        written = date_records(listed, codec, records, clock.now(), kept_records)
 
     def written_at(key: str) -> str:
         return f"; {describe_record(written[key])}" if key in written else ""
@@ -738,7 +736,7 @@ def execute_query(
             lines.append(f"[{vname}] counts: {items}")
 
     if any(d.meaning == CHANGED and d.at for d in dates.values()):
-        lines.append("dates: when the cited lines last changed in this repository; copied code may be older")
+        lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 
     return QueryOutcome(
         ok=True,

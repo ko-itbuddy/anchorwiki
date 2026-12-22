@@ -24,6 +24,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -447,8 +448,14 @@ def _cited_items(bundle: dict) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
+    """What is wrong with a piece of evidence, for each that no longer holds as it was recorded."""
+    found = dict.fromkeys(view.superseded, DriftStatus.SUPERSEDED.value)
+    return found | {(item, int(e["seq"])): e["status"] for item, entries in view.stale.items() for e in entries}
+
+
 def _with_outdated_since(
-    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter]
+    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], now: datetime
 ) -> dict[str, str]:
     """The entry as it is shown: with the date of the commit that made it outdated, "" when nobody can tell."""
     locator, anchor, name = json.loads(entry["place"])
@@ -459,6 +466,7 @@ def _with_outdated_since(
             since = ask(sources[entry["source"]], Locator(name, json.loads(locator)), Anchor(name, json.loads(anchor)))
         except Exception:  # noqa: BLE001  # a date is an extra: failing to get it must not fail the answer
             since = ""
+    since = "" if in_future(since, now) else since
     return {**{k: v for k, v in entry.items() if k != "place"}, "outdated_since": since}
 
 
@@ -496,6 +504,7 @@ def query_view(
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
             by_person=view.by_person, addresses=view.addresses,
             with_dates=with_dates and searched is store,  # only for the text that is shown
+            drift=drift_of(view),
             records=records, kept_records=kept_records,
         )
 
@@ -505,7 +514,7 @@ def query_view(
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
-    matched = [_with_outdated_since(entry, named, evidence_adapters) for entry in found]
+    matched = [_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found]
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]

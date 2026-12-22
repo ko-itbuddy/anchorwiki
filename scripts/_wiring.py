@@ -22,7 +22,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.reading_cache import FolderReadings
-from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
+from kagkit.adapters.cache.view_cache import FolderViewCache, files_id, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
@@ -91,9 +91,25 @@ def make_history() -> GitVersionControl:
     return GitVersionControl()
 
 
+# What was read of a KB's history stays valid while these stay the same (tests/test_record_dates.py
+# holds the list against the imports), so that an update of the program does not read it all again.
+RECORD_READERS = (
+    "kagkit/adapters/codec/sqldump.py",
+    "kagkit/adapters/vcs/dump_history.py",
+    "kagkit/adapters/vcs/git_env.py",
+    "kagkit/adapters/vcs/git_stream.py",
+    "kagkit/application/record_dates_uc.py",
+    "kagkit/domain/model.py",
+    "kagkit/domain/record_date.py",
+    "kagkit/domain/row_hash.py",
+    "kagkit/ports/record_history.py",
+)
+
+
 def make_records(cfg: KBConfig, kb_dir: Path, dump_dir: Path) -> dict[str, Any]:
     """The history of the KB itself, and where what was read of it is kept."""
-    kept = None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "records", Path(kb_dir))
+    kept = None if cfg.cache == "null" else FolderReadings(
+        default_cache_dir() / "records", Path(kb_dir), files_id(RECORD_READERS))
     return {"records": GitDumpHistory(dump_dir), "kept_records": kept}
 
 

@@ -356,23 +356,26 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
 - Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.
 
-**Dates.** `query.py` and `answer.py` say when the information was made. All dates are read while answering, for the shown items only; nothing about them is stored in the KB.
+**Dates.** `query.py` and `answer.py` say when the information was made. All dates are read while answering, for the shown items only; nothing about them is stored in the KB. Every date from git is the date of the *commit*, not the one its author wrote it: an amended or cherry-picked old patch would otherwise look older than it is here. A rebase therefore makes dates younger. A commit dated in the future gives no date.
 
 *When the original last changed*, next to each citation (`application/source_dates_uc.py`, optional adapter method `source_dates`):
 
-- Code: the newest author date that `git blame` gives for the cited lines, at the commit of the anchor. Documents in git: the same for the lines of the cited block at `HEAD`.
+- Code: the newest date that `git blame` gives for the cited lines, asked at the tip of the branch the source reads, where the text stands now. A text that was changed and put back has the date when it was put back. Documents in git: the same for the lines of the cited block at `HEAD`.
+- A citation that no longer holds (changed, superseded, not checked) has no date, only the reason.
 - `date_precision` is `exact`, `or_earlier` or `unknown`. Lines that came with the first commit, or with the last commit a shallow clone has, are `or_earlier`. The date means "in this repository"; copied code may be older too.
-- `date_meaning` says what `source_date` is the date of: `lines_changed`, `in_force_from` (law) or `ticket_updated` (Jira: any part of the ticket, so `or_earlier`).
-- `date_unknown_reason`: not in git, commit left the history (complete clone only), shallow clone, not committed yet, the service's date is not stored (Figma, Confluence), a saved page or a paper has no date, git's setting `blame.ignoreRevsFile` names a missing file, or git could not tell. A failure to read a date never fails the answer.
+- `date_meaning` says what `source_date` is the date of: `lines_changed` (the commit that last changed the cited lines), `in_force_from` (law) or `ticket_updated` (Jira: any part of the ticket, so `or_earlier`).
+- `date_unknown_reason`: not in git, the commit is not on the branch this source reads, shallow clone, not committed yet, the original has changed since or could not be checked, a date in the future, the service's date is not stored (Figma, Confluence), a saved page or a paper has no date, git's setting `blame.ignoreRevsFile` names a missing file, or git could not tell. A failure to read a date never fails the answer.
 - A web anchor has `retrieved_at` only when the source settings give one.
 
 *When it was written down*, for each node and relation (`application/record_dates_uc.py`, port `RecordHistory`), from the git history of the KB's own dumps:
 
-- `recorded_at`: the first commit that has what the row says now, in the sense of the review hash. Promotion, re-anchoring and renumbered evidence do not move it; a changed summary or cited text does. `first_recorded_at`: the first commit that has the row. Each has a precision.
-- A row is `or_earlier` when its dump file, or its id (`id-migration-*.json`), begins with that commit: an imported or renamed KB folder, a shallow clone. Lines written while solving a merge conflict have the date of the merge.
-- What was read is kept in `~/.cache/kag-harness/records/` for the latest commit; the next question reads only newer commits, and everything again when that commit left the history or the program changed. Nothing is kept for a shallow clone or with `cache = "null"`.
+- `recorded_at`: the start of the present unbroken stretch in which the row and all its evidence say what they say now, in the sense of the review hash. A changed summary or cited text and an added or removed piece of evidence begin a new stretch, and so does a row that was deleted and added again or changed and put back. Promotion, re-anchoring and renumbered evidence do not. `first_recorded_at`: the oldest commit that has the row. Each has a precision.
+- What the row says now is read from the dump files, never from the rows of an answer. When the latest commit says something else, the row is `not committed yet`.
+- The history is followed commit by commit against the first parent. A row that a merge takes over from a side branch has the date it was committed there, which may be long before the merge; one that is written while merging, or put together from both sides, has the date of the merge.
+- A row is `or_earlier` when its dump file, or its id (`id-migration-*.json`), begins with that commit: an imported or renamed KB folder, a shallow clone.
+- What was read is kept in `~/.cache/kag-harness/records/` for the latest commit; the next question reads only newer commits. Everything is read again when that commit left the history, when a branch is merged that began before it and the dumps had changed in between, or when one of the files changed that read the history (`RECORD_READERS` in `scripts/_wiring.py`). Nothing is kept for a shallow clone or with `cache = "null"`.
 
-*Since when it is outdated*: `outdated_since` of a changed item is the date of the commit since which the cited text is nowhere in the file (method `outdated_since` of the code and document adapters); empty when nobody can tell.
+*Since when it is outdated*: `outdated_since` of a changed item is the date of the commit since which the cited text is nowhere in the file (method `outdated_since` of the code and document adapters). It is empty when nobody can tell, and when that commit is dated before the last one that has the text.
 
 The answer packet (`schema_version` 3) has these fields and `answered_at`.
 
