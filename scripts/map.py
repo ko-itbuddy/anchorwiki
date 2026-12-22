@@ -300,7 +300,8 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     return 0
 
 
-def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool) -> int:
+def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool, last: bool = True) -> int:
+    """`last`: no other step follows, so the state and the next command are printed."""
     vcs = make_vcs_by_kind()["code"]
     servers = make_servers(choice)
     try:
@@ -351,7 +352,7 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full))
-    if dry_run:
+    if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)
     print(f"next: uv run scripts/build.py --kb {ctx.kb_dir}")
