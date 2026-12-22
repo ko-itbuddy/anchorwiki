@@ -9,13 +9,26 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.domain.alignment import expand_terms
+from kagkit.domain.alignment import (
+    OWN_WORDS,
+    UNDECIDED,
+    Expansion,
+    Named,
+    content_words,
+    expand,
+    expand_terms,
+    fitting,
+    letter_pairs,
+    nearest,
+    rank,
+    tokenize_question,
+)
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
 from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Source
+from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
@@ -29,6 +42,9 @@ from kagkit.ports.protocols import (
 )
 
 
+FOUND, NOTHING = "found", "nothing"
+
+
 @dataclass
 class QueryOutcome:
     ok: bool
@@ -38,6 +54,9 @@ class QueryOutcome:
     bundle: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     rendered_text: str = ""
+    result: str = FOUND  # or NOTHING, or UNDECIDED; a plan without a search step has always "found"
+    widened: list[str] = field(default_factory=list)  # which words were searched as which others
+    near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
 
 
 def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -182,6 +201,32 @@ def _graded(
     return marked
 
 
+def _known_words(rows: Rows) -> set[str]:
+    """Every word a question could name: terms, concepts and the names of rows."""
+    return (
+        {str(t["term"]) for t in rows.table("term")}
+        | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"]}
+        | {str(n["label"]) for n in rows.table("node") if n["label"]}
+    )
+
+
+def _widened(named: list[Named], rows: Rows) -> list[str]:
+    """`"typed words" as other words of the same concept`, for each concept a question named."""
+    others: dict[str, list[str]] = defaultdict(list)
+    for concept in rows.table("concept"):
+        if not concept["key"].startswith(OWN_WORDS):
+            others[concept["key"]].append(str(concept["phrase"]).lower())
+    for term in rows.table("term"):
+        if term["concept"] in others:
+            others[term["concept"]].append(str(term["term"]))
+    out = []
+    for name in named:
+        words = dict.fromkeys(w for c in sorted(name.concepts) for w in others.get(c, ()) if w and w != name.words.lower())
+        if words:
+            out.append(f'"{name.words}" as {", ".join(words)}')
+    return list(dict.fromkeys(out))
+
+
 class CitedEvidence(dict[str, list[dict[str, Any]]]):
     """Evidence rows by row key, read from the store when a row is cited."""
 
@@ -270,6 +315,9 @@ def execute_query(
                 cache.mark_pruned(newest)
 
     env: dict[str, Any] = {}
+    searched: list[str] = []
+    named_words: list[Named] = []
+    undecided = {link["node_id"] for link in rows.table("node_concept") if link["concept"] == UNDECIDED}
     row_budget = pack.max_rows
     citations: list[str] = []
     seen_cites: set[str] = set()
@@ -307,46 +355,52 @@ def execute_query(
             text = str(args.get("text", active_plan.question))
             types = [str(t) for t in args["types"]] if args.get("types") else None
             limit = min(int(args.get("limit", 10)), row_budget)
-            terms, aligned_nodes = expand_terms(
-                text, rows, term_rules, use_alignment=use_alignment
-            )
-            node_hits = store.search_nodes(terms, types=types, limit=limit)
-            chunk_hits = store.search_chunks(terms, limit=limit)
+            words = expand(text, rows, term_rules) if use_alignment else Expansion(tokenize_question(text))
+            chunk_hits = store.search_chunks([*words.typed, *words.added], limit=limit)
+            named_words += words.named
+            searched.append(text)
 
-            scored: dict[str, tuple[float, dict[str, Any]]] = {}
-            for nh in node_hits:
-                scored[nh["id"]] = (float(nh.get("score", 1.0)), nh)
-            for idx, ch in enumerate(chunk_hits):
-                boost = max(0.2, float(ch.get("score", 1.0)) * 0.8)
-                for nid in chunk_to_nodes.get(ch["chunk_id"], ()):
-                    node = node_by_id.get(nid)
-                    if node is None:
-                        continue
-                    if types and node["type"] not in types:
-                        continue
-                    cur = scored.get(nid)
-                    if cur is None or boost > cur[0]:
-                        scored[nid] = (boost, dict(node, score=round(boost, 6)))
-            if use_alignment:
-                for nid in sorted(aligned_nodes):
-                    node = node_by_id.get(nid)
-                    if node is None:
-                        continue
-                    if types and node["type"] not in types:
-                        continue
-                    if nid not in scored:
-                        scored[nid] = (0.5, dict(node, score=0.5))
-                    else:
-                        s_val, s_row = scored[nid]
-                        scored[nid] = (s_val + 0.5, dict(s_row, score=round(s_val + 0.5, 6)))
+            def fit(ids: Collection[str]) -> set[str]:
+                """Rows and chunks that hold enough of the question itself."""
+                if not hasattr(store, "holders"):
+                    return set(ids)
+                subject = content_words(text)
+                linked = {c for i in ids for c in node_to_chunks.get(i, ())}
+                total, held = store.holders(subject, sorted({*ids, *linked}))
+                through = {
+                    word: (count, holding | {n for c in holding for n in chunk_to_nodes.get(c, ())})
+                    for word, (count, holding) in held.items()
+                }
+                return fitting(subject, total, through, ids)
 
+            def word_scores(terms: list[str]) -> dict[str, float]:
+                """Rows found by their own words, or by a chunk that is linked to them."""
+                found = {str(n["id"]): float(n["score"]) for n in store.search_nodes(terms, types=types, limit=row_budget)}
+                for hit in store.search_chunks(terms, limit=limit):
+                    for nid in chunk_to_nodes.get(hit["chunk_id"], ()):
+                        if nid in node_by_id and (not types or node_by_id[nid]["type"] in types):
+                            found[nid] = max(found.get(nid, 0.0), float(hit["score"]) * 0.8)
+                return found
+
+            named = {
+                nid: weight for nid, weight in words.nodes.items()
+                if nid in node_by_id and (not types or node_by_id[nid]["type"] in types)
+            }
+            confirmed = {nid for nid, node in node_by_id.items() if node["confidence"] == "confirmed"}
+            typed, added = word_scores(words.typed), word_scores(words.added) if words.added else {}
+            by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit)} if words.added else set()
+            pairs = letter_pairs(words.typed) if use_alignment else []
+            alike = {str(n["id"]): float(n["score"]) for n in store.search_nodes(pairs, types=types, limit=row_budget)} if pairs else {}
+            keep = fit({*typed, *(c["chunk_id"] for c in chunk_hits)}) | set(added) | set(named) | by_added
+            chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
+            scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike).items() if nid in keep}
             ranked = [
-                item[1]
-                for item in sorted(scored.values(), key=lambda pair: (-pair[0], pair[1]["id"]))
+                dict(node_by_id[nid], score=round(score, 6))
+                for nid, score in sorted(scored.items(), key=lambda item: (-item[1], item[0]))
+                if nid in node_by_id
             ][:limit]
-            # Order matched seeds: in-force confirmed -> in-force heuristic -> superseded.
-            in_force_confirmed: list[dict[str, Any]] = []
-            in_force_heuristic: list[dict[str, Any]] = []
+            # What is in force comes before what is superseded or refuted.
+            in_force: list[dict[str, Any]] = []
             superseded_rows: list[dict[str, Any]] = []
             for n in ranked:
                 rk = format_row_key("node", (n["id"],))
@@ -366,15 +420,8 @@ def execute_query(
                         if ad.is_current(sr, lc, ac).status == DriftStatus.SUPERSEDED:
                             is_sup = True
                             break
-                if is_sup:
-                    superseded_rows.append(n)
-                elif n.get("confidence") == "confirmed":
-                    in_force_confirmed.append(n)
-                elif rk in refuted:
-                    superseded_rows.append(n)
-                else:
-                    in_force_heuristic.append(n)
-            ranked = in_force_confirmed + in_force_heuristic + superseded_rows
+                (superseded_rows if is_sup or rk in refuted else in_force).append(n)
+            ranked = in_force + superseded_rows
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":
@@ -430,7 +477,7 @@ def execute_query(
                 collected.setdefault(ch["chunk_id"], ch)
             # Docs-only fallback: when there are no node seeds or linked chunks,
             # search chunks directly using the plan question.
-            if not collected and active_plan.question.strip():
+            if not collected and active_plan.question.strip() and active_plan.question not in searched:
                 q_terms, _ = expand_terms(
                     active_plan.question, rows, term_rules, use_alignment=use_alignment
                 )
@@ -647,6 +694,18 @@ def execute_query(
 
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
+    seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
+    result, near = FOUND, []
+    if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
+        result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
+        lines.append("RESULT nothing: no recorded row or passage fits this question")
+        lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
+                     else "  no known word looks alike")
+    elif any(d["items"] and d["items"][0]["id"] in undecided for d in seeds):
+        result = UNDECIDED
+        lines.append("RESULT undecided: this is recorded, and what it asks is not decided yet")
+    widened = _widened(named_words, rows)
+    lines.extend(f"searched {w}" for w in widened)
     marks = item_labels or {}
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
@@ -664,7 +723,7 @@ def execute_query(
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}")
+                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}{' [undecided]' if n['id'] in undecided else ''}")
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
@@ -710,4 +769,7 @@ def execute_query(
         bundle=bundle,
         errors=[],
         rendered_text="\n".join(lines),
+        result=result,
+        widened=widened,
+        near=near,
     )

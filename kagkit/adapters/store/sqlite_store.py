@@ -12,6 +12,7 @@ from typing import Any
 
 from kagkit.adapters.store.bigram import index_text, match_expr
 from kagkit.domain.derived import (
+    row_words,
     chunk_title,
     derive_chunk_node_rules,
     derive_term_rules,
@@ -176,12 +177,13 @@ class SqliteStore:
                 self._insert_rows(conn, table, rows.table(table))
 
             # Derived tables
+            own_words = row_words(rows)
             searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
             for docid, node in enumerate(searchable, start=1):
                 conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
                 conn.execute(
-                    "INSERT INTO node_fts (rowid, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
-                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"]))),
+                    "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
+                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
                 )
             for docid, chunk in enumerate(rows.table("chunk"), start=1):
                 conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))
@@ -311,6 +313,30 @@ class SqliteStore:
                 d["score"] = round(-float(d.pop("rank")), 6)
                 out.append(d)
             return out
+        finally:
+            conn.close()
+
+    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        out: dict[str, tuple[int, set[str]]] = {}
+        if not self.db_path.is_file():
+            return 0, out
+        wanted = json.dumps(ids)
+        conn = self._connect()
+        try:
+            total = 0
+            for name, key in (("node_fts", "id"), ("chunk_fts", "chunk_id")):
+                total += conn.execute(f"SELECT count(*) FROM {name}_key").fetchone()[0]
+                docs = {
+                    r[0]: r[1] for r in conn.execute(
+                        f"SELECT docid, {key} FROM {name}_key WHERE {key} IN (SELECT value FROM json_each(?))", (wanted,))
+                }
+                for word in words:
+                    if not (expr := match_expr([word])):
+                        continue
+                    found = [r[0] for r in conn.execute(f"SELECT rowid FROM {name} WHERE {name} MATCH ?", (expr,))]
+                    count, holding = out.get(word, (0, set()))
+                    out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
+            return total, out
         finally:
             conn.close()
 

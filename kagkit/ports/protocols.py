@@ -81,6 +81,14 @@ class KnowledgeStore(Protocol):
     def integrity_check(self) -> list[str]: ...
 
 
+class WordHolders(Protocol):
+    """Optional for a store that can tell how common a word is; without it no minimum applies."""
+
+    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do))."""
+        ...
+
+
 class EvidenceAdapter(Protocol):
     kind: str
 
@@ -197,6 +205,14 @@ class VersionControl(Protocol):
 
 class SourceSnapshotter(Protocol):
     """Reads git sources from a throwaway checkout of their fetched remote state."""
+
+    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]]) -> None:
+        """Ask the remotes of all (location, branch) at once; the calls below then need no network."""
+        ...
+
+    def commits_read(self) -> dict[str, tuple[str, str]]:
+        """Source -> (commit it is read at, when that was committed)."""
+        ...
 
     def check_kb_repo(self, kb_dir: str) -> str | None: ...
     def is_kb_repo(self, repo_root: str) -> bool: ...

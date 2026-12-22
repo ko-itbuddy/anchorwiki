@@ -54,6 +54,9 @@ class LocalFS:
         fallback = data.get("fallback_ok", {})
         if not isinstance(fallback, dict) or not all(isinstance(v, str) for v in fallback.values()):
             raise ValueError(f'{cfg_path}: [fallback_ok] takes lines like <source> = "<why>"')
+        missed = data.get("missed", "on")
+        if missed not in ("on", "off"):
+            raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
         return KBConfig(
             pack=str(data["pack"]),
             store=str(data.get("store", "sqlite")),
@@ -61,6 +64,7 @@ class LocalFS:
             cache=str(data.get("cache", "sqlite-cache")),
             grouper=str(data.get("grouper", "none")),
             fallback_ok=fallback,
+            missed=missed == "on",
         )
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:

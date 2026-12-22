@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,8 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
+from kagkit.application.missed_uc import note_missed  # noqa: E402
+from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
     validate_ai_response_against_packet,
@@ -40,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     args = parser.parse_args(argv)
+    if args.question:  # text copied on macOS can hold Korean syllables in pieces
+        args.question = unicodedata.normalize("NFC", args.question)
 
     if args.validate_file:
         fp = Path(args.validate_file)
@@ -131,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
             latest_sources=ctx.snapshotted,
             history=make_history(),
             notes=ctx.notes,
+            about=(f"읽은 원본: {age}",) if (age := ctx.age()) else (),
             fs=ctx.fs,
             codec=ctx.codec,
             stores=stores,
@@ -161,6 +167,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res.packet.to_dict(), ensure_ascii=False, indent=2))
     else:
         print(render_answer_markdown(res.packet), end="")
+    if res.result == NOTHING:
+        try:
+            note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.packet.question)
+        except OSError as exc:  # a KB folder that cannot be written still answers
+            print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
     return 0
 
 

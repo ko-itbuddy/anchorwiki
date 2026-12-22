@@ -593,6 +593,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             id_tokens,
             label,
             summary,
+            words,
             content = '',
             tokenize = 'unicode61'
         )""",
