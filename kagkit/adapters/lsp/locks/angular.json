@@ -1,0 +1,53 @@
+{
+  "name": "anchorwiki-angular",
+  "version": "0.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "anchorwiki-angular",
+      "version": "0.0.0",
+      "dependencies": {
+        "@angular/language-server": "22.3.4"
+      }
+    },
+    "node_modules/@angular/language-server": {
+      "version": "22.3.4",
+      "resolved": "https://registry.npmjs.org/@angular/language-server/-/language-server-22.3.4.tgz",
+      "integrity": "sha512-1oLcSP8EQ0paq6Ape8LOj6Y7tGobJGdUuyExze1EMFnS6oaGEBFHWxx6i4VJFrj+gjzP4LPQgAx8hLAPNsCzNw==",
+      "license": "MIT",
+      "dependencies": {
+        "@angular/language-service": "22.3.4",
+        "typescript": "6.0.3"
+      },
+      "bin": {
+        "ngserver": "bin/ngserver"
+      },
+      "engines": {
+        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+      }
+    },
+    "node_modules/@angular/language-service": {
+      "version": "22.3.4",
+      "resolved": "https://registry.npmjs.org/@angular/language-service/-/language-service-22.3.4.tgz",
+      "integrity": "sha512-kES8gORh5fa1UL+sKzH4T7+BNHMj2+3cv/TqwR6zcbDfku+M+/qwvoPHGptUxRdcmBq6fB7HFZw7CtFnVeFt6A==",
+      "license": "MIT",
+      "engines": {
+        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+      }
+    },
+    "node_modules/typescript": {
+      "version": "6.0.3",
+      "resolved": "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz",
+      "integrity": "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==",
+      "license": "Apache-2.0",
+      "bin": {
+        "tsc": "bin/tsc",
+        "tsserver": "bin/tsserver"
+      },
+      "engines": {
+        "node": ">=14.17"
+      }
+    }
+  }
+}

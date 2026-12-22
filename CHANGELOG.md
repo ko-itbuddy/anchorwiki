@@ -37,6 +37,11 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다. 아직 이 행을 쓰는 명령은 없습니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
+- 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없거나 그 뒤에 파일이 바뀌면 `check.py`의 C15가 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
+- 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
+- 언어 서버를 `anc install`로 깔고 `anc uninstall`로 지웁니다. 받기 전에 출처·크기·라이선스·체크섬을 보여 주고, `--yes`를 붙여야 받습니다. `~/.local/share/anchorwiki/`에만 깔리고 시스템에는 손대지 않습니다. 버전은 `lsp-servers.toml`에 고정합니다.
+- `anc list`는 깔린 서버와 파서를, `anc doctor`는 서버마다 답을 아는 질문을 던져 실제로 답하는지를 보여 줍니다.
+- 지도를 읽는 코드가 TypeScript·Java 언어 서버에 먼저 묻습니다. 경로 별칭, 상속, 다른 파일의 상수, 합성 애노테이션, 인터페이스에서 물려받은 라우트를 따라갑니다. 서버가 답하지 못할 때만 파싱 결과를 쓰고, 서버가 없거나 실패하면 이유를 남깁니다.
 
 ## 0.1.0
 

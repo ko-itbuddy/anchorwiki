@@ -17,6 +17,12 @@
 |---|---|---|
 | `tree-sitter`, `tree-sitter-java`, `tree-sitter-php`, `tree-sitter-typescript` (optional extra `map`, 버전 고정) | **MIT** | `scripts/map.py` 의 어댑터에서만 사용 (미설치 시 `map.py` 만 종료코드 1) |
 | `sqlglot` (optional extra `ddl`, 버전 고정) | **MIT** | `scripts/ddl.py` 의 어댑터에서만 사용 (미설치 시 `ddl.py` 만 종료코드 1) |
+| `typescript-language-server` 5.1.3, `typescript` 5.9.3 | **Apache-2.0** | `anc install typescript`. 별도 프로세스로만 실행 |
+| Eclipse JDT Language Server 1.61.0 | **EPL-2.0** | `anc install java`. 별도 프로세스로만 실행 |
+| Spring Boot Language Server 2.6.2026122200 | **EPL-1.0** | `anc install spring`. 별도 프로세스로만 실행 |
+| Intelephense 1.18.5 | **비공개 라이선스** (패키지의 `LICENSE.txt`) | `anc install php`. 무료 기능만 쓰며 재배포하지 않음 |
+| Phpactor 2026.11.22.0 | **MIT** | `anc install phpactor`. 별도 프로세스로만 실행 |
+| Vue Language Server 3.4.4, Angular Language Server 22.3.4, Pyright 1.1.408 | **MIT** | `anc install vue` · `angular` · `python`. 별도 프로세스로만 실행 |
 
 ## 3. 동반 CLI / 외부 MCP 도구 (프로세스 경계 호출만 수행, 본 저장소 미포함)
 

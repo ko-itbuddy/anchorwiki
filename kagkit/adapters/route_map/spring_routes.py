@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Route, Unread, split_path
+from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
 _SHORTCUTS = {
@@ -25,6 +27,7 @@ _SETTINGS = re.compile(r"(^|/)src/main/resources/application\.(properties|yml|ya
 _BUILD = re.compile(r"(^|/)(pom\.xml|build\.gradle(\.kts)?)$")
 _SPEC = re.compile(r"(^|/)([\w.-]*(openapi|swagger|api)[\w.-]*|src/main/resources/.+)\.(ya?ml|json)$",
                    re.IGNORECASE)
+_KNOWN = {*_SHORTCUTS, "RequestMapping", "RestController", "Controller", "FeignClient"}
 _SITE = re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\b")
 
 
@@ -45,52 +48,170 @@ class _Implementer:
     methods: dict[str, tuple[int, tuple[int, int]]]  # line and lines of methods without a mapping
 
 
-def _literal(node: Node, constants: dict[str, str]) -> str | None:
-    if node.type == "string_literal":
-        return "".join(text(c) for c in node.named_children)
-    if node.type == "identifier":
-        return constants.get(text(node))
-    if node.type == "binary_expression" and text(child(node, "operator")) == "+":
-        parts = [_literal(child(node, side), constants) for side in ("left", "right")]
-        return None if None in parts else "".join(parts)
-    return None
+@dataclass(frozen=True)
+class _Mark:
+    """An annotation as Spring sees it: written there, or inside an annotation of the repository."""
+
+    file: str
+    node: Node
+    given: tuple[str, tuple[Node, ...]] | None = None  # path values handed on by a composed annotation
 
 
-def _annotations(declaration: Node) -> dict[str, Node]:
+def _annotation_nodes(declaration: Node) -> list[Node]:
     modifiers = next((c for c in declaration.named_children if c.type == "modifiers"), None)
-    if modifiers is None:
-        return {}
-    return {
-        text(child(a, "name")).rsplit(".", 1)[-1]: a
-        for a in modifiers.named_children
-        if a.type in ("annotation", "marker_annotation")
-    }
+    found = modifiers.named_children if modifiers is not None else []
+    return [a for a in found if a.type in ("annotation", "marker_annotation")]
 
 
-def _mapping(name: str, annotation: Node, constants: dict[str, str]) -> _Mapping:
-    mapping = _Mapping(verbs=[_SHORTCUTS[name]] if name in _SHORTCUTS else [])
-    arguments = child(annotation, "arguments")
-    for argument in named(arguments) if arguments is not None else []:
+def _simple(annotation: Node) -> str:
+    return text(child(annotation, "name")).rsplit(".", 1)[-1]
+
+
+def _arguments(annotation: Node) -> list[tuple[str, list[Node]]]:
+    """(attribute, values) of each argument; the unnamed one is `value`."""
+    holder = child(annotation, "arguments")
+    found = []
+    for argument in named(holder) if holder is not None else []:
         label, value = "value", argument
         if argument.type == "element_value_pair":
             label, value = text(child(argument, "key")), child(argument, "value")
-        array = value.type == "element_value_array_initializer"
-        values = named(value) if array else [value]
-        if label in ("value", "path"):
-            read = [_literal(v, constants) for v in values]
-            if None in read:
-                is_named = any(n.type in ("identifier", "field_access") for n in walk(value))
-                mapping.error = "constant_reference" if is_named else "non_literal_path"
+        found.append((label, named(value) if value.type == "element_value_array_initializer" else [value]))
+    return found
+
+
+class _Java:
+    """The parsed files of one source. What a name stands for is asked of the language server;
+    without an answer, only a constant of the same file and the plain annotation name count."""
+
+    def __init__(self, server: LanguageServer | None) -> None:
+        self.server = server
+        self.roots: dict[str, Node] = {}
+        self._constants: dict[str, dict[str, Node]] = {}
+        self._own_annotations: set[str] = set()
+
+    def load(self, name: str, root: Node) -> None:
+        self.roots[name] = root
+        self._constants[name] = {
+            text(child(v, "name")): child(v, "value")
+            for node in walk(root) if node.type in ("field_declaration", "constant_declaration")
+            for v in named(node) if v.type == "variable_declarator" and child(v, "value") is not None
+        }
+        self._own_annotations |= {
+            text(child(n, "name")) for n in walk(root) if n.type == "annotation_type_declaration"}
+
+    def node_at(self, place: Place) -> Node | None:
+        """The declaration whose name the server pointed at."""
+        root = self.roots.get(place.file)
+        if root is None:
+            return None
+        node = root.descendant_for_point_range((place.row, place.column), (place.row, place.end_column))
+        return node.parent if node is not None and node.type == "identifier" else None
+
+    def declared(self, file: str, name: Node) -> list[Place]:
+        if self.server is None:
+            return []
+        point = name.start_point
+        return self.server.definition(file, point.row, point.column)
+
+    def marks(self, file: str, declaration: Node, depth: int = 0) -> dict[str, _Mark]:
+        """Annotations of a declaration by their Spring name, those of composed annotations included."""
+        found: dict[str, _Mark] = {}
+        inner: dict[str, _Mark] = {}
+        for node in _annotation_nodes(declaration):
+            label = _simple(node)
+            places: list[Place] = []
+            if label in _KNOWN or label in self._own_annotations:
+                name = child(node, "name")
+                places = self.declared(file, child(name, "name") or name)
+            library = {p.library.rsplit(".", 1)[-1] for p in places if p.library}
+            own = [(p, n) for p in places if p.file and (n := self.node_at(p)) is not None]
+            if len(library) == 1:
+                found[library.pop()] = _Mark(file, node)
+            elif own:
+                place, composed = own[0]
+                if composed.type == "annotation_type_declaration" and depth < 5:
+                    given = self._handed_on(file, node, composed)
+                    for kind, mark in self.marks(place.file, composed, depth + 1).items():
+                        inner.setdefault(kind, _Mark(mark.file, mark.node, given or mark.given))
             else:
-                mapping.paths += read
-        elif label == "method" and name == "RequestMapping":
-            mapping.verbs += [text(v).rsplit(".", 1)[-1] for v in values]
-    return mapping
+                found[label] = _Mark(file, node)
+        return {**inner, **found}
+
+    @staticmethod
+    def _handed_on(file: str, use: Node, composed: Node) -> tuple[str, tuple[Node, ...]] | None:
+        """Path values of `@Composed("/x")` when the attribute says `@AliasFor` a mapping's path."""
+        aliases = set()
+        for member in named(child(composed, "body")):
+            for annotation in _annotation_nodes(member):
+                arguments = dict(_arguments(annotation))
+                target = arguments.get("attribute") or arguments.get("value")
+                if _simple(annotation) == "AliasFor" and "annotation" in arguments and (
+                    text(target[0]).strip('"') if target else text(child(member, "name"))
+                ) in ("path", "value"):
+                    aliases.add(text(child(member, "name")))
+        for label, values in _arguments(use):
+            if label in aliases:
+                return file, tuple(values)
+        return None
+
+    def literal(self, file: str, node: Node, depth: int = 0) -> str | None:
+        if depth > 20:
+            return None
+        if node.type == "string_literal":
+            return "".join(text(c) for c in node.named_children)
+        if node.type == "parenthesized_expression":
+            return self.literal(file, named(node)[0], depth + 1)
+        if node.type in ("identifier", "field_access"):
+            name = node if node.type == "identifier" else child(node, "field")
+            for place in self.declared(file, name):
+                declarator = self.node_at(place)
+                if declarator is None or declarator.type != "variable_declarator":
+                    return None
+                value = child(declarator, "value")
+                return self.literal(place.file, value, depth + 1) if value is not None else None
+            value = self._constants[file].get(text(node))
+            return self.literal(file, value, depth + 1) if value is not None else None
+        if node.type == "binary_expression" and text(child(node, "operator")) == "+":
+            parts = [self.literal(file, child(node, side), depth + 1) for side in ("left", "right")]
+            return None if None in parts else "".join(parts)
+        return None
+
+    def mapping(self, name: str, mark: _Mark) -> _Mapping:
+        mapping = _Mapping(verbs=[_SHORTCUTS[name]] if name in _SHORTCUTS else [])
+
+        def read(file: str, values: Iterable[Node]) -> None:
+            for value in values:
+                path = self.literal(file, value)
+                if path is None:
+                    is_named = any(n.type in ("identifier", "field_access") for n in walk(value))
+                    mapping.error = "constant_reference" if is_named else "non_literal_path"
+                else:
+                    mapping.paths.append(path)
+
+        for label, values in _arguments(mark.node):
+            if label in ("value", "path") and mark.given is None:
+                read(mark.file, values)
+            elif label == "method" and name == "RequestMapping":
+                mapping.verbs += [text(v).rsplit(".", 1)[-1] for v in values]
+        if mark.given is not None:
+            read(*mark.given)
+        return mapping
+
+    def request_mapping(self, marks: dict[str, _Mark]) -> _Mapping | None:
+        mark = marks.get("RequestMapping")
+        return self.mapping("RequestMapping", mark) if mark is not None else None
 
 
-def _request_mapping(annotations: dict[str, Node], constants: dict[str, str]) -> _Mapping | None:
-    node = annotations.get("RequestMapping")
-    return _mapping("RequestMapping", node, constants) if node is not None else None
+@dataclass(frozen=True)
+class _Inherited:
+    """A mapped method outside a controller; a controller may implement it."""
+
+    file: str
+    method: Node
+    own: _Mapping
+    mapping: _Mapping
+    lines: tuple[int, int]
+    gap: Callable[[str], None]
 
 
 def _pattern(source: str) -> tuple[str, ...]:
@@ -188,6 +309,9 @@ class SpringRouteReader:
     version = f"1+{grammar_version('tree-sitter-java')}"
     side = "route"
 
+    def __init__(self, servers: Servers | None = None) -> None:
+        self._servers = servers
+
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
@@ -199,6 +323,19 @@ class SpringRouteReader:
         return sum(len(_SITE.findall(source)) for name, source in files.items() if name.endswith(".java"))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
+        server = self._servers.open(repo, "java", files) if self._servers is not None else None
+        if self._servers is None or server is None:
+            return self._read(repo, files, config, None)
+        try:
+            return self._read(repo, files, config, server)
+        except ServerFailed:
+            return self._read(repo, files, config, None)  # nothing of a failed server is kept
+        finally:
+            self._servers.done(server)
+
+    def _read(
+        self, repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None
+    ) -> ReadResult:
         result = ReadResult()
         configured = config.source(repo).prefix
         contexts: dict[str, set[str]] = {}
@@ -217,33 +354,33 @@ class SpringRouteReader:
 
         declared: set[str] = set()
         implementers: dict[str, list[_Implementer]] = {}
+        java = _Java(server)
         for name, source in sorted(files.items()):
             if not name.endswith(".java"):
                 continue
             try:
-                root = parse("java", source)
+                java.load(name, parse("java", source))
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
-                continue
-            self._file(repo, name, root, context_of, declared, implementers, result)
+        inherited: list[_Inherited] = []
+        for name in java.roots:
+            self._file(repo, name, java, context_of, declared, implementers, inherited, result)
+        for item in inherited:
+            self._implemented(repo, item, java, context_of, result)
         self._generated(repo, files, context_of, declared, implementers, result)
+        self._compared(repo, java, result)
         return result
 
-    def _file(self, repo, name, root, context_of, declared, implementers, result) -> None:
-        constants = {
-            text(child(v, "name")): value
-            for node in walk(root) if node.type == "field_declaration"
-            for v in named(node) if v.type == "variable_declarator" and child(v, "value") is not None
-            if (value := _literal(child(v, "value"), {})) is not None
-        }
+    def _file(self, repo, name, java, context_of, declared, implementers, inherited, result) -> None:
+        root = java.roots[name]
         for node in walk(root):
             if node.type == "interface_declaration":
                 declared.add(text(child(node, "name")))
             if node.type not in ("class_declaration", "interface_declaration", "record_declaration"):
                 continue
             owner = text(child(node, "name"))
-            annotations = _annotations(node)
-            own = _request_mapping(annotations, constants) or _Mapping()
+            annotations = java.marks(name, node)
+            own = java.request_mapping(annotations) or _Mapping()
             controller = bool(annotations.keys() & {"RestController", "Controller"})
             plain: dict[str, tuple[int, tuple[int, int]]] = {}
             for member in named(child(node, "body")):
@@ -252,13 +389,13 @@ class SpringRouteReader:
                 method, body = child(member, "name"), child(member, "body")
                 first, last = lines(member)
                 declared_at = (first, line(body) if body is not None else last)
-                marks = _annotations(member)
+                marks = java.marks(name, member)
                 mapped = False
                 for label, annotation in marks.items():
                     if label not in _SHORTCUTS and label != "RequestMapping":
                         continue
                     mapped = True
-                    mapping = _mapping(label, annotation, constants)
+                    mapping = java.mapping(label, annotation)
                     verbs = mapping.verbs or own.verbs or [ANY_VERB]
                     handler = f"{owner}.{text(method)}"
 
@@ -269,7 +406,7 @@ class SpringRouteReader:
                     if "FeignClient" in annotations:
                         gap("client_interface_not_read")
                     elif not controller:
-                        gap("not_a_controller")
+                        inherited.append(_Inherited(name, method, own, mapping, declared_at, gap))
                     elif own.error or mapping.error:
                         gap(own.error or mapping.error)
                     else:
@@ -293,7 +430,64 @@ class SpringRouteReader:
                 for kind in walk(interfaces):
                     if kind.type == "type_identifier":
                         implementers.setdefault(text(kind), []).append(_Implementer(
-                            name, owner, _request_mapping(annotations, constants), plain))
+                            name, owner, java.request_mapping(annotations), plain))
+
+    def _compared(self, repo, java, result) -> None:
+        """A route only the Spring server sees becomes a gap. Its path is not taken over: for a
+        constant it cannot resolve it puts the constant's name, and it skips composed annotations."""
+        listed = java.server.framework_routes() if java.server is not None else None
+        for route in listed or []:
+            root, at = java.roots.get(route.file), route.row + 1
+            method = next((
+                child(n, "name") for n in (walk(root) if root is not None else ())
+                if n.type == "method_declaration" and lines(n)[0] <= at <= lines(n)[1]), None)
+            number = line(method) if method is not None else at
+            known = any(
+                r.verb in (route.verb, ANY_VERB) and r.handler_file == route.file
+                and r.handler_lines[0] <= number <= r.handler_lines[1] for r in result.routes
+            ) or any(g.file == route.file and g.line == number for g in result.gaps)
+            if not known:
+                name = text(method) if method is not None else ""
+                result.gaps.append(Gap("route", "framework_route_not_read", repo, route.file, number, route.verb,
+                                       detail=name))
+
+    def _implemented(self, repo, item, java, context_of, result) -> None:
+        """Routes of controllers that the server says implement a mapped interface method."""
+        row, column = item.method.start_point
+        places = java.server.implementations(item.file, row, column) if java.server is not None else []
+        found = False
+        for place in places:
+            method = java.node_at(place)
+            holder = method
+            while holder is not None and holder.type not in ("class_declaration", "record_declaration"):
+                holder = holder.parent
+            if method is None or method.type != "method_declaration" or holder is None:
+                continue
+            marks = java.marks(place.file, holder)
+            if not marks.keys() & {"RestController", "Controller"}:
+                continue
+            found = True
+            if java.marks(place.file, method).keys() & {*_SHORTCUTS, "RequestMapping"}:
+                continue  # its own mapping wins, and that one is already a route
+            base = java.request_mapping(marks) or item.own
+            if base.error or item.mapping.error:
+                item.gap(base.error or item.mapping.error)
+                continue
+            handler = f"{text(child(holder, 'name'))}.{text(child(method, 'name'))}"
+            for head in base.paths or [""]:
+                for tail in item.mapping.paths or [""]:
+                    try:
+                        path = _pattern(f"{context_of(place.file)}/{head}/{tail}")
+                    except ValueError as reason:
+                        item.gap(str(reason))
+                        continue
+                    result.routes += [
+                        Route(repo, item.file, row + 1, verb, path, handler, f"{place.file}:{place.row + 1}",
+                              lines=item.lines, handler_file=place.file, handler_lines=lines(method))
+                        for verb in item.mapping.verbs or base.verbs or [ANY_VERB]
+                    ]
+        if not found:
+            item.gap("not_a_controller")
 
     def _generated(self, repo, files, context_of, declared, implementers, result) -> None:
         """Routes the server takes from its OpenAPI file through generated interfaces."""

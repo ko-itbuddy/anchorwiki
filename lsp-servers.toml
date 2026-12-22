@@ -1,0 +1,117 @@
+# Language servers AnchorWiki knows: one pinned version each, with its checksum.
+# `anc install <name> --yes` puts one under ~/.local/share/anchorwiki/servers/, never into the system.
+#
+# kind    npm  = packages of a lock file (kagkit/adapters/lsp/locks/<name>.json); `sha256` is the
+#                lock file's, and the lock holds a sha512 for each package. Install scripts never run.
+#         file = one file; zip / tar = one archive. `sha256` is the download's.
+# size    bytes on disk for npm, bytes to download otherwise (measured 2026-12-22)
+# command {python} = the Python that runs AnchorWiki, {home} = install folder, {data} = a private folder of one run
+# on_path a program already on this machine that is used when nothing is installed here
+
+[servers.typescript]
+title = "TypeScript Language Server"
+languages = ["typescript", "javascript"]
+version = "5.1.3"
+license = "Apache-2.0"
+source = "https://www.npmjs.com/package/typescript-language-server/v/5.1.3"
+kind = "npm"
+packages = ["typescript-language-server@5.1.3", "typescript@5.9.3"]
+sha256 = "117e9b1c3d70dcde126694b26301016060eb4e41e90b51693acf9f3aa5892acd"
+size = 25966121
+needs = ["node"]
+command = ["node", "{home}/node_modules/typescript-language-server/lib/cli.mjs", "--stdio"]
+on_path = ["typescript-language-server", "--stdio"]
+version_flag = "--version"
+
+[servers.java]
+title = "Eclipse JDT Language Server"
+languages = ["java"]
+version = "1.61.0"
+license = "EPL-2.0"
+source = "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz"
+kind = "tar"
+sha256 = "338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64"
+size = 51037522
+needs = ["java"]
+command = ["{python}", "{home}/bin/jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
+on_path = ["jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
+
+[servers.spring]
+title = "Spring Boot Language Server"
+languages = ["java"]
+version = "2.6.2026122200"
+license = "EPL-1.0"
+source = "https://open-vsx.org/api/VMware/vscode-spring-boot/2.6.2026122200/file/VMware.vscode-spring-boot-2.6.2026122200.vsix"
+kind = "zip"
+sha256 = "f22eccc8e34a23d2e3ead3fa397fe5836de09971157ae46dea033b8c031e5ac7"
+size = 87757590
+needs = ["java"]
+command = ["java", "-Xmx1G", "-Dsts.lsp.client=vscode", "-Dspring.config.location=classpath:/application.properties", "-Dspring.main.web-application-type=NONE", "-jar", "{home}/extension/language-server/spring-boot-language-server-2.6.0-SNAPSHOT-exec.jar"]
+
+[servers.php]
+title = "Intelephense"
+languages = ["php"]
+version = "1.18.5"
+license = "proprietary (LICENSE.txt in the package)"
+source = "https://www.npmjs.com/package/intelephense/v/1.18.5"
+kind = "npm"
+lock = "intelephense"
+packages = ["intelephense@1.18.5"]
+sha256 = "0bf100b3b4b38d81a9d257141767271683f7cf9f95606a479f224ee4e4701b6e"
+size = 116515517
+needs = ["node"]
+command = ["node", "{home}/node_modules/intelephense/lib/intelephense.js", "--stdio"]
+
+[servers.phpactor]
+title = "Phpactor"
+languages = ["php"]
+version = "2026.11.22.0"
+license = "MIT"
+source = "https://github.com/phpactor/phpactor/releases/download/2026.11.22.0/phpactor.phar"
+kind = "file"
+sha256 = "1ae84e18348754a94ad28b14d3ec341aded0d2c082be61e155bc33fc42690659"
+size = 4816289
+needs = ["php"]
+command = ["php", "{home}/phpactor.phar", "language-server"]
+
+[servers.vue]
+title = "Vue Language Server"
+languages = ["vue"]
+version = "3.4.4"
+license = "MIT"
+source = "https://www.npmjs.com/package/@vue/language-server/v/3.4.4"
+kind = "npm"
+packages = ["@vue/language-server@3.4.4", "typescript@6.0.3"]
+sha256 = "9314f93f23f2d3883b475e5ad679f4429abc3555ea1556fbd4762ad5c2094747"
+size = 48331522
+needs = ["node"]
+command = ["node", "{home}/node_modules/@vue/language-server/bin/vue-language-server.js", "--stdio"]
+
+[servers.angular]
+title = "Angular Language Server"
+languages = ["typescript"]
+version = "22.3.4"
+license = "MIT"
+source = "https://www.npmjs.com/package/@angular/language-server/v/22.3.4"
+kind = "npm"
+packages = ["@angular/language-server@22.3.4"]
+sha256 = "7dfa72dc1d3de494c23702cb444f9a0d9055c6ea8c57c27151d9948a3323d20d"
+size = 52854814
+needs = ["node"]
+command = ["node", "{home}/node_modules/@angular/language-server/index.js", "--stdio", "--tsProbeLocations", "{home}/node_modules", "--ngProbeLocations", "{home}/node_modules"]
+
+[servers.python]
+title = "Pyright"
+languages = ["python"]
+version = "1.1.408"
+license = "MIT"
+source = "https://www.npmjs.com/package/pyright/v/1.1.408"
+kind = "npm"
+lock = "pyright"
+packages = ["pyright@1.1.408"]
+sha256 = "1570363c2191e6e6c20aae747b283ab56183c3db546ba12e3237d7c8b2970f9b"
+size = 19173033
+needs = ["node"]
+command = ["node", "{home}/node_modules/pyright/langserver.index.js", "--stdio"]
+on_path = ["pyright-langserver", "--stdio"]
+version_from = ["pyright", "--version"]

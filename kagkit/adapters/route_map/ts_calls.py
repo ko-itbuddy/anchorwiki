@@ -4,6 +4,10 @@ Read: `fetch`, axios and its instances, superagent, Angular `HttpClient` (with a
 URL-prefixing interceptor) and wrappers around them defined in the same repository.
 A wrapper is a function whose parameter shapes the request URL or verb; its callers
 are reported instead of its body.
+
+With a language server, every question "what does this name stand for" goes to the server
+first; the scopes and imports read here answer only where the server has no answer. The
+syntax tree gives what a server does not: literals, call arguments and line ranges.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from kagkit.adapters.route_map.ts_values import (
     settle,
 )
 from kagkit.domain.route_map import Call, Gap, Lines, MapConfig, Unread
+from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
 _EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
@@ -41,7 +46,13 @@ _SCOPES = ("program", "statement_block")
 _ENV_OBJECT = re.compile(r"(env|environment|config|settings)$", re.IGNORECASE)
 _HTTPISH = re.compile(r"fetch|request|http|api", re.IGNORECASE)
 _SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")
 _DEPTH = 40
+_LIBRARIES = {
+    "axios::AxiosInstance": "axios",
+    "axios::AxiosStatic": "axios",
+    "@angular/common/http::HttpClient": "angular",
+}
 _ASSETS = re.compile(r"\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|json|html|graphql|gql|md|woff2?)(\?.*)?$")
 # Lines that look like an HTTP request in a plain text search.
 _SITE = re.compile(
@@ -150,8 +161,16 @@ def _type_name(annotated: Node) -> str:
     return next((text(n) for n in walk(annotation) if n.type == "type_identifier"), "")
 
 
+def server_name(name: str, typed: bool) -> str:
+    """The script of `x.vue` is shown to the server as `x.vue.ts`, which `./x.vue` imports."""
+    return f"{name}.ts" if typed else f"{name}.js"
+
+
 class _Project:
-    def __init__(self) -> None:
+    def __init__(self, server: LanguageServer | None = None, shown: dict[str, str] | None = None) -> None:
+        self.server = server
+        self._shown = shown or {}  # file -> its name at the server, when that differs
+        self._real = {v: k for k, v in self._shown.items()}
         self.modules: dict[str, Module] = {}
         self.interceptor: Interceptor | None = None
         self.default_bases: list[Value] = []
@@ -164,6 +183,76 @@ class _Project:
 
     def load(self, name: str, root: Node) -> None:
         self.modules[name] = Module(Ref(name, root))
+
+    # ---- the language server ----------------------------------------------
+
+    def _ask(self, at: Ref) -> list[Place]:
+        """Where the server says the name at this node is declared; [] = it does not know."""
+        if self.server is None:
+            return []
+        point = at.node.start_point
+        column = point.column + (at.node.type == "string")
+        return self.server.definition(self._shown.get(at.file, at.file), point.row, column)
+
+    def _name_node(self, place: Place) -> Ref | None:
+        module = self.modules.get(self._real.get(place.file, place.file))
+        if module is None:
+            return None
+        node = module.root.node.descendant_for_point_range(
+            (place.row, place.column), (place.row, place.end_column))
+        return module.root.at(node) if node is not None and node.start_point.row == place.row else None
+
+    def _asked_symbol(self, name: str, at: Ref) -> Symbol | None:
+        """What the server says `name` is, when it has exactly one answer."""
+        site = at.node
+        if text(site) != name or site.child_count:
+            site = next((n for n in walk(at.node) if not n.child_count and text(n) == name), None)
+        if site is None:
+            return None
+        found: list[Symbol] = []
+        for place in self._ask(at.at(site)):
+            if place.library:
+                module, _, member = place.library.partition("::")
+                symbol = Symbol("import", source=module, name="default" if member == module else member)
+            elif (declared := self._name_node(place)) is None:
+                continue
+            else:
+                symbol = self.lookup(text(declared.node), declared)
+            if symbol is not None and symbol not in found:
+                found.append(symbol)
+        return found[0] if len(found) == 1 else None
+
+    def _asked_member(self, access: Ref) -> tuple[str, Ref] | None:
+        """("method" | "value" | "type" | "library", node) the server gives for `a.name`."""
+        name = child(access.node, "property")
+        if name is None:
+            return None
+        found: list[tuple[str, Ref]] = []
+        for place in self._ask(access.at(name)):
+            if place.library:
+                return "library", access
+            declared = self._name_node(place)
+            if declared is None or (holder := declared.node.parent) is None:
+                continue
+            member = None
+            if holder.type == "pair" and holder.parent is not None:
+                value = self.entries(declared.at(holder.parent))[0].get(text(name))
+                member = ("method" if value.node.type in _FUNCTIONS else "value", value) if value else None
+            elif holder.type == "enum_assignment":
+                member = "value", declared.at(child(holder, "value"))
+            elif (cls := self.enclosing_class(declared)) is not None:
+                member = self.member_of_class(cls, text(name))
+            if member is not None and member not in found:
+                found.append(member)
+        return found[0] if len(found) == 1 else None
+
+    def library_of(self, function: Ref) -> str | None:
+        """Client kind when the server says this method belongs to a known HTTP library;
+        "" when it says the method is written in this repository; None when it does not know."""
+        places = self._ask(function.at(child(function.node, "property")))
+        kinds = {_LIBRARIES.get(p.library.rpartition(".")[0], "") if p.library else "" for p in places
+                 if p.library or p.file}
+        return kinds.pop() if len(kinds) == 1 else None
 
     def table(self, scope: Ref) -> dict[str, Symbol]:
         module = self.modules[scope.file]
@@ -270,7 +359,7 @@ class _Project:
                     continue
                 local = where.startswith((".", "@/", "~/", "src/")) or (
                     "/" in where and where.split("/", 1)[0] in roots)
-                if local and self.module_of(name, where) is None:
+                if local and self.module_of(name, where) is None and not self._ask(self.modules[name].root.at(source)):
                     yield name, line(node), where
 
     def lookup(self, name: str, at: Ref) -> Symbol | None:
@@ -324,7 +413,7 @@ class _Project:
         return symbol
 
     def resolve(self, name: str, at: Ref) -> Symbol | None:
-        found = self.lookup(name, at)
+        found = self._asked_symbol(name, at) or self.lookup(name, at)
         return self.follow(found, at, 0) if found else None
 
     def assignments(self, scope: Ref, name: str) -> list[Node]:
@@ -372,6 +461,15 @@ class _Project:
         if value is None:
             return None
         return ("method" if value.type in _FUNCTIONS else "value"), cls.at(value)
+
+    def member(self, access: Ref) -> tuple[str, Ref] | None:
+        """What `a.name` is: the server's answer, else a member of the class around `this`."""
+        if (asked := self._asked_member(access)) is not None:
+            return asked
+        if child(access.node, "object").type != "this":
+            return None
+        cls = self.enclosing_class(access)
+        return self.member_of_class(cls, text(child(access.node, "property"))) if cls else None
 
     def object_literal(self, at: Ref, depth: int = 0) -> Ref | None:
         if depth > _DEPTH:
@@ -443,9 +541,8 @@ class _Project:
                 return self.instance_class(found.ref, depth + 1)
             if found.kind == "param":
                 return self.class_named(_type_name(found.ref.node), found.ref)
-        if node.type == "member_expression" and child(node, "object").type == "this":
-            cls = self.enclosing_class(at)
-            member = self.member_of_class(cls, text(child(node, "property"))) if cls else None
+        if node.type == "member_expression":
+            member = self.member(at.at(node))
             if member and member[0] == "type":
                 return self.class_named(_type_name(member[1].node), member[1])
             if member and member[0] == "value":
@@ -468,6 +565,10 @@ class _Project:
             return None
         if node.type != "member_expression":
             return None
+        if (asked := self._asked_member(at.at(node))) is not None:
+            if asked[0] == "value":
+                return self.function_of(asked[1], depth + 1)
+            return asked[1] if asked[0] == "method" else None
         target, name = child(node, "object"), text(child(node, "property"))
         if holder := self.object_literal(at.at(target)):
             entry = self.entries(holder)[0].get(name)
@@ -501,9 +602,8 @@ class _Project:
                 if found and found.kind == "import" and found.source == "superagent-promise":
                     return self.client_of(at.at(args[0]), depth + 1)
             return None
-        if node.type == "member_expression" and child(node, "object").type == "this":
-            cls = self.enclosing_class(at)
-            member = self.member_of_class(cls, text(child(node, "property"))) if cls else None
+        if node.type == "member_expression":
+            member = self.member(at.at(node))
             if member and member[0] == "type":
                 return self._angular(_type_name(member[1].node), member[1])
             if member and member[0] == "value":
@@ -533,10 +633,9 @@ class _Project:
         return Client(client.kind, self.value(found.ref.at(child(own[0], "right"))) if len(own) == 1 else OPAQUE)
 
     def _angular(self, type_name: str, at: Ref) -> Client | None:
-        if type_name != "HttpClient":
-            return None
-        found = self.lookup("HttpClient", at)
-        imported = found and found.kind == "import" and found.source == "@angular/common/http"
+        found = self.resolve(type_name, at) if type_name else None
+        imported = found and found.kind == "import" and (found.source, found.name) == (
+            "@angular/common/http", "HttpClient")
         return Client("angular") if imported else None
 
     def _created(self, at: Ref, config: Node | None, parent: Client) -> Client:
@@ -629,8 +728,7 @@ class _Project:
         while head.type in ("member_expression", "subscript_expression", "call_expression"):
             head = child(head, "object") or child(head, "function")
         if target.type == "this":
-            cls = self.enclosing_class(at)
-            member = self.member_of_class(cls, name) if cls else None
+            member = self.member(at)
             if member and member[0] == "value":
                 return self.value(member[1], depth + 1)
             return (("value", chain),)
@@ -641,9 +739,13 @@ class _Project:
             return (("value", chain),)
         # A setting read from an environment object stays symbolic: the binding decides it.
         if not _ENV_OBJECT.search(chain.rsplit(".", 1)[0]):
-            holder = self.object_literal(at.at(target))
-            if holder and name in self.entries(holder)[0]:
-                value = self.value(self.entries(holder)[0][name], depth + 1)
+            asked = self._asked_member(at)
+            holder = self.object_literal(at.at(target)) if asked is None else None
+            entry = asked[1] if asked and asked[0] == "value" else None
+            if holder is not None:
+                entry = self.entries(holder)[0].get(name)
+            if entry is not None:
+                value = self.value(entry, depth + 1)
                 whole = literal_text(value)
                 return (("base", whole),) if whole and re.match(r"(https?:)?//", whole) else value
             if found and found.kind == "var":
@@ -708,7 +810,12 @@ class _Project:
             method = text(child(function, "property"))
             if method not in _VERBS and method != "request":
                 return None
+            library = self.library_of(call.at(function))
+            if library == "":
+                return None  # a method of this repository that happens to be called `get`
             client = self.client_of(call.at(child(function, "object")))
+            if client is None and library:
+                client = Client(library, OPAQUE if library == "axios" else None)
             if client is None:
                 return None
             if method == "request":
@@ -977,11 +1084,16 @@ class TsCallReader:
     version = f"1+{grammar_version('tree-sitter-typescript')}"
     side = "call"
 
+    def __init__(self, servers: Servers | None = None) -> None:
+        self._servers = servers
+
     def count_sites(self, files: dict[str, str]) -> int:
         return sum(
             len(_SITE.findall(script_of(s)[0] if n.endswith(".vue") else s)) for n, s in files.items())
 
     def language(self, rel_path: str) -> str | None:
+        if self._servers is not None and _CONFIG.search(rel_path):
+            return "typescript-config"  # path aliases, for the language server
         if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(_EXTENSIONS):
             return None
         if rel_path.endswith(".vue"):
@@ -989,9 +1101,32 @@ class TsCallReader:
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts")) else "javascript"
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
+        if self._servers is None:
+            return self._read(repo, files, None, {})
+        given, shown = {}, {}
+        for name, source in files.items():
+            if name.endswith(".vue"):
+                source, grammar = script_of(source)
+                shown[name] = server_name(name, grammar == "typescript")
+            given[shown.get(name, name)] = source
+        server = self._servers.open(repo, "typescript", given)
+        if server is None:
+            return self._read(repo, files, None, {})
+        try:
+            return self._read(repo, files, server, shown)
+        except ServerFailed:
+            return self._read(repo, files, None, {})  # nothing of a failed server is kept
+        finally:
+            self._servers.done(server)
+
+    def _read(
+        self, repo: str, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
+    ) -> ReadResult:
         result = ReadResult()
-        project = _Project()
+        project = _Project(server, shown)
         for name, source in sorted(files.items()):
+            if name.endswith(".json"):
+                continue
             grammar = "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
             if name.endswith(".vue"):
                 source, grammar = script_of(source)
