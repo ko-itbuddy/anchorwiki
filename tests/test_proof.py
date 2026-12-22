@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.proof import Host, Lines, chain_of, host_of, missing_receiver, names_host, receivers_of  # noqa: E402
+from kagkit.domain.proof import Host, Lines, chain_of, host_of, missing_receiver, names_host, plain_path, receivers_of  # noqa: E402
 
 
 class TestHost(unittest.TestCase):
@@ -92,6 +92,12 @@ class TestChain(unittest.TestCase):
         ):
             with self.subTest(statement):
                 self.assertEqual(chain_of(name, statement), words)
+
+    def test_one_spelling_for_a_path(self) -> None:
+        for path, plain in (("a/b.ts", "a/b.ts"), ("./a//b.ts", "a/b.ts"), ("a\\b.ts", "a/b.ts"), ("a/x/../b.ts", "a/b.ts"),
+                            ("../b.ts", "../b.ts"), ("../../b.ts", "../../b.ts"), ("/a/./b.ts", "/a/b.ts")):
+            with self.subTest(path):
+                self.assertEqual(plain_path(path), plain)
 
     def test_a_long_literal_costs_no_time(self) -> None:
         text = "x('" + "a" * 200_000 + "').b.go()"

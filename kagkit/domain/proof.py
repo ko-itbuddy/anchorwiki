@@ -6,7 +6,6 @@ on is cited, so that the reviewer reads it and the row goes stale when it change
 
 from __future__ import annotations
 
-import posixpath
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -163,7 +162,13 @@ _CONSTRUCTORS = frozenset({"constructor", "__init__", "__construct", "<init>"})
 
 def plain_path(path: str) -> str:
     """One spelling for a path inside a source: `./a//b.ts` and `a\\b.ts` are `a/b.ts`."""
-    return posixpath.normpath(path.replace("\\", "/"))
+    parts: list[str] = []
+    for part in path.replace("\\", "/").split("/"):
+        if part == ".." and parts and parts[-1] != "..":
+            parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    return ("/" if path.startswith("/") else "") + "/".join(parts)
 
 
 def called_as(target: str) -> list[str]:
