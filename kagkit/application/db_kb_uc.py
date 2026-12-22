@@ -18,6 +18,7 @@ from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.table_access import READ, AccessGap, Spot, TableLink, Target, join
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
@@ -83,7 +84,7 @@ def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[s
 def _bindings(rows: Rows) -> dict[str, dict[str, tuple[str, str, bool]]]:
     """client -> base -> (source of the definitions, schema, reviewed)."""
     found: dict[str, dict[str, tuple[str, str, bool]]] = {}
-    for node in rows.table("node"):
+    for node in without_refuted(rows).table("node"):
         if node["type"] == "binding" and str((attrs := attrs_of(node))["base"]).startswith(_BASE):
             target = (str(attrs["server"]), str(attrs.get("schema") or ""), node["confidence"] == "confirmed")
             found.setdefault(str(attrs["client"]), {})[str(attrs["base"])] = target

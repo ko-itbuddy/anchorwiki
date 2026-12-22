@@ -270,6 +270,23 @@ class TestServerReaders(unittest.TestCase):
         found = routes_of(LaravelRouteReader(), {"routes/api.php": api})
         self.assertEqual(found, (set(), {"unmapped_route_prefix"}))
 
+    def test_the_line_that_sets_a_prefix(self) -> None:
+        def prefixes(reader, files: dict[str, str]) -> list[tuple[str, str, int]]:
+            return [(p.path, p.file, p.line) for p in reader.read("s", files, MapConfig()).prefixes]
+
+        api = "<?php Route::get('kites', 'KiteController@show');"
+        provider = "<?php\nclass P { function map() {\n Route::prefix('api/v2')\n  ->middleware('api')\n" \
+                   "  ->group(base_path('routes/api.php'));\n Route::middleware('web')->group(base_path('routes/web.php'));\n} }"
+        self.assertEqual(prefixes(LaravelRouteReader(), {
+            "app/Providers/RouteServiceProvider.php": provider, "routes/api.php": api, "routes/web.php": api,
+        }), [("/api/v2", "app/Providers/RouteServiceProvider.php", 3)])
+        bootstrap = "<?php\nreturn Application::configure()->withRouting(\n api: __DIR__.'/../routes/api.php',\n apiPrefix: 'svc',\n)->create();"
+        self.assertEqual(prefixes(LaravelRouteReader(), {"bootstrap/app.php": bootstrap, "routes/api.php": api}),
+                         [("/svc", "bootstrap/app.php", 4)])
+        yaml = "server:\n  servlet:\n    context-path: /tower\nspring:\n  mvc:\n    servlet:\n      path: /in\n"
+        name = "src/main/resources/application.yml"
+        self.assertEqual(prefixes(SpringRouteReader(), {name: yaml}), [("/tower", name, 3), ("/in", name, 7)])
+
     def test_spring_generated_interface_and_context_path(self) -> None:
         files = {
             "pom.xml": "<plugin><artifactId>openapi-generator-maven-plugin</artifactId><configuration>"

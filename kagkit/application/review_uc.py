@@ -9,10 +9,10 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
-from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
+from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
-from kagkit.domain.writer_rules import FILLED, GAP, attrs_of
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
 
 
@@ -49,9 +49,9 @@ def _rounds_on(revs: list[dict[str, Any]], row_sha256: str) -> int:
 
 
 def gap_fillers(rows: Rows) -> frozenset[str]:
-    """Row keys of the hand-written rows that fill a gap now."""
-    gaps = (attrs_of(n) for n in rows.table("node") if n["type"] == GAP)
-    return frozenset(str(a["filled_by"]) for a in gaps if a["state"] == FILLED)
+    """Row keys of the hand-written rows that fill a gap now, or say that no candidate fits."""
+    gaps = [(row_key_for_row("node", n), attrs_of(n)) for n in rows.table("node") if n["type"] == GAP]
+    return frozenset(str(a["filled_by"]) if a["state"] == FILLED else key for key, a in gaps if a["state"] in (FILLED, NONE))
 
 
 def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewItem | None:
@@ -97,7 +97,9 @@ def add_review_verdict(
     verdict: str,
     reason: str,
     expected_sha256: str | None = None,
+    by_person: bool = False,
 ) -> ApplyResult:
+    """Add a verdict. The limit of rounds is for models: a person can always decide."""
     if verdict not in VERDICT_VALUES:
         return ApplyResult(ok=False, error=f"invalid verdict {verdict!r}; must be one of {VERDICT_VALUES}")
     try:
@@ -125,7 +127,7 @@ def add_review_verdict(
         key=lambda x: int(x["round"]),
     )
     next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
-    if _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
+    if not by_person and _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
         return ApplyResult(
             ok=False,
             error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
@@ -137,7 +139,7 @@ def add_review_verdict(
         "verdict": verdict,
         "row_sha256": cur_sha,
         "reason": reason,
-        "reviewer_checklist_version": pack.checklist_version,
+        "reviewer_checklist_version": PERSON if by_person else pack.checklist_version,
         "reviewed_at": clock.now().isoformat(),
     }
     return record_row(codec, dump_dir, pack, "review", rev_row)

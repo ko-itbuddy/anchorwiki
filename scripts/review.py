@@ -17,6 +17,14 @@ from kagkit.application.review_uc import add_review_verdict, gap_fillers, next_r
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
+def _typed_by_person(row_key: str, verdict: str) -> bool:
+    """A program without a terminal cannot answer; this is a barrier, not a proof of who typed."""
+    if not sys.stdin.isatty():
+        return False
+    print(f"Your own verdict on {row_key} is {verdict!r}. Type the row key to confirm:", file=sys.stderr)
+    return sys.stdin.readline().strip() == row_key
+
+
 @closes_snapshots("review")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect next review item or record a reviewer verdict.")
@@ -34,9 +42,13 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--verdict", required=True, choices=["pass", "refuted", "unresolved"])
     p_add.add_argument("--reason", required=True, help="Reviewer reason")
     p_add.add_argument("--sha256", default=None, help="Optional expected row_sha256")
+    p_add.add_argument("--by-person", action="store_true", help="A person gives this verdict; asks for a typed answer in a terminal")
     p_add.add_argument("--kb", default="kb", help="KB directory")
 
     args = parser.parse_args(argv)
+    if args.cmd == "add" and args.by_person and not _typed_by_person(args.row_key, args.verdict):
+        print("FAIL review add --by-person needs a person who types the row key in a terminal", file=sys.stderr)
+        return 1
     try:
         ctx = load_kb_context(args.kb)
     except Exception as exc:  # noqa: BLE001
@@ -84,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             verdict=args.verdict,
             reason=args.reason,
             expected_sha256=args.sha256,
+            by_person=args.by_person,
         )
         if not res.ok:
             print(f"FAIL review add {res.error}", file=sys.stderr)

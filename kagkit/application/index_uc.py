@@ -11,8 +11,9 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import row_key_for_row
-from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of, writer_of
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, writer_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 INDEX = "source_index"
@@ -157,12 +158,14 @@ class SourceStatus:
 def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
     """One entry for each registered code source, computed now; only the index itself is stored."""
     first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
+    sound = without_refuted(rows).table("edge")
     links, calls = (
-        Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in rows.table("edge") if e["rel"] in rels)
+        Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in sound if e["rel"] in rels)
         for rels in (("requests",), ("calls", "overrides"))
     )
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
+    unreviewed: Counter[str] = Counter()
     for node in rows.table("node"):
         if node["type"] == INDEX:
             attrs = attrs_of(node)
@@ -173,11 +176,12 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
             if attrs["reason"] == "call-unresolved":
                 count["call-unresolved"] += attrs["waits"]
             elif attrs["reason"] == "call-ambiguous":  # one of the calls counted above
-                count["call-unresolved"] -= attrs["waits"] if attrs["state"] == FILLED else 0
+                count["call-unresolved"] -= attrs["waits"] if attrs["state"] in (FILLED, NONE) else 0
+                if attrs["state"] == NONE:
+                    unreviewed[first.get(f"node:{node['id']}", "")] += node["confidence"] != "confirmed"
             elif attrs["state"] == OPEN:
                 count[attrs["reason"]] += 1
     drawn: dict[str, Counter[str]] = {}
-    unreviewed: Counter[str] = Counter()
     in_force = {a.get("filled_by") for n in rows.table("node") if n["type"] == GAP and (a := attrs_of(n))["state"] == FILLED}
     for edge in rows.table("edge"):
         key = row_key_for_row("edge", edge)

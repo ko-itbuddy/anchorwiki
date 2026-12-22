@@ -36,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--no-align", action="store_true")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the tables, labelled")
+    parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the tables, marked [refuted]")
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     args = parser.parse_args(argv)
@@ -126,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
         res = produce_answer(
             include_stale=args.include_stale,
+            include_refuted=args.include_refuted,
             latest_sources=ctx.snapshotted,
             history=make_history(),
             notes=ctx.notes,

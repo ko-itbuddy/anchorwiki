@@ -49,6 +49,7 @@ from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema 
 from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
+from kagkit.domain.refuted import without_refuted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     closes_snapshots,
@@ -214,7 +215,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         print(f"FAIL ddl {error}", file=sys.stderr)
         return 1
     rows = ctx.codec.read(str(ctx.dump_dir))
-    found = touched_by(rows, args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+    found = touched_by(without_refuted(rows), args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
     if found.error:
         print(f"FAIL ddl {found.error}", file=sys.stderr)
         return 1

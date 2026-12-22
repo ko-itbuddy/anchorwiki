@@ -19,7 +19,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
-from scripts import add_source, build, check, ddl, init, record  # noqa: E402
+from scripts import add_source, build, check, ddl, init, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -343,6 +343,13 @@ COMMENT ON TABLE orders IS 'what was sold';
             ("calls", "api:src/OrderService.java:5", True),
             ("reads", "api:res/OrderMapper.xml:2", True),
         ])
+        stored = self.bytes()
+        for wrong in (f"edge:{controller}|calls|{load}", "node:bind.web/API_URL", f"node:{load}"):  # refuted: no way through
+            done = run(review.main, "add", "--kb", str(self.kb), "--row-key", wrong, "--verdict", "refuted", "--reason", "read it")
+            self.assertEqual(done[0], 0, done)
+            self.assertEqual(json.loads(self.ddl("--touched-by", "showOrder", "--json"))["touches"], [], wrong)
+            for name, data in stored.items():
+                (self.kb / "dumps" / name).write_bytes(data)
         commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)

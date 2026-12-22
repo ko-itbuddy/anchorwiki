@@ -25,11 +25,12 @@ from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.refuted import refuted_rows  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
-from scripts import add_source, check, extract, fetch, init, record, review  # noqa: E402
+from scripts import add_source, check, extract, fetch, init, promote, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
@@ -190,11 +191,12 @@ class KbCase(unittest.TestCase):
         named = ["--gap", gap] if gap else []
         return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named)
 
-    def bind(self) -> None:
-        attrs = {"client": "web", "base": "API_URL", "server": "api", "prefix": "/v1"}
+    def bind(self, prefix: str = "/v1", server: str = "api") -> str:
+        attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
         row = {"id": BIND, "type": "binding", "label": "API_URL", "summary": "", "attrs_json": json.dumps(attrs)}
         done = self.record("node", row, self.gaps("base-unbound")[0]["id"])
         self.assertEqual(done[0], 0, done)
+        return done[1]
 
     def c15(self, *args: str) -> str:
         return next(x for x in run(check.main, "--kb", str(self.kb), *args)[1].splitlines() if "C15" in x)
@@ -515,6 +517,101 @@ class TestFillingUncertainCalls(KbCase):
         self.full()
         self.assertEqual(self.bytes(), before)
 
+    def none(self, gap: dict, code: int = 0) -> tuple:
+        done = run(record.main, "none", "--gap", gap["id"], "--kb", str(self.kb))
+        self.assertEqual(done[0], code, done)
+        return done
+
+    def test_none_of_these_is_kept_until_there_is_another_candidate(self) -> None:
+        gap = self.send_gap()
+        self.assertIn("none of 2 candidate(s)", self.none(gap)[1])
+        self.assertNotIn(gap["id"], [g["id"] for g in self.calls()])
+        self.assertEqual(json.loads(self.stored_gap(gap["id"])["candidates"]), [self.MAIL, self.POST])
+        self.assertIn("is none, not open", self.none(gap, 1)[2])
+        self.assertIn("is none, not open", self.fill(gap, self.MAIL)[2])
+        self.assertRegex(self.map("--status")[0], r"api: .* model=0 person=0 \| open gaps .*call-unresolved=5(.|\n)*not reviewed 1 ")
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.review("pass")
+        self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"node:{gap['id']}").ok)
+        self.assertRegex(self.map("--status")[0], r"not reviewed 0 ")
+        commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("class Post { void send() {} }", "class Post { }")})
+        self.map()  # fewer candidates and other lines: still none of them
+        self.assertEqual(self.rows().get("node", (gap["id"],))["confidence"], "confirmed")
+        self.assertEqual((validate_rows(self.rows(), PACK), unpaired_hand_rows(self.rows(), PACK)[0]), ([], []))
+        commit(self.root / "api", {"src/Jobs.java": GAPS + "class Fax { void send() {} }\n"})
+        self.map()
+        again = self.send_gap()
+        self.assertEqual((again["id"], len(again["candidates"])), (gap["id"], 3))
+        self.assertEqual(self.rows().get("node", (gap["id"],))["confidence"], "tool-checked")
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.none(again)
+        self.assertEqual(self.stored_gap(gap["id"])["state"], "none")
+
+    def test_none_of_these_can_be_refuted(self) -> None:
+        gap = self.send_gap()
+        self.none(gap)
+        self.review("refuted")
+        again = self.send_gap()
+        self.assertTrue(again["none_refuted"])
+        self.assertIn("fill it instead", self.none(again, 1)[2])
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.fill(again, self.MAIL)[0], 0)
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
+    def test_the_call_that_meant_none_of_these_is_gone(self) -> None:
+        for reviewed in (False, True):
+            with self.subTest(reviewed=reviewed):
+                gap = self.send_gap()
+                self.none(gap)
+                if reviewed:
+                    self.review("pass")
+                    self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, f"node:{gap['id']}").ok)
+                commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
+                self.map()
+                left = self.stored_gap(gap["id"])
+                self.assertEqual(left and left["state"], "void" if reviewed else None)
+                self.assertEqual(validate_rows(self.rows(), PACK), [])
+                before = self.bytes()
+                self.full()
+                self.assertEqual(self.bytes(), before)
+                commit(self.root / "api", {"src/Jobs.java": GAPS})
+                self.map()
+                self.assertEqual(self.send_gap()["id"], gap["id"])
+
+    def test_none_is_only_for_a_listed_call(self) -> None:
+        before = self.bytes()
+        self.assertIn("no uncertain call", self.none({"id": self.gaps("base-unbound")[0]["id"]}, 1)[2])
+        self.assertIn("no uncertain call", self.none({"id": "gap.nowhere"}, 1)[2])
+        with self.assertRaises(SystemExit):
+            record.main(["none", "--kb", str(self.kb)])
+        self.assertEqual(self.bytes(), before)
+
+    def test_a_refuted_binding_joins_nothing(self) -> None:
+        self.bind()
+        self.map()
+        links = self.edges("requests")
+        self.assertTrue(links)
+        self.assertTrue(add_review_verdict(
+            SqlDumpCodec(), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
+        gone = refuted_rows(self.rows())
+        self.assertLessEqual({f"edge:{a}|requests|{b}" for a, b in links}, gone)
+        self.map()
+        self.assertEqual(self.edges("requests"), {})
+        self.assertIn("API_URL", [g["base"] for g in self.fillable("--reason", "base-unbound")["gaps"]])
+
+    def test_a_stub_is_no_candidate(self) -> None:
+        commit(self.root / "api", {"src/test/FakeMail.java": "class FakeMail { void send() {} }\n"})
+        self.map()
+        self.assertEqual([c["id"] for c in self.send_gap()["candidates"]], [self.MAIL, self.POST])
+
     def test_the_call_is_gone(self) -> None:
         gap = self.send_gap()
         self.fill(gap, self.MAIL)
@@ -613,6 +710,55 @@ class TestMapIntoKb(KbCase):
         before = self.bytes()
         self.map()
         self.assertEqual(self.bytes(), before)
+
+    def confirm(self) -> tuple[int, str, str]:
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
+        self.assertEqual(passed[0], 0, passed)
+        return run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
+
+    def test_a_prefix_that_no_call_fits_is_not_confirmed(self) -> None:
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        said = "0 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/api'; " \
+            "nearest prefix that would match: '/v1' (2 of 3)"
+        self.assertIn(f"note record promote.py will refuse this binding: {said}", self.bind("/api"))
+        code, _, err = self.confirm()
+        self.assertEqual((code, said in err), (1, True), err)
+        self.assertEqual(self.rows().get("node", (BIND,))["confidence"], "heuristic")
+        self.map()  # the wrong binding is in use now: the calls it left without a route still count
+        code, _, err = run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
+        self.assertEqual((code, said in err), (1, True), err)
+
+        (self.kb / ".state" / "requests.json").unlink()
+        self.assertIn("not known on this machine", run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[2])
+
+    def test_a_prefix_that_some_calls_fit_is_confirmed(self) -> None:
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.assertNotIn("note record", self.bind())
+        self.assertEqual(self.confirm()[0], 0)
+
+    def test_a_binding_to_a_server_without_an_index_is_not_confirmed(self) -> None:
+        self.allow("")  # shop cannot be read: its language server is missing
+        self.map(code=1)
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.assertIn("server 'shop' is not indexed", self.bind("", "shop"))
+        code, _, err = self.confirm()
+        self.assertEqual((code, "server 'shop' is not indexed" in err), (1, True), err)
+
+    def test_the_settings_of_the_server_offer_the_prefix(self) -> None:
+        folder = self.root / "api"
+        commit(folder, {"src/main/resources/application.properties": "a=b\nserver.servlet.context-path=/v1/\n"})
+        kb = str(self.kb)
+        run(add_source.main, "api", "../api", "--kb", kb, "--kind", "code", "--branch", "main", "--settings", "{}")
+        self.map()
+        gap = next(g for g in json.loads(self.map("--gaps", "--fillable")[0])["gaps"] if g["rel"] == "binding")
+        setting = "api:src/main/resources/application.properties:2 /v1"
+        self.assertEqual(gap["prefixes"][0], {"server": "api", "prefix": "/v1", "matches": 2, "of": 3, "settings": [setting]})
+        self.bind()
+        proof = [json.loads(e["locator_json"]) for e in self.rows().table("evidence") if e["row_key"] == f"node:{BIND}"]
+        self.assertIn(("src/main/resources/application.properties", 2), [(p["path"], p["line"]) for p in proof])
+        self.assertEqual(self.confirm()[0], 0)
 
     def test_parsing_alone_is_stored_only_with_a_reason(self) -> None:
         self.allow("")

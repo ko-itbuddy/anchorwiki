@@ -246,7 +246,7 @@ class TestTypeScriptCalls(RealServers):
         self.assertEqual(calls(facts), {
             ("app.ts", 6): ("lib/api.ts", "start"), ("app.ts", 7): ("lib/api.ts", "main"),
             ("app.ts", 8): ("lib/api.ts", "Api.load"), ("app.ts", 12): ("app.ts", "App.stop")})
-        self.assertEqual(set(reasons(facts)), {9, 10, 11})
+        self.assertEqual(set(reasons(facts)), {9, 10})  # 11 is a call of a package that is not here
 
     def test_functions_named_as_event_handlers(self) -> None:
         facts = TsFunctionCallReader(self.servers).read("s", HANDLERS)

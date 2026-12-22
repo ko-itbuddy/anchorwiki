@@ -16,6 +16,7 @@ from kagkit.domain.row_hash import row_key_for_row
 
 GAP = "gap"
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
+NONE = "none"  # a model read the call: it means none of the candidates that are listed in the row
 
 
 def attrs_of(row: dict[str, Any]) -> dict[str, Any]:
@@ -119,6 +120,8 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
                 continue
             count += 1
             key = row_key_for_row(table, row)
+            if row.get("type") == GAP and row["origin"] == "agent" and attrs_of(row)["state"] == NONE:
+                continue  # written by `record_none` only, in place of the row a tool would draw
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
             elif table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:

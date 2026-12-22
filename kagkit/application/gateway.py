@@ -21,9 +21,9 @@ from kagkit.domain.model import (
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import compute_row_sha256, latest_verdicts, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.validator import validate_touched
-from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of, hand_write_problem
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
 
 
@@ -193,12 +193,53 @@ def _with_gap_evidence(
 def _refuted_as_is(rows: Rows, table: str, row: dict[str, Any], written: list[dict[str, Any]]) -> bool:
     """Its latest review refuted exactly this row with this evidence."""
     key = row_key_for_row(table, row)
-    last = latest_verdicts(rows).get(key)
+    last = max((r for r in rows.table("review") if r["row_key"] == key), key=lambda r: int(r["round"]), default=None)
     if last is None or last["verdict"] != "refuted":
         return False
     evidence = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
     evidence.update({int(e["seq"]): e for e in written})
     return compute_row_sha256(table, row, list(evidence.values())) == last["row_sha256"]
+
+
+def open_again(gap: dict[str, Any]) -> dict[str, Any]:
+    """The gap as a tool draws it, after an answer "none of the candidates" no longer holds."""
+    attrs = {k: v for k, v in attrs_of(gap).items() if k != "candidates"}
+    return {**gap, "origin": "extract", "confidence": TOOL_CHECKED, "attrs_json": canonical_json({**attrs, "state": OPEN})}
+
+
+@locks_dumps
+def record_none(
+    codec: DumpCodec, dump_dir: str, pack: Pack, gap_id: str, candidates: Sequence[str], found: Sequence[Change]
+) -> ApplyResult:
+    """Store that an uncertain call means none of its candidates. Review checks it like any row.
+
+    `found` are the gap and the caller as a tool draws them. The row lists the candidates that
+    were looked at: the next map opens the gap again when there is another one.
+    """
+    rows = codec.read(dump_dir)
+    known = rows.get("node", (gap_id,))
+    if known is not None and attrs_of(known)["state"] != OPEN:
+        return ApplyResult(ok=False, error=f"gap {gap_id!r} is {attrs_of(known)['state']}, not open")
+    changes: list[Change] = []
+    for ch in found:
+        if ch.table == "node" and ch.row["id"] == gap_id:
+            attrs = {**attrs_of(ch.row), "state": NONE, "candidates": canonical_json(sorted(candidates))}
+            row = {**ch.row, "origin": "agent", "confidence": "heuristic", "attrs_json": canonical_json(attrs)}
+            written = [c.row for c in found if c.table == "evidence" and c.row["row_key"] == f"node:{gap_id}"]
+            if _refuted_as_is(rows, "node", row, written):
+                return ApplyResult(ok=False, error=f"review found that one of the candidates of gap {gap_id!r} fits; fill it instead")
+            changes.append(Change("upsert", "node", row))
+        elif ch.table == "node" and rows.get("node", (ch.row["id"],)) is not None:
+            continue
+        elif ch.table == "evidence" and ch.row["row_key"] != f"node:{gap_id}" and rows.get("node", (ch.row["row_key"].partition(":")[2],)) is not None:
+            continue
+        else:
+            changes.append(ch)
+    updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
+    if not result.ok:
+        return result
+    refused = codec.write(dump_dir, updated)
+    return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
 @locks_dumps
@@ -273,6 +314,9 @@ def record_row(
             for n in rows.table("node")
             if n["type"] == GAP and (attrs := attrs_of(n)).get("filled_by") == norm_row["row_key"] and attrs["state"] == FILLED
         ]
+        answered = next((n for n in rows.table("node") if row_key_for_row("node", n) == norm_row["row_key"]), None)
+        if answered is not None and answered["type"] == GAP and attrs_of(answered)["state"] == NONE:
+            reopened.append(Change(op="upsert", table="node", row=open_again(answered)))
         updated, done = apply_gateway_changes(updated, reopened, pack, by_tool=True)
         if not done.ok:
             return done

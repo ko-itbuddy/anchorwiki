@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
+    parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
     args = parser.parse_args(argv)
 
     if not args.question and not args.plan:
@@ -82,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
-            latest_sources=ctx.snapshotted, history=make_history(),
+            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=args.include_refuted,
         )
         if view is None:
             for err in errors:
