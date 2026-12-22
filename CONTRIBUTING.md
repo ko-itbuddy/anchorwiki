@@ -28,6 +28,7 @@
 - 1.0.0 전에는 호환이 깨지는 변경이 있으면 `MINOR`를 올립니다.
 - 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](CHANGELOG.md) 항목, CI가 통과한 커밋에 붙인 git 태그 `vX.Y.Z`.
 - 버전의 기준은 `kagkit/__init__.py`의 `__version__`입니다. 바꾼 뒤 `pyproject.toml`을 맞추고 `uv lock`과 `uv run scripts/project.py`를 실행합니다.
+- 태그와 릴리스까지의 순서, 되돌리는 방법은 [새 버전 내기](docs/releasing.md)에 있습니다.
 
 ## 서명(DCO)
 
@@ -55,6 +56,7 @@ uv run scripts/pack.py lint packs/code-repo
 uv run scripts/pack.py lint packs/policy-docs
 uv run scripts/pack.py lint packs/ui-design
 uv run scripts/pack.py lint packs/confluence-wiki
+uv run scripts/pack.py lint packs/jira-tickets
 uv run scripts/check.py --kb examples/shop/kb
 uv run scripts/check.py --kb examples/town-library/kb
 uv run scripts/project.py --check

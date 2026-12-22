@@ -35,6 +35,13 @@ class TestProjection(unittest.TestCase):
         diffs = proj.diff(rendered, mutated)
         self.assertTrue(any("CLAUDE.md" in d for d in diffs), diffs)
 
+    def test_a_maintainer_skill_stays_out_of_the_plugins_and_of_every_context(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        places = [p for proj in make_projections() for p in proj.render(agent_src) if "/release/" in p]
+        self.assertEqual(places, [".claude/skills/release/SKILL.md"])
+        text = ClaudeProjection().render(agent_src)[places[0]]
+        self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
+
     def test_agy_rule_has_always_on_trigger_and_named_hook_group(self) -> None:
         fs = LocalFS(ROOT)
         rendered = AgyProjection().render(fs.load_agent_src())
