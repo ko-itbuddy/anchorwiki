@@ -144,11 +144,11 @@ class LeadsTest(unittest.TestCase):
         store.rebuild(rows, PACK, "x")
         return store
 
-    def ask(self, store: SqliteStore, question: str, steps=None):
+    def ask(self, store: SqliteStore, question: str, steps=None, superseded=None):
         """(the outcome, the packet as JSON, the table)."""
         done = execute_query(
             fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=PACK, evidence_adapters={},
-            kb_dir=str(self.folder), dump_dir=str(self.folder), check_store_fresh=False, question=question,
+            kb_dir=str(self.folder), dump_dir=str(self.folder), check_store_fresh=False, question=question, superseded=superseded,
             plan=QueryPlan(question=question, steps=steps) if steps else None,
         )
         self.assertTrue(done.ok, done.errors)
@@ -215,10 +215,28 @@ class LeadsTest(unittest.TestCase):
         rows = small_kb([("rule.w", "permit", "parking desk"), ("rule.l", "other", "nothing"), ("rule.n", "neighbour", "something else"), *lanes],
                         [("rule.w", "rule.n"), ("rule.l", "rule.n")], filler=30)
         said(rows, "rule.l", "sprocket")
-        done, packet, _ = self.ask(self.index(rows, "kb"), "sprocket parking refund coupon schedule holiday")
+        done, packet, table = self.ask(self.index(rows, "kb"), "sprocket parking refund coupon schedule holiday")
         self.assertEqual(done.result, "weak")
         self.assertEqual({f["id"]: f["weak"] for f in packet["facts"]}["rule.n"], True)
-        self.assertEqual([f["id"] for f in packet["leads"]], ["rule.l"])
+        self.assertEqual([(f["id"], f["in_answer"]) for f in packet["leads"]], [("rule.l", True)])  # and says that it stands above too
+        self.assertIn("rule.l", [f["id"] for f in packet["facts"]])
+        self.assertIn("[also in the answer, beside another row]", done.rendered_text)
+        self.assertIn("위의 표에도 있음", table.split("## 6. ")[1])
+        seed_only = (PlanStep("Seed", {}, "s1"), PlanStep("Expand", {"var": "s1"}, "s2"), PlanStep("Output", {"vars": ["s1"]}, "out"))
+        self.assertNotIn("in_answer", self.ask(self.index(rows, "kb"), "sprocket parking refund coupon schedule holiday", seed_only)[1]["leads"][0])
+
+    def test_a_replaced_row_is_the_last_lead(self) -> None:
+        rows = small_kb([(f"rule.{i}", f"row {i}", "thing") for i in "abcd"], filler=30)
+        rows.upsert("source", {"name": "docs", "kind": "doc", "location": "docs", "main_branch": None, "settings_json": "{}"})
+        for i in "abcd":
+            said(rows, f"rule.{i}", "sprocket")
+        said(rows, "rule.a", "sprocket sprocket wheel")
+        rows.upsert("evidence", {"row_key": "node:rule.a", "seq": 1, "kind": "doc", "source": "docs", "locator_json": "{}", "anchor_json": "{}"})
+        store = self.index(rows, "kb")
+        for replaced, first, left in ((None, "rule.a", "rule.d"), ({("node:rule.a", 1): "newer"}, "rule.b", "rule.a")):
+            done = self.ask(store, "sprocket wheel", superseded=replaced or {})[0]
+            ids = [n["id"] for n in done.leads]
+            self.assertEqual((ids[0], len(ids), left in ids, done.leads_left_out), (first, 3, False, 1))
 
     def test_what_rests_on_an_undecided_row_says_so(self) -> None:
         rows = small_kb([("rule.a", "gizmo charge", "daily"), ("rule.b", "other", "thing")], [("rule.a", "rule.b")])

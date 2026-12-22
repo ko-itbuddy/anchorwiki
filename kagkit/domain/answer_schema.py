@@ -65,6 +65,7 @@ class CitedFact:
     weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
     undecided: tuple[str, ...] = ()  # for a passage: the open decisions that brought it
+    in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
     @property
     def is_open(self) -> bool:
@@ -83,6 +84,7 @@ class CitedFact:
             "weak": self.weak,
             "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             **({"undecided": list(self.undecided)} if self.undecided else {}),
+            **({"in_answer": True} if self.in_answer else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
 
@@ -383,6 +385,7 @@ def build_answer_packet(
             weak=bool(n.get("weak")),
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
+            in_answer=bool(n.get("in_answer")),
         )
 
     for vdata in bundle.values():
@@ -480,6 +483,8 @@ def _notes(fact: CitedFact) -> str:
     out = f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
     if fact.found_by:
         out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
+    if fact.in_answer:
+        out += " **[위의 표에도 있음: 다른 행의 이웃으로]**"
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 
@@ -661,7 +666,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     if packet.leads:
         total = len(packet.leads) + packet.leads_left_out
         lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
-                      "- 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
+                      "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
         for f in packet.leads:
             lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
     # A name or a label with a line end must not look like a line of this answer.
