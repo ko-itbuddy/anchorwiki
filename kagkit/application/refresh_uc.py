@@ -80,7 +80,7 @@ def refresh_evidence(
     rows = codec.read(dump_dir)
     sources = rows.table("source")
     stamp = load_fetch_stamp(fs, kb_dir)
-    fresh = require_fresh_fetch([s["name"] for s in sources], stamp, clock.now())
+    fresh = require_fresh_fetch([s["name"] for s in sources if only is None or s["name"] in only], stamp, clock.now())
     if not fresh.ok:
         return RefreshOutcome(
             ok=False,
