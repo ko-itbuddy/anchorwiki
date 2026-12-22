@@ -19,14 +19,22 @@ Output contract:
 
 from __future__ import annotations
 
-import json
-import os
-import re
 import sys
-import time
-from collections.abc import Iterator
-from pathlib import Path
-from typing import Any
+
+try:
+    import json
+    import os
+    import re
+    import time
+    from collections.abc import Iterator
+    from pathlib import Path
+    from typing import Any
+except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call through
+    sys.stderr.write(f"guard hook cannot start (fail-closed): {exc!r}\n")
+    if {"agy", "gemini"} & set(sys.argv):  # these two read the decision from stdout
+        sys.stdout.write('{"decision":"deny","reason":"guard hook cannot start (fail-closed)"}\n')
+        raise SystemExit(0) from None
+    raise SystemExit(2) from None
 
 _WRITE_TOOLS = frozenset(
     {
@@ -424,4 +432,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as exc:  # noqa: BLE001 - such as a closed stdout
+        sys.stderr.write(f"guard hook error (fail-closed): {exc!r}\n")
+        raise SystemExit(2) from None
