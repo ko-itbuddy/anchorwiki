@@ -12,6 +12,7 @@
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
 - 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
@@ -71,6 +72,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
 - It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
@@ -134,7 +136,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 답의 근거마다 원본 날짜를 함께 보여 줍니다. 코드와 git에 있는 문서는 인용한 줄을 마지막으로 바꾼 커밋의 날짜, 법령은 시행일, Jira는 티켓 수정일입니다. 정확히 알 수 없으면 "또는 그 이전" 또는 "알 수 없음"과 이유를 적습니다. 원본이 바뀐 근거에는 날짜 대신 그 이유를 적습니다. 작성일이 아니라 커밋 날짜이므로 rebase 하면 더 최근 날짜가 됩니다.
 - 사실과 연결마다 위키에 지금 내용이 커밋된 날과 처음 커밋된 날을 보여 줍니다. 내용이나 근거를 바꿨다가 되돌리면 되돌린 날부터 셉니다. KB의 git 이력에서 읽으며, 아직 커밋하지 않은 내용은 그렇다고 알려 줍니다. 원본이 바뀐 항목에는 언제부터 맞지 않는지도 적습니다.
 - 읽은 KB 이력은 `~/.cache/kag-harness/records/`에 보관해 다음 질문에서는 새 커밋만 읽습니다. 언제든 지워도 됩니다.
-- `answer.py --format json`의 `schema_version`이 3이 되고 날짜 항목이 더해집니다.
+- `answer.py --format json`의 `schema_version`이 3이 되고 날짜 항목과, 어느 KB에서 온 내용인지 적는 `kb`·`kbs`가 더해집니다. 아직은 빈 값입니다.
 - 저장한 웹 페이지에 받은 날짜를 지어 넣지 않습니다. 설정에 `retrieved_at`이 있을 때만 적습니다. 지어 넣은 날짜(2026-12-21)가 있는 근거를 다시 저장하면 그 날짜가 빠지고, 그 근거로 통과한 검토는 다시 해야 합니다. 해당 행은 `grep '"retrieved_at":"2026-12-21"' <KB>/dumps/evidence.sql`로 찾습니다. 각 줄의 첫 값이 다시 검토할 행입니다.
 - 자세한 설정 설명을 README에서 `docs/reference.md`로 옮겼습니다.
 - 소스에 새 커밋이 생겨도 바뀌지 않은 파일의 근거는 다시 쓰지 않습니다. 바뀐 파일의 근거와 소스의 색인 한 줄만 바뀝니다.

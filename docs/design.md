@@ -403,7 +403,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 *Since when it is outdated*: `outdated_since` of a changed item is the date of the commit since which the cited text is nowhere in the file (method `outdated_since` of the code and document adapters). It is empty when nobody can tell, and when that commit is dated before the last one that has the text.
 
-The answer packet (`schema_version` 3) has these fields and `answered_at`.
+The answer packet (`schema_version` 3) has these fields and `answered_at`; `leads` have them like facts. `kbs` lists the KBs an answer is from as `name`, `id` and `visibility`, the one that answers first. Each fact, lead, relation, changed original, count and drift, and each piece of evidence, has the name of its KB in `kb`. Until a KB can state who it is, the list and the names are empty. The top-level `kb` stays the text given to `--kb`.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 
