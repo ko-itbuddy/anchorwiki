@@ -22,12 +22,15 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.query_uc import execute_query  # noqa: E402
 from kagkit.domain.alignment import expand_terms, strip_korean_particle  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+
+execute_query = command_scope()(execute_query)  # as every command runs: git is asked once for each file
 
 
 def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
