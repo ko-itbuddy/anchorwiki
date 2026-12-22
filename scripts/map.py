@@ -4,6 +4,7 @@ With a knowledge base (stores routes, links, gaps and the index of each source):
   uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
   uv run scripts/map.py --kb <dir> --status
   uv run scripts/map.py --kb <dir> --gaps [--reason <code>] [--json]
+  uv run scripts/map.py --kb <dir> --gaps --fillable [--limit 20] [--after <gap id>] [--source <name>]
 Every registered code source is read at the latest commit of its branch; `--source` limits the
 run to these sources and the servers their bindings name. Base URLs are tied to servers by
 `binding` rows (scripts/record.py node --gap <id>). Reader settings live in the source:
@@ -14,6 +15,8 @@ version is not stored. Parsing in its place needs a reason in kb.toml:
   [fallback_ok]
   web = "<reason>"
 `--servers off` asks no server at all.
+`--gaps --fillable` prints JSON: the open gaps a model may fill, uncertain calls among them, a
+batch at a time; `next` goes into --after. Each has the row to complete for scripts/record.py.
 Also stored: which function calls which inside each source, and which method stands for an
 interface method. What did not change since the last run is not read again; `--full` reads it all.
 
@@ -57,6 +60,7 @@ from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
@@ -173,6 +177,12 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("with --kb, --source takes the name of a registered source")
     if args.status and args.gaps or args.reason and not args.gaps:
         parser.error("choose one of --status and --gaps; --reason goes with --gaps")
+    if (args.limit is not None or args.after) and not args.fillable or args.fillable and not args.gaps:
+        parser.error("--fillable goes with --gaps, --limit and --after go with --fillable")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit starts at 1")
+    if args.source and args.gaps and not args.fillable:
+        parser.error("with --gaps, --source needs --fillable")
     if args.json and not args.gaps:
         parser.error("with --kb, --json goes with --gaps")
     reads_only = args.status or args.gaps
@@ -183,10 +193,12 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             print(f"FAIL map {error}", file=sys.stderr)
             return 1
     try:
-        ctx = load_kb_context(args.kb, sources="skip" if args.gaps else "read")
+        ctx = load_kb_context(args.kb, sources="skip" if args.gaps and not args.fillable else "read")
     except (OSError, ValueError, KeyError) as error:
         print(f"FAIL map {error}", file=sys.stderr)
         return 1
+    if args.fillable:
+        return print_fillable(ctx, args.reason, args.source, args.limit or 20, args.after)
     if args.gaps:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:
@@ -200,15 +212,16 @@ def _pairs(items: dict[str, object]) -> str:
 
 def print_status(ctx: KBContext) -> int:
     """One line per code source; exit 1 when a source is not indexed or cannot be read."""
+    rows = ctx.codec.read(str(ctx.dump_dir))
     statuses = source_status(
-        ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir)
+        rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir)
     )
     for s in statuses:
         print(
             f"{s.source}: branch {s.branch}, latest {s.tip[:7] or '?'}, indexed {s.indexed[:7] or 'never'}"
             f" | method {_pairs(s.methods)} | coverage {_pairs(s.coverage)}"
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
-            f" | links {s.links} | calls {s.calls} | open gaps {_pairs(s.open_gaps)}"
+            f" | links {s.links} | calls {s.calls} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
         )
         if s.parsed:
             print(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}")
@@ -216,6 +229,13 @@ def print_status(ctx: KBContext) -> int:
             print(f"  {note}")
     if not statuses:
         print("no code source is registered")
+    else:
+        drawn = {k: sum(s.drawn_by.get(k, 0) for s in statuses) for k in ("tool", "model", "person")}
+        gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, str(ctx.kb_dir)), statuses)
+        print(
+            f"relations drawn by {_pairs(drawn)}, not reviewed {sum(s.unreviewed for s in statuses)}"
+            f" | open {sum(sum(s.open_gaps.values()) for s in statuses)}, for a model {len(gaps)}"
+        )
     return 1 if any(s.problem for s in statuses) else 0
 
 
@@ -249,6 +269,26 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
     return 0
 
 
+def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: int, after: str) -> int:
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    known = {str(s["name"]) for s in rows.table("source")}
+    if wrong := [x for x in only if x not in known] + ([reason] if reason and reason not in ctx.pack.gap_reasons else []):
+        print(f"FAIL map unknown source or reason: {', '.join(wrong)}", file=sys.stderr)
+        return 2
+    statuses = source_status(rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir))
+    gaps, skipped = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, str(ctx.kb_dir)), statuses)
+    if only:
+        gaps = [g for g in gaps if g["at"].partition(":")[0] in only]
+        skipped = {name: why for name, why in skipped.items() if name in only}
+    gaps = [g for g in gaps if reason in (None, g["reason"])]
+    rest = [g for g in gaps if g["id"] > after]
+    batch = rest[:limit]
+    more = {"open": len(gaps), "next": batch[-1]["id"] if len(rest) > limit else None, "not_listed": skipped}
+    lines = ",\n".join(json.dumps(g, ensure_ascii=False) for g in batch)  # one gap a line: short to read
+    print(f'{{"gaps": [\n{lines}\n], {json.dumps(more, ensure_ascii=False)[1:]}')
+    return 0
+
+
 def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool) -> int:
     vcs = make_vcs_by_kind()["code"]
     servers = make_servers(choice)
@@ -271,7 +311,7 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
         if h.status == "low":
             print(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}", file=sys.stderr)
     for name, c in done.inside.items():
-        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain, {c.outside} to names it does not define")
+        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define")
     if done.unchanged:
         what = "nothing was read" if not done.found.read_by else "their calls were not read again"
         print(f"unchanged since the last run, {what}: {', '.join(done.unchanged)}")
@@ -315,11 +355,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="with --kb: report the changes, write nothing")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
+    parser.add_argument("--fillable", action="store_true", help="with --gaps: JSON of those a model may fill")
+    parser.add_argument("--limit", type=int, help="with --fillable: gaps in one batch (default 20)")
+    parser.add_argument("--after", default="", metavar="GAP_ID", help="with --fillable: go on after this gap")
     parser.add_argument("--reason", help="with --gaps: only this reason code")
     args = parser.parse_args(argv)
     if args.kb:
         return kb_main(parser, args)
-    if args.dry_run or args.full or args.status or args.gaps or args.reason:
+    if args.dry_run or args.full or args.status or args.gaps or args.reason or args.fillable:
         parser.error("--dry-run, --full, --status, --gaps and --reason need --kb")
     if not args.source:
         parser.error("give --kb DIR, or --source NAME=DIR for a preview")

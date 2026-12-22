@@ -31,6 +31,8 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 한 소스 안의 함수 호출을 읽는 도구(Java·TypeScript·Vue 스크립트·Angular 템플릿·PHP·Python)를 더했습니다. 아직 `map.py`에는 연결하지 않았습니다. 정의한 곳을 언어 서버가 알려 준 호출만 잇고, 모르면 이유와 함께 비워 둡니다.
 - 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. `--servers off`는 서버에 묻지 않습니다.
 - `map.py --kb`가 소스 안에서 어느 함수가 어느 함수를 부르는지(`calls`)와 어느 메서드가 인터페이스 메서드를 구현하는지(`overrides`)를 저장합니다. Java·TypeScript·JavaScript·Vue·Angular 템플릿·PHP·Python을 읽습니다. 확실한 것만 저장하고, 못 정한 호출은 소스마다 개수로 알려 줍니다.
+- 도구가 확정하지 못한 호출을 모델이 하나씩 채울 수 있습니다. `map.py --gaps --fillable`이 후보와 함께 나눠 보여 주고, `record.py --gap <id>`로 적으면 미확인으로 저장됩니다. `review.py next --filled`는 이렇게 채운 행만 검토에 넘깁니다. 반박되면 다시 빈 곳이 됩니다. 지도를 다시 그려도 채운 행은 남고, 도구가 다른 대상을 찾으면 알려 줍니다. 채우기 전에는 KB에 아무것도 늘지 않습니다.
+- `map.py --status`가 연결을 도구·모델·사람이 각각 몇 개 이었는지, 아직 못 이은 곳이 몇 개인지 보여 줍니다.
 - 이제 Python 소스도 `map.py`에 언어 서버가 필요합니다. `anc install python`으로 깔거나 `[fallback_ok]`에 이유를 적으세요.
 - 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다.
 - `query.py`·`answer.py`·`check.py`가 근거로 쓰인 파일을 한꺼번에 읽어 빨라졌습니다.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -11,7 +12,7 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.locking import locks_dumps
-from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex
+from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -43,6 +44,7 @@ class MapOutcome:
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
     refused: tuple[Refusal, ...] = ()
+    open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
 
 
 class _MapError(ValueError):
@@ -54,8 +56,8 @@ class _Drawn:
     """The rows a map wants, by row key."""
 
     rows: dict[str, tuple[str, dict[str, Any], list[dict[str, Any]]]] = field(default_factory=dict)
-    # (function, hash of the call statement) -> routes the tools joined it to
-    calls: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # (start, relation, called name, hash of the statement) -> what the tools joined it to
+    calls: dict[tuple[str, str, str, str], set[str]] = field(default_factory=dict)
 
 
 class _Drawer:
@@ -110,7 +112,7 @@ class _Drawer:
         if route.handler is not None:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)
-            self.drawn.calls.setdefault((node_id, _text_hash(evidence)), set()).add(edge["dst"])
+            self.drawn.calls.setdefault((node_id, "routes", "", _text_hash(evidence)), set()).add(edge["dst"])
 
     def link(self, link: MapLink) -> None:
         dst = new_id("route", link.server, f"{link.method} {link.template}")
@@ -122,7 +124,7 @@ class _Drawer:
             "edge", {"src": src, "rel": "requests", "dst": dst}, [call, self.drawn.rows[f"node:{dst}"][2][0]], link.exact
         )
         if link.exact:
-            self.drawn.calls.setdefault((src, _text_hash(call)), set()).add(dst)
+            self.drawn.calls.setdefault((src, "requests", "", _text_hash(call)), set()).add(dst)
 
     def use(self, use: MapUse) -> None:
         evidence = self._evidence(use.src.source, use.src.path, use.line, use.line_end, use.src.qualname)
@@ -134,6 +136,19 @@ class _Drawer:
         evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
         edge = {"src": self.place(call.src, True), "rel": call.rel, "dst": self.place(call.dst, True)}
         self._put("edge", edge, [evidence], True)
+        self.drawn.calls.setdefault((edge["src"], call.rel, call.name, _text_hash(evidence)), set()).add(edge["dst"])
+
+    def call_statement(self, call: OpenCall) -> tuple[str, dict[str, Any]]:
+        """(gap id, evidence). The id has the text of the statement: a function may call one name twice."""
+        evidence = self._evidence(call.at.source, call.at.path, call.line, call.line_end, call.at.qualname)
+        key = {"raw": call.name, "text": _text_hash(evidence)}
+        return gap_id(call.at.source, call.at.path, call.at.qualname, "call", key), evidence
+
+    def call_gap(self, call: OpenCall, node_id: str, evidence: dict[str, Any]) -> None:
+        gap = MapGap(
+            call.at, call.line, call.line_end, "call", "call-ambiguous", "calls", raw=call.name, waits=call.waits, tool=call.tool
+        )
+        self.gap(gap, node_id, evidence)
 
     def _gap_place(self, gap: MapGap) -> tuple[str, dict[str, Any]]:
         """(id, evidence); the id names what is missing, never the line."""
@@ -197,8 +212,10 @@ class _Merge:
     """Compare what is drawn with what is stored and collect the changes."""
 
     def __init__(
-        self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter
+        self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter,
+        choices: Mapping[str, set[str]],
     ) -> None:
+        self.choices = choices  # gap id of an uncertain call -> its candidates
         self.unread = {i.source: i.unread for i in indexes}
         self.called = {i.source: i.called for i in indexes}
         indexed = set(self.unread)
@@ -273,6 +290,11 @@ class _Merge:
             by = old.get("filled_by", "")
             if by in self.stored and by not in taken:
                 state = {"state": FILLED, "filled_by": by}
+                if old["state"] == OPEN:  # refuted by review, or its target went away earlier
+                    state["state"] = OPEN
+                elif attrs_of(row)["kind"] == "call" and self.stored[by][1]["dst"] not in self.choices.get(row["id"], ()):
+                    state["state"] = OPEN
+                    self._lower(by)
                 row = {**row, "attrs_json": canonical_json({**attrs_of(row), **state})}
             self._write(key, table, row, evidence)
         for key, (table, row) in self.stored.items():
@@ -290,8 +312,12 @@ class _Merge:
             filler_table, filler = self.stored[by]
             if filler_table != "edge":
                 continue  # a binding stays in force; its gap is the proof of why it was written
-            joined = self.drawn.calls.get((str(attrs.get("from")), _text_hash(self.evidence[key][0])), set())
-            if filler["dst"] in joined:
+            name = str(attrs.get("raw", "")) if attrs["kind"] == "call" else ""
+            statement = _text_hash(self.evidence[key][0])
+            joined = self.drawn.calls.get((str(attrs.get("from")), attrs["rel"], name, statement), set())
+            if attrs["state"] == OPEN:
+                state_now = VOID  # its relation was given up earlier: nothing to agree or disagree with
+            elif filler["dst"] in joined:
                 state_now = FILLED
             elif joined:
                 state_now = CONTRADICTED
@@ -359,6 +385,21 @@ class _Merge:
             self.deleted.append(key)
 
 
+def call_gap_changes(
+    src: Source, commit: str, adapter: EvidenceAdapter, pack: Pack, node_id: str, call: OpenCall
+) -> list[Change]:
+    """The rows of one uncertain call: its gap, the caller and the candidates left in `call`."""
+    drawer = _Drawer({src.name: src}, {src.name: commit}, adapter, pack)
+    drawer.call_gap(call, node_id, drawer.call_statement(call)[1])
+    for target in call.candidates:
+        drawer.place(target, True)
+    changes = []
+    for key, (table, row, evidence) in drawer.drawn.rows.items():
+        changes.append(Change("upsert", table, row))
+        changes += [Change("upsert", "evidence", {"row_key": key, "seq": n, **e}) for n, e in enumerate(evidence, 1)]
+    return changes
+
+
 def stored_counts(rows: Rows) -> MapOutcome:
     """What a KB holds, with nothing written."""
     nodes, rels = rows.table("node"), Counter(e["rel"] for e in rows.table("edge"))
@@ -404,7 +445,7 @@ def write_map(
         return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))
 
     cited: dict[str, set[str]] = {}
-    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [g.at for g in found.gaps]
+    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [c.at for c in found.open_calls] + [g.at for g in found.gaps]
     for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes]:
         cited.setdefault(source, set()).add(path)
     for source in commits:
@@ -421,6 +462,21 @@ def write_map(
         # Last: a place that a route or a request already drew keeps the lines it had without the calls.
         for call in found.calls:
             drawer.call(call)
+        open_calls: dict[str, OpenCall] = {}
+        stored = {str(n["id"]) for n in rows.table("node")}
+        by_hand = {(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "calls" and e["origin"] != "extract"}
+        for open_call in found.open_calls:
+            node_id, evidence = drawer.call_statement(open_call)
+            if earlier := open_calls.get(node_id):
+                open_call = replace(earlier, waits=earlier.waits + open_call.waits)
+            open_calls[node_id] = open_call
+            if node_id in stored:  # somebody filled it: the gap and what the relation names stay
+                drawer.drawn.rows.pop(f"node:{node_id}", None)
+                drawer.call_gap(open_call, node_id, evidence)
+                for target in open_call.candidates:
+                    if (open_call.at.node_id, target.node_id) in by_hand:
+                        drawer.place(target, True)
+        choices = {key: {p.node_id for p in c.candidates} for key, c in open_calls.items()}
         indexes = [
             index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs)
             for i in found.indexes
@@ -428,7 +484,7 @@ def write_map(
     except (_MapError, RuntimeError, OSError) as exc:
         return MapOutcome(ok=False, errors=(str(exc),))
 
-    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter)
+    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices)
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
@@ -444,4 +500,5 @@ def write_map(
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),
         refused=refused,
+        open_calls=open_calls,
     )

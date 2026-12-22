@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from kagkit.domain.node_id import new_id
+
 
 @dataclass(frozen=True)
 class CodePlace:
@@ -21,6 +23,10 @@ class CodePlace:
     line_end: int
     kind: str = "function"  # function | class; a place without a name is a module
 
+    @property
+    def node_id(self) -> str:
+        return new_id(self.kind if self.qualname else "module", self.source, self.path, self.qualname)
+
 
 @dataclass(frozen=True)
 class MapCall:
@@ -32,6 +38,21 @@ class MapCall:
     dst: CodePlace
     line: int
     line_end: int
+    name: str = ""  # the called name as written
+
+
+@dataclass(frozen=True)
+class OpenCall:
+    """A call that means one of `candidates`, and no tool could say which. It becomes a gap row
+    only when it is filled."""
+
+    at: CodePlace
+    line: int
+    line_end: int
+    name: str
+    candidates: tuple[CodePlace, ...]
+    waits: int = 1  # the same statement written several times in one function
+    tool: str = ""
 
 
 @dataclass(frozen=True)
@@ -131,3 +152,4 @@ class CodeMap:
     gaps: tuple[MapGap, ...] = ()
     calls: tuple[MapCall, ...] = ()
     uses: tuple[MapUse, ...] = ()
+    open_calls: tuple[OpenCall, ...] = ()

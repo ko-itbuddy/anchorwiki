@@ -99,6 +99,7 @@ class Gap:
     line_end: int = 0
     function: str = ""  # enclosing function of a call, dotted
     function_lines: Lines = (0, 0)
+    rel: str = ""  # publishes | consumes, when it is a message and not a request that has no target
 
 
 @dataclass(frozen=True)

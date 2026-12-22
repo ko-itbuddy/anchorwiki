@@ -13,9 +13,10 @@ if str(ROOT) not in sys.path:
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
+from kagkit.application.gap_uc import prepare_call_fill  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, normalize_row  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def _chunk_kind(ctx, source: str) -> str:
@@ -86,10 +87,23 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     try:
-        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.table == "chunk" else "skip")
+        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.gap or args.table == "chunk" else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
+
+    found: list[Change] = []
+    if args.gap:
+        try:
+            found, problem = prepare_call_fill(
+                ctx.fs, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"],
+                make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), args.gap, row_data,
+            )
+        except (RuntimeError, OSError) as exc:
+            problem = str(exc)
+        if problem:
+            print(f"FAIL record {problem}", file=sys.stderr)
+            return 1
 
     claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
     if claims:
@@ -114,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         row_data,
         ev_list,
         gap_id=args.gap,
+        found=found,
     )
     if not res.ok:
         print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
