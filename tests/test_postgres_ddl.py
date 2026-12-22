@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-from kagkit.adapters.ddl.sql_files import SqlDdlReader
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema
 from kagkit.domain.db_schema import Table
 
+HAS_PARSER = importlib.util.find_spec("sqlglot") is not None
+needs_parser = unittest.skipUnless(HAS_PARSER, "needs the ddl extra (uv run --extra ddl)")
+
 
 def read(sql: str | dict[str, str], schema: str = "", dialect: str = "postgres") -> DbSchema:
+    from kagkit.adapters.ddl.sql_files import SqlDdlReader
+
     files = sql if isinstance(sql, dict) else {"a.sql": sql}
     return read_db_schema([DdlSource("s", files, schema=schema, dialect=dialect)], SqlDdlReader())
 
@@ -27,6 +32,7 @@ def reasons(found: DbSchema) -> list[str]:
     return sorted(g.reason for g in found.gaps)
 
 
+@needs_parser
 class CreateTest(unittest.TestCase):
     def test_columns_types_and_identity(self) -> None:
         t = table(read('''CREATE TABLE Users (
@@ -85,6 +91,7 @@ class CreateTest(unittest.TestCase):
         self.assertEqual([c.name for c in table(found, "c").columns], ["id", "x", "y"])
 
 
+@needs_parser
 class ChangeTest(unittest.TestCase):
     def test_alter(self) -> None:
         found = read('''CREATE TABLE a (id int, x int, y int, z int);
@@ -110,6 +117,7 @@ class ChangeTest(unittest.TestCase):
         self.assertEqual(found.gaps, [])
 
 
+@needs_parser
 class TrapTest(unittest.TestCase):
     def test_text_that_only_looks_like_a_definition(self) -> None:
         found = read('''/* CREATE TABLE c1 (id int); /* nested */ CREATE TABLE c2 (id int); */
@@ -162,6 +170,7 @@ DROP TABLE a; CREATE TABLE undone (id int);''')
         self.assertIn("unterminated", reasons(read("CREATE TABLE a (id int); CREATE TABLE b (x text DEFAULT 'oops);")))
 
 
+@needs_parser
 class DialectTest(unittest.TestCase):
     def test_the_file_shows_it(self) -> None:
         self.assertEqual(table(read("CREATE TABLE A (id bigserial);", dialect=""), "a").dialect, "postgres")
