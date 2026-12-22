@@ -13,21 +13,19 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
-from kagkit.domain.model import SourceUnreachableError
+from kagkit.adapters.vcs.git_env import is_address, not_accepted, run_git
+from kagkit.adapters.vcs.git_vcs import plain_ref
+from kagkit.adapters.vcs.inside import is_inside
+from kagkit.adapters.vcs.trust import shown
+from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
 
 _TIMEOUT_SECONDS = 120
-# No auto gc/maintenance (it prunes worktrees), no user hooks, full checkout.
-_GIT_SAFE_CONFIG = (
-    *SAFE_CONFIG,
-    "-c", "gc.auto=0",
-    "-c", "maintenance.auto=false",
-    "-c", f"core.hooksPath={os.devnull}",
-    "-c", "core.sparseCheckout=false",
-)
+# Lines of .lfsconfig that name no address: which files to load, and how many at once.
+_PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
 
 _AT_ONCE = 6  # repositories asked at the same time; more could be refused by a git server
@@ -50,25 +48,18 @@ class GitWorktreeSnapshotter:
         self._tips: dict[tuple[Path, str], str] = {}  # what origin said in this command
         self._unreachable: dict[Path, str] = {}
         self._read: dict[str, tuple[str, str]] = {}
+        self._large_files: dict[tuple[Path, str], str] = {}  # why those of a commit were not loaded
 
-    def _git(self, repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-        env = git_env()
+    def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
-            return subprocess.run(
-                ["git", *_GIT_SAFE_CONFIG, *args],
-                cwd=str(repo),
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=_TIMEOUT_SECONDS,
+            return run_git(
+                repo, list(args), env, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(args), 127, "", str(exc))
 
-    def _require(self, name: str, repo: Path, what: str, *args: str) -> str:
-        cp = self._git(repo, *args)
+    def _require(self, name: str, repo: Path, what: str, *args: str, env: dict[str, str] | None = None) -> str:
+        cp = self._git(repo, *args, env=env)
         if cp.returncode != 0:
             self._fail(name, f"{what}: {cp.stderr.strip()}")
         return cp.stdout.strip()
@@ -104,6 +95,10 @@ class GitWorktreeSnapshotter:
         tree, commit, remote_branch = self._tree(name, repo, branch)
         if require_path and not (tree / rel).exists():
             self._fail(name, f"path {rel!r} does not exist on origin/{remote_branch}")
+        if not is_inside(tree, tree / rel):
+            self._fail(name, f"path {rel!r} on origin/{remote_branch} is a link that leads out of the repository")
+        if said := self._large_files.pop((repo, commit), ""):
+            self._warn(f"source {name!r}: {said}")
         self._warn_unread(name, repo, rel, commit, remote_branch)
         self._read[name] = (commit, git_facts.once(
             ("committed", str(repo), commit), lambda: self._git(repo, "log", "-1", "--format=%cI", commit).stdout.strip()
@@ -120,33 +115,46 @@ class GitWorktreeSnapshotter:
         jobs: dict[str, list[Callable[[], object]]] = {}
         try:
             self._kb_repo = self._repo_root("KB", Path(kb_dir).resolve())
+        except UntrustedRepositoryError:
+            raise
         except SourceUnreachableError:
             self._kb_repo = None
         if self._kb_repo is not None:
             jobs.setdefault(self._common_dir(self._kb_repo), []).append(lambda: self.check_kb_repo(kb_dir))
         wanted: dict[Path, set[str]] = {}
+        groups: dict[Path, str] = {}
         for location, branch in places:
             try:
                 repo = self._repo_root("", Path(location).resolve())
+                if repo is None or repo == self._kb_repo or not self._has_origin(repo):
+                    continue
+                if _short(branch):
+                    self._plain("", _short(branch))
+                groups[repo] = self._common_dir(repo)
             except SourceUnreachableError:
-                continue  # `snapshot` says it again, with the name of the source
-            if repo is not None and repo != self._kb_repo and self._has_origin(repo):
-                wanted.setdefault(repo, set()).add(_short(branch))
+                continue  # also a repository the user has not accepted: `snapshot` raises it with the source's name
+            wanted.setdefault(repo, set()).add(_short(branch))
         for repo, branches in wanted.items():
-            jobs.setdefault(self._common_dir(repo), []).append(lambda r=repo, b=sorted(branches): self._read_ahead(r, b))
+            jobs.setdefault(groups[repo], []).append(lambda r=repo, b=sorted(branches): self._read_ahead(r, b))
         if jobs:
             # Worktrees of one repository share its refs, so their jobs run one after another.
             with ThreadPoolExecutor(max_workers=min(_AT_ONCE, len(jobs))) as pool:
-                list(pool.map(lambda mine: [job() for job in mine], jobs.values()))
+                # A thread starts without the facts of this command and would examine the settings on every call.
+                running = [pool.submit(copy_context().run, lambda m=mine: [job() for job in m]) for mine in jobs.values()]
+            for done in running:
+                done.result()
         git_facts.forget()
 
     def _read_ahead(self, repo: Path, branches: list[str]) -> None:
-        self._ask(repo, branches)
+        try:
+            self._ask(repo, branches)
+        except SourceUnreachableError:
+            return  # `snapshot` raises it again for each source of this repository, and only for those
         for branch in branches:
             try:
                 self._tree("", repo, branch)
             except SourceUnreachableError:
-                pass  # `snapshot` tries again and names the source
+                pass  # the same
 
     def _common_dir(self, repo: Path) -> str:
         out = self._git(repo, "rev-parse", "--git-common-dir").stdout.strip()
@@ -173,8 +181,15 @@ class GitWorktreeSnapshotter:
                 self._tips[(repo, name.removeprefix("refs/heads/"))] = sha
         return ""
 
+    def _plain(self, name: str, branch: str) -> None:
+        try:
+            plain_ref(branch)
+        except RuntimeError as exc:
+            self._fail(name, str(exc))
+
     def _here(self, repo: Path, ref: str) -> str:
-        cp = self._git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        """The commit `ref` names, "" when there is none or git does not have the commit itself."""
+        cp = self._git(repo, "rev-parse", "--quiet", f"{ref}^{{commit}}")
         return cp.stdout.strip() if cp.returncode == 0 else ""
 
     def check_kb_repo(self, kb_dir: str) -> str | None:
@@ -190,6 +205,8 @@ class GitWorktreeSnapshotter:
         unchecked = "KB repository: the remote could not be checked; the KB may be out of date"
         try:
             repo = self._repo_root("KB", Path(kb_dir).resolve())
+        except UntrustedRepositoryError:
+            raise
         except SourceUnreachableError:
             return unchecked
         self._kb_repo = repo
@@ -200,6 +217,13 @@ class GitWorktreeSnapshotter:
         merge = self._git(repo, "config", "--get", f"branch.{branch}.merge").stdout.strip()
         if not (branch and remote and merge):
             return None
+        try:
+            for name in (branch, merge) if is_address(remote) else (branch, remote, merge):
+                plain_ref(name)  # they are what the folder says, not what the user typed
+        except RuntimeError:
+            return unchecked
+        if is_address(remote):
+            return self._behind_address(repo, remote, merge, unchecked)
         tracking = self._git(repo, "rev-parse", "--symbolic-full-name", f"{branch}@{{upstream}}").stdout.strip()
         if not tracking:
             return unchecked
@@ -208,7 +232,7 @@ class GitWorktreeSnapshotter:
             tip = next((line.split("\t")[0] for line in cp.stdout.splitlines() if line.endswith(f"\t{merge}")), "")
             if cp.returncode == 0 and not (tip and tip == self._here(repo, tracking)):
                 cp = self._git(
-                    repo, "fetch", "--quiet", "--no-prune", "--no-tags", "--no-recurse-submodules", "--refmap=",
+                    repo, "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
                     remote, f"+{merge}:{tracking}",
                 )
             if cp.returncode != 0:
@@ -217,6 +241,16 @@ class GitWorktreeSnapshotter:
         if behind in ("", "0"):
             return None
         return f"KB repository is {behind} commit(s) behind its upstream; the answer uses the local checkout"
+
+    def _behind_address(self, repo: Path, address: str, merge: str, unchecked: str) -> str | None:
+        """`gh pr checkout` gives a branch the address of a fork, and no remote branch to compare with."""
+        listed = self._git(repo, "ls-remote", address, merge)
+        there = [sha for sha, _, ref in (line.partition("\t") for line in listed.stdout.splitlines()) if ref == merge]
+        if listed.returncode != 0 or len(there) != 1 or not re.fullmatch(r"[0-9a-f]{40,64}", there[0]):
+            return unchecked
+        if self._git(repo, "merge-base", "--is-ancestor", there[0], "HEAD").returncode == 0:
+            return None
+        return "KB repository is behind the branch it was checked out from; the answer uses the local checkout"
 
     def is_kb_repo(self, repo_root: str) -> bool:
         return self._kb_repo == Path(repo_root).resolve()
@@ -230,6 +264,7 @@ class GitWorktreeSnapshotter:
 
     def _tree(self, name: str, repo: Path, branch: str | None) -> tuple[Path, str, str]:
         remote_branch = _short(branch) or self._default_branch(name, repo)
+        self._plain(name, remote_branch)
         # Keyed by the remote branch, so "no branch" and its explicit name share one tree.
         if (repo, remote_branch) in self._trees:
             return self._trees[(repo, remote_branch)]
@@ -241,31 +276,47 @@ class GitWorktreeSnapshotter:
         if not tip or tip != self._here(repo, tracking):
             self._require(
                 name, repo, f"git fetch of branch {remote_branch!r} failed",
-                "fetch", "--quiet", "--no-prune", "--no-tags", "--no-recurse-submodules", "--refmap=",
+                "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
                 "origin", f"+refs/heads/{remote_branch}:{tracking}",
             )
         commit = self._require(
-            name, repo, f"origin/{remote_branch} not found", "rev-parse", "--verify", f"{tracking}^{{commit}}"
+            name, repo, f"origin/{remote_branch} not found", "rev-parse", f"{tracking}^{{commit}}"
         )
         tree = Path(tempfile.mkdtemp(prefix="kag-snapshot-")).resolve()
         self._created.append((repo, tree))
         self._require(
-            name, repo, "git worktree add failed", "worktree", "add", "--quiet", "--detach", str(tree), commit
+            name, repo, "git worktree add failed", "worktree", "add", "--quiet", "--detach", str(tree), commit,
+            env=self._lfs(repo, commit),
         )
         self._pinned[tree] = commit
         self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
         git_facts.forget()
         return tree, commit, remote_branch
 
+    def _lfs(self, repo: Path, commit: str) -> dict[str, str]:
+        """git-lfs of the user takes addresses from a file in the repository: anyone who can push
+        there could name another host. Then the pointers are read, not the large files."""
+        named = self._git(repo, "cat-file", "blob", f"{commit}:.lfsconfig")
+        lines = [s for line in named.stdout.splitlines() if (s := line.strip()) and not _PLAIN_LFS.fullmatch(s)]
+        if named.returncode != 0 or not lines:
+            return {}
+        how = not_accepted(repo, [f".lfsconfig {line}" for line in lines])
+        if not how:
+            return {}
+        # Said by `snapshot`, which knows the name of the source.
+        self._large_files[(repo, commit)] = (
+            f".lfsconfig in the repository names an address of its own ({shown(lines[-1])}), so large files were not loaded. {how}"
+        )
+        return {"GIT_LFS_SKIP_SMUDGE": "1"}
+
     def _warn_unread(self, name: str, repo: Path, rel: str, commit: str, branch: str) -> None:
-        spec = f":(literal){rel}"
-        unread = bool(self._git(repo, "--no-optional-locks", "status", "--porcelain", "--", spec).stdout.strip())
+        unread = bool(self._git(repo, "status", "--porcelain", "--", rel).stdout.strip())
         for ref in ("HEAD", f"refs/heads/{branch}"):
-            cp = self._git(repo, "log", "-1", "--format=%H", f"{commit}..{ref}", "--", spec)
+            cp = self._git(repo, "log", "-1", "--format=%H", f"{commit}..{ref}", "--", rel)
             unread = unread or (cp.returncode == 0 and bool(cp.stdout.strip()))
         if unread:
             self._warn(f"source {name!r}: uncommitted or unpushed changes under {repo / rel} were not read")
-        listing = self._git(repo, "ls-tree", "-r", commit, "--", spec).stdout
+        listing = self._git(repo, "ls-tree", "-r", commit, "--", rel).stdout
         if any(line.startswith("160000 ") for line in listing.splitlines()):
             self._warn(f"source {name!r}: submodule contents under {repo / rel} were not read")
 

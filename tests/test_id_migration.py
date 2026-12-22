@@ -17,6 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from hosted import HOST, use_host  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
 
 from kagkit.adapters.clock import FixedClock  # noqa: E402
@@ -148,6 +149,7 @@ class _Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
+        use_host(self, self.tmp)
 
     def applied(self, kb: _KB, **options: object) -> IdMigration:
         """Apply, then apply again: the second run must change nothing."""
@@ -332,7 +334,7 @@ class MigrationTest(_Case):
     def test_a_shallow_clone_or_a_lost_commit_writes_nothing(self) -> None:
         kb = self.two_copies("changed")
         shallow = self.tmp / "shallow"
-        git(self.tmp, "clone", "-q", "--depth", "1", (self.tmp / "one").as_uri(), str(shallow))
+        git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}one", str(shallow))
         rows = kb.rows()
         rows.upsert("source", dict(rows.get("source", ("one",)), location=str(shallow)))
         kb.codec.write(kb.dumps, rows)

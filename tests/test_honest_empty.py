@@ -29,6 +29,7 @@ from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
 from kagkit.domain.alignment import judge, nearest  # noqa: E402
 from kagkit.domain.model import Change, KBConfig  # noqa: E402
 from scripts import answer, query  # noqa: E402
+from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -78,6 +79,7 @@ class NearestTest(unittest.TestCase):
 class HonestEmptyTest(unittest.TestCase):
     def setUp(self) -> None:
         self.kb, self.store, _ = _shop_kb_copy(self)
+        accept_places(self, self.kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
         config = self.kb / "kb.toml"
         config.write_text('missed = "on"\n' + config.read_text(encoding="utf-8"), encoding="utf-8")
         self.missed = self.kb.resolve() / ".state" / "missed" / "questions.json"

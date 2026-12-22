@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
+from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
     ALLOWED_IMAGE_EXTS,
@@ -206,9 +207,5 @@ class JiraConnector:
             keywords=keywords,
             body=body,
         )
-        out_dir = Path(source_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / f"{sanitize_unit_slug(uid)}.unit.md").write_text(
-            render_unit_markdown(spec), encoding="utf-8", newline="\n"
-        )
+        write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))
         return spec

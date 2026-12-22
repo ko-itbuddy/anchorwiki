@@ -163,7 +163,7 @@ class SqliteStore:
     def rebuild(self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
-        if tmp_path.exists():
+        if tmp_path.exists() or tmp_path.is_symlink():
             tmp_path.unlink()
         conn = sqlite3.connect(str(tmp_path))
         try:
@@ -219,7 +219,7 @@ class SqliteStore:
             conn.commit()
         except Exception:
             conn.close()
-            if tmp_path.exists():
+            if tmp_path.exists() or tmp_path.is_symlink():
                 tmp_path.unlink()
             raise
         conn.close()

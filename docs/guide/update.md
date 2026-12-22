@@ -45,6 +45,7 @@ git -C ../team-wiki push
 |---|---|
 | `uncommitted or unpushed changes ... were not read` | 아직 원격에 올리지 않은 코드는 읽지 않았습니다. 올린 뒤 다시 맞추세요. |
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
+| `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더](../reference.md#처음-여는-폴더와-받은-kb)를 보세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. |
 
 다음: [답에 붙는 표시 읽기](badges.md)

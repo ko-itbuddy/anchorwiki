@@ -31,6 +31,13 @@ from scripts._wiring import (  # noqa: E402
 
 def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
     """Every check of a loaded KB."""
+    code_vcs = make_vcs_by_kind()["code"]
+    if code_vcs.tracked(str(ctx.kb_dir / ".state")):
+        print(
+            f"warning: git keeps files of {ctx.kb_dir / '.state'}, which belong to one machine only. "
+            "Add `.state/` to .gitignore and run `git rm -r --cached` on that folder",
+            file=sys.stderr,
+        )
     return run_checks(
         fs=ctx.fs,
         codec=ctx.codec,
@@ -44,7 +51,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         enable_review_checks=True,
         enable_projection_check=True,
         enable_index_check=True,
-        code_vcs=make_vcs_by_kind()["code"],
+        code_vcs=code_vcs,
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
         server_versions=pinned_versions(),

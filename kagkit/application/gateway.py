@@ -135,6 +135,11 @@ def init_kb(
 
     cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name)
     fs.write_kb_config(kb_dir, cfg)
+    # What one machine keeps for itself must not reach others, who would take it for their own.
+    ignore = fs.join_path(kb_dir, ".gitignore")
+    ignored = fs.read_text(ignore).splitlines() if fs.exists(ignore) else []
+    if ".state/" not in ignored:
+        fs.write_text(ignore, "\n".join([*ignored, ".state/"]) + "\n")
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()

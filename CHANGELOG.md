@@ -6,6 +6,16 @@
 
 0.2.0은 화면에서 서버를 지나 테이블까지 이어진 길을 근거와 함께 보여 줍니다. KB를 최신으로 맞추는 일은 명령 하나로 줄었습니다. **0.1.0에서 만든 KB는 한 번 옮겨야 하고, KB를 함께 쓰는 팀은 모두 같이 올려야 합니다.**
 
+### 남에게 받은 KB나 폴더를 여는 사람은 바로 올리세요
+
+**남이 만든 KB나 소스 폴더를 받아서 여는 사람은 바로 올려야 합니다.** 이전 버전은 압축 파일이나 공유 폴더로 받은 폴더의 git 설정과 KB 안의 임시 파일을 그대로 믿었습니다. 그래서 폴더를 만든 사람이 여는 사람의 컴퓨터에서 프로그램을 실행하거나 KB 밖의 파일을 바꿀 수 있었습니다. 직접 `git clone` 한 저장소라도 KB를 남이 만들었다면 해당합니다. 내가 만들고 나만 고치는 KB와 소스만 쓴다면 해당하지 않습니다.
+
+- 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
+- 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
+- 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
+- 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
+
 <!-- 0.2.0을 내기 전에 채울 곳: 결정 기록, 뜻으로 찾는 검색, 새 KB의 검사 결과 표시 -->
 
 ### 새로워진 점
@@ -31,12 +41,12 @@
    uv run scripts/update.py --kb <dir>
    ```
 
-   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 그대로 두면 옛 이름으로 남습니다. 옮기려면 두 번째 명령에 `--resolve <행 이름>=<새 id>`를 붙입니다.
+   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 두 저장소에 이름이 같은 함수가 있을 때 주로 생기고, 고를 수 있는 id가 괄호 안에 나옵니다. 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 `held` 줄마다 하나씩 붙이세요. 그대로 두면 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있고, 나중에 같은 명령으로 고를 수 있습니다.
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
-   - 결과가 이상하면 커밋하지 말고 KB 저장소를 옮기기 전 커밋으로 되돌리세요.
+   - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
 4. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
 
-확정한 행은 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 남은 확정 행은 미확인으로 내려갑니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
+확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
 
 `check.py`에서 C7이나 C15가 실패하면, 아래 [자세한 변경](#자세한-변경)에서 같은 이름의 폴더가 겹친 소스를 설명한 항목을 보세요.
 
@@ -54,6 +64,16 @@
 The full list of changes below is in Korean.
 
 0.2.0 shows the path from a screen through the server to the table, with evidence for each step. Bringing a KB up to date now takes one command. **A KB made with 0.1.0 has to be migrated once, and everyone who shares a KB has to upgrade together.**
+
+**Upgrade now if you open KBs or folders from someone else**
+
+Earlier versions trusted the git settings of a folder you got as an archive or from a shared drive, and temporary files inside a KB. Whoever made the folder could run programs on your computer or change files outside the KB. This also concerns a repository you cloned yourself when someone else made the KB. It does not concern you if you only use KBs and sources that you alone make and change.
+
+- When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
+- It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
+- If you move the KB or a source folder, or change an accepted setting, it asks again.
+- Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
 
 **What is new**
 
@@ -78,12 +98,12 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    uv run scripts/update.py --kb <dir>
    ```
 
-   - A row listed as `held` has no single new place. Left alone, it keeps its old name. To move it, add `--resolve <row name>=<new id>` to the second command.
+   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name; the ids to choose from are shown in brackets. Add one `--resolve '<row name>=<new id>'` to the second command for each `held` line. Left alone, the row keeps its old name, so the same function can appear twice in an answer; you can still choose later with the same command.
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
-   - If the result looks wrong, do not commit it. Set the KB repository back to the commit before the migration.
+   - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
 4. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
 
-Confirmed rows stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. A confirmed row that stays `held` becomes unconfirmed. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
+Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
 
 If C7 or C15 of `check.py` fails, your source may have nested folders of the same name whose content 0.1.0 stored under the wrong file. Run `uv run scripts/fetch.py`, `ingest.py`, `map.py` (with `--extra map --extra ddl`, only if the KB has a map or tables), `extract.py`, `build.py` and `check.py` in this order, each with `--kb <dir>`.
 
@@ -98,6 +118,14 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 
 ### 자세한 변경
 
+- `sync.py plan`은 소스를 「current」라고 적지 않습니다. 마지막으로 가져온 때를 기준으로 할 일이 없다고 적고, 지금 확인한 것이 아니라고 알립니다. 열지 못하는 소스가 있으면 이유를 알려 주고 종료코드 4로 끝납니다.
+- `gh pr checkout`으로 받은 브랜치처럼 원격 이름 대신 주소가 적힌 KB 브랜치도 뒤처졌는지 확인합니다.
+- KB를 열 때 처음 접속하는 서버의 이름을 먼저 보여 줍니다.
+- 저장소의 `.lfsconfig`가 다른 서버를 가리키면 큰 파일을 받지 않고 알려 줍니다.
+- 답과 메시지에서 화면을 조작하는 문자는 다른 글자로 바꿔 보여 줍니다.
+- KB나 소스 폴더에 있는 링크가 폴더 밖을 가리키면 따라가지 않고 알려 줍니다. 그 폴더가 필요하면 소스로 따로 등록하세요.
+- 읽을 도구가 없는 근거는 이제 「확인 못 함」으로 빠집니다. 전에는 최신인 것처럼 나왔습니다.
+- 새 KB는 `.state/`를 git에서 빼는 `.gitignore`를 함께 만듭니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
 - 코드 노드 id가 `fn.<소스>/<경로>::<전체 이름>` 형식으로 바뀝니다. 소스를 더해도 바뀌지 않지만 파일을 옮기면 바뀝니다. `extract.py`가 `stranded`로 알려 주면 `migrate.py --ids --resolve-path <소스>:<옛 경로>=<새 경로>`로 옮깁니다.
 - 이름만 같으면 잇던 호출 연결을 없앴습니다. 분석기가 대상을 확인한 연결만 남고, 저장소 간 호출 연결은 생기지 않습니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않으며 `pack.py lint`가 경고합니다.
 - 옮길 대상이 하나로 정해지지 않는 검토·수작업 행은 옛 id에 남고(`held`) `--resolve <row_key>=<새 id>`로 고릅니다.

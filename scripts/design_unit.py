@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.vcs.inside import inside, refuse_link_out, write_unit  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.unit_uc import get_unit_status, lint_kb_units, resolve_source_dir, save_unit  # noqa: E402
 from kagkit.domain.design_unit import (  # noqa: E402
@@ -317,7 +318,7 @@ def _cmd_export_bundle(args: argparse.Namespace) -> int:
         print(f"FAIL design_unit export-bundle {exc}", file=sys.stderr)
         return 1
 
-    unit_files = sorted(src_dir.rglob("*.unit.md"))
+    unit_files = sorted(inside(src_dir, src_dir.rglob("*.unit.md")))
     if args.unit_id:
         try:
             want = sanitize_unit_slug(args.unit_id)
@@ -338,8 +339,9 @@ def _cmd_export_bundle(args: argparse.Namespace) -> int:
         spec = parse_unit_markdown(ufile.read_text(encoding="utf-8"), fallback_unit_id=ufile.stem)
         slug = sanitize_unit_slug(spec.unit_id)
         bdir = out_root / slug
+        refuse_link_out(out_root, bdir)
         bdir.mkdir(parents=True, exist_ok=True)
-        (bdir / "doc.md").write_text(spec.body.rstrip() + "\n" if spec.body else "", encoding="utf-8", newline="\n")
+        write_unit(bdir, "doc.md", spec.body.rstrip() + "\n" if spec.body else "")
         copied_images: list[str] = []
         for idx, rel in enumerate([spec.cached_image_rel, *spec.extra_images]):
             copied = cache.copy_to(rel, str(bdir), "image" if idx == 0 else f"image-{idx}")
@@ -364,11 +366,7 @@ def _cmd_export_bundle(args: argparse.Namespace) -> int:
             "images": copied_images,
             "keywords": list(spec.keywords),
         }
-        (bdir / "meta.json").write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_unit(bdir, "meta.json", json.dumps(meta, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         exported += 1
 
     print(f"ok design_unit export-bundle exported={exported} out={out_root}")

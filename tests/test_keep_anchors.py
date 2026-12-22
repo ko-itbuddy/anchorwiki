@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +22,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.keep_anchors import keep_stored_anchors  # noqa: E402
 from kagkit.application.migrate_uc import _set_codec  # noqa: E402
 from kagkit.domain.model import Rows, Source  # noqa: E402
+from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
 OTHER = "def other():\n    return 1\n"
@@ -119,9 +119,10 @@ class RuleTest(unittest.TestCase):
         with command_scope():
             self.assertEqual({c: self.vcs.ancestry(self.src, c) for c in asked}, asked)
             self.assertEqual({c: self.vcs.is_ancestor(self.src, c) for c in asked}, asked)
-        shallow = self.repo.parent / f"{self.repo.name}-shallow"
-        git(self.repo, "clone", "-q", "--depth", "1", "-b", "main", self.repo.as_uri(), str(shallow))
-        self.addCleanup(shutil.rmtree, shallow, ignore_errors=True)
+        settings = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        use_host(self, self.repo.parent, settings)
+        shallow = settings / "shallow"
+        git(self.repo, "clone", "-q", "--depth", "1", "-b", "main", f"{HOST}{self.repo.name}", str(shallow))
         src = Source("s", "code", str(shallow), "main")
         self.assertEqual([self.vcs.ancestry(src, c) for c in self.commits], [None, None, True])
 
@@ -207,8 +208,9 @@ class LastChangeTest(unittest.TestCase):
     def test_settings_of_the_user_do_not_change_it(self) -> None:
         git(self.repo, "mv", "a.py", "moved.py")
         moved = self.commit("moved")
+        settings = use_host(self, self.repo.parent, Path(self.enterContext(tempfile.TemporaryDirectory())))
         for name, value in (("log.follow", "true"), ("log.diffMerges", "off"), ("diff.renames", "copies"), ("log.showSignature", "true")):
-            git(self.repo, "config", name, value)
+            git(self.repo, "config", "--file", str(settings), name, value)
         self.assertEqual(self.last("moved.py"), {"moved.py": moved})
 
     def test_files_of_many_commits_are_read_by_two_processes(self) -> None:
@@ -234,13 +236,14 @@ class LastChangeTest(unittest.TestCase):
                 self.vcs.prefetch_all(self.src, files)
             asked = [call.args[0] for call in run.call_args_list]
             self.assertEqual(sum("cat-file" in a for a in asked), 2, asked)
-            self.assertLessEqual(len(asked), 4)
+            self.assertLessEqual(len(asked), 6)  # two of them look at the settings of the repository
             self.assertEqual(seen(), plain)
 
     def test_a_shallow_clone_tells_nothing(self) -> None:
         self.commit("second", **{"b.py": "b2\n"})
+        use_host(self, self.repo.parent, Path(self.enterContext(tempfile.TemporaryDirectory())))
         shallow = self.repo.parent / "shallow"
-        git(self.repo, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow))
+        git(self.repo, "clone", "-q", "--depth", "1", f"{HOST}{self.repo.name}", str(shallow))
         self.assertEqual(self.last("a.py", src=Source("s", "code", str(shallow), "main")), {})
 
     def test_two_people_write_the_same_line(self) -> None:

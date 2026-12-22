@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.vcs.trust import may_read, outside_fact, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
@@ -80,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     if not res.ok:
         print(f"FAIL add_source {res.error}", file=sys.stderr)
         return 1
+    if not args.location.startswith(("http://", "https://")) and not may_read(ctx.kb_dir, resolved):
+        remember(resolved, outside_fact(ctx.kb_dir))  # named here by the user, not by a KB they received
     print(f"ok add_source {args.name} kind={args.kind} location={row['location']}")
     return 0
 
