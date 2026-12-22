@@ -23,7 +23,8 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftSt
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
-from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
+from kagkit.domain.redaction import mask_tree, mask_values, refuse_rows
 from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -55,6 +56,7 @@ class View:
     refuted: frozenset[str] = frozenset()  # keys; the nodes and relations among them are in `rows` only on request
     by_person: frozenset[str] = frozenset()
     addresses: list[Address] = field(default_factory=list)
+    decisions: dict[str, Standing] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ class CheckedView:
     refuted: frozenset[str] = frozenset()
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
+    decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,7 @@ def open_view(
                 frozenset(kept["refuted"]),
                 frozenset(kept["by_person"]),
                 kept["addresses"],
+                kept["decisions"],
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -276,9 +280,10 @@ def open_view(
                 "refuted": sorted(view.refuted),
                 "by_person": sorted(view.by_person),
                 "addresses": view.addresses,
+                "decisions": view.decisions,
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions), []
 
 
 def build_view(
@@ -304,6 +309,7 @@ def build_view(
     errors = list(migration.errors)
     # A migration may change what a row says, but not that review refuted it.
     refuted = refuted_rows(stored) | refuted_rows(rows)
+    everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
     rows = without(rows, refuted - shown)
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
@@ -398,6 +404,11 @@ def build_view(
             rows.upsert(table, dict(row, confidence="heuristic"))
             view.downgraded.append(item)
     view.addresses = addresses(rows, view.by_person)
+    unchecked = {DriftStatus.UNCHECKED.value}
+    view.decisions = mask_tree(standing(
+        everything, pack, refuted=themselves,
+        changed={k: NOT_CHECKED if {e["status"] for e in found} == unchecked else QUOTE_CHANGED for k, found in view.stale.items()},
+    ))
     errors.extend(validate_rows(rows, pack))
     return view, errors
 
@@ -494,7 +505,7 @@ def query_view(
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
-            by_person=view.by_person, addresses=view.addresses,
+            by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
             records=records, kept_records=kept_records,
         )

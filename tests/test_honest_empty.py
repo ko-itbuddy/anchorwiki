@@ -29,7 +29,7 @@ from scripts import answer, query  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-SHIP = "rule.cancel_before_ship"
+SHIP, GIFT = "rule.cancel_before_ship", "decision.gift_wrap"
 
 
 class FittingTest(unittest.TestCase):
@@ -114,16 +114,18 @@ class HonestEmptyTest(unittest.TestCase):
     def test_an_undecided_row_says_so(self) -> None:
         codec, folder = SqlDumpCodec(), str(self.kb / "dumps")
         rows, done = apply_gateway_changes(codec.read(folder), [
-            Change("upsert", "concept", {"key": "undecided", "phrase": "미정", "confidence": "heuristic"}),
-            Change("upsert", "node_concept", {"node_id": SHIP, "concept": "undecided", "evidence": "", "confidence": "heuristic"}),
+            Change("upsert", "node", {
+                "id": GIFT, "type": "decision", "label": "선물 포장비 미정", "summary": "", "origin": "agent", "confidence": "heuristic",
+                "attrs_json": json.dumps({"state": "open", "question": "포장비는 누가 내나?", "owner": "재무 담당", "default": "none"}),
+            }),
         ], PACK)
         self.assertTrue(done.ok, done.error)
         codec.write(folder, rows)
-        shown = self.ask(query, "미정인 것은?")
+        shown = self.ask(query, "선물 포장비는?")
         self.assertIn("RESULT undecided", shown)
-        self.assertRegex(shown, rf"{SHIP} .*\[undecided\]")
-        self.assertIn("정해지지 않은", self.ask(answer, "미정인 것은?"))
-        self.assertEqual(json.loads(self.ask(answer, "미정인 것은?", "--format", "json"))["result"], "undecided")
+        self.assertRegex(shown, rf"{GIFT} .*\[undecided\]")
+        self.assertIn("정해지지 않은", self.ask(answer, "선물 포장비는?"))
+        self.assertEqual(json.loads(self.ask(answer, "선물 포장비는?", "--format", "json"))["result"], "undecided")
 
 
 class MissedListTest(unittest.TestCase):

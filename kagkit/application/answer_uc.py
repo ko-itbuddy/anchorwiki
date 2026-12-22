@@ -7,13 +7,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
+from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
 from kagkit.application.record_dates_uc import Said, date_records
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.alignment import UNDECIDED
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
@@ -141,6 +141,8 @@ def produce_answer(
         warnings.append(f"맞는 기록이 없습니다. {hint}")
     elif qres.result == UNDECIDED:
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
+    listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    warnings.extend(doubts(listed, view.decisions))
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -189,6 +191,7 @@ def produce_answer(
         record_by_key=date_records(said, codec, records, kept_records),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters),
         answered_at=clock.now().isoformat(),
+        decisions=view.decisions,
         question=qres.question,
         kb=kb_label,
         bundle=qres.bundle,

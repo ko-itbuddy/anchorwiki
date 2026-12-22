@@ -1,5 +1,10 @@
 """CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--gap ID] [--kb DIR]
-     uv run scripts/record.py none --gap ID [--kb DIR]   (the call means none of the listed candidates)"""
+     uv run scripts/record.py none --gap ID [--kb DIR]   (the call means none of the listed candidates)
+
+A decision has a state in its attrs_json. Name a role, not a person:
+  open:  {"state": "open", "question": "...", "owner": "<role that decides>", "default": "<what is used until then, or none>"}
+  valid: {"state": "valid", "decided_on": "YYYY-MM-DD", "decided_by": "<role>"} with --evidence that quotes it
+A new decision replaces an old one by an edge with the relation `replaces`; the old row stays as it is."""
 
 from __future__ import annotations
 
@@ -18,7 +23,9 @@ from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem  # noqa: E402
+from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from kagkit.domain.writer_rules import attrs_of  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
@@ -48,7 +55,10 @@ def _none_fits(gap_id: str, kb: str) -> int:
 
 @closes_snapshots("record")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Write a validated row through the gateway.")
+    parser = argparse.ArgumentParser(
+        description="Write a validated row through the gateway.",
+        epilog=(__doc__ or "").partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("table", help="Target table name, or `none`: the call of --gap means none of its candidates")
     parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument(
@@ -170,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
+    if args.table == "node" and row_data.get("type") in decision_types(ctx.pack):
+        for name in named_by_mail(attrs_of(normalize_row("node", row_data))):
+            print(f"note record {name} looks like an e-mail address; write a role (for example \"product owner\") instead")
     if unproven:
         print(f"note record promote.py will refuse this binding: {unproven}")
     return 0

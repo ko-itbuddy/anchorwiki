@@ -197,6 +197,16 @@ src = ["regulation"]
 dst = ["regulation"]
 ```
 
+### 3.2b Decisions
+
+`domain/decision.py` holds the rules. They follow marks in the pack, not names: `role = "decision"` on a node type, `role = "replaces"` or `"same-subject"` on a relation between such types, `authority = <number>` on an evidence kind. `pack.py lint` checks the marks and the six fields.
+
+- **Stored**: only `open` or `valid`. `open` needs `question`, `owner`, `default` (`none`: nothing is in use until then). `valid` needs `decided_on`, `decided_by` and evidence. `owner` and `decided_by` are roles; an e-mail address is a warning. The gateway refuses anything else; C17 finds it among stored rows. A row without a state, from before, stays readable as `[state not recorded]` and is a warning.
+- **Worked out**: `replaced`, from `replaces` relations that go out from a valid decision, are in no circle and are not refuted themselves. A chain gives the newest decision and the way to it. Two successors of one decision: the one without a problem, then the later one is taken, and both are shown as a conflict.
+- **A problem with the newest** (`newest_problem`: `refuted`, `quote changed`, `not checked`) is said beside the old decision, which stays `replaced`. It is worked out in `build_view` from all rows, because the views leave refuted and changed rows out.
+- **Order of reading**: what holds, then open ones, then replaced ones. A successor or the other side of a conflict that the search did not find is added. Of two that conflict the higher `authority` is first; neither replaces the other by itself. A conflict is known only where somebody linked the two.
+- **Packet**: each fact has `decision` (null for other rows); `undecided` lists the open ones, which the text shows in section 2b. `answer.py --validate-file --against` refuses a reply that cites an open or replaced decision without saying so.
+
 ### 3.3 Versioned migrations
 
 - A pack carries `migrations/NNNN_<slug>.toml`. Each holds declarative steps: `add_type`, `add_field` (with default), `rename_field`, `rename_type`, `add_rel`, `retire_type` (rows must be zero or re-typed in the same migration), `map_values`.
@@ -318,7 +328,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
    - **Score.** Words of the question count 1.0, added words 0.7, a named row 0.4, each measured against its best hit. Letter pairs shared with the question (rare ones more, by BM25 over the pairs in the index) order the rows that were found and add none. A confirmed row wins only among rows that fit about as well. Superseded and refuted rows stay last.
    - **Minimum.** A row that no concept names must hold about one rare word of the question, two common ones, or every word it has. Words of asking (`어디서`, `how`) do not count. Otherwise it is not offered.
    - **Everyday words of one row** (`words.py`): a concept `say.<node id>` whose terms are what people call this row. They are indexed with the row, reviewed like other terms, and never shown or cited.
-   - **Three results.** Found; `RESULT nothing` with the known words that look alike; `RESULT undecided` when the best row is linked to the concept `undecided`: it is recorded that this is still open. Widened words are listed (`searched "X" as Y`).
+   - **Three results.** Found; `RESULT nothing` with the known words that look alike; `RESULT undecided` when the best row in force, by rank, is an open decision (§3.2b). Widened words are listed (`searched "X" as Y`).
    - **Missed questions** are kept in `kb/.state/missed/questions.json` on this machine, at most 500, ignored by git, never sent anywhere. `missed = "off"` in `kb.toml` keeps none.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
 
@@ -514,6 +524,7 @@ Sources:
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 | C15 | Sources indexed | a code source has no `source_index` row, its latest commit cannot be read, it was read by a language server in another version than the pinned one, or parsing stood in for a server and `[fallback_ok]` gives no reason. Files changed after the index or the map was made, or a map without the calls inside the source: a warning, and a failure with `check.py --gate merge`. A commit that changed none of its files does not count. No code source is not a failure |
 | C16 | Hand relations | a relation or node the pack leaves to tools was written by hand, but no gap names it in `filled_by` and no document evidence backs an `owner` row. None is not a failure. Warning: a filled call or a confirmed base address does not cite the line it rests on (§3.4) |
+| C17 | Decisions | an open decision without question, owner or default, a valid one without date, role or evidence, a `replaces` relation from one that is not valid, or a circle. None is not a failure. Warning: no state recorded; an e-mail address where a role belongs |
 
 A refused value never stops the accepted items: the command writes them, prints `refused <source>:<file>:<line>` on stdout and exits 1 (a stale fetch still exits 4). `migrate` alone is all or nothing: one refused row and nothing is written or recorded as applied; library callers must check `outcome.refused` (ingest, extract, refresh, migrate, sync, unit save), since `ok` alone does not say so.
 

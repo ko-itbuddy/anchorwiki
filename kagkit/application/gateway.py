@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
+from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -302,6 +303,9 @@ def record_row(
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
+            return ApplyResult(ok=False, error=problem)
+        quoted = bool(written) or any(e["row_key"] == row_key_for_row(table, norm_row) for e in rows.table("evidence"))
+        if problem := decision_problem(rows, pack, table, norm_row, quoted):
             return ApplyResult(ok=False, error=problem)
         if gap_id and _refuted_as_is(rows, table, norm_row, written):
             return ApplyResult(ok=False, error=f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")

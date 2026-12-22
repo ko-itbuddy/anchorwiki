@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.domain.addresses import address_note
+from kagkit.domain.decision import OPEN, REPLACED
+from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
@@ -59,6 +61,11 @@ class CitedFact:
     evidence: tuple[EvidencePin, ...] = ()
     confirmed_by: str = ""  # model | person, for a confirmed row
     written: RecordDate = RecordDate()
+    decision: Mapping[str, Any] | None = None  # how it stands, for a decision
+
+    @property
+    def is_open(self) -> bool:
+        return self.decision is not None and self.decision["state"] == OPEN
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +76,7 @@ class CitedFact:
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
             **self.written.to_dict(),
+            "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             "evidence": [e.to_dict() for e in self.evidence],
         }
 
@@ -107,6 +115,7 @@ class AnswerPacket:
                 "fetched_sources": list(self.sync_fetched),
             },
             "facts": [f.to_dict() for f in self.facts],
+            "undecided": [f.id for f in self.facts if f.is_open],
             "edges": [dict(e) for e in self.edges],
             "counts": [dict(c) for c in self.counts],
             "drifts": [dict(d) for d in self.drifts],
@@ -269,6 +278,7 @@ def build_answer_packet(
     date_by_ev: Mapping[tuple[str, int], SourceDate] | None = None,
     record_by_key: Mapping[str, RecordDate] | None = None,
     answered_at: str = "",
+    decisions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -359,6 +369,7 @@ def build_answer_packet(
                         confidence=str(n.get("confidence") or "heuristic"),
                         evidence=tuple(pins),
                         written=records.get(rk, RecordDate()),
+                        decision=(decisions or {}).get(nid),
                         confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
                     )
                 )
@@ -412,6 +423,8 @@ def build_answer_packet(
                     )
                 )
 
+    last = {OPEN: 1, REPLACED: 2}
+    facts.sort(key=lambda f: last.get(f.decision["state"], 0) if f.decision else 0)
     return AnswerPacket(
         question=question,
         kb=kb,
@@ -441,6 +454,10 @@ def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") ->
 
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _cell_mark(fact: CitedFact) -> str:
+    return f" {_cell(describe_decision(fact.decision))}" if fact.decision else ""
 
 
 def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
@@ -493,7 +510,11 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                 f"| `{packet.unverified_badge}` | - | - | - | - | - | 일치하는 근거를 찾지 못했습니다 ({packet.unverified_badge}). |"
             )
     else:
+        if all(f.is_open for f in packet.facts):
+            lines.append("| - | - | - | - | - | - | 정해진 내용은 없습니다. 아직 정해지지 않은 것은 2b 를 확인하세요. |")
         for f in packet.facts:
+            if f.is_open:
+                continue
             badge = grade_badge(f.to_dict(), packet.unverified_badge)
             written = f" · {describe_record_korean(f.written)}" if now and f.node_type != "chunk" else ""
             if f.evidence:
@@ -506,13 +527,21 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                         ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)}{written} |"
+                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{written} |"
                     )
             else:
                 lines.append(
                     f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
-                    f"{_cell(f.summary or f.label)}{written} |"
+                    f"{_cell(f.summary or f.label)}{_cell_mark(f)}{written} |"
                 )
+
+    if waiting := [f for f in packet.facts if f.is_open and f.decision]:
+        lines.extend(["", "## 2b. 아직 정해지지 않은 것 (Not Decided Yet, no basis for a statement of fact)"])
+        for f in waiting:
+            until = f"그때까지 쓰는 것: {_cell(f.decision['default'])}" if f.decision["default"] else "그때까지 쓰는 것 없음 (nothing is in use)"
+            pins = ", ".join(f"`{ev.locator}` ({ev.version})" for ev in f.evidence) or packet.unverified_badge
+            lines.append(
+                f"- `[open]` `{f.id}`: {_cell(f.decision['question'] or f.label)} — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pins}")
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
     if not packet.edges:
@@ -652,6 +681,13 @@ def validate_ai_response_against_packet(
     badge = str(packet_data.get("unverified_badge") or "미확인")
     ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
     facts_by_id = {str(f.get("id")): f for f in packet_data.get("facts") or []}
+    for nid, fact in facts_by_id.items():
+        state = (fact.get("decision") or {}).get("state")
+        about = "\n".join(line for line in md_text.splitlines() if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line))
+        if about and state == OPEN and not re.search(r"\bopen\b|undecided|not decided|미정|정해지지 않|정하지 않", about):
+            errors.append(f"decision {nid!r} is not taken yet; say so where it is cited, it is no basis for a statement of fact")
+        if about and state == REPLACED and not re.search(r"replaced|대체|바뀌기 전|예전|옛", about):
+            errors.append(f"decision {nid!r} was replaced by {fact['decision']['replaced_by']!r}; say so where it is cited")
     for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
         grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)

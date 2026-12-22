@@ -1,9 +1,24 @@
 [kinds.design]
 adapter = "design"
-node_types = ["ticket", "requirement", "decision"]
+node_types = ["ticket", "requirement", "decision", "option"]
 locator_schema = { file = "text", unit_id = "text", unit_kind = "text?", connector = "text?", origin_url = "text?", ticket_key = "text?", ticket_status = "text?" }
+authority = 2
 
 [kinds.doc]
 adapter = "doc"
 node_types = ["*"]
 locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 2
+
+# Agreed minutes outrank a document, a document outranks a chat note.
+[kinds.minutes]
+adapter = "doc"
+node_types = ["decision", "option", "requirement"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 3
+
+[kinds.note]
+adapter = "doc"
+node_types = ["decision", "option", "requirement"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 1

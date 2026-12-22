@@ -8,9 +8,16 @@ fields = { unit_id = "text", ticket_key = "text", origin_url = "text", status = 
 label_ko = "요구사항"
 fields = {}
 
+# A decision is `open` or `valid`; that it was replaced follows from `replaces`. `owner` and
+# `decided_by` are roles, not names. `default` is what is used until it is decided, or "none".
 [types.decision]
 label_ko = "결정"
-fields = {}
+fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?" }
+role = "decision"
+
+[types.option]
+label_ko = "선택지"
+fields = { rejected_because = "text?" }
 
 [rels.contains]
 label_ko = "포함"
@@ -31,3 +38,20 @@ dst = ["ticket"]
 label_ko = "명세"
 src = ["requirement", "decision"]
 dst = ["ticket"]
+
+[rels.replaces]
+label_ko = "대체"
+src = ["decision"]
+dst = ["decision"]
+role = "replaces"
+
+[rels.same_subject]
+label_ko = "같은 주제"
+src = ["decision"]
+dst = ["decision"]
+role = "same-subject"
+
+[rels.option_of]
+label_ko = "선택지"
+src = ["option"]
+dst = ["decision"]

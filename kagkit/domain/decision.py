@@ -21,7 +21,7 @@ from kagkit.domain.writer_rules import attrs_of
 OPEN, VALID = "open", "valid"  # stored
 REPLACED, NOT_RECORDED = "replaced", "not recorded"  # worked out
 NOTHING_IN_USE = "none"  # the default of an open decision until which nothing is in use
-REFUTED, QUOTE_CHANGED = "refuted", "quote changed"
+REFUTED, QUOTE_CHANGED, NOT_CHECKED = "refuted", "quote changed", "not checked"
 _MAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
 Standing = dict[str, Any]
@@ -138,14 +138,15 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
 
 
 def standing(
-    rows: Rows, pack: Pack, *, refuted: Collection[str] = (), changed: Collection[str] = ()
+    rows: Rows, pack: Pack, *, refuted: Collection[str] = (), changed: Mapping[str, str] | None = None
 ) -> dict[str, Standing]:
     """Decision id -> how it stands now.
 
     `rows` still hold what review refuted. `refuted` are the keys that review refuted themselves,
-    `changed` the keys whose original has changed. A successor that has a problem stays the
+    `changed` gives QUOTE_CHANGED or NOT_CHECKED for a key whose original is not as it was. A successor that has a problem stays the
     successor and says so: the old decision does not silently come back.
     """
+    changed = changed or {}
     types = decision_types(pack)
     nodes = {str(n["id"]): n for n in rows.table("node") if n["type"] in types}
     if not nodes:
@@ -159,14 +160,14 @@ def standing(
                 after[old].add(new)
     rels = _rels(pack, REPLACES)
     unsure = {
-        (str(e["src"]), str(e["dst"])) for e in rows.table("edge")
-        if e["rel"] in rels and row_key_for_row("edge", e) in changed
+        (str(e["src"]), str(e["dst"])): changed[key] for e in rows.table("edge")
+        if e["rel"] in rels and (key := row_key_for_row("edge", e)) in changed
     }
 
     def problem(new: str, old: str) -> str:
         if f"node:{new}" in refuted:
             return REFUTED
-        return QUOTE_CHANGED if f"node:{new}" in changed or (new, old) in unsure else ""
+        return changed.get(f"node:{new}") or unsure.get((new, old), "")
 
     def successor(old: str) -> str:
         return max(after[old], key=lambda new: (not problem(new, old), _text(attrs[new], "decided_on"), new))
@@ -270,7 +271,8 @@ def describe(item: Mapping[str, Any] | None) -> str:
     if item["state"] == REPLACED:
         by_way = f" by way of {', '.join(item['way'][:-1])}" if len(item["way"]) > 1 else ""
         trouble = {REFUTED: "; review refuted that one, so what holds now is not certain",
-                   QUOTE_CHANGED: "; the quote of that one has changed, so what holds now is not certain"}
+                   QUOTE_CHANGED: "; the quote of that one has changed, so what holds now is not certain",
+                   NOT_CHECKED: "; the quote of that one could not be checked"}
         return f" [replaced by {item['replaced_by']}{by_way}{trouble.get(item['newest_problem'], '')}]"
     return " [state not recorded]"
 
@@ -283,7 +285,8 @@ def doubts(shown: Iterable[str], known: Mapping[str, Standing]) -> list[str]:
         if item is None:
             continue
         if item["newest_problem"]:
-            why = "검토에서 반박됐습니다" if item["newest_problem"] == REFUTED else "근거 원문이 바뀌었습니다"
+            why = {REFUTED: "검토에서 반박됐습니다", QUOTE_CHANGED: "근거 원문이 바뀌었습니다"}.get(
+                item["newest_problem"], "근거 원문을 확인하지 못했습니다")
             said.append(f"`{one}` 은(는) `{item['replaced_by']}` (으)로 대체됐는데, 새 결정은 {why}. 옛 결정이 다시 유효하다고 보지 마세요.")
         if item["conflicts_with"]:
             sides = sorted([one, *item["conflicts_with"]], key=lambda side: _weight(known, side))

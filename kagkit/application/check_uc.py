@@ -1,4 +1,4 @@
-"""Verification checks C1-C16. Every check fails on empty input; C15 and C16 may have nothing to check."""
+"""Verification checks C1-C17. Every check fails on empty input; C15 to C17 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, rows_without_proof
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
+from kagkit.domain.decision import stored_problems
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Anchor,
@@ -468,5 +469,10 @@ def run_checks(
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     results.append(CheckResult("C16_hand_relations", not unpaired, detail, warning=bool(unproven)))
+
+    # C17: decisions say what a reader needs, and replace each other in no circle
+    wrong, unclear, n_decisions = stored_problems(rows, pack)
+    detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
+    results.append(CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear)))
 
     return results

@@ -11,7 +11,6 @@ from typing import Any
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.alignment import (
     OWN_WORDS,
-    UNDECIDED,
     Expansion,
     Named,
     content_words,
@@ -25,6 +24,8 @@ from kagkit.domain.alignment import (
 )
 from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
+from kagkit.domain.decision import OPEN, Standing, arranged, is_undecided, refuted_directly, standing
+from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
@@ -48,7 +49,7 @@ from kagkit.ports.record_history import RecordHistory
 from kagkit.ports.route_map import Readings
 
 
-FOUND, NOTHING = "found", "nothing"
+FOUND, NOTHING, UNDECIDED = "found", "nothing", "undecided"
 
 
 @dataclass
@@ -269,6 +270,7 @@ def execute_query(
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
+    decisions: Mapping[str, Standing] | None = None,
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path."""
     if check_store_fresh:
@@ -326,7 +328,18 @@ def execute_query(
     env: dict[str, Any] = {}
     searched: list[str] = []
     named_words: list[Named] = []
-    undecided = {link["node_id"] for link in rows.table("node_concept") if link["concept"] == UNDECIDED}
+    known = mask_tree(standing(rows, pack, refuted=refuted_directly(rows))) if decisions is None else decisions
+    best: list[str] = []  # the best row in force of each search
+
+    def in_order(items: list[dict[str, Any]], types: list[str] | None = None) -> list[dict[str, Any]]:
+        """What holds first, then what is open, then what was replaced; with the successors the store has."""
+        if not any(n["id"] in known for n in items):
+            return items
+        given = {n["id"]: n for n in items}
+        there = {i for i in known if i in node_by_id and format_row_key("node", (i,)) not in refuted
+                 and (not types or node_by_id[i]["type"] in types)}
+        return [given.get(i) or dict(node_by_id[i], score=0.0) for i in arranged(given, known, there)]
+
     row_budget = pack.max_rows
     citations: list[str] = []
     seen_cites: set[str] = set()
@@ -430,7 +443,10 @@ def execute_query(
                             is_sup = True
                             break
                 (superseded_rows if is_sup or rk in refuted else in_force).append(n)
-            ranked = in_force + superseded_rows
+            best += [str(n["id"]) for n in in_force[:1]]
+            in_force = in_order(in_force, types)
+            taken = {n["id"] for n in in_force}
+            ranked = in_force + [n for n in superseded_rows if n["id"] not in taken]
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":
@@ -442,7 +458,7 @@ def execute_query(
             nodes, edges = store.neighbours(seed_ids, rel=rel, direction=direction, depth=depth)
             out_graph: dict[str, Any] = {
                 "kind": "graph",
-                "items": nodes[:row_budget],
+                "items": in_order(nodes[:row_budget]),
                 "edges": edges[:row_budget],
             }
             if not seed_ids and var_data.get("chunk_hits"):
@@ -710,12 +726,15 @@ def execute_query(
         lines.append("RESULT nothing: no recorded row or passage fits this question")
         lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
                      else "  no known word looks alike")
-    elif any(d["items"] and d["items"][0]["id"] in undecided for d in seeds):
+    elif any(is_undecided(one, known) for one in best):
         result = UNDECIDED
         lines.append("RESULT undecided: this is recorded, and what it asks is not decided yet")
     widened = _widened(named_words, rows)
     lines.extend(f"searched {w}" for w in widened)
-    marks = item_labels or {}
+    marks = dict(item_labels or {})
+    for one, item in known.items():
+        key = format_row_key("node", (one,))
+        marks[key] = f"{' [undecided]' if item['state'] == OPEN else ''}{describe_decision(item)}{marks.get(key, '')}"
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
@@ -751,7 +770,11 @@ def execute_query(
         items = vdata.get("items", [])
         if kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
-            for n in items[:20]:
+            shown_nodes = items[:20]
+            waiting = [n for n in shown_nodes if known.get(n["id"], {}).get("state") == OPEN]
+            for n in [n for n in shown_nodes if n not in waiting] + waiting:
+                if waiting and n is waiting[0]:
+                    lines.append(f"  not decided yet: {len(waiting)}, no basis for a statement of fact")
                 rk = format_row_key("node", (n["id"],))
                 ev_cites = [
                     _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"]))
