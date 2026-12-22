@@ -18,6 +18,16 @@ from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl
 _BUILT_IN_KINDS = frozenset({"function", "class", "module"})
 
 
+@dataclass(frozen=True)
+class SourceRead:
+    """What extraction read of one source, for its index."""
+
+    source: Source
+    commit: str
+    analyzers: dict[str, str]
+    coverage: dict[str, str]
+
+
 @dataclass
 class CodeRows:
     made: set[str] = field(default_factory=set)  # row keys extraction found, written or not
@@ -29,6 +39,7 @@ class CodeRows:
     unparsed: list[str] = field(default_factory=list)
     downgraded: list[str] = field(default_factory=list)
     stranded: list[str] = field(default_factory=list)
+    read: list[SourceRead] = field(default_factory=list)
 
 
 def resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -136,6 +147,18 @@ def extract_code_rows(
         result.unresolved += found.unresolved
         result.redefined += found.redefined
         result.unparsed += [f"{src.name}:{path}" for path in found.unparsed]
+        if any(not f.error for f in facts):
+            used = {"python" if f.path.endswith(".py") else "rules" for f in facts}
+            # `full` is claimed only when every call was resolved and every file was read.
+            whole = used == {"python"} and not found.unresolved and not found.unparsed
+            result.read.append(
+                SourceRead(
+                    src,
+                    sha,
+                    {analyzers[name].name: analyzers[name].version for name in sorted(used)},
+                    {"calls": "full" if whole else "partial" if "python" in used else "none"},
+                )
+            )
 
         def evidence_row(key: str, candidate: Candidate) -> dict[str, Any]:
             locator = Locator(kind="code", data=candidate.locator)

@@ -393,6 +393,9 @@ class _Source:
 
 
 class PythonAstAnalyzer:
+    name = "python_ast"
+    version = "1"
+
     def __init__(self, vcs: VersionControl) -> None:
         self.vcs = vcs
 

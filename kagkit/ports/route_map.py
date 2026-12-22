@@ -19,6 +19,8 @@ class ReadResult:
 class RouteMapReader(Protocol):
     """Reads facts from the files of one repository; `files` maps relative path to text."""
 
+    name: str
+    version: str  # changes when the same files would give different facts
     side: str  # "call" or "route": which facts this reader finds
 
     def language(self, rel_path: str) -> str | None:

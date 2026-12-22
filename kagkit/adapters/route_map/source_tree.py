@@ -18,6 +18,31 @@ _SENSITIVE = re.compile("sec" + "ret|creden" + "tial", re.IGNORECASE)
 _MAX_BYTES = 1_000_000
 
 
+def skip_reason(rel: str, readers: tuple[RouteMapReader, ...]) -> tuple[str, str]:
+    """(language, "") for a file to read, ("", reason code) for one to leave out."""
+    *folders, name = rel.split("/")
+    language = next((found for r in readers if (found := r.language(rel))), None)
+    if _SKIPPED_DIRS.intersection(folders):
+        return "", "excluded_directory"
+    if language is None:
+        return "", "no_reader"
+    if _TEST.search(rel):
+        return "", "test_file"
+    if _SENSITIVE.search(name):
+        return "", "sensitive_name"
+    return language, ""
+
+
+def text_or_reason(content: bytes) -> tuple[str, str]:
+    """(text, "") or ("", reason code); line ends become `\\n`, as everywhere in the KB."""
+    if len(content) > _MAX_BYTES:
+        return "", "too_large"
+    try:
+        return content.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n"), ""
+    except UnicodeDecodeError:
+        return "", "not_utf8"
+
+
 class LocalSourceTree:
     def load(self, repo: str, root: str, readers: tuple[RouteMapReader, ...]) -> SourceFiles:
         loaded = SourceFiles()
@@ -44,24 +69,18 @@ class LocalSourceTree:
             for name in sorted(names):
                 path = here / name
                 rel = path.relative_to(base).as_posix()
-                language = next((found for r in readers if (found := r.language(rel))), None)
-                if language is None:
-                    skip(rel, "no_reader")
-                elif _TEST.search(rel):
-                    skip(rel, "test_file")
-                elif path.is_symlink():
-                    skip(rel, "symlink")
-                elif _SENSITIVE.search(name):
-                    skip(rel, "sensitive_name")
-                else:
+                language, reason = skip_reason(rel, readers)
+                if not reason and path.is_symlink():
+                    reason = "symlink"
+                text = ""
+                if not reason:
                     try:
-                        if path.stat().st_size > _MAX_BYTES:
-                            skip(rel, "too_large")
-                            continue
-                        loaded.files[rel] = path.read_text(encoding="utf-8-sig")
-                        loaded.languages[rel] = language
-                    except UnicodeDecodeError:
-                        skip(rel, "not_utf8")
+                        too_large = path.stat().st_size > _MAX_BYTES
+                        text, reason = ("", "too_large") if too_large else text_or_reason(path.read_bytes())
                     except OSError:
-                        skip(rel, "unreadable_file")
+                        reason = "unreadable_file"
+                if reason:
+                    skip(rel, reason)
+                else:
+                    loaded.files[rel], loaded.languages[rel] = text, language
         return loaded

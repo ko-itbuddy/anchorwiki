@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.model import TOOL_CHECKED
+
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
 
@@ -394,6 +396,10 @@ def build_answer_packet(
     )
 
 
+def _grade(confidence: str, unverified_badge: str) -> str:
+    return f"[{confidence}]" if confidence in ("confirmed", TOOL_CHECKED) else f"[heuristic:{unverified_badge}]"
+
+
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
@@ -442,7 +448,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             )
     else:
         for f in packet.facts:
-            badge = "[confirmed]" if f.confidence == "confirmed" else f"[heuristic:{packet.unverified_badge}]"
+            badge = _grade(f.confidence, packet.unverified_badge)
             if f.evidence:
                 for ev in f.evidence:
                     origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
@@ -466,8 +472,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.append("- 연결된 관계 경로 없음")
     else:
         for e in packet.edges[:20]:
-            econf = e.get("confidence", "heuristic")
-            ebadge = "[confirmed]" if econf == "confirmed" else f"[heuristic:{packet.unverified_badge}]"
+            ebadge = _grade(e.get("confidence", "heuristic"), packet.unverified_badge)
             extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{mark}")
@@ -513,19 +518,21 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     elif not has_any:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
     else:
-        has_heu = any(f.confidence != "confirmed" for f in packet.facts) or any(
-            e.get("confidence", "heuristic") != "confirmed" for e in packet.edges
-        )
-        if has_heu:
+        grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in packet.edges}
+        if TOOL_CHECKED in grades:
+            lines.append(
+                f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다."
+            )
+        if grades - {"confirmed", TOOL_CHECKED}:
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
             )
-        else:
+        elif TOOL_CHECKED not in grades:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
     return "\n".join(lines) + "\n"
 
 
-_BADGE_RE = re.compile(r"(\[confirmed\]|\[heuristic:[^\]]+\]|미확인)")
+_BADGE_RE = re.compile(r"(\[confirmed\]|\[tool-checked\]|\[heuristic:[^\]]+\]|미확인)")
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )
@@ -554,13 +561,13 @@ def validate_ai_response_markdown(
     )
     if not has_badge:
         errors.append(
-            f"missing confidence badge ([confirmed] / [heuristic:{unverified_badge}] / {unverified_badge})"
+            f"missing confidence badge ([confirmed] / [{TOOL_CHECKED}] / [heuristic:{unverified_badge}] / {unverified_badge})"
         )
     no_results = "일치하는 근거를 찾지 못했습니다" in md_text or "관계 경로/집계/드리프트 결과를 확인하세요" in md_text
     if require_commit_or_version and not no_results:
         if not _VERSION_PIN_RE.search(md_text):
             errors.append("missing commit/version pin (git:/rev:/effective:/@v/sha:)")
-    if require_locator and "[confirmed]" in md_text and not _LOCATOR_RE.search(md_text):
+    if require_locator and ("[confirmed]" in md_text or f"[{TOOL_CHECKED}]" in md_text) and not _LOCATOR_RE.search(md_text):
         errors.append("confirmed citation requires a concrete locator (path:line, doc#sec:para, figma:/confluence:/jira:/제N조)")
 
     urls = _HTTP_LINK_RE.findall(md_text)
@@ -586,14 +593,14 @@ def validate_ai_response_against_packet(
     badge = str(packet_data.get("unverified_badge") or "미확인")
     ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
     facts_by_id = {str(f.get("id")): f for f in packet_data.get("facts") or []}
-    for m in re.finditer(r"`\[confirmed\]`\s*\|\s*`([^`]+)`", md_text):
-        nid = m.group(1).strip()
+    for m in re.finditer(r"`\[(confirmed|tool-checked)\]`\s*\|\s*`([^`]+)`", md_text):
+        grade, nid = m.group(1), m.group(2).strip()
         fact = facts_by_id.get(nid)
         if fact is None:
-            errors.append(f"cited confirmed node {nid!r} not present in AnswerPacket")
+            errors.append(f"cited {grade} node {nid!r} not present in AnswerPacket")
             continue
-        if fact.get("confidence") != "confirmed":
-            errors.append(f"node {nid!r} is {fact.get('confidence')!r} in AnswerPacket, not confirmed")
+        if fact.get("confidence") != grade:
+            errors.append(f"node {nid!r} is {fact.get('confidence')!r} in AnswerPacket, not {grade}")
             continue
         evs = fact.get("evidence") or []
         if evs and not any(str(e.get("version") or "").split(" ")[0] in md_text for e in evs if e.get("version")):

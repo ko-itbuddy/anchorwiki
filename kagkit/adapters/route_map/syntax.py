@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Iterator
+from importlib import metadata
 from typing import Any
 
 Node = Any  # tree_sitter.Node
@@ -35,6 +36,14 @@ def _parser(grammar: str) -> Any:
     return tree_sitter.Parser(tree_sitter.Language(language()))
 
 
+def grammar_version(package: str) -> str:
+    """Version of an installed grammar, for the record of who read a source."""
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return "missing"
+
+
 def require_parsers() -> None:
     _parser("java")
 
@@ -62,6 +71,10 @@ def text(node: Node) -> str:
 
 def line(node: Node) -> int:
     return node.start_point.row + 1
+
+
+def lines(node: Node) -> tuple[int, int]:
+    return node.start_point.row + 1, node.end_point.row + 1
 
 
 def field(node: Node, name: str) -> Node | None:

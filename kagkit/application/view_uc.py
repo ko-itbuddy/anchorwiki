@@ -16,7 +16,7 @@ from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.model import REVIEWABLE_TABLES, Anchor, DriftStatus, Locator, Rows, Source
+from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
@@ -209,7 +209,7 @@ def build_view(
             continue
         table, key = parse_row_key(item)
         row = rows.get(table, key)
-        if row is not None and row.get("confidence") == "confirmed":
+        if row is not None and row.get("confidence") in ("confirmed", TOOL_CHECKED):
             rows.upsert(table, dict(row, confidence="heuristic"))
             view.downgraded.append(item)
     errors.extend(validate_rows(rows, pack))

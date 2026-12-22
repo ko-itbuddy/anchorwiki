@@ -51,11 +51,15 @@ class LocalFS:
     def read_kb_config(self, kb_dir: str) -> KBConfig:
         cfg_path = Path(kb_dir) / "kb.toml"
         data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+        fallback = data.get("fallback_ok", {})
+        if not isinstance(fallback, dict) or not all(isinstance(v, str) for v in fallback.values()):
+            raise ValueError(f'{cfg_path}: [fallback_ok] takes lines like <source> = "<why>"')
         return KBConfig(
             pack=str(data["pack"]),
             store=str(data.get("store", "sqlite")),
             codec=str(data.get("codec", "sqldump")),
             cache=str(data.get("cache", "sqlite-cache")),
+            fallback_ok=fallback,
         )
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:

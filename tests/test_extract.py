@@ -91,6 +91,7 @@ class TestExtract(unittest.TestCase):
                 "fn.alpha/sub/store.py::write_row",
                 "mod.beta/store.py",
                 "fn.beta/store.py::write_row",
+                "idx.beta/",
             },
         )
 

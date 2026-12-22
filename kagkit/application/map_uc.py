@@ -33,6 +33,9 @@ class RouteMap:
     scanned: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> language -> files read
     unread: list[Unread] = field(default_factory=list)  # skipped, and failed to parse
     health: list[Health] = field(default_factory=list)
+    routes: list[Route] = field(default_factory=list)
+    calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
+    read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> files read
 
 
 def build_route_map(
@@ -54,6 +57,9 @@ def build_route_map(
             read = reader.read(repo, wanted, config)
             calls += read.calls
             routes += read.routes
+            result.read_by.setdefault(repo, {})[reader.name] = len(wanted) - len({u.file for u in read.unread})
+            unjoined = sum(g.side == "call" for g in read.gaps)
+            result.calls[repo] = result.calls.get(repo, 0) + len(read.calls) + unjoined
             result.gaps += read.gaps
             result.unread += read.unread
             failed.update(u.file for u in read.unread)
@@ -66,6 +72,7 @@ def build_route_map(
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
+    result.routes = routes
     result.links, call_gaps, result.uncalled = join(calls, routes, config)
     result.gaps = sorted(result.gaps + call_gaps, key=lambda g: (g.side, g.repo, g.file, g.line, g.reason))
     return result

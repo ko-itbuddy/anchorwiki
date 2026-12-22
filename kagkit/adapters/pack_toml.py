@@ -74,6 +74,7 @@ class TomlPackLoader:
                 key=tkey,
                 label_ko=str(raw.get("label_ko", "")),
                 fields=fields,
+                writer=str(raw.get("writer", "")),
             )
 
         rels: dict[str, RelSpec] = {}
@@ -83,6 +84,7 @@ class TomlPackLoader:
                 label_ko=str(raw.get("label_ko", rkey)),
                 src=tuple(str(x) for x in raw.get("src", [])),
                 dst=tuple(str(x) for x in raw.get("dst", [])),
+                writer=str(raw.get("writer", "")),
             )
 
         concept_rels = tuple(str(x) for x in types_toml.get("concept_rels", []))
@@ -199,6 +201,7 @@ class TomlPackLoader:
             has_examples=has_examples,
             has_eval=has_eval,
             raw_fingerprint=_compute_pack_fingerprint(pack_dir),
+            gap_reasons={str(k): str(v) for k, v in types_toml.get("gap_reasons", {}).items()},
         )
 
     def scaffold(self, name: str, dest: str) -> None:

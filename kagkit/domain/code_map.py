@@ -1,0 +1,102 @@
+"""What drawing the map found, as plain data: the input of `write_map`.
+
+Lines are 1-based and inclusive, paths are relative to the source, an empty qualified name is
+the file itself. `exact` means the analyzer is certain; otherwise the row is only `heuristic`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class CodePlace:
+    """A definition: a function, or the whole file when `qualname` is empty."""
+
+    source: str
+    path: str
+    qualname: str
+    line: int
+    line_end: int
+
+
+@dataclass(frozen=True)
+class CallKey:
+    """What a call asks for. Leave a part empty when it could not be read from the code."""
+
+    method: str = ""
+    path: str = ""
+    base: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        return {"method": self.method, "path": self.path, "base": self.base}
+
+
+@dataclass(frozen=True)
+class MapRoute:
+    source: str
+    method: str
+    template: str  # `/orders/{}`: one leading slash, `{}` for a variable, no query
+    path: str
+    line: int
+    line_end: int
+    handler: CodePlace | None = None
+    exact: bool = True
+
+
+@dataclass(frozen=True)
+class MapLink:
+    """One call statement joined to exactly one route; the route must be in the same result."""
+
+    caller: CodePlace
+    line: int
+    line_end: int
+    server: str
+    method: str
+    template: str
+    exact: bool = True
+
+
+@dataclass(frozen=True)
+class MapGap:
+    """One statement the tool could not join. `at` is the enclosing function.
+
+    A gap of the whole source (`per_source`: a missing base address, files that could not be
+    parsed) is one row however many places wait for it; its id does not name a file.
+    `route` ("GET /orders/{}") makes a route of the same map the start of the missing relation.
+    """
+
+    at: CodePlace
+    line: int
+    line_end: int
+    kind: str  # http | ...
+    reason: str  # a code from the pack's [gap_reasons]
+    rel: str  # the relation, or the node type, that would close it
+    key: CallKey = CallKey()
+    raw: str = ""  # a name; never a source line or a literal value
+    candidates: tuple[str, ...] = ()
+    waits: int = 1
+    tool: str = ""
+    per_source: bool = False
+    route: str = ""
+
+
+@dataclass(frozen=True)
+class SourceIndex:
+    """One source that was read. Leave out a source that failed: nothing of it is deleted."""
+
+    source: str
+    commit: str
+    analyzers: Mapping[str, str] = field(default_factory=dict)  # name -> version
+    coverage: Mapping[str, str] = field(default_factory=dict)  # kind -> full | partial | none
+    methods: Mapping[str, str] = field(default_factory=dict)  # kind -> server | parse | none
+    unread: frozenset[str] = frozenset()  # files that could not be read or parsed: their rows stay
+
+
+@dataclass(frozen=True)
+class CodeMap:
+    indexes: tuple[SourceIndex, ...]
+    routes: tuple[MapRoute, ...] = ()
+    links: tuple[MapLink, ...] = ()
+    gaps: tuple[MapGap, ...] = ()

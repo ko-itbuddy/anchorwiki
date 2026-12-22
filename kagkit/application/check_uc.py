@@ -1,12 +1,14 @@
-"""Verification checks C1-C14. Every check fails on empty input."""
+"""Verification checks C1-C16. Every check fails on empty input; C15 and C16 may have nothing to check."""
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 from typing import Any
 
+from kagkit.application.index_uc import INDEX, source_status
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
@@ -23,11 +25,13 @@ from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.validator import check_referential_integrity, validate_rows
+from kagkit.domain.writer_rules import unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
     Projection,
+    VersionControl,
     WorkspaceFS,
 )
 
@@ -37,9 +41,10 @@ class CheckResult:
     name: str
     ok: bool
     detail: str
+    warning: bool = False  # passes, but someone should look
 
     def format(self) -> str:
-        status = "ok" if self.ok else "FAIL"
+        status = "FAIL" if not self.ok else "WARN" if self.warning else "ok"
         return f"{status} {self.name} {mask_values(self.detail)}"
 
 
@@ -100,6 +105,10 @@ def run_checks(
     enable_evidence_checks: bool = False,
     enable_review_checks: bool = False,
     enable_projection_check: bool = False,
+    enable_index_check: bool = False,
+    code_vcs: VersionControl | None = None,
+    merge_gate: bool = False,
+    fallback_ok: Mapping[str, str] | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
 
@@ -388,5 +397,37 @@ def run_checks(
         results.append(CheckResult("C14_stored_values", False, "empty input"))
     else:
         results.append(CheckResult("C14_stored_values", True, str(total_rows)))
+
+    # C15: every code source is indexed. Being behind is a failure only before a merge.
+    if enable_index_check:
+        if code_vcs is None:
+            results.append(CheckResult("C15_sources_indexed", False, "empty input (no version control)"))
+        else:
+            statuses = source_status(rows, pack, code_vcs, fs, kb_dir)
+            allowed = fallback_ok or {}
+            parsed = [s.source for s in statuses if "parse" in s.methods.values()]
+            missing = [s.problem for s in statuses if s.problem]
+            missing += [
+                f"{name}: read by parsing only, and kb.toml [fallback_ok] gives no reason for it"
+                for name in parsed
+                if not allowed.get(name)
+            ]
+            behind = [s.lag for s in statuses if not s.problem and s.lag]
+            fix = (
+                "run: uv run scripts/extract.py --kb <dir>"
+                " and, for web, Spring and Laravel code: uv run --extra map scripts/map.py --kb <dir>"
+            )
+            if INDEX not in pack.node_types:
+                fix = f"pack {pack.name!r} has no node type {INDEX!r}; copy it from packs/code-repo/types.toml"
+            n_gaps = sum(sum(s.open_gaps.values()) for s in statuses)
+            found = missing + behind
+            counts = f"open gaps={n_gaps}" + (f", read by parsing only={len(parsed)}" if parsed else "")
+            detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
+            red = bool(missing) or (merge_gate and bool(behind))
+            results.append(CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed)))
+
+    # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
+    unpaired, n_hand = unpaired_hand_rows(rows, pack)
+    results.append(CheckResult("C16_hand_relations", not unpaired, "; ".join(unpaired[:5]) or str(n_hand)))
 
     return results

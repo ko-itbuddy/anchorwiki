@@ -7,7 +7,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, line, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Route, Unread, split_path
@@ -42,7 +42,7 @@ class _Implementer:
     file: str
     name: str
     mapping: _Mapping | None
-    methods: dict[str, int]  # methods without a mapping of their own
+    methods: dict[str, tuple[int, tuple[int, int]]]  # line and lines of methods without a mapping
 
 
 def _literal(node: Node, constants: dict[str, str]) -> str | None:
@@ -184,6 +184,8 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 
 class SpringRouteReader:
+    name = "spring-routes"
+    version = f"1+{grammar_version('tree-sitter-java')}"
     side = "route"
 
     def language(self, rel_path: str) -> str | None:
@@ -243,11 +245,13 @@ class SpringRouteReader:
             annotations = _annotations(node)
             own = _request_mapping(annotations, constants) or _Mapping()
             controller = bool(annotations.keys() & {"RestController", "Controller"})
-            plain: dict[str, int] = {}
+            plain: dict[str, tuple[int, tuple[int, int]]] = {}
             for member in named(child(node, "body")):
                 if member.type != "method_declaration":
                     continue
-                method = child(member, "name")
+                method, body = child(member, "name"), child(member, "body")
+                first, last = lines(member)
+                declared_at = (first, line(body) if body is not None else last)
                 marks = _annotations(member)
                 mapped = False
                 for label, annotation in marks.items():
@@ -278,11 +282,12 @@ class SpringRouteReader:
                                     gap(str(reason))
                                     continue
                                 routes += [
-                                    Route(repo, name, line(method), v, path, handler) for v in verbs
+                                    Route(repo, name, line(method), v, path, handler, lines=declared_at,
+                                          handler_file=name, handler_lines=(first, last)) for v in verbs
                                 ]
                         result.routes += dict.fromkeys(routes)
                 if not mapped:
-                    plain[text(method)] = line(method)
+                    plain[text(method)] = (line(method), (first, last))
             interfaces = child(node, "interfaces")
             if controller and interfaces is not None:
                 for kind in walk(interfaces):
@@ -318,6 +323,7 @@ class SpringRouteReader:
                     gap("handler_unresolved")
                     continue
                 target = found[0]
+                at, whole = target.methods[operation]
                 if target.mapping is None:
                     gap("unknown_base_path")
                     continue
@@ -332,4 +338,5 @@ class SpringRouteReader:
                         continue
                     result.routes.append(Route(
                         repo, spec, number, verb, route, f"{target.name}.{operation}",
-                        f"{target.file}:{target.methods[operation]}"))
+                        f"{target.file}:{at}", lines=(number, number), handler_file=target.file,
+                        handler_lines=whole))

@@ -1,0 +1,147 @@
+"""The index of each code source: what was read, at which commit, by which analyzers."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from kagkit.application.code_rows import resolve_source
+from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
+from kagkit.domain.node_id import new_id
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
+from kagkit.ports.protocols import VersionControl, WorkspaceFS
+
+INDEX = "source_index"
+STALE = "stale"  # coverage of a kind that was last read when the source had other content
+
+
+def _pairs(text: str, separator: str) -> dict[str, str]:
+    return dict(part.split(separator, 1) for part in text.split() if separator in part)
+
+
+def index_row(
+    rows: Rows,
+    vcs: VersionControl,
+    src: Source,
+    commit: str,
+    analyzers: Mapping[str, str],
+    coverage: Mapping[str, str],
+    methods: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The `source_index` row of a source read at `commit`.
+
+    Two commands may read the same content with different analyzers: then both stay listed.
+    Once the content differs, what the other one read is `stale` until it runs again.
+    """
+    tree = vcs.blob_sha(src, commit, "")
+    current = rows.get("node", (new_id(INDEX, src.name, ""),))
+    old = attrs_of(current) if current else {}
+    methods = methods or {}
+    if old.get("tree") == tree:
+        analyzers = {**_pairs(old["analyzers"], "@"), **analyzers}
+        coverage = {**_pairs(old["coverage"], "="), **coverage}
+        methods = {**_pairs(old.get("methods", ""), "="), **methods}
+    else:
+        coverage = {**dict.fromkeys(_pairs(old.get("coverage", ""), "="), STALE), **coverage}
+    attrs = {
+        "source": src.name,
+        "commit": commit,
+        "tree": tree,
+        "analyzers": " ".join(f"{k}@{v}" for k, v in sorted(analyzers.items())),
+        "coverage": " ".join(f"{k}={v}" for k, v in sorted(coverage.items())),
+    }
+    if methods:
+        attrs["methods"] = " ".join(f"{k}={v}" for k, v in sorted(methods.items()))
+    if current and {**old, "commit": commit} == attrs:
+        return current  # nothing new was read: a commit that did not touch the source changes no row
+    return {
+        "id": new_id(INDEX, src.name, ""),
+        "type": INDEX,
+        "label": src.name,
+        "summary": "",
+        "attrs_json": canonical_json(attrs),
+        "origin": "extract",
+        "confidence": TOOL_CHECKED,
+    }
+
+
+@dataclass(frozen=True)
+class SourceStatus:
+    source: str
+    branch: str
+    tip: str = ""  # latest commit of the source
+    indexed: str = ""  # commit the index was made at; "" = never indexed
+    behind: bool = False  # the content changed between `indexed` and `tip`
+    analyzers: dict[str, str] = field(default_factory=dict)
+    coverage: dict[str, str] = field(default_factory=dict)
+    methods: dict[str, str] = field(default_factory=dict)  # kind -> server | parse | none
+    links: int = 0
+    open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows
+    error: str = ""  # the tip could not be read
+
+    @property
+    def problem(self) -> str:
+        """Why nothing can be said about this source; "" when it is indexed."""
+        if self.error:
+            return f"{self.source}: cannot read its latest commit ({self.error})"
+        if not self.indexed:
+            return f"{self.source}: not indexed"
+        return ""
+
+    @property
+    def lag(self) -> str:
+        """What changed since the source was indexed; "" when the index is up to date."""
+        if self.behind:
+            return f"{self.source}: indexed at {self.indexed[:7]}, but its files changed up to {self.tip[:7]}"
+        if stale := [kind for kind, state in self.coverage.items() if state == STALE]:
+            return f"{self.source}: its files changed after {', '.join(stale)} were read"
+        return ""
+
+
+def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
+    """One entry for each registered code source, computed now; only the index itself is stored."""
+    first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
+    links = Counter(
+        first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in rows.table("edge") if e["rel"] == "requests"
+    )
+    indexes: dict[str, dict[str, Any]] = {}
+    gaps: dict[str, Counter[str]] = {}
+    for node in rows.table("node"):
+        if node["type"] == INDEX:
+            attrs = attrs_of(node)
+            indexes[attrs["source"]] = attrs
+        elif node["type"] == GAP and (attrs := attrs_of(node))["state"] == OPEN:
+            gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())[attrs["reason"]] += 1
+
+    found: list[SourceStatus] = []
+    for raw in rows.table("source"):
+        kind = pack.evidence_kinds.get(raw["kind"])
+        if (kind.adapter if kind else raw["kind"]) != "code":
+            continue
+        src = resolve_source(raw, kb_dir, fs)
+        index = indexes.get(src.name, {})
+        tip = tree = error = ""
+        try:
+            tip = vcs.head(src)
+            tree = vcs.blob_sha(src, tip, "")
+        except (RuntimeError, OSError) as exc:
+            error = str(exc)
+        found.append(
+            SourceStatus(
+                source=src.name,
+                branch=src.main_branch or "HEAD",
+                tip=tip,
+                indexed=index.get("commit", ""),
+                behind=bool(index) and not error and index["tree"] != tree,
+                analyzers=_pairs(index.get("analyzers", ""), "@"),
+                coverage=_pairs(index.get("coverage", ""), "="),
+                methods=_pairs(index.get("methods", ""), "="),
+                links=links[src.name],
+                open_gaps=dict(sorted(gaps.get(src.name, Counter()).items())),
+                error=error,
+            )
+        )
+    return found

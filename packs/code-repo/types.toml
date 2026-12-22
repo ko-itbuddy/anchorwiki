@@ -16,6 +16,48 @@ fields = { path = "text", symbol = "text", language = "text?" }
 label_ko = "정책 규칙"
 fields = { doc_id = "text", section = "text?" }
 
+[types.route]
+label_ko = "라우트"
+fields = { method = "text", path = "text" }
+writer = "tool"
+
+[types.binding]
+label_ko = "주소 연결"
+fields = { client = "text", base = "text", server = "text", prefix = "text?" }
+writer = "tool"
+
+[types.gap]
+label_ko = "아직 잇지 못한 곳"
+fields = { kind = "text", reason = "text", rel = "text", from = "text?", method = "text?", path = "text?", base = "text?", raw = "text?", candidates = "text?", waits = "int", tool = "text", state = "text", filled_by = "text?" }
+writer = "tool-only"
+
+[types.source_index]
+label_ko = "소스 색인"
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?" }
+writer = "tool-only"
+
+# Database structure read from definition files or a catalog export; never data values.
+# `environment` (dev, live, ...) is set on facts from a catalog: one environment proves nothing about another.
+[types.database]
+label_ko = "DB 묶음"
+fields = { environment = "text?" }
+writer = "tool"
+
+[types.schema]
+label_ko = "스키마"
+fields = { database = "text", environment = "text?" }
+writer = "tool"
+
+[types.table]
+label_ko = "테이블"
+fields = { database = "text", schema = "text", engine = "text?", charset = "text?", collation = "text?", comment = "text?", indexes = "text?", incomplete = "bool?", environment = "text?" }
+writer = "tool"
+
+[types.column]
+label_ko = "열"
+fields = { type = "text", nullable = "bool?", key = "text?", has_default = "bool?", auto_increment = "bool?", generated = "bool?", charset = "text?", collation = "text?", comment = "text?", environment = "text?" }
+writer = "tool"
+
 [rels.contains]
 label_ko = "포함"
 src = ["module", "class"]
@@ -25,11 +67,37 @@ dst = ["function", "class"]
 label_ko = "호출"
 src = ["function"]
 dst = ["function"]
+writer = "tool"
 
 [rels.imports]
 label_ko = "임포트"
 src = ["module"]
 dst = ["module"]
+writer = "tool"
+
+[rels.requests]
+label_ko = "요청"
+src = ["function", "module"]
+dst = ["route"]
+writer = "tool"
+
+[rels.routes]
+label_ko = "라우트 처리"
+src = ["route"]
+dst = ["function"]
+writer = "tool"
+
+[rels.has]
+label_ko = "가짐"
+src = ["database", "schema", "table"]
+dst = ["schema", "table", "column"]
+writer = "tool"
+
+[rels.references]
+label_ko = "외래 키 참조"
+src = ["column"]
+dst = ["column"]
+writer = "tool"
 
 [rels.implements]
 label_ko = "구현"
@@ -40,3 +108,16 @@ dst = ["policy_rule"]
 label_ko = "설명"
 src = ["policy_rule"]
 dst = ["module", "function", "class"]
+
+# Reason code -> who may close the gap: model (also a person), person, or tool (index or analyzer work).
+[gap_reasons]
+base-unbound = "model"
+base-ambiguous = "person"
+url-dynamic = "model"
+path-not-literal = "model"
+handler-unresolved = "model"
+route-ambiguous = "model"
+no-route = "person"
+target-not-indexed = "tool"
+parse-error = "tool"
+no-analyzer = "tool"
