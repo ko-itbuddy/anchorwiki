@@ -12,6 +12,7 @@ from typing import Any
 
 from kagkit.adapters.store.bigram import index_text, match_expr
 from kagkit.domain.derived import (
+    row_words,
     chunk_title,
     derive_chunk_node_rules,
     derive_term_rules,
@@ -176,12 +177,13 @@ class SqliteStore:
                 self._insert_rows(conn, table, rows.table(table))
 
             # Derived tables
+            own_words = row_words(rows)
             searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
             for docid, node in enumerate(searchable, start=1):
                 conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
                 conn.execute(
-                    "INSERT INTO node_fts (rowid, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
-                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"]))),
+                    "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
+                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
                 )
             for docid, chunk in enumerate(rows.table("chunk"), start=1):
                 conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))

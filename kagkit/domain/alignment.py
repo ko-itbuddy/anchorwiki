@@ -65,9 +65,10 @@ def tokenize_question(question: str) -> list[str]:
 
 # How much a concept counts that the question does not name itself, for each step away from a named one.
 _STEP = {"synonym": 0.6, "isA": 0.5}
-RULE_WEIGHT = 0.25  # a row whose name holds one of the words
+OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
+RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
-TYPED, ADDED, LIFT, CONFIRMED = 1.0, 0.7, 0.7, 0.1
+TYPED, ADDED, LIFT, CONFIRMED = 1.0, 0.7, 0.4, 0.1
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,8 @@ def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = 
     phrases: dict[str, set[str]] = defaultdict(set)
     words_of: dict[str, set[str]] = defaultdict(set)
     for concept in rows.table("concept"):
-        for phrase in (str(concept["phrase"]), str(concept["key"]).replace("_", " ")):
+        own = concept["key"].startswith(OWN_WORDS)  # its key is an id, and its words are of no other row
+        for phrase in (str(concept["phrase"]), "" if own else str(concept["key"]).replace("_", " ")):
             if phrase.strip():
                 phrases[phrase.lower().strip()].add(concept["key"])
                 words_of[concept["key"]].add(phrase.lower().strip())
@@ -182,7 +184,7 @@ def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = 
 
     seen = set(result.typed)
     for concept in sorted(weights, key=lambda c: (-weights[c], c)):
-        for phrase in sorted(words_of[concept]):
+        for phrase in sorted(words_of[concept]) if not concept.startswith(OWN_WORDS) else ():
             for word in _TOKEN_RE.findall(phrase):
                 if word not in seen:
                     seen.add(word)
