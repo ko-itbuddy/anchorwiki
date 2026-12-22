@@ -6,7 +6,10 @@ description: Re-check sources and stale evidence. "낡은 것 같아", "최신�
 # refresh
 
 1. Run `uv run scripts/update.py --kb <dir>`. It fetches, follows moved evidence, ingests, redraws the map, extracts, builds and checks, and reads only what changed. A source outside git (Confluence, Jira, Figma) is synced first with its own skill.
-2. Exit 4: `origin` could not be read; tell the user which source. `STOPPED at <step>`: the later steps did not run and the search database is old. Solve what the lines above it say, then run the same command again. A missing language server needs the user's word before `uv run scripts/anc.py install <name> --yes`; `--no-map` leaves the map as it is.
+2. A failed source, file or text piece does not hold up the others. Tell the user every line under `NOT UP TO DATE`, one by one: each keeps the rows it had, names the command that shows more, and is read again at the next run.
+   - `not checked, its latest state could not be read` (exit 4): never call that source current.
+   - A missing language server needs the user's word before `uv run scripts/anc.py install <name> --yes`; `--no-map` leaves the map as it is.
+   - `STOPPED at <step>: the KB itself is not sound`: running it again does not help. Show the user the `FAIL` line.
 3. Tell the user these lines, whatever the exit code:
    - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.
    - `superseded: ...`

@@ -23,7 +23,9 @@ uv run scripts/update.py --kb ../team-wiki/kb
 
 It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add `--no-map`.
 
-At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. On a new knowledge base it can end with 1 because of `empty input`. If it stops in the middle, as in `STOPPED at map`, solve the reason printed just above and run the same command again.
+At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. On a new knowledge base it can end with 1 because of `empty input`.
+
+If a repository or file cannot be read, the rest is still updated. What could not be read is listed under `NOT UP TO DATE`, one line each with the reason, and keeps what was stored before. Solve the reason and run the same command again. If it stops with `STOPPED at`, the files of the knowledge base itself have a problem, and running it again does not help. Show the `FAIL` line above it to your agent and ask it to find the cause.
 
 When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
 
