@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 from typing import Any
 
@@ -24,6 +26,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.source_date import COMMIT_GONE, SourceDate, unknown
 
+_AT_ONCE = 4
 _PARSE_RE = re.compile(
     r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
 )
@@ -256,12 +259,18 @@ class CodeEvidenceAdapter:
         for commit, path, span in places:
             if commit and path:
                 ranges.setdefault((commit, path), []).append(span)
-        dated = {
+        dated = {}
+        asked = []
+        for (commit, path), spans in ranges.items():
             # A commit that a force push dropped may still lie in the clone; it is no history.
-            place: dict.fromkeys(spans, unknown(COMMIT_GONE)) if self.vcs.ancestry(src, place[0]) is False
-            else self.vcs.line_dates(src, *place, spans)
-            for place, spans in ranges.items()
-        }
+            if self.vcs.ancestry(src, commit) is False:
+                dated[commit, path] = dict.fromkeys(spans, unknown(COMMIT_GONE))
+            else:
+                asked.append((commit, path))
+        # One git process per file, a few at a time. Each thread sees what the command read so far.
+        with ThreadPoolExecutor(_AT_ONCE) as pool:
+            jobs = [pool.submit(copy_context().run, self.vcs.line_dates, src, c, p, ranges[c, p]) for c, p in asked]
+            dated |= {place: job.result() for place, job in zip(asked, jobs, strict=True)}
         return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
 
     def is_servable(
@@ -297,7 +306,8 @@ class CodeEvidenceAdapter:
     ) -> dict[str, str]:
         """`is_current` reads the file at the latest commit and at the recorded one, and asks
         whether the recorded one came before. The recorded one never changes; one that came
-        before `since` also came before every commit that `since` came before."""
+        before `since` also came before every commit that `since` came before. The state holds the
+        file that the path names as well: another commit may give the same path another file."""
         try:
             tip, _, folder = (self.state(src) or "").partition(":")
             if not tip:
@@ -307,12 +317,13 @@ class CodeEvidenceAdapter:
                 if was_folder != folder or self.vcs.ancestry(src, was, tip) is not True:
                     return {}
             entries = self.vcs.entries(src, tip)
+            names = {path: self.vcs.resolve(src, tip, path) for path in parts}
         except (RuntimeError, OSError, ValueError):
             return {}
         return {
-            path: entries[path]
+            path: f"{names[path]} {entries[names[path]]}"
             for path, anchors in parts.items()
-            if path in entries
+            if names[path] in entries
             and (
                 since is not None
                 or all(

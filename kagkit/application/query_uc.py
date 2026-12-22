@@ -14,6 +14,7 @@ from kagkit.domain.alignment import expand_terms
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
+from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
@@ -151,8 +152,9 @@ def _format_evidence_entry(
 
 
 
-
-def _graded(bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str]) -> dict[str, Any]:
+def _graded(
+    bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address]
+) -> dict[str, Any]:
     """The same results with `refuted` as the grade of what review refuted, and who confirmed the rest."""
 
     def grade(key: str, item: dict[str, Any]) -> dict[str, Any]:
@@ -161,7 +163,9 @@ def _graded(bundle: dict[str, Any], refuted: Collection[str], by_person: Collect
         return dict(item, confirmed_by=PERSON if key in by_person else MODEL) if item.get("confidence") == "confirmed" else item
 
     def mark(table: str, item: dict[str, Any]) -> dict[str, Any]:
-        return grade(row_key_for_row(table, item), item)
+        item = grade(row_key_for_row(table, item), item)
+        rests = rests_on(item, addresses) if table == "edge" else []
+        return dict(item, rests_on=rests) if rests else item
 
     marked = {}
     for name, data in bundle.items():
@@ -213,6 +217,7 @@ def execute_query(
     with_dates: bool = False,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
+    addresses: Collection[Address] = (),
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path."""
     if check_store_fresh:
@@ -649,7 +654,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted, by_person)
+    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
     dates: dict[Cited, SourceDate] = {}
     if with_dates:
         shown: list[Mapping[str, Any]] = []
@@ -713,7 +718,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{mark}")
+                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{mark}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 

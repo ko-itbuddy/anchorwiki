@@ -59,6 +59,7 @@ class LocalFS:
             store=str(data.get("store", "sqlite")),
             codec=str(data.get("codec", "sqldump")),
             cache=str(data.get("cache", "sqlite-cache")),
+            grouper=str(data.get("grouper", "none")),
             fallback_ok=fallback,
         )
 

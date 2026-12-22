@@ -5,9 +5,10 @@ from __future__ import annotations
 import io
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import IO
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
@@ -49,6 +50,24 @@ def _blamed_lines(out: bytes) -> dict[int, tuple[int, bool, str]]:
 def _newest(lines: list[tuple[int, bool, str]]) -> SourceDate:
     _, starts_there, at = max(lines)
     return SourceDate(at, OR_EARLIER if starts_there else EXACT)
+
+
+def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
+    """(commit, new content id, path) for each file in the output of `git log --raw -z --format=%x01%H`."""
+    commit = blob = ""
+    rest = b""
+    while part := out.read(1 << 16):
+        *items, rest = (rest + part).split(b"\0")
+        for item in items:
+            item = item.lstrip(b"\n")
+            if blob:  # the path that belongs to the line before it
+                yield commit, blob, item
+                blob = ""
+                continue
+            if item.startswith(b"\1"):
+                commit, item = item[1:].partition(b"\n")[0].decode("ascii"), item.partition(b"\n")[2].lstrip(b"\n")
+            if item.startswith(b":"):
+                blob = item.split()[3].decode("ascii")
 
 
 _FULL_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -281,6 +300,35 @@ class GitVersionControl:
         unknown_commit = "Not a valid" in cp.stderr or "bad object" in cp.stderr
         return False if cp.returncode == 1 or unknown_commit else None
 
+    def last_changes(self, src: Source, sha: str, blobs: dict[str, str]) -> dict[str, str]:
+        """One log for all paths, read only until the last of them is found.
+
+        Along the first parents, with each merge compared to its first parent: only then does the
+        commit that is named really hold the content, also after a conflict solved in a merge.
+        """
+        repo_root, prefix = self._repo_and_prefix(src)
+        if self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() != "false":
+            return {}  # its oldest commit seems to change every file
+        waiting: dict[bytes, list[str]] = {}
+        for path in blobs:
+            waiting.setdefault(self._path_at(src, sha, path).encode("utf-8", "surrogateescape"), []).append(path)
+        args = ["-c", "log.follow=false", "-c", "log.diffMerges=separate", "log", "--first-parent", "-m", "--no-renames"]
+        args += ["--no-show-signature", "--raw", "--no-abbrev", "-z", "--format=%x01%H", self._ref(repo_root, src, sha), "--"]
+        found: dict[str, str] = {}
+        with subprocess.Popen(
+            ["git", *SAFE_CONFIG, *args, *([prefix] if prefix else [])],
+            cwd=str(repo_root), env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ) as log:
+            assert log.stdout is not None
+            for commit, blob, full in _raw_changes(log.stdout):
+                for path in waiting.pop(full, ()):
+                    if blob == blobs[path]:
+                        found[path] = commit
+                if not waiting:
+                    break
+            log.kill()
+        return found
+
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
         cp = self._run(repo_root, ["ls-tree", "--name-only", sha, "--", self._path_at(src, sha, rel_path)])
@@ -389,35 +437,49 @@ class GitVersionControl:
         return {path: content for path, (_, content) in self._read_blobs(src, sha, paths).items()}
 
     def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
-        """Read these files of one commit at once, so that `exists`, `show` and `blob_sha` need no
-        process of their own in this command. What cannot be read here is left to them."""
+        self.prefetch_all(src, {sha: paths})
+
+    def prefetch_all(self, src: Source, files: dict[str, list[str]]) -> None:
+        """Read these files (commit -> paths) at once, so that `exists`, `show` and `blob_sha` need
+        no process of their own in this command. What cannot be read here is left to them.
+
+        Two processes, however many commits there are: one names the contents, one reads them.
+        """
         if not git_facts.active():
             return
         try:
             repo_root, _ = self._repo_and_prefix(src)
-            found = self._read_blobs(src, sha, sorted(set(paths)))
+            places = [(sha, self._path_at(src, sha, path)) for sha, paths in files.items() for path in sorted(set(paths))]
+            places = [(sha, full) for sha, full in places if "\n" not in full and "\n" not in sha]
+            asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
+            named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked) if places else b""
+            blobs = {}
+            for place, line in zip(places, named.split(b"\n"), strict=False):
+                kind, _, blob = line.partition(b" ")
+                if kind == b"blob":
+                    blobs[place] = blob
+            contents = self._contents(repo_root, sorted(set(blobs.values())))
         except (RuntimeError, ValueError, OSError):
             return
-        for path, (blob, content) in found.items():
-            full = self._path_at(src, sha, path)
-            # As `_spawn` decodes it: UTF-8, every line end as "\n".
-            text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace").read()
+        # As `_spawn` decodes it: UTF-8, every line end as "\n".
+        texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="replace").read() for b, c in contents.items()}
+        for (sha, full), blob in blobs.items():
             for args, out in (
-                (["show", f"{sha}:{full}"], text),
-                (["rev-parse", f"{sha}:{full}"], f"{blob}\n"),
+                (["show", f"{sha}:{full}"], texts[blob]),
+                (["rev-parse", f"{sha}:{full}"], f"{blob.decode('ascii')}\n"),
                 (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
             ):
                 git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:
-        """Mode, type and content id of every path below the source at one commit."""
+        """Repository path -> mode, type and content id of every file of the source at one commit."""
         repo_root, prefix = self._repo_and_prefix(src)
         found: dict[str, str] = {}
         for entry in self._listing(repo_root, sha, prefix).split(b"\0"):
             meta, tab, raw = entry.partition(b"\t")
             path = raw.decode("utf-8", "replace")
-            if tab and "\ufffd" not in path and (not prefix or path.startswith(prefix + "/")):
-                found[path[len(prefix) + 1 :] if prefix else path] = meta.decode("ascii")
+            if tab and "\ufffd" not in path:
+                found[path] = meta.decode("ascii")
         return found
 
     def _listing(self, repo_root: Path, ref: str, prefix: str) -> bytes:
@@ -435,16 +497,20 @@ class GitVersionControl:
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
         wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs]
-        out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for _, blob in wanted))
-        found: dict[str, tuple[str, bytes]] = {}
+        contents = self._contents(repo_root, sorted({blob for _, blob in wanted}))
+        return {path: (blob.decode("ascii"), contents[blob]) for path, blob in wanted}
+
+    def _contents(self, repo_root: Path, blobs: list[bytes]) -> dict[bytes, bytes]:
+        out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for blob in blobs)) if blobs else b""
+        found: dict[bytes, bytes] = {}
         at = 0
-        for path, blob in wanted:
+        for blob in blobs:
             end = out.index(b"\n", at)
             header = out[at:end].split()
             if len(header) != 3 or header[0] != blob:
-                raise RuntimeError(f"git cat-file could not read {path}")
+                raise RuntimeError(f"git cat-file could not read {blob.decode('ascii')}")
             size = int(header[2])
-            found[path] = blob.decode("ascii"), out[end + 1 : end + 1 + size]
+            found[blob] = out[end + 1 : end + 1 + size]
             at = end + size + 2
         return found
 

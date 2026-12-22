@@ -18,6 +18,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 옮긴 뒤 덤프를 다시 읽어 계획과 비교합니다. 다르면 해당 키를 알려 주고 종료코드 1로 끝납니다.
 - 답의 근거마다 원본이 마지막으로 바뀐 날을 함께 보여 줍니다. 코드와 git에 있는 문서는 인용한 줄이 바뀐 날, 법령은 시행일, Jira는 티켓 수정일입니다. 정확히 알 수 없으면 "또는 그 이전" 또는 "알 수 없음"과 이유를 적습니다. `answer.py --format json`의 `schema_version`은 3이 됩니다.
 - 소스에 새 커밋이 생겨도 바뀌지 않은 파일의 근거는 다시 쓰지 않습니다. 바뀐 파일의 근거와 소스의 색인 한 줄만 바뀝니다.
+- 새 근거에는 최신 커밋이 아니라 그 파일을 마지막으로 바꾼 커밋을 적습니다. 두 사람이 서로 다른 때에 같은 변경을 읽어도 같은 줄이 적혀, 합칠 때 충돌하지 않습니다.
 - 모르는 표 파일이 `dumps/`에 있으면 명령이 그 파일 이름을 알려 주고 멈춥니다. `migrate.py`는 새 형식의 KB를 옛 형식으로 되돌리지 않습니다.
 - 다시 추출해도 사람이 고친 행, 확정했거나 지금 내용으로 검토한 행은 덮어쓰지 않습니다. 원문이 바뀐 확정 행은 미확인으로 내립니다.
 - 검토 3회 제한을 행이 아니라 행의 내용마다 셉니다.
@@ -38,7 +39,8 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 검토에서 반박된 행은 이제 `query.py`·`answer.py`에 나오지 않습니다. 미확인으로도 보이지 않고, 경로 찾기와 `ddl.py --touched-by`도 그 행을 지나가지 않습니다. 행과 검토 기록은 그대로 남으며, `--include-refuted`를 붙이면 `[refuted]` 표시와 함께 보여 줍니다.
 - 부르는 대상의 타입이나 import가 소스 밖 패키지에서 온 호출은 라이브러리 호출로 보고, 채울 곳으로 묻지 않습니다. 대상의 클래스를 알면 그 클래스의 메서드만 후보로 냅니다. 테스트·스텁 파일의 정의는 운영 코드 호출의 후보로 내지 않습니다.
 - 후보 중에 맞는 것이 없으면 `record.py none --gap <id>`로 적습니다. 다른 행처럼 검토를 받고, 호출이나 후보가 바뀔 때까지 같은 곳을 다시 묻지 않습니다.
-- 서버 주소 바인딩은 실제 호출과 맞아야 확정됩니다. 그 앞부분 경로로 서버 라우트에 닿는 호출이 하나도 없거나 서버를 아직 색인하지 않았으면 `promote.py`가 거절하고, 몇 개 중 몇 개가 맞는지와 가장 가까운 경로를 알려 줍니다.
+- 서버 주소 바인딩은 실제 호출과 맞아야 확정됩니다. 모든 호출이 맞고 똑같이 잘 맞는 다른 주소가 없으면 모델의 검토로 확정됩니다. 일부만 맞거나 똑같이 맞는 주소가 또 있으면 사람이 확인해야 합니다. 맞는 호출이 하나도 없거나, 더 많은 호출에 맞는 경로가 있거나, 서버를 아직 색인하지 않았으면 `promote.py`가 거절하고 이유를 알려 줍니다.
+- 도구가 이은 관계라도 사람이 확인하지 않은 서버 주소를 거쳤으면 `query.py`·`answer.py`가 그 옆에 `[address reviewed by a model only: ...]`처럼 표시합니다.
 - 서버 설정에 적힌 앞부분 경로(Spring `server.servlet.context-path`·`spring.mvc.servlet.path`, Laravel 라우트 `prefix`)를 읽어 `map.py --gaps --fillable`에 후보로 보여 줍니다. 그 경로로 바인딩을 적으면 설정 줄이 근거로 함께 남습니다.
 - 확정된 행에 누가 확인했는지 표시합니다. 모델이 검토한 행은 `[confirmed:model]`, 사람이 확인한 행은 `[confirmed:person]`입니다. 사람의 확인은 터미널에서 `review.py add --by-person`으로 남기며, 기록이 없으면 모델이 검토한 것으로 봅니다.
 - `map.py --status`가 연결을 도구·모델·사람이 각각 몇 개 이었는지, 아직 못 이은 곳이 몇 개인지 보여 줍니다.
@@ -47,7 +49,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - React의 `onClick={save}`와 Vue 템플릿의 `@click="save"`처럼 이름만 적은 이벤트 처리 함수도 호출로 잇습니다. 직접 만든 React 컴포넌트에 넘긴 함수는 실제로 불리는지 알 수 없어 잇지 않습니다.
 - 한 번 실패한 언어 서버는 같은 실행에서 같은 소스에 다시 띄우지 않습니다.
 - 이제 Python 소스도 `map.py`에 언어 서버가 필요합니다. `anc install python`으로 깔거나 `[fallback_ok]`에 이유를 적으세요.
-- 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다.
+- 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다. 일부만 바뀌었으면 바뀐 파일을 읽는 도구만 그 소스에서 다시 실행하고, 나머지 소스의 언어 서버는 띄우지 않습니다.
 - `query.py`·`answer.py`·`check.py`가 근거로 쓰인 파일을 한꺼번에 읽어 빨라졌습니다.
 - 색인에 언어 서버의 버전을 남깁니다. `lsp-servers.toml`의 버전과 다르면 `check.py`의 C15가 실패하므로 `map.py`를 다시 실행하세요.
 - `scripts/map.py`는 `uv run --extra map`으로 실행합니다. TypeScript·JavaScript(Vue 포함)·Java·PHP를 버전을 고정한 tree-sitter 파서로 읽습니다.
@@ -62,6 +64,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - PostgreSQL 정의는 스키마(`search_path`, 없으면 `public`), 파티션, 상속, `ALTER`, `COMMENT ON`, `serial`·`identity`, 외래 키를 읽습니다. 어느 DB의 SQL인지는 소스 설정 `ddl.dialect`(`mysql`·`postgres`)로 정하고, 설정이 없으면 한쪽에서만 쓰는 말이 파일에 있을 때만 정합니다. **그런 말이 없는 SQL 파일은 이제 MySQL로 보지 않고 빈 곳으로 남기니, `ddl.dialect`를 적으세요.** 함수가 실행 중에 만드는 정의는 읽지 못해 빈 곳으로 남깁니다.
 - Django(`<앱>_<모델>`), Flask-SQLAlchemy, Prisma, TypeORM도 이름을 적지 않은 모델에는 프레임워크가 정한 기본 이름을 씁니다. 이 네 가지와 SQLAlchemy, TypeScript 속 SQL은 실제 코드가 아니라 지어낸 예제로만 시험했습니다. 속성을 읽을 때 뒤늦게 불러오는 행은 읽지 못합니다.
 - `scripts/ddl.py --kb <dir> --touched-by <함수>`는 화면 함수에서 라우트와 서버 함수를 지나 테이블까지 가는 길을 단계마다 파일과 줄 번호를 붙여 보여 줍니다.
+- 관련 있는 노드를 묶는 알고리즘을 끼울 자리를 만들었습니다(`kb.toml`의 `grouper`, 팩의 `cluster`·`groups`). 기본값은 묶지 않는 것이고, 묶은 결과를 저장하는 명령은 아직 없습니다. 더하는 방법은 `docs/grouper.md`에 있습니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.

@@ -9,9 +9,10 @@ You are the `kb-writer` role.
 - Never edit `kb/**/dumps/*`, `kb.db*`, or `.state/jsonstore.json` directly.
 - To fill the map you are given gap rows from `uv run scripts/map.py --kb <dir> --gaps --fillable`. Without gap ids, ask for them; do not search the sources for links.
 - For each gap read only its `at` line, its `candidates` and what those lines directly refer to. Write with the row's own `fill`: `uv run scripts/record.py <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>'`.
-- A candidate is only a definition with the called name. For a call, the type of the receiver must be shown to be the candidate's class (declaration, import, assignment); calls into a library often list only wrong candidates.
+- A candidate is only a definition with the called name. For a call, the type of the receiver must be shown to be the candidate's class (declaration, import, assignment); calls into a library often list only wrong candidates. Follow a framework's own setting when it names the class, such as the logged-in user's model in Laravel's `config/auth.php`.
+- Cite the line that decided it with `--evidence` (form: the `map` skill, step 4), whenever it is not the call line or the target itself: the declaration, import, assignment or setting. Without it nobody notices when that line changes.
 - If the lines show the call goes to none of the `candidates`, record that: `uv run scripts/record.py none --kb <dir> --gap '<id>'` (only for `call-ambiguous`).
-- For a base address, take `server` and `prefix` from the row's `prefixes` and compare `matches` with `of`; when only part of the calls fit and you cannot say why, leave it open.
+- For a base address, take `server` and `prefix` from the row's `prefixes` and compare `matches` with `of`; when another entry fits as well, or only part of the calls fit and you cannot say why, leave it open.
 - If those lines do not decide the target, write nothing and leave the gap open. Return the ids you filled and the ids you left open, with one reason each.
 - Never record rows as `confirmed`, and never review or promote your own rows.
 - Always run `uv run scripts/check.py --kb <dir>` after finishing writes.
