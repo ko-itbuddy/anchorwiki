@@ -1,24 +1,127 @@
-"""Evaluation use case: run eval.json with and without term alignment."""
+"""Evaluation use case: how well a search finds the rows that a set of questions expects.
+
+A set is a list of questions, or `{"blind": true, "floor": {...}, "questions": [...]}`. A question has
+`expected_citations` (all of them must be cited), or `expected`: ids of rows, one of which must be
+found. An empty `expected` says that the KB does not hold the answer, so the right result is empty.
+A blind set was written by someone who saw neither the terms nor the code. It is worth something
+only while nobody tunes on it, so its questions are not printed and its use is counted.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.query_uc import execute_query
+from kagkit.application.query_uc import _resolve_source, execute_query
 from kagkit.domain.logical_form import PlanStep, QueryPlan
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
+COUNTS = ("first", "first5", "first20", "nothing", "cited")
+DEPTH = 20  # rows of one search that are looked at
+WORN_OUT = 4  # a blind set scored against this many versions of the words is no longer blind
+
 
 @dataclass(frozen=True)
-class EvalOutcome:
-    ok: bool
-    total: int
-    hits_plain: int
-    hits_aligned: int
-    details: list[str]
-    error: str = ""
+class EvalSet:
+    name: str
+    questions: tuple[dict[str, Any], ...]
+    blind: bool = False
+    floor: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SetScore:
+    """How many questions of a set came out right; `plain` is the same without word groups."""
+
+    name: str
+    answerable: int  # questions with `expected` rows
+    empty: int  # questions whose right result is empty
+    citing: int  # questions with `expected_citations`
+    aligned: dict[str, int]
+    plain: dict[str, int]
+    details: tuple[str, ...] = ()
+    below: tuple[str, ...] = ()  # floors that were missed
+
+
+def parse_set(name: str, data: Any) -> EvalSet:
+    """The set in the JSON value `data`; a mistake in it raises ValueError."""
+    if isinstance(data, list):
+        data = {"questions": data}
+    if not isinstance(data, dict) or not isinstance(data.get("questions"), list):
+        raise ValueError(f"{name}: a set is a list of questions, or an object with 'questions'")
+    if unknown := sorted(set(data) - {"questions", "blind", "floor", "about"}):
+        raise ValueError(f"{name}: unknown {', '.join(unknown)}")
+    if not data["questions"]:
+        raise ValueError(f"{name}: empty input: the set has zero questions")
+    floor = data.get("floor", {})
+    if not isinstance(floor, dict) or not all(k in COUNTS and type(v) is int and v >= 0 for k, v in floor.items()):
+        raise ValueError(f"{name}: floor takes whole numbers for {', '.join(COUNTS)}")
+    if not isinstance(data.get("blind", False), bool):
+        raise ValueError(f"{name}: blind is true or false")
+    for at, item in enumerate(data["questions"], start=1):
+        keys = {"expected", "expected_citations"} & set(item) if isinstance(item, dict) else set()
+        if len(keys) != 1 or not str(item.get("question") or "").strip():
+            raise ValueError(f"{name}: question {at} needs 'question' and one of 'expected', 'expected_citations'")
+        wanted = item[keys.pop()]
+        if not isinstance(wanted, list) or not all(isinstance(w, str) and w for w in wanted):
+            raise ValueError(f"{name}: question {at}: what it expects is a list of texts")
+        if "expected_citations" in item and not wanted:
+            raise ValueError(f"{name}: question {at}: write 'expected': [] when the right result is empty")
+    return EvalSet(name, tuple(data["questions"]), data.get("blind", False), floor)
+
+
+def words_version(rows: Rows) -> str:
+    """Differs whenever a term, a concept or a link between them does."""
+    kept = [[t, sorted(json.dumps(r, sort_keys=True) for r in rows.table(t))] for t in ("term", "concept", "concept_rel", "node_concept")]
+    return hashlib.sha256(json.dumps(kept).encode("utf-8")).hexdigest()[:16]
+
+
+def count_blind_use(fs: WorkspaceFS, kb_dir: str, tested: EvalSet, version: str) -> int:
+    """Remember on this machine that a blind set met this version of the words; how many it met."""
+    folder = fs.join_path(kb_dir, ".state")
+    path = fs.join_path(folder, "eval-blind.json")
+    try:
+        seen = dict(fs.read_json(path)) if fs.exists(path) else {}
+    except (ValueError, TypeError):
+        seen = {}
+    key = hashlib.sha256(json.dumps(tested.questions, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    met = [v for v in seen.get(key, []) if v != version] + [version]
+    fs.mkdir(folder)
+    fs.write_json(path, {**seen, key: met})
+    return len(met)
+
+
+def _superseded(rows: Rows, pack: Pack, adapters: dict[str, EvidenceAdapter], kb_dir: str, fs: WorkspaceFS) -> dict[tuple[str, int], str]:
+    """Every replaced evidence, checked once instead of once for each question."""
+    sources = {s["name"]: _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
+    out: dict[tuple[str, int], str] = {}
+    for row in rows.table("evidence"):
+        spec = pack.evidence_kinds.get(row["kind"])
+        name = spec.adapter if spec else row["kind"]
+        if name not in adapters or row["source"] not in sources:
+            continue
+        place = Locator(name, json.loads(row["locator_json"]))
+        drift = adapters[name].is_current(sources[row["source"]], place, Anchor(name, json.loads(row["anchor_json"])))
+        if drift.status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
+            out[(row["row_key"], int(row["seq"]))] = adapters[name].format(place, drift.new_anchor)
+    return out
+
+
+def _plan(question: str, citing: bool) -> QueryPlan:
+    seed = PlanStep(op="Seed", args={"text": question, "limit": 10 if citing else DEPTH}, out="s1")
+    if not citing:
+        return QueryPlan(question=question, steps=(seed, PlanStep(op="Output", args={"vars": ["s1"]}, out="out")))
+    return QueryPlan(question=question, steps=(
+        seed,
+        PlanStep(op="Expand", args={"var": "s1", "dir": "both", "depth": 1}, out="s2"),
+        PlanStep(op="Chunks", args={"var": "s2"}, out="s3"),
+        PlanStep(op="Output", args={"vars": ["s1", "s2", "s3"]}, out="out"),
+    ))
 
 
 def run_eval(
@@ -31,74 +134,55 @@ def run_eval(
     evidence_adapters: dict[str, EvidenceAdapter],
     kb_dir: str,
     dump_dir: str,
-    eval_items: list[dict[str, Any]],
-) -> EvalOutcome:
-    if not eval_items:
-        return EvalOutcome(
-            ok=False,
-            total=0,
-            hits_plain=0,
-            hits_aligned=0,
-            details=[],
-            error="empty input: eval.json has zero questions",
-        )
+    sets: list[EvalSet],
+) -> list[SetScore]:
+    """Score each set. Expected rows that the KB does not have raise ValueError: the set is out of date."""
+    rows = store.load_all()
+    known = {n["id"] for n in rows.table("node")}
+    for tested in sets:
+        if lost := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
+            raise ValueError(f"{tested.name}: the KB has no row {', '.join(lost)}")
+    superseded = _superseded(rows, pack, evidence_adapters, kb_dir, fs)
 
-    hits_plain = 0
-    hits_aligned = 0
-    details: list[str] = []
+    def right(item: dict[str, Any], aligned: bool) -> tuple[list[str], str]:
+        """(the counts this question adds to, what to show for it)."""
+        citing = "expected_citations" in item
+        done = execute_query(
+            fs=fs, codec=codec, store=store, clock=clock, pack=pack, evidence_adapters=evidence_adapters,
+            kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=aligned,
+            check_store_fresh=False, superseded=superseded,
+        )
+        if not done.ok:
+            raise ValueError("; ".join(done.errors))
+        if citing:
+            cited = "\n".join(done.citations)
+            hit = all(e in cited for e in item["expected_citations"])
+            return (["cited"], "HIT") if hit else ([], "MISS")
+        found = [n["id"] for n in done.bundle["s1"]["items"]]
+        if not item["expected"]:
+            return ([], f"{len(found)} unrelated") if found else (["nothing"], "nothing, right")
+        rank = next((at for at, node in enumerate(found, start=1) if node in item["expected"]), 0)
+        if not rank:
+            return [], "MISS"
+        return [name for name, last in (("first", 1), ("first5", 5), ("first20", DEPTH)) if rank <= last], f"rank {rank}"
 
-    for item in eval_items:
-        q = str(item["question"])
-        expected = [str(e) for e in item.get("expected_citations", [])]
-        plan = QueryPlan(
-            question=q,
-            steps=(
-                PlanStep(op="Seed", args={"text": q, "limit": 10}, out="s1"),
-                PlanStep(op="Expand", args={"var": "s1", "dir": "both", "depth": 1}, out="s2"),
-                PlanStep(op="Chunks", args={"var": "s2"}, out="s3"),
-                PlanStep(op="Output", args={"vars": ["s1", "s2", "s3"]}, out="out"),
-            ),
-        )
-        res_plain = execute_query(
-            fs=fs,
-            codec=codec,
-            store=store,
-            clock=clock,
-            pack=pack,
-            evidence_adapters=evidence_adapters,
-            kb_dir=kb_dir,
-            dump_dir=dump_dir,
-            plan=plan,
-            use_alignment=False,
-            check_store_fresh=False,
-        )
-        res_aligned = execute_query(
-            fs=fs,
-            codec=codec,
-            store=store,
-            clock=clock,
-            pack=pack,
-            evidence_adapters=evidence_adapters,
-            kb_dir=kb_dir,
-            dump_dir=dump_dir,
-            plan=plan,
-            use_alignment=True,
-            check_store_fresh=False,
-        )
-        plain_text = "\n".join(res_plain.citations)
-        aligned_text = "\n".join(res_aligned.citations)
-        p_hit = bool(expected) and all(exp in plain_text for exp in expected)
-        a_hit = bool(expected) and all(exp in aligned_text for exp in expected)
-        if p_hit:
-            hits_plain += 1
-        if a_hit:
-            hits_aligned += 1
-        details.append(f"plain={'HIT' if p_hit else 'MISS'} aligned={'HIT' if a_hit else 'MISS'} Q={q}")
-
-    return EvalOutcome(
-        ok=True,
-        total=len(eval_items),
-        hits_plain=hits_plain,
-        hits_aligned=hits_aligned,
-        details=details,
-    )
+    scores = []
+    for tested in sets:
+        totals = {True: dict.fromkeys(COUNTS, 0), False: dict.fromkeys(COUNTS, 0)}
+        details = []
+        for item in tested.questions:
+            shown = {}
+            for aligned in (False, True):
+                names, shown[aligned] = right(item, aligned)
+                for name in names:
+                    totals[aligned][name] += 1
+            details.append(f"plain={shown[False]} aligned={shown[True]} Q={item['question']}")
+        below = tuple(f"{name} {totals[True][name]} < {least}" for name, least in tested.floor.items() if totals[True][name] < least)
+        scores.append(SetScore(
+            name=tested.name,
+            answerable=sum(bool(q.get("expected")) for q in tested.questions),
+            empty=sum(q.get("expected") == [] for q in tested.questions),
+            citing=sum("expected_citations" in q for q in tested.questions),
+            aligned=totals[True], plain=totals[False], details=tuple(details), below=below,
+        ))
+    return scores
