@@ -20,7 +20,7 @@ from typing import Any
 
 from kagkit.domain.common_words import only_common
 from kagkit.domain.disclosure import RowKey, peer_sources
-from kagkit.domain.model import JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, TOOL_CHECKED, Rows, row_pk_tuple
 from kagkit.domain.row_hash import parse_row_key
 
 LONG_ENOUGH = 12
@@ -33,7 +33,7 @@ _UNSEEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206
 _ADDRESS = re.compile(r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/@\s]*@)?([^/:@\s]+)(?::[0-9]+(?=/))?[:/]+(.+?)(?:\.git)?/*", re.IGNORECASE)
 _COMMIT = re.compile(r"(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])")
 _IS_AN_ID = re.compile(r"[/.:#]")
-_PLACES = ("path", "doc_id", "file", "snapshot", "url")
+PLACES = ("path", "doc_id", "file", "snapshot", "url")
 _STATE_COLUMNS = ("origin", "confidence", "row_sha256", "reviewer_checklist_version", "reviewed_at", "verdict")
 
 
@@ -141,7 +141,7 @@ def facts_of(tables: Mapping[str, Iterable[Mapping[str, Any]]], kb_id: str, addr
     for table in ("evidence", "chunk"):
         for row in tables.get(table, ()):
             place, anchor = _object(row["locator_json"]), _object(row["anchor_json"])
-            for key in _PLACES:
+            for key in PLACES:
                 if place.get(key):
                     add_name(place[key], always="/" in _core(str(place[key])))
             add_name(place.get("symbol"))
@@ -185,17 +185,21 @@ def phrases_in(text: str, facts: Facts) -> set[str]:
     return found
 
 
-def _concepts_of_tools(rows: Rows, by_hand: Collection[RowKey]) -> set[str]:
-    """`extract.py` writes a concept together with a term of its own."""
-    return {
-        str(t["concept"]) for t in rows.table("term")
-        if t["origin"] == _BY_TOOL and ("term", row_pk_tuple("term", t)) not in by_hand
+def _by_tool(row: Mapping[str, Any], graded: bool) -> bool:
+    if graded and row.get("confidence", TOOL_CHECKED) != TOOL_CHECKED:
+        return False
+    return row.get("origin", _BY_TOOL) == _BY_TOOL
+
+
+def written_by_hand(rows: Rows, by_hand: Collection[RowKey] = (), graded: bool = False) -> dict[RowKey, dict[str, Any]]:
+    """Rows of a person or a model. `by_hand` are rows known to be, whatever they say of themselves.
+
+    `extract` as origin is only a word that a row says of itself. With `graded` a tool must have checked it
+    too, so rows that may come from anyone are among these.
+    """
+    concepts = {  # `extract.py` writes a concept together with a term of its own
+        str(t["concept"]) for t in rows.table("term") if _by_tool(t, graded) and ("term", row_pk_tuple("term", t)) not in by_hand
     }
-
-
-def written_by_hand(rows: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey, dict[str, Any]]:
-    """Rows of a person or a model. `by_hand` are rows known to be, whatever they say of themselves."""
-    concepts = _concepts_of_tools(rows, by_hand)
     found = {}
     by_tool = set()  # tools give evidence only to nodes and relations of their own
     for table in TABLE_ORDER:
@@ -207,7 +211,7 @@ def written_by_hand(rows: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey
                 key in by_hand
                 or table in ("source", "concept_rel", "review")
                 or (table == "concept" and str(row["key"]) not in concepts)
-                or row.get("origin", _BY_TOOL) != _BY_TOOL
+                or not _by_tool(row, graded and table != "node_concept")
             ):
                 found[key] = row
             elif table in ("node", "edge"):
@@ -229,11 +233,13 @@ def _known_texts(rows: Rows, hand: Collection[RowKey]) -> Iterator[str]:
             if (table, row_pk_tuple(table, row)) not in hand:
                 yield from _texts(table, row)
     others = peer_sources(rows.table("source"))
+    web = {str(s["name"]) for s in rows.table("source") if s["kind"] == "web"}  # a page is its address
     for table in ("chunk", "evidence"):
         for row in rows.table(table):
             if str(row["source"]) not in others and (table, row_pk_tuple(table, row)) not in hand:
                 place, anchor = _object(row["locator_json"]), _object(row["anchor_json"])
-                yield from (str(place[key]) for key in _PLACES if place.get(key))
+                if table == "evidence" or str(row["source"]) in web:  # of a chunk only the text was held against its source
+                    yield from (str(place[key]) for key in PLACES if place.get(key))
                 yield str(anchor.get("commit", ""))
                 yield str(row.get("text") or "")
 
@@ -249,8 +255,8 @@ def told(
 ) -> dict[RowKey, str]:
     """Texts that hold something of the other KB which this one does not know from its own sources -> what.
 
-    `hand` are the hand-written rows: they make nothing known. `in_own_source` answers for a file,
-    a commit or an address that no row of a tool names.
+    `hand` are the rows that no tool checked: they make nothing known. `in_own_source` answers for what
+    no other row holds.
     """
     found: dict[RowKey, set[str]] = {}
     for key, texts in looked_at.items():

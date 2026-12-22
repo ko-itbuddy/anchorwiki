@@ -89,7 +89,7 @@ def save_unit(
     if refusal:
         return UnitOpOutcome(False, 1, "refused_secret", refused=(refusal,))
     written = (
-        unit_id, title, body, version, origin_url, file_key, node_id, page_id, ticket_key, ticket_status,
+        unit_id, title, body, version, connector, origin_url, file_key, node_id, page_id, ticket_key, ticket_status,
         parent_unit_id, *normalize_keywords(keywords),
     )
     if tells_of_others and (refusal := tells_of_others(source_name, unit_id, written)):
