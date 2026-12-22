@@ -349,7 +349,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 - It is never read from the KB folder: a KB from someone else cannot bring its own "checked" answers. A cache folder that belongs to someone else, or that others can write to, is neither read nor written.
 - **The first search after a change** builds the store again but checks again only what may have changed (`application/proven_uc.py`). Evidence is grouped by source, file and table. A group is taken over only when all of it was `same` in the last kept check, its locators, anchors and source row are unchanged, pack and program are the same, and one of these holds:
   - the state of the whole source is the same;
-  - code: the same subfolder is read, the commit of that check is an ancestor of the one read now, every recorded commit was in its history, and the file has the same mode and content id;
+  - code: the same subfolder is read, the commit of that check is an ancestor of the one read now, every recorded commit was in its history, and the path names the same file of the repository (`VersionControl.resolve`), with the same mode and content id;
   - documents: the file and `.revisions.json` have the same content hash.
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
 - Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.

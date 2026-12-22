@@ -277,7 +277,8 @@ class CodeEvidenceAdapter:
     ) -> dict[str, str]:
         """`is_current` reads the file at the latest commit and at the recorded one, and asks
         whether the recorded one came before. The recorded one never changes; one that came
-        before `since` also came before every commit that `since` came before."""
+        before `since` also came before every commit that `since` came before. The state holds the
+        file that the path names as well: another commit may give the same path another file."""
         try:
             tip, _, folder = (self.state(src) or "").partition(":")
             if not tip:
@@ -287,12 +288,13 @@ class CodeEvidenceAdapter:
                 if was_folder != folder or self.vcs.ancestry(src, was, tip) is not True:
                     return {}
             entries = self.vcs.entries(src, tip)
+            names = {path: self.vcs.resolve(src, tip, path) for path in parts}
         except (RuntimeError, OSError, ValueError):
             return {}
         return {
-            path: entries[path]
+            path: f"{names[path]} {entries[names[path]]}"
             for path, anchors in parts.items()
-            if path in entries
+            if names[path] in entries
             and (
                 since is not None
                 or all(
