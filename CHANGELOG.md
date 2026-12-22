@@ -12,6 +12,7 @@
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
 - 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
@@ -72,6 +73,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
 - It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file, a signing program or the loading of another settings file into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
@@ -213,6 +215,22 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 가드 훅이 에이전트 시작도 살펴봅니다. 채울 빈 곳(`gap`)을 정해 주지 않고 코드를 읽으라고 시킨 위키 에이전트를 기록만 하고 막지는 않습니다. 기록에는 프롬프트 내용이 들어가지 않습니다. `guard.py --replay <파일>`로 지난 기록에서 몇 건이 걸리는지 셀 수 있습니다.
 - "지도 채워 줘"라고 하면 에이전트가 지도를 먼저 그리고, 도구가 잇지 못한 곳만 받아 채웁니다. 근거가 모자라면 쓰지 않고 빈 곳으로 남기며, 채운 행만 다른 에이전트가 검토합니다.
 - 에이전트가 사람 이름으로 확정하는 명령(`review.py add --by-person`)을 실행하면 가드 훅이 막습니다. 사람은 터미널에서 직접 실행합니다.
+- 검색이 여러 낱말로 된 말도 알아봅니다. 띄어쓰기나 조사가 달라도 `부분환불은`에서 `부분 환불`을 찾고, 그 말에 묶인 행을 위로 올립니다. 확정된 행이라도 질문과 덜 맞으면 더 이상 무조건 앞에 오지 않습니다.
+- 행마다 사람들이 평소에 쓰는 말을 적어 둘 수 있습니다(`words.py --row <id> --add "말; 다른 말"`). 검토 전의 말은 답을 바꾸지 않습니다. 답은 그 말 없이 정하고, 그 말로만 찾은 행은 답 뒤에 단서로 세 개까지 따로 보여 줍니다(`query.py`의 `[leads]`, 표의 6번, JSON의 `leads`). 어떤 말로 찾았는지도 적습니다. `words.py --review`가 검토할 행과 말을 내주고 `--judge`가 판정을 받습니다. 통과한 말은 용어처럼 쓰고, 반박된 말은 띄어쓰기를 바꿔 적어도 더 쓰지 않습니다. 다른 행의 말이나 용어와 겹치는 말은 `--reason` 없이는 받지 않습니다. `--missing`은 아직 적지 않은 행을 보여 줍니다. 색인 형식이 바뀌어 KB마다 `build.py`를 한 번 실행해야 합니다.
+- KB에 없는 내용을 물으면 관계없는 행 대신 `RESULT nothing`과 비슷한 기록어를 보여 줍니다. 질문의 일부만 맞는 행뿐이면 `RESULT weak`라고 밝히고, 그런 행마다 `[weak]`를 붙여 다섯 개까지만 보여 줍니다. 덜 맞아 뺀 행이 몇 건인지도 알려 줍니다. `undecided` 개념에 묶은 행은 `RESULT undecided`(기록은 있으나 아직 정해지지 않음)로 구분하고, 첫째가 아니어도 행마다 표시합니다. 그 행의 발췌문, 그 행이 불러온 본문, 그 행으로 이어지는 관계에도 표시합니다. 어떤 말로 넓혀 찾았는지도 보여 줍니다.
+- 답이 없던 질문을 모아 둘 수 있습니다. 사람들이 물은 내용이 남으므로 기본은 꺼짐이고, `kb.toml`에 `missed = "on"`을 적어야 이 컴퓨터의 `.state/missed/questions.json`에 남습니다. 남길 때마다 어디에 남겼는지 알려 줍니다. 파일은 본인만 읽을 수 있고, git에 올라가지 않으며, 어디로도 보내지 않습니다. AWS·GitHub 키와 웹 주소 속 비밀번호는 가리지만, 평범한 낱말로 적은 비밀번호는 알아보지 못합니다.
+- `eval.py`가 기대한 행의 순위(첫째, 5위 안, 20위 안)와 빈 답이 맞는 질문을 셉니다. 단서로만 찾은 행은 따로 셉니다(`leads`). 일상어가 모두 검토를 통과했을 때와 일상어가 없을 때의 점수도 나란히 보여 줍니다. 질문 묶음마다 하한선을 둘 수 있고, 밑돌면 종료코드 1입니다. 블라인드 묶음은 질문을 보여 주지 않으며, 말이나 코드를 바꿔 가며 여러 번 돌리면 경고합니다. 색인이 오래됐으면 알려 줍니다.
+  - 두 예제의 점수입니다. 새로 쓴 질문(`eval.blind.json`)은 검색 코드와 일상어를 보지 않은 모델이 썼습니다. 그 뒤 검색 코드의 여러 판에 돌렸으므로 이제 처음 보는 질문은 아닙니다. 전부터 있던 질문(`eval.dev.json`)은 규칙과 가중치를 고를 때 썼으므로 성능의 근거가 되지 않습니다.
+
+    | 새 질문: 답이 있는 45개 | 첫째 | 5위 안 | 단서로만 |
+    |---|---|---|---|
+    | 그대로 (예제의 일상어 171개는 모두 검토 전) | 13 | 19 | 19 |
+    | 일상어가 모두 검토를 통과한다면 | 31 | 39 | 0 |
+    | 일상어를 적지 않은 KB | 13 | 19 | 0 |
+
+  - 둘째 줄은 상한입니다. 실제 검토에서는 반박되는 말이 나옵니다.
+  - 답이 없는 새 질문 32개 중 11개는 빈 답이 나옵니다. 13개는 "질문의 일부만 맞음"이라는 표시와 함께 행을 보여 주고, 8개는 그런 표시 없이 행을 보여 줍니다. 일상어가 모두 검토를 통과하면 표시 없이 나오는 것이 15개로 늘어납니다. 대부분 기록된 내용과 비슷하지만 답은 없는 질문입니다. **행이 나왔다고 답이 있는 것은 아니므로 인용된 원문을 확인하세요.**
+- 원격 저장소 확인이 빨라졌습니다. 모든 저장소에 동시에 한 번씩만 묻고, 바뀐 것만 받습니다. 확인을 건너뛰는 방법은 없습니다. 읽은 커밋과 그 나이를 함께 보여 줍니다.
 - 에이전트가 다른 저장소 폴더로 옮겨 가면 가드 훅을 찾지 못해 모든 도구 호출이 막히던 문제를 고쳤습니다. 옮겨 간 저장소에 `agent-src/hooks/guard.py`가 있으면 그 파일이 대신 판단하던 문제도 함께 고쳤습니다. 이제 Claude Code와 Gemini CLI에서는 세션을 시작한 폴더의 가드가 판단합니다. Codex는 시작한 폴더를 알려 주지 않으므로 전처럼 세션의 폴더에 있는 가드가 판단합니다. Codex 세션을 다른 저장소에서 열면 그 저장소의 가드가 돕니다.
 - uv가 없거나 가드가 오류로 끝나면 이제 도구 호출을 막습니다. 전에는 그대로 통과했습니다. macOS의 sh·bash·dash·zsh에서 확인했고, Windows에서는 CI가 powershell.exe와 pwsh로 확인했습니다. Windows의 실제 Claude Code·Gemini CLI 세션에서는 아직 확인하지 않았습니다. **Codex를 쓰면 바뀐 훅을 다시 신뢰하도록 승인해야 합니다.**
 - `add_source.py`가 코드나 문서 소스의 위치로 웹 주소를 받지 않습니다. 전에는 등록된 뒤 `fetch.py`가 오류로 끝났습니다. 이제 바로 거절하고, 저장소를 내려받아 그 폴더를 적으라고 명령과 함께 알려 줍니다.

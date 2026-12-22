@@ -34,6 +34,8 @@ KAG (Knowledge Augmented Generation, Liang et al., arXiv 2409.13731) combines a 
 
 The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§12) so each user can measure alignment on their own data.
 
+Measured on the two examples with new questions (`eval.blind.json`) that a model wrote without seeing the search or the everyday words. The set has been run on several versions of the search since then, so it is no longer untouched. The 171 everyday words of the examples are unreviewed, so they do not count in an answer. Of 45 questions with an answer the right row is in the answer for 19 (first for 13); for 19 more it is only named as a lead behind the answer. If a review passed all of these words, it would be in the answer for 39 (first for 31); a real review refutes some, so expect less. Of 32 questions without an answer, most of them close to a recorded row, 11 get an empty answer, 13 rows marked weak and 8 rows without a mark; with all words passed 7, 10 and 15. A row that is found is not yet an answer. `eval.dev.json` holds the earlier questions; rules and weights were chosen with them, so they only show that nothing got worse.
+
 ## 2. Architecture — hexagonal (ports and adapters)
 
 ```
@@ -286,7 +288,8 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `check.py` | §11 | Any FAIL → 1 |
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
 | `cache.py stats\|prune\|purge` | §8 | — |
-| `eval.py` | Pack `eval.json` with and without term expansion; prints hit rate | Empty eval → 1 |
+| `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB four ways: as it is, as if a review had passed every everyday word, without these words, and without word groups. Counted: expected row first, in the first 5 and 20 of the answer, only named as a lead (`leads`), right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words or the program on this machine) and have a `floor`. An index older than the dumps is reported; the scores are of the dumps | Below a floor, empty set, or an expected row that is gone → 1 |
+| `words.py` | Everyday words of single rows: `--row ID --add "a; b"`, `--file`, `--missing` | Unknown row or empty word → 1, nothing written |
 | `project.py [--check]` | Generates agent projections (§10) | Drift → 1 |
 | `pack.py new NAME` / `pack.py lint PATH` | Scaffolds a pack; validates one (types, rels, evidence kinds, migrations, reviewer checklist, example present) | Lint error → 1 |
 
@@ -313,7 +316,16 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 1. **Rule terms (derived, never committed).** Pack `terms.toml` declares rule kinds — `identifier_split` (camelCase/snake_case pieces of code names), `title_words` (article or section titles), `field_value` (e.g. an obligation's name). Rebuilt each build, so renames need no term edit.
 2. **Seed terms** from the pack (`terms.toml [seed]`) enter as `owner` rows.
 3. **Agent-proposed terms** (`build-terms` skill): `term → concept`, and `synonym`/`isA`/`partOf`/`causes` between concepts, as `heuristic` until reviewed.
-4. **Online use — expansion, not re-ranking.** Question words (lowercased; trailing Korean particles stripped from a fixed list) → exact term match → concept → its terms, synonyms and isA children → OR-ed into the search query; BM25 ranks as usual. No term hit → identical to plain search.
+4. **Matching a question.** Terms of several words are matched whole, longest first, whatever the spacing, particles or Korean endings (`부분환불은` names `부분 환불`); a word names only the longest term it is part of. A named concept adds its terms, its synonyms and its isA children, and lifts the rows that `node_concept` links to it.
+   - **Score.** Words of the question count 1.0, added words 0.7, a named row 0.4, each measured against its best hit. Letter pairs shared with the question (rare ones more, by BM25 over the pairs in the index) order the rows that were found and add none. A confirmed row wins only among rows that fit about as well. Superseded and refuted rows stay last.
+   - **Minimum.** A row is an answer when it holds about one rare word of the question, two common ones, or every word it has. Of a question with three or more content words a single word is enough only when it is really rare. A row holds a word itself, or by a concept that the word names. Words of asking (`어디서`, `how`) do not count.
+   - **Weak rows** miss that, but hold one fairly rare word or are linked to a named concept. They come after the others, are marked `[weak]`, and are shown only while fewer than 5 rows are listed. How many matches were left out is printed.
+   - **Everyday words of one row** (`words.py`): a concept `say.<node id>` whose terms are what people call this row. They are matched in a pass of their own, so they take no word from a term, and they are never listed or suggested as known words.
+     - *Unreviewed*, a word changes nothing of an answer. Rows, order, marks and result are worked out without it, and are equal to those of the same KB without such words (`tests/test_leads.py` checks this on random KBs). The words are indexed apart (`said_fts`). A row that passes the minimum only with them is named behind the answer as a *lead*, at most 3, with the words that led to it: the part `[leads]` of `query.py`, section 6 of the table, `leads` and `leads_left_out` in the packet. A lead brings no neighbours or passages into the answer, and does not change `nothing` or `weak`. One that stands in the answer anyway, beside another row, says so (`in_answer`); replaced rows come last. A plan with a `Filter` gets none.
+     - *Reviewed*: `words.py --review` prints a row with its words and the rows beside it for an independent reviewer (is this what people call THIS thing, and does it not fit another row better?), `--judge` records the verdicts. A word that passes counts like a term; a refuted one leads nowhere, also when it is written with other spaces or signs.
+     - `words.py` refuses a word that is a term or a word of another row, unless `--reason` says why both have it.
+   - **Four results**, also as `result` in the packet: `found`; `weak` (only weak rows); `nothing`, with the known words that look alike; `undecided` when the best row is linked to the concept `undecided`: it is recorded that this is still open. Every such row carries its own mark, also when it is not the first (`decision` of the fact, `undecided` of the packet), and so do its excerpts, the passages it brings in and the relations that go to it. Widened words are listed (`searched "X" as Y`).
+   - **Missed questions.** Off by default, because the list holds what people asked. With `missed = "on"` in `kb.toml` a question with the result `nothing` is kept in `kb/.state/missed/questions.json`, at most 500, and the output says where. Only this user can read the file (0600 in a 0700 folder), git ignores it, and it is sent nowhere. AWS and GitHub keys and passwords in web addresses are masked; a password typed as a plain word is not recognized.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
 
 ## 8. Source cache
@@ -332,7 +344,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 **Git sources with an `origin` remote in a repository other than the KB's** (every kind except `web`):
 
-- `load_kb_context` is the single choke point. Each command fetches `origin <source branch>` (the remote default branch when the source names none), adds a detached worktree of the fetched commit in a fresh temporary directory, redirects the source path there, and removes it when the command ends. There is no TTL and no `manual` bypass. `build.py`, `migrate.py`, `add_source.py` and `record.py` without evidence open no source and skip this.
+- `load_kb_context` is the single choke point. Each command asks every `origin` for its tips and fetches `<source branch>` (the remote default branch when the source names none) if the tip is not the commit already here, adds a detached worktree of the fetched commit in a fresh temporary directory, redirects the source path there, and removes it when the command ends. There is no TTL and no `manual` bypass. All remotes are asked at the same time (at most 6), once per repository, and `query.py` and `answer.py` print which commit of each source was read and how old it is. `build.py`, `migrate.py`, `add_source.py` and `record.py` without evidence open no source and skip this.
 - In the snapshot, the source branch name means the fetched commit, not the user's local branch. A recorded commit that is no longer an ancestor of it (force push) is `changed`.
 - Fetch, branch or path failure → exit 4 before anything is refreshed or written. No fallback to local content.
 - `record.py` with evidence or a chunk, `review.py add --verdict pass` and `promote.py` refuse evidence that is `changed`, `gone` or could not be checked, and chunk text that is not the text at its locator.
@@ -354,7 +366,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
   - code: the same subfolder is read, the commit of that check is an ancestor of the one read now, every recorded commit was in its history, and the path names the same file of the repository (`VersionControl.resolve`), with the same mode and content id;
   - documents: the file and `.revisions.json` have the same content hash.
   Everything else is checked in full, always: every group with a `moved`, `changed`, `gone` or `superseded` piece, and law, paper, design and web sources whose state changed (a new version of one file can supersede another).
-- Tests: `tests/test_view_reuse.py`; `tests/test_first_search.py` compares the whole view with a full check after each kind of change.
+- Tests: `tests/test_view_reuse.py`; `tests/test_first_search_*.py` compare the whole view with a full check after each kind of change.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 

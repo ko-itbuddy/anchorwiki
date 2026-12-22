@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ _SAFE_CONFIG = {
     "submodule.recurse": "false",
     "fetch.recurseSubmodules": "false",
 }
+_TELLING = threading.Lock()
 _PROTOCOLS = "file:git:http:https:ssh"
 
 # Command -> (options always given, further options that may be given). An option that is not here
@@ -74,7 +76,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
         ("--no-ext-diff", "--no-textconv"),
         frozenset({
             "-1", "-n30", "-m", "-p", "-z", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
-            "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%x00", "--pretty=format:__COMMIT__%h",
+            "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%cI", "--format=%x00", "--pretty=format:__COMMIT__%h",
             "--reverse", "--topo-order", "--parents", "--format=%H %cI", "--format=%x01%H %cI %P",
         }),
     ),
@@ -93,7 +95,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "worktree remove": ((), frozenset({"--force"})),
 }
 _LINES = re.compile(r"-L[0-9]+,[0-9]+")  # the only option with a value of its own, and only for `blame`
-_ASKS_ALONE = {("rev-parse", "--show-toplevel"), ("rev-parse", "--is-shallow-repository")}
+_ASKS_ALONE = {("rev-parse", "--show-toplevel"), ("rev-parse", "--git-common-dir"), ("rev-parse", "--is-shallow-repository")}
 
 _NAME = r"(?!-)[^\0-\x20\x7f~^:?*\[\\]+"  # of a remote or a branch, in any script: never an option
 _BOOL = r"true|false|yes|no|on|off|0|1|"
@@ -472,6 +474,11 @@ def _tell_first_contact(repo: _Repository) -> None:
     """Opening a KB contacts the addresses its folders name. Say which, once for each folder."""
     if repo.trusted:
         return
+    with _TELLING:  # remotes are asked from several threads
+        _tell_new_hosts(repo)
+
+
+def _tell_new_hosts(repo: _Repository) -> None:
     seen = settings_dir() / "contacted-hosts.txt"
     try:
         known = set(seen.read_text(encoding="utf-8").splitlines())

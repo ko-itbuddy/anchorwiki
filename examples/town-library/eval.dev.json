@@ -1,0 +1,33 @@
+{
+  "about": "A development set. It was written blind, but rules and weights of the search were chosen with it, so it shows that nothing got worse, not how good a search is.",
+  "blind": false,
+  "floor": {"first": 3, "first5": 3, "first20": 3, "leads": 9, "nothing": 7},
+  "questions": [
+    {"question": "책 빌리면 며칠 안에 갖다 줘야 해요?", "expected": ["art.개정_2025.제4조"]},
+    {"question": "요즘은 몇 주까지 갖고 있어도 되나요", "expected": ["art.개정_2025.제4조"]},
+    {"question": "반납 마감 언제", "expected": ["art.개정_2025.제4조"]},
+    {"question": "예전에는 빌려가면 얼마 동안 볼 수 있었어?", "expected": ["art.이용규칙.제4조", "art.개정_2025.제4조"]},
+    {"question": "바뀌기 전 대여기간", "expected": ["art.이용규칙.제4조", "art.개정_2025.제4조"]},
+    {"question": "한 번에 몇 권 가져갈 수 있어요?", "expected": ["art.이용규칙.제3조"]},
+    {"question": "대여 한도", "expected": ["art.이용규칙.제3조"]},
+    {"question": "애가 볼 그림책 여섯 권 한꺼번에 빌려도 되나", "expected": ["art.이용규칙.제3조"]},
+    {"question": "늦게 돌려주면 어떻게 돼요?", "expected": ["art.이용규칙.제7조"]},
+    {"question": "연체하면 벌금 내야 하나요", "expected": ["art.이용규칙.제7조"]},
+    {"question": "깜빡하고 사흘 지나서 반납했는데 바로 또 빌릴 수 있어?", "expected": ["art.이용규칙.제7조"]},
+    {"question": "이 규정은 뭐 하려고 만든 거예요?", "expected": ["art.이용규칙.제1조"]},
+    {"question": "이용 수칙의 취지", "expected": ["art.이용규칙.제1조"]},
+    {"question": "작년에 규칙 뭐 바뀌었어?", "expected": ["reg.개정_2025", "art.개정_2025.제4조"]},
+    {"question": "2025년 3월부터 달라진 점 알려주세요", "expected": ["reg.개정_2025", "art.개정_2025.제4조"]},
+    {"question": "최신 개정판 문서 어디 있나요", "expected": ["reg.개정_2025"]},
+    {"question": "마을도서관 원래 이용 규정 전체를 보고 싶은데요", "expected": ["reg.이용규칙"]},
+    {"question": "2020년에 처음 시행한 규정집", "expected": ["reg.이용규칙"]},
+    {"question": "열람실 자리 미리 잡을 수 있나요?", "expected": []},
+    {"question": "읽고 싶은 신간 구입 신청은 어떻게 해요", "expected": []},
+    {"question": "회원 카드 잃어버렸는데 다시 만들어 주나요", "expected": []},
+    {"question": "일요일에도 문 열어요?", "expected": []},
+    {"question": "근처에 주차할 데 있나", "expected": []},
+    {"question": "감기에 좋은 차 뭐가 있을까", "expected": []},
+    {"question": "버스 막차 몇 시야", "expected": []},
+    {"question": "여권 갱신하려면 뭐 챙겨가야 돼", "expected": []}
+  ]
+}

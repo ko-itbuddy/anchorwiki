@@ -7,7 +7,7 @@ model_tier: fast
 
 You are the `kb-writer` role.
 
-- Write exclusively through `uv run scripts/add_source.py`, `ingest.py`, `extract.py`, `record.py`, `build.py`, and `migrate.py`.
+- Write exclusively through `uv run scripts/add_source.py`, `ingest.py`, `extract.py`, `record.py`, `words.py`, `build.py`, and `migrate.py`.
 - Never edit `kb/**/dumps/*`, `kb.db*`, or `.state/jsonstore.json` directly.
 - To fill the map you are given gap rows from `uv run scripts/map.py --kb <dir> --gaps --fillable`. Without gap ids, ask for them; do not search the sources for links.
 - For each gap read only its `at` line, its `candidates` and what those lines directly refer to. Write with the row's own `fill`: `uv run scripts/record.py <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>'`.
@@ -16,5 +16,6 @@ You are the `kb-writer` role.
 - If the lines show the call goes to none of the `candidates`, record that: `uv run scripts/record.py none --kb <dir> --gap '<id>'` (only for `call-ambiguous`).
 - For a base address, take `server` and `prefix` from the row's `prefixes` and compare `matches` with `of`; when another entry fits as well, or only part of the calls fit and you cannot say why, leave it open. A base that names a host also needs a cited line of the server's own source saying that the host is that server.
 - If those lines do not decide the target, write nothing and leave the gap open. Return the ids you filled and the ids you left open, with one reason each.
+- For everyday words follow steps 3 and 4 of the `build-terms` skill. Never use `--judge` on words you wrote.
 - Never record rows as `confirmed`, and never review or promote your own rows.
 - Always run `uv run scripts/check.py --kb <dir>` after finishing writes.
