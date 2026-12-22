@@ -4,25 +4,121 @@
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki is a local, **zero-API-key, zero-vector Cross-Git-Repo KAG harness** that collects multiple Git repositories, Figma unit frames/components, Confluence wiki pages, Jira tickets, and policy docs into one hexagonal SQLite FTS5 + knowledge graph store that you search together. Every external Figma/Confluence/Jira unit enforces a clickable `origin_url` provenance link and standardized Markdown template sections. Call edges are created only when the analyzer confirms the target, within one source repository; there are no cross-repository call, HTTP, queue or table links yet.
+"Which table changes when I press this button?" "Where is the refund period checked?"
 
-Static Python tools (`sync.py` & `answer.py`) check **Git repositories and document folders** for changes (`answer.py` does so before answering, sources in a Git repository other than the KB's, with an `origin` remote, are fetched and read from their latest remote state on every command, with no way to skip it (exit 4 if unreachable; uncommitted or unpushed changes are not read); sources in the KB's own repository (read offline from the local checkout, with a warning when the KB is behind its upstream) or without `origin` are re-checked at most every 30 minutes by default; Figma, Confluence and Jira are refreshed with `connect.py <name> sync`), producing standardized provenance tables with **zero AI calls**, so AI agents only explain verified facts using minimal tokens. `answer.py` and `query.py` never write the dumps; changed or removed originals are left out of the result tables (`--include-stale` shows them, labelled).
+AnchorWiki gathers code from several repositories and your team's documents in one place and answers questions like these. Every answer carries a file name, a line number and a commit, so you can open it and check right away. Anything that has not been verified is marked `미확인` (unverified).
 
-- **Interactive Archify Diagrams**: [Architecture](../diagrams/kag-architecture.html) · [12-Table ERD](../diagrams/kag-schema-erd.html)
-- **Deep Dives**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Architecture](../architecture.md) · [Figma / Confluence / Jira Conventions](../conventions.md) · [Third-Party Licenses](../../THIRD_PARTY_LICENSES.md) · [Contributing](../../CONTRIBUTING.md)
+- **It connects the screen to the table.** It shows which function on which server a request from the screen code reaches, and which tables that function reads and writes, with evidence attached at each step.
+- **If it does not know, it leaves the gap open.** It does not link things because their names look alike. The places it could not link are listed with the reason.
+- **It tells you when the original changes.** Evidence whose content has changed is taken out of the table, and the content at the time of recording and the content now are shown separately, side by side.
+- **It runs on your computer.** There is no server to run, no vector DB and no API key. Knowledge is stored in Git as SQL text files, so the team shares it.
+- **What goes outside:** the AnchorWiki program does not send your code anywhere. However, if you ask through an AI agent or have it fill gaps, what the agent reads (the question, the evidence, the code it opens) is sent to that AI company, under that product's terms. The network is used for `git fetch` on source repositories, for downloads by uv and `anc install`, and for the Figma, Confluence and Jira connections. `answer.py`, `query.py`, `map.py` and `check.py` do not use AI.
 
-## Cross-Agent / Cross-AI
+You can ask in everyday language in Claude Code, Codex CLI, Antigravity or Gemini CLI, or ask directly with a command. If your team already has a knowledge base and you only want to ask, start with [Join an existing team knowledge base](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base).
 
-One knowledge base, used from Claude Code, Codex CLI, Antigravity and Gemini CLI.
-Whichever you ask from, the same Python scripts query the knowledge base and attach the sources; the wording of the explanation can differ.
-Every agent's configuration is generated from the single `agent-src/`.
+## Try It in 5 Minutes
 
-| Agent | Install: files read when you open the cloned repo · plugin file |
+All you need is [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). If you do not have Python 3.11, uv downloads it.
+
+```bash
+git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+```
+
+The example knowledge base is in Korean; the question in the last command means "Where is the refund period checked?"
+
+`install.py --verify` only checks the runtime environment and the examples. It installs nothing and does not change any agent settings.
+
+`examples/shop` is a made-up online shop. The last command shows a table and original text like the following. Other related rows appear too; only the top two rows are copied here, with fewer columns.
+
+| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
+|---|---|---|---|
+| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
+| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
+
+The column headings mean confidence, location, version or commit hash, and summary. The first row points to the "refund period" section of the refund policy, and its summary says that a refund can be requested only within 7 days after payment.
+
+The document that states the rule and the code that checks it came out together. `[confirmed:model]` means an AI reviewed it separately and passed it.
+
+To have an AI do the installation, paste the sentence below as it is.
+
+```text
+Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
+```
+
+## Guides by Task
+
+Pages 1 to 5 follow on from each other and use a made-up bookshop as the example. If you are building the knowledge base, follow them in order. If you only ask questions, you need just [Join an existing team knowledge base](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Ask questions](../guide/en/ask.md) and [Read the marks on an answer](../guide/en/badges.md).
+
+1. [Start a team knowledge base](../guide/en/start-a-team-kb.md)
+2. [Connect repositories and draw the map](../guide/en/connect-repositories.md)
+3. [Fill the gaps](../guide/en/fill-gaps.md)
+4. [Ask questions](../guide/en/ask.md)
+5. [Catch up after changes](../guide/en/update.md)
+6. [Read the marks on an answer](../guide/en/badges.md)
+
+## What You Need
+
+| What you want to do | What you need |
 |---|---|
-| Claude Code | clone: `CLAUDE.md` · `.claude/` · plugin `.claude-plugin/marketplace.json` |
-| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · plugin `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · plugin `plugins/anchorwiki/` |
-| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · plugin `gemini-extension.json` |
+| Gather documents and code and ask about them | Git, uv, Python 3.11 or later |
+| Draw the map | The above, plus an analysis program (language server) for each language your code uses |
+| Fill the gaps | The above, plus an AI agent such as Claude Code |
+
+Language servers are needed only to draw the map. `uv run scripts/anc.py install <install name>` first shows the source and size, and downloads only when you add `--yes`.
+
+| Code to read | Install name | Installed size | What you need first |
+|---|---|---|---|
+| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 or later |
+| Java | `java` | 51 MB (download size) | Java 21 or later |
+| Spring | both `spring` and `java` | `spring` 88 MB (download size) | Java 21 or later |
+| PHP·Laravel | `php` | 117 MB | Node. This server (Intelephense) is not open source. See the package's `LICENSE.txt` for the terms of use |
+| Vue | `vue` | 48 MB | Node |
+| Angular | `angular` | 53 MB | Node 22 at 22.22.3 or later, 24 at 24.15 or later, or 26 or later |
+| Python | `python` | 19 MB | Node |
+
+The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
+
+Automated tests run on Linux and Windows after every change, and on macOS for pull requests and version tags. How long it takes on a large company repository has not been measured yet.
+
+## How Far It Has Been Checked
+
+| | What it reads |
+|---|---|
+| **Checked on real public code** | Links from screen (TypeScript, Angular) requests to Spring and Laravel servers · function calls within a repository (including Vue templates and React events) · tables read and written by Java (JDBC, JPA, Spring Data, MyBatis) and Laravel (Eloquent) · SQL inside Python code · MySQL and PostgreSQL table definitions |
+| **Tested only on made-up examples** | Tables of Django, Flask-SQLAlchemy, SQLAlchemy, Prisma and TypeORM · SQL inside TypeScript code · HTTP requests from Spring and Laravel servers to other servers · RabbitMQ, Kafka, Laravel job queues |
+
+**Links between functions and tables:** 251 were found in the public examples. The AI agent that develops AnchorWiki compared them with the code, and none was wrong. Missed links were not counted.
+
+**Gaps filled by AI:** 57 gaps from seven public examples were given to an AI. It answered 53 and left 4 open because the evidence was not enough. Comparing the 53 with answers set in advance, 0 were wrong. However, 53 is too few to conclude there are no errors. All 53 could be right even if the true error rate were around 5.5%. The 5.5% is not a measured value. The 57 were not picked at random; they were taken from the top of each example's list. These are the same gaps that were used once before, 60 of them, with the previous version. The instructions given to the AI were improved in between, so this is not a test on unseen gaps. There are 57 because a few gaps are no longer in the new version's list.
+
+**Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. The previous version missed this one case (it caught 11 of 12). Ten is a small number, so this does not prove that no wrong row can pass.
+
+There are also things it cannot read. The map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist.
+
+## When You Are Stuck
+
+- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again.
+- **`check.py` fails with `empty input`:** this is normal for a new knowledge base. It is telling you which items are still empty.
+- **`UnknownIssuer` error:** your environment has company security software that inspects traffic. Put `UV_SYSTEM_CERTS=1` in front of the command. In Windows PowerShell, run `$env:UV_SYSTEM_CERTS = "1"` first.
+- **`map.py` stops saying there is no language server:** run the `anc install ...` in the message as `uv run scripts/anc.py install ...` instead. [Draw the map](../guide/en/connect-repositories.md) shows how.
+- **`build.py` stops:** someone edited `kb.db` directly. Check the copy named in the message. If its content can be thrown away, run `build.py --discard-db-changes`.
+
+## What It Reads Out of the Box, and Connecting Other Tools
+
+It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
+
+## Further Reading
+
+These documents are in Korean.
+
+- [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
+- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../diagrams/kag-schema-erd.html) · [Conventions for external material](../conventions.md)
+- [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
+
+Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.
 
 ## Why I Built AnchorWiki
 
@@ -30,96 +126,13 @@ RAG would fetch pieces that looked similar and make up something plausible from 
 
 Looking for a way led to KAG (Knowledge-Augmented Generation). Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
 
-Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible. Code analysis currently covers Python only; other languages have no extractor yet.
+Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible.
 
-### [What Was Taken from KAG](https://arxiv.org/abs/2409.13731)
+How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
 
-- **Three layers of knowledge:** facts that passed review, facts still unverified, and pieces of the original text are kept apart.
-- **Linking knowledge and source:** you go straight from a fact to its source, and from a source to its facts.
-- **Matching words:** register other words with the same meaning and they are searched together.
-- **Searching in steps:** once the search order is set, the program runs it as written, and if that falls short the AI replans up to 3 times.
+## License
 
-Vector search, a dedicated planning model and PageRank-style ranking were not taken.
-
-## What Is Built In and How to Connect Another Tool
-
-Out of the box it reads Git code (Python), documents, laws and regulations, papers and web page snapshots. Connectors for Figma, Confluence and Jira are included.
-
-The project is hexagonal: the core meets outside tools through fixed interfaces (ports). For another tool, you write an adapter that fits the port and use it. The ports are in `kagkit/ports/protocols.py`. Today the adapter file alone is not enough; the registration files need an edit too.
-
-1. **Implement**: write `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) in `kagkit/adapters/connectors/<name>.py`.
-2. **Register**: add it to `make_connector` in `scripts/_wiring.py` and to the name list in `scripts/connect.py`.
-3. **Verify**: run the commands below and check that the final answer shows the source link.
-
-```bash
-uv run scripts/connect.py <name> parse-url <URL>
-uv run scripts/init.py --pack packs/ui-design --kb kb-test
-mkdir kb-test/units
-uv run scripts/add_source.py ext units --kind design --kb kb-test
-uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
-uv run scripts/fetch.py --kb kb-test
-uv run scripts/ingest.py --source ext --kb kb-test
-uv run scripts/extract.py --source ext --kb kb-test
-uv run scripts/build.py --kb kb-test
-uv run scripts/answer.py --kb kb-test "question"
-```
-
-Files to touch for a new tool (checked with a dummy connector):
-
-- `kagkit/adapters/connectors/<name>.py` (new file)
-- `scripts/_wiring.py`
-- `scripts/connect.py`
-
-To treat documents as a new evidence kind, also implement `EvidenceAdapter`. Files to touch:
-
-- `kagkit/adapters/evidence/<name>_adapter.py` (new file)
-- `kagkit/domain/pack_schema.py`
-- `scripts/_wiring.py`
-- `packs/<pack>/evidence.toml`
-- `packs/<pack>/extract.toml`
-
-The files above are enough for ingest, build and answering. Automatic item extraction does not work for a new evidence kind. For a mandatory source link, document template, location label or same-original check specific to your tool, also edit `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`.
-
-## 1-Prompt Install
-
-Paste this into your AI agent:
-
-```text
-Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify --print-modes`, and summarize the setup status.
-```
-
-Behind a TLS-inspecting proxy (`UnknownIssuer`), prefix `uv` commands with `UV_SYSTEM_CERTS=1`.
-
-## 5 Operating Modes
-1. **Installable Plugins**: `.claude-plugin/marketplace.json`, `plugins/anchorwiki/plugin.json`, `gemini-extension.json`.
-2. **Orchestrator Multi-Space Collaboration**: Auto-detects `herdr-core` (`hc` + `herdr-app`) → `herdr` CLI → `orca` (`uv run scripts/collab.py detect`).
-3. **Minimal Context with `skillshare`**: `.skillignore` profiles (`uv run scripts/skill_share.py budget` / `profile minimal|core|connectors|all`).
-4. **Companion `context-mode` MCP**: Isolate large outputs outside context (optional external tool, ELv2 license — not bundled).
-5. **Local Free Ollama Reader**: `KAG_READER_BACKEND=ollama uv run scripts/reader.py summarize --file <doc> --model qwen2.5:3b`.
-
-## DB-First Answer Flow & Sync Modes
-```bash
-uv run scripts/answer.py --kb examples/shop/kb "Where is the refund window checked?"
-uv run scripts/answer.py --kb examples/shop/kb --format json "refund"
-uv run scripts/sync.py schedule --kb kb --every-minutes 5
-```
-All defaults (sync modes, Figma/Confluence conventions, model seats, answer format) live in [`kag.yaml`](../../kag.yaml).
-
-## Default Models (`agent-src/models.toml`)
-- **Claude Code**: lead `sonnet`, `kb-reader` `haiku` (`omitClaudeMd: true`), `kb-reviewer` `sonnet`
-- **Codex CLI**: lead `gpt-5.4`, `kb-reader` `gpt-5.1-codex-mini` (`include_instructions = false`), `kb-reviewer` `gpt-5.4`
-- **Antigravity**: lead `Orchestrator (Neon)` / `flash`, `kb-reader` `flash_lite`, `kb-reviewer` `pro`
-- **Gemini CLI**: lead `gemini-2.5-pro`, `kb-reader` `gemini-2.5-flash-lite`, `kb-reviewer` `gemini-2.5-pro`
-- **Local**: `ollama` (`qwen2.5:3b` text / `llava:7b` vision)
-
-## Agenda & Roadmap
-- [x] Cross-Git-Repo static sync + standardized `AnswerPacket`
-- [x] Figma, Confluence & Jira connectors (`packs/jira-tickets`) + mandatory `origin_url` + external `0700` image+doc bundles + keyword schema
-- [x] Claude / Codex / Antigravity / Gemini plugins + `herdr-core` / `herdr` / `orca` collaboration
-- [ ] **Rust-based native GUI tool (`anchorwiki-gui`)**: cross-repo graph explorer, image+doc bundle viewer, drift & review inbox, one-click sync dashboard.
-
-## Contributing & License
-- PRs welcome! See [CONTRIBUTING.md](../../CONTRIBUTING.md) and run `uv run scripts/security_audit.py --include-git-history`.
 - Licensed under **[MIT License with Anthropic Commercial Exception](../../LICENSE)**: free MIT license for everyone except Anthropic, PBC and its affiliates (paid commercial license required).
+- Licenses of the tools used with it: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

@@ -2,14 +2,101 @@
 
 ## 0.2.0
 
-**KB를 함께 쓰는 팀은 모두 같이 올려야 합니다.** 옮긴 KB는 코덱이 `sqldump-2`로 바뀌어 0.1.0에서는 `unknown codec adapter`로 멈춥니다.
+[English](#020-in-english)
 
-올린 뒤 KB마다 한 번 실행합니다.
+0.2.0은 화면에서 서버를 지나 테이블까지 이어진 길을 근거와 함께 보여 줍니다. KB를 최신으로 맞추는 일은 명령 하나로 줄었습니다. **0.1.0에서 만든 KB는 한 번 옮겨야 하고, KB를 함께 쓰는 팀은 모두 같이 올려야 합니다.**
 
-```bash
-uv run scripts/migrate.py --ids --kb <dir>          # 미리 보기
-uv run scripts/migrate.py --ids --apply --kb <dir>
-```
+<!-- 0.2.0을 내기 전에 채울 곳: 결정 기록, 뜻으로 찾는 검색, 새 KB의 검사 결과 표시 -->
+
+### 새로워진 점
+
+- **코드 지도:** 화면의 요청이 어느 서버의 어느 함수로 가고 어느 테이블을 읽고 쓰는지 이어 줍니다. 저장소가 서로 달라도 됩니다. 이름이 같다는 이유만으로는 잇지 않고, 확실하지 않으면 이유와 함께 빈 곳으로 남깁니다.
+- **빈 곳 채우기:** 에이전트에게 "지도 채워 줘"라고 하면 도구가 잇지 못한 곳을 코드를 읽고 채웁니다. 채운 내용은 다른 에이전트가 검토해야 확정됩니다.
+- **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
+- **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
+- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다.
+- **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
+
+### 0.1.0에서 올리기
+
+명령은 모두 AnchorWiki 폴더에서 실행합니다. `<dir>`은 KB 폴더 경로입니다.
+
+1. 모두 KB에 적어 둔 내용을 푸시합니다. 4단계가 끝날 때까지 KB에 새로 기록하지 않습니다.
+2. 모두 AnchorWiki 폴더에서 `git pull`을 실행하고 에이전트를 새로 시작합니다. Codex를 쓰면 바뀐 훅을 다시 승인합니다. 이제 uv가 없는 컴퓨터에서는 가드 훅이 에이전트의 도구 호출을 모두 막으니, uv가 있는지 확인하세요.
+3. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
+
+   ```bash
+   uv run scripts/migrate.py --ids --kb <dir>
+   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run scripts/update.py --kb <dir>
+   ```
+
+   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 그대로 두면 옛 이름으로 남습니다. 옮기려면 두 번째 명령에 `--resolve <행 이름>=<새 id>`를 붙입니다.
+   - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
+   - 결과가 이상하면 커밋하지 말고 KB 저장소를 옮기기 전 커밋으로 되돌리세요.
+4. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+
+확정한 행은 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 남은 확정 행은 미확인으로 내려갑니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
+
+`check.py`에서 C7이나 C15가 실패하면, 아래 [자세한 변경](#자세한-변경)에서 같은 이름의 폴더가 겹친 소스를 설명한 항목을 보세요.
+
+### 알려진 한계
+
+- **0.1.0에서 `record.py`로 적은 호출 관계:** 사람이 적었든 에이전트가 적었든, `update.py`와 `check.py`의 C16 검사가 실패로 나옵니다. KB의 다른 내용은 그대로 쓸 수 있습니다. 맞는 관계라면 그렇게 적힌 문서를 근거로 붙여 사람의 기록(`owner`)으로 다시 적습니다. 틀린 관계는 `refuted`로 판정하면 답에서는 빠지지만 C16은 계속 실패합니다.
+- **읽지 못하는 코드:** Kotlin, Go, C# 같은 언어, 실행 중에 만들어지는 SQL과 주소는 읽지 못합니다. 답에 없다고 해서 기능이 없는 것은 아닙니다.
+- **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
+- **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
+- **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
+- **큰 저장소:** 회사 규모의 큰 저장소에서 걸리는 시간은 재지 않았습니다.
+
+### 0.2.0 in English
+
+The full list of changes below is in Korean.
+
+0.2.0 shows the path from a screen through the server to the table, with evidence for each step. Bringing a KB up to date now takes one command. **A KB made with 0.1.0 has to be migrated once, and everyone who shares a KB has to upgrade together.**
+
+**What is new**
+
+- **Code map:** shows which server function a screen's request reaches and which tables it reads and writes, also across repositories. An equal name alone never makes a link. What is not certain stays open, with the reason.
+- **Filling gaps:** tell your agent "fill the map" and it reads the code for the links the tools could not make. What it fills is confirmed only after another agent has reviewed it.
+- **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
+- **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
+- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster.
+- **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
+
+**Upgrading from 0.1.0**
+
+Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder.
+
+1. Everyone pushes what they recorded in the KB. Nobody records anything new until step 4 is done.
+2. Everyone runs `git pull` in the AnchorWiki folder and restarts the agent. Codex users approve the changed hooks again. On a computer without uv the guard hook now blocks every tool call of the agent, so make sure uv is installed.
+3. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
+
+   ```bash
+   uv run scripts/migrate.py --ids --kb <dir>
+   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run scripts/update.py --kb <dir>
+   ```
+
+   - A row listed as `held` has no single new place. Left alone, it keeps its old name. To move it, add `--resolve <row name>=<new id>` to the second command.
+   - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
+   - If the result looks wrong, do not commit it. Set the KB repository back to the commit before the migration.
+4. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+
+Confirmed rows stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. A confirmed row that stays `held` becomes unconfirmed. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
+
+If C7 or C15 of `check.py` fails, your source may have nested folders of the same name whose content 0.1.0 stored under the wrong file. Run `uv run scripts/fetch.py`, `ingest.py`, `map.py` (with `--extra map --extra ddl`, only if the KB has a map or tables), `extract.py`, `build.py` and `check.py` in this order, each with `--kb <dir>`.
+
+**Known limits**
+
+- **Calls recorded with `record.py` in 0.1.0:** whether a person or an agent wrote them, check C16 fails in `update.py` and `check.py`. Everything else in the KB can be used as before. If the relation is right, record it again as a person's row (`owner`) with a document that says so as evidence. If it is wrong, a `refuted` verdict takes it out of the answers, but C16 keeps failing.
+- **Code it cannot read:** languages such as Kotlin, Go and C#, and SQL or addresses built at run time. Something missing from an answer may still exist.
+- **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
+- **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
+- **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
+- **Large repositories:** the time needed for a company-sized repository has not been measured.
+
+### 자세한 변경
 
 - 코드 노드 id가 `fn.<소스>/<경로>::<전체 이름>` 형식으로 바뀝니다. 소스를 더해도 바뀌지 않지만 파일을 옮기면 바뀝니다. `extract.py`가 `stranded`로 알려 주면 `migrate.py --ids --resolve-path <소스>:<옛 경로>=<새 경로>`로 옮깁니다.
 - 이름만 같으면 잇던 호출 연결을 없앴습니다. 분석기가 대상을 확인한 연결만 남고, 저장소 간 호출 연결은 생기지 않습니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않으며 `pack.py lint`가 경고합니다.
@@ -21,6 +108,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 읽은 KB 이력은 `~/.cache/kag-harness/records/`에 보관해 다음 질문에서는 새 커밋만 읽습니다. 언제든 지워도 됩니다.
 - `answer.py --format json`의 `schema_version`이 3이 되고 날짜 항목이 더해집니다.
 - 저장한 웹 페이지에 받은 날짜를 지어 넣지 않습니다. 설정에 `retrieved_at`이 있을 때만 적습니다. 지어 넣은 날짜(2026-12-21)가 있는 근거를 다시 저장하면 그 날짜가 빠지고, 그 근거로 통과한 검토는 다시 해야 합니다. 해당 행은 `grep '"retrieved_at":"2026-12-21"' <KB>/dumps/evidence.sql`로 찾습니다. 각 줄의 첫 값이 다시 검토할 행입니다.
+- 자세한 설정 설명을 README에서 `docs/reference.md`로 옮겼습니다.
 - 소스에 새 커밋이 생겨도 바뀌지 않은 파일의 근거는 다시 쓰지 않습니다. 바뀐 파일의 근거와 소스의 색인 한 줄만 바뀝니다.
 - 새 근거에는 최신 커밋이 아니라 그 파일을 마지막으로 바꾼 커밋을 적습니다. 두 사람이 서로 다른 때에 같은 변경을 읽어도 같은 줄이 적혀, 합칠 때 충돌하지 않습니다.
 - 모르는 표 파일이 `dumps/`에 있으면 명령이 그 파일 이름을 알려 주고 멈춥니다. `migrate.py`는 새 형식의 KB를 옛 형식으로 되돌리지 않습니다.
@@ -101,7 +189,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - "지도 채워 줘"라고 하면 에이전트가 지도를 먼저 그리고, 도구가 잇지 못한 곳만 받아 채웁니다. 근거가 모자라면 쓰지 않고 빈 곳으로 남기며, 채운 행만 다른 에이전트가 검토합니다.
 - 에이전트가 사람 이름으로 확정하는 명령(`review.py add --by-person`)을 실행하면 가드 훅이 막습니다. 사람은 터미널에서 직접 실행합니다.
 - 에이전트가 다른 저장소 폴더로 옮겨 가면 가드 훅을 찾지 못해 모든 도구 호출이 막히던 문제를 고쳤습니다. 옮겨 간 저장소에 `agent-src/hooks/guard.py`가 있으면 그 파일이 대신 판단하던 문제도 함께 고쳤습니다. 이제 Claude Code와 Gemini CLI에서는 세션을 시작한 폴더의 가드가 판단합니다. Codex는 시작한 폴더를 알려 주지 않으므로 전처럼 세션의 폴더에 있는 가드가 판단합니다. Codex 세션을 다른 저장소에서 열면 그 저장소의 가드가 돕니다.
-- uv가 없거나 가드가 오류로 끝나면 이제 도구 호출을 막습니다. 전에는 그대로 통과했습니다. macOS의 sh·bash·dash·zsh에서 확인했고, Windows의 PowerShell은 CI 시험으로 확인합니다. **Codex를 쓰면 바뀐 훅을 다시 신뢰하도록 승인해야 합니다.**
+- uv가 없거나 가드가 오류로 끝나면 이제 도구 호출을 막습니다. 전에는 그대로 통과했습니다. macOS의 sh·bash·dash·zsh에서 확인했고, Windows에서는 CI가 powershell.exe와 pwsh로 확인했습니다. Windows의 실제 Claude Code·Gemini CLI 세션에서는 아직 확인하지 않았습니다. **Codex를 쓰면 바뀐 훅을 다시 신뢰하도록 승인해야 합니다.**
 - `add_source.py`가 코드나 문서 소스의 위치로 웹 주소를 받지 않습니다. 전에는 등록된 뒤 `fetch.py`가 오류로 끝났습니다. 이제 바로 거절하고, 저장소를 내려받아 그 폴더를 적으라고 명령과 함께 알려 줍니다.
 
 ## 0.1.0

@@ -4,98 +4,135 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki 是一个**零 API 密钥、零向量数据库**的本地 **Cross-Git-Repo KAG 工具**，将多个 Git 仓库、Figma 单元画面/组件、Confluence Wiki、Jira 工单（`packs/jira-tickets`）与规范文档汇集到同一个六边形 SQLite FTS5 + 知识图谱中，可一起检索。所有外部单元均强制附带可点击的 **`origin_url` 原文链接** 与标准 Markdown 模板。只有当分析器确认了目标时才创建调用关系，且仅限同一个源仓库内；目前还没有跨仓库调用，也没有 HTTP、队列或数据表的连接。
+“按下这个按钮，会改动哪张表？”“退款期限是在哪里检查的？”
 
-静态 Python 工具（`sync.py` / `answer.py`）检查 **Git 仓库与文档文件夹**的变化（零 AI 调用；`answer.py` 在回答前自动执行，位于与 KB 不同、带 `origin` 远程的 Git 仓库中的来源，每个命令都会先 fetch 并读取远程最新状态，无法跳过（无法访问时退出码 4；未提交或未推送的改动不会被读取）；与 KB 同一仓库的来源（离线读取本地 checkout，KB 落后于上游时给出警告）和没有 `origin` 的来源默认 30 分钟内不重复检查；Figma、Confluence、Jira 用 `connect.py <name> sync` 更新），先输出标准化证据表（`AnswerPacket`），再由 AI 用最少 Token 进行解释。 `answer.py` 和 `query.py` 从不写入转储文件；已更改或删除的原文不会出现在结果表中（`--include-stale` 可带标记显示）。
+AnchorWiki 把多个仓库的代码和团队文档汇集到一处，回答这类问题。每个回答都带有文件名、行号和提交，可以马上打开核对。未经确认的内容会标为 `미확인`（未确认）。
 
-- **交互式 Archify 图表**: [架构图](../diagrams/kag-architecture.html) · [12 表 ERD](../diagrams/kag-schema-erd.html)
-- **文档**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma/Confluence/Jira 规范](../conventions.md) · [第三方许可证](../../THIRD_PARTY_LICENSES.md) · [贡献指南](../../CONTRIBUTING.md)
+- **从界面一直连到数据表。** 它展示界面代码发出的请求到达哪台服务器上的哪个函数，以及该函数读写哪些表，每一步都附有依据。
+- **不知道就留空。** 不会因为名称相似就把两者连起来。没能连上的地方会连同原因一起列出。
+- **原文变了会告诉你。** 内容已经改变的依据会从表中移出，记录时的内容和现在的内容另行并排显示。
+- **在你自己的电脑上运行。** 不需要运行服务器，不需要向量数据库，也不需要 API 密钥。知识以 SQL 文本文件的形式存入 Git，供团队共用。
+- **哪些内容会发到外部：** AnchorWiki 程序不会把你的代码发到任何地方。但是，如果你通过 AI 智能体提问，或让它填补空缺，智能体读到的内容（问题、依据、打开过的代码）会发送给对应的 AI 公司，并适用该产品的条款。网络用于对源仓库执行 `git fetch`、uv 和 `anc install` 的下载，以及与 Figma、Confluence、Jira 的连接。`answer.py`、`query.py`、`map.py` 和 `check.py` 不使用 AI。
 
-## 跨智能体 (Cross-AI)
+你可以在 Claude Code、Codex CLI、Antigravity 或 Gemini CLI 中用日常语言提问，也可以直接用命令提问。如果团队已经有知识库，而你只想提问，请先看[加入团队现有的知识库](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)。
 
-一个知识库，可在 Claude Code、Codex CLI、Antigravity 和 Gemini CLI 中使用。
-无论从哪个工具提问，都由同一套 Python 脚本查询知识库并附上出处；解释的措辞可能不同。
-各智能体的配置都从唯一的 `agent-src/` 生成。
+## 5 分钟上手
 
-| 智能体 | 安装: 打开 clone 的仓库时读取的文件 · 插件文件 |
+只需要 [Git](https://git-scm.com/) 和 [uv](https://docs.astral.sh/uv/)。如果没有 Python 3.11，uv 会自动下载。
+
+```bash
+git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+```
+
+示例知识库是韩语的；最后一条命令中的问题意思是“可退款期限是在哪里检查的？”
+
+`install.py --verify` 只检查运行环境和示例。它不安装任何东西，也不修改任何智能体设置。
+
+`examples/shop` 是一个虚构的网上商店。最后一条命令会显示下面这样的表格和原文。还会出现其他相关的行；这里只抄录最上面的两行，列也做了删减。
+
+| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
+|---|---|---|---|
+| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
+| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
+
+列标题的意思依次是可信度、位置、版本或提交哈希、摘要。第一行指向退款政策中“可退款期限”一节，摘要的内容是：只能在付款后 7 天内申请退款。
+
+写着规则的文档和检查该规则的代码一起出现了。`[confirmed:model]` 表示 AI 另行审核过并予以通过。
+
+如果想让 AI 来完成安装，请原样粘贴下面这句话。
+
+```text
+请把 https://github.com/ko-itbuddy/anchorwiki clone 到当前文件夹，运行 `uv run scripts/install.py --verify`，并用中文告诉我验证结果。
+```
+
+## 按任务查看指南
+
+指南页面为英文。第 1 到第 5 页前后衔接，以一家虚构的书店为例。如果你要搭建知识库，请按顺序操作。如果只提问，看[加入团队现有的知识库](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)、[提问](../guide/en/ask.md)和[看懂回答上的标记](../guide/en/badges.md)就够了。
+
+1. [创建团队知识库](../guide/en/start-a-team-kb.md)
+2. [连接仓库并绘制地图](../guide/en/connect-repositories.md)
+3. [填补空缺](../guide/en/fill-gaps.md)
+4. [提问](../guide/en/ask.md)
+5. [变更之后跟进更新](../guide/en/update.md)
+6. [看懂回答上的标记](../guide/en/badges.md)
+
+## 需要准备什么
+
+| 想做的事 | 需要的东西 |
 |---|---|
-| Claude Code | clone: `CLAUDE.md` · `.claude/` · 插件 `.claude-plugin/marketplace.json` |
-| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 插件 `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · 插件 `plugins/anchorwiki/` |
-| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 插件 `gemini-extension.json` |
+| 汇集文档和代码并提问 | Git、uv、Python 3.11 或更高版本 |
+| 绘制地图 | 以上各项，外加代码所用每种语言的分析程序（语言服务器） |
+| 填补空缺 | 以上各项，外加 Claude Code 之类的 AI 智能体 |
 
-## 为什么做 AnchorWiki
+只有绘制地图时才需要语言服务器。`uv run scripts/anc.py install <安装名称>` 会先显示来源和大小，加上 `--yes` 才会下载。
 
-RAG 常常拿来看似相似的片段,然后编得像模像样。把资料整个塞进去的 CAG,资料越多费用也越高。辛苦收集的知识没有固定格式就被保存下来,我也不喜欢。
+| 要读取的代码 | 安装名称 | 安装后大小 | 需要事先具备 |
+|---|---|---|---|
+| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 或更高版本 |
+| Java | `java` | 51 MB（下载大小） | Java 21 或更高版本 |
+| Spring | `spring` 和 `java` 两者 | `spring` 88 MB（下载大小） | Java 21 或更高版本 |
+| PHP·Laravel | `php` | 117 MB | Node。该服务器（Intelephense）不是开源软件。使用条款见软件包中的 `LICENSE.txt` |
+| Vue | `vue` | 48 MB | Node |
+| Angular | `angular` | 53 MB | Node 22 系列需 22.22.3 或更高，24 系列需 24.15 或更高，或者 26 及更高版本 |
+| Python | `python` | 19 MB | Node |
 
-寻找办法的结果就是 KAG(知识增强生成)。知识必须符合固定格式才能保存,回答会附上说法的出处。未经确认的内容标为“미확인”(未确认)。
+Java 部分占用的内存最多。首次为两个公开示例（一个 Spring 服务器和一个 Angular 界面，共 335 个代码文件）绘制地图，用时 43.5 秒，内存最多用到约 1.7 GB。这是在一台 12 核、36 GB 内存的 Mac 上测得的一次结果。没有任何改动时，重新绘制用时 1.4 秒，一个问题约 1 秒。
 
-工作先由静态分析工具完成。它用 Git 哈希等分辨出变化的部分,找好需要的内容,AI 读取这些结果再作说明。我想尽可能不断减少 AI 使用的 Token。目前代码分析只支持 Python(其他语言还没有提取器)。
+自动化测试在 Linux 和 Windows 上每次改动后都会运行，在 macOS 上则针对拉取请求和版本标签运行。在公司的大型仓库上要花多长时间，目前还没有测过。
 
-### [从 KAG 借鉴的内容](https://arxiv.org/abs/2409.13731)
+## 验证到了什么程度
 
-- **三层知识:** 通过审核的事实、尚未确认的事实、原文片段分开存放。
-- **连接知识与原文:** 从事实直达原文,从原文直达事实。
-- **对齐用语:** 把意思相同的其他说法登记好,就会一起查找。
-- **分步查找:** 定好检索顺序后,程序照此执行;如果不够,AI 最多重新规划 3 次。
+| | 读取的内容 |
+|---|---|
+| **已用公开的真实代码验证** | 界面（TypeScript、Angular）请求与 Spring、Laravel 服务器之间的连接 · 仓库内的函数调用（包括 Vue 模板和 React 事件） · Java（JDBC、JPA、Spring Data、MyBatis）和 Laravel（Eloquent）读写的表 · Python 代码中的 SQL · MySQL 和 PostgreSQL 的表定义 |
+| **仅用虚构示例测试过** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma 和 TypeORM 的表 · TypeScript 代码中的 SQL · Spring 和 Laravel 服务器向其他服务器发出的 HTTP 请求 · RabbitMQ、Kafka、Laravel 任务队列 |
 
-向量检索、专用规划模型、PageRank 式排序没有引入。
+**函数与表之间的连接：** 在公开示例中找到了 251 条。开发 AnchorWiki 的 AI 智能体将它们与代码逐一对照，没有发现错误。遗漏的连接没有统计。
+
+**AI 填补的空缺：** 把来自七个公开示例的 57 处空缺交给 AI。它回答了 53 处，另外 4 处因依据不足而留空。将这 53 处与事先定好的答案比较，错误为 0 处。但是，53 处数量太少，不能断定没有错误。即使实际错误率在 5.5% 左右，这 53 处也可能全部正确。5.5% 并不是测量值。这 57 处不是随机抽取的，而是从每个示例的列表开头依次选取的。这些空缺与上一个版本测试过的 60 处相同。在两次测试之间改进了给 AI 的说明，所以这不是用没见过的问题测得的结果。之所以是 57 处，是因为有几处空缺已不在新版本的列表中。
+
+**筛除错误行的审核：** 故意放入的 10 条错误行中，没有一条被确定。AI 审核否定了 9 条，另外 1 条因依据不足而搁置。搁置的那一条是某个地址与两台服务器同样匹配的情况，只有经人确认后才会确定。上一个版本漏掉了这一条（12 条中抓出 11 条）。10 条数量很少，不能断定错误行绝不会通过。
+
+也有读不了的内容。地图读取 TypeScript、JavaScript、Vue、Angular 模板、Java、PHP 和 Python。Kotlin、Go、C# 等其他语言的文件会计为未读取的文件。运行时拼出的 SQL 和地址，以及 Knex、Sequelize、Drizzle 之类的查询工具，它也读不了。因此，回答中没有依据并不表示该功能不存在。
+
+## 遇到问题时
+
+- **退出码 `4`：** 无法检查某个远程仓库。它选择停下来，而不是用旧内容作答。请确认消息中指出的仓库能否访问，然后重新运行。
+- **`check.py` 以 `empty input` 失败：** 对新知识库来说这是正常的。它在告诉你哪些条目还是空的。
+- **`UnknownIssuer` 错误：** 你的环境中有检查网络通信的公司安全软件。请在命令前加上 `UV_SYSTEM_CERTS=1`。在 Windows PowerShell 中，先执行 `$env:UV_SYSTEM_CERTS = "1"`。
+- **`map.py` 提示没有语言服务器并停止：** 把消息中的 `anc install ...` 改为 `uv run scripts/anc.py install ...` 来运行。方法见[绘制地图](../guide/en/connect-repositories.md)。
+- **`build.py` 停止：** 有人直接修改了 `kb.db`。请检查消息中指出的副本。如果其内容可以丢弃，运行 `build.py --discard-db-changes`。
 
 ## 内置支持的内容与接入其他工具
 
-开箱即可读取 Git 代码(Python)、文档、法规、论文和网页快照,并附带 Figma、Confluence、Jira 连接器。
+它可读取 Git 仓库中的代码、文档、法律法规、论文和网页快照，并附带从 Figma、Confluence、Jira 引入内容的连接器。如何接入其他工具，见[详细设置与规格](../reference.md#다른-도구-연결하기)（韩语）。
 
-本项目采用六边形架构:核心与外部工具通过固定接口(端口)对接。接入其他工具时,编写符合端口的适配器即可使用。端口定义在 `kagkit/ports/protocols.py`。目前仅有适配器文件还不够,注册用的文件也要修改。
+## 延伸阅读
 
-1. **实现**:在 `kagkit/adapters/connectors/<name>.py` 中实现 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)。
-2. **注册**:添加到 `scripts/_wiring.py` 的 `make_connector` 和 `scripts/connect.py` 的名称列表。
-3. **验证**:依次运行下面的命令,确认最后的回答带有原文链接。
+以下文档为韩语。
 
-```bash
-uv run scripts/connect.py <name> parse-url <URL>
-uv run scripts/init.py --pack packs/ui-design --kb kb-test
-mkdir kb-test/units
-uv run scripts/add_source.py ext units --kind design --kb kb-test
-uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
-uv run scripts/fetch.py --kb kb-test
-uv run scripts/ingest.py --source ext --kb kb-test
-uv run scripts/extract.py --source ext --kb kb-test
-uv run scripts/build.py --kb kb-test
-uv run scripts/answer.py --kb kb-test "问题"
-```
+- [详细设置与规格](../reference.md)：各智能体的文件和模型、同步设置、表结构、Figma·Confluence·Jira
+- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../diagrams/kag-schema-erd.html) · [外部资料规范](../conventions.md)
+- [变更记录](../../CHANGELOG.md) · [贡献指南](../../CONTRIBUTING.md) · [报告安全问题](../../SECURITY.md)
 
-接入新工具需要改动的文件(已用虚拟连接器验证):
+接下来的计划是：用于直观查看知识地图的桌面程序（Rust）、更多连接器（Notion、Linear、GitLab）以及更多翻译。
 
-- `kagkit/adapters/connectors/<name>.py` (新文件)
-- `scripts/_wiring.py`
-- `scripts/connect.py`
+## 为什么做 AnchorWiki
 
-若要把文档作为一种新的证据类型,还需实现 `EvidenceAdapter`。需要改动的文件:
+RAG 常常拿来看似相似的片段，然后编得像模像样。把资料整个塞进去的 CAG，资料越多费用也越高。辛苦收集的知识没有固定格式就被保存下来，我也不喜欢。
 
-- `kagkit/adapters/evidence/<name>_adapter.py` (新文件)
-- `kagkit/domain/pack_schema.py`
-- `scripts/_wiring.py`
-- `packs/<pack>/evidence.toml`
-- `packs/<pack>/extract.toml`
+寻找办法的结果就是 KAG（知识增强生成）。知识必须符合固定格式才能保存，回答会附上说法的出处。未经确认的内容标为“미확인”（未确认）。
 
-改动以上文件即可完成采集、构建和回答。但新的证据类型无法自动抽取条目。如需该工具专属的原文链接强制、文档模板、位置标记或同一原文核对,再修改 `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`。
+工作先由静态分析工具完成。它用 Git 哈希等分辨出变化的部分，找好需要的内容，AI 读取这些结果再作说明。我想尽可能不断减少 AI 使用的 Token。
 
-## 一句提示词安装
-```text
-请 clone https://github.com/ko-itbuddy/anchorwiki 并运行 `uv run scripts/install.py --verify --print-modes`，用中文汇报结果。
-```
-
-## 5 种运行方式
-1. **插件安装**
-2. **多空间编排协作**: 自动探测 `herdr-core` / `herdr` CLI / `orca`（`scripts/collab.py`）
-3. **`skillshare` 最小初始上下文**: 通过 `.skillignore` 切换技能配置（`scripts/skill_share.py`）
-4. **`context-mode` MCP 协作**: 隔离大体积输出（外部可选工具，ELv2 许可）
-5. **本地免费 Ollama**: `KAG_READER_BACKEND=ollama`
-
-## 路线图 (Agenda)
-- [ ] **基于 Rust 的原生 GUI 工具（`anchorwiki-gui`）**: 多仓库知识图谱浏览器、图文包查看器、漂移与独立审核收件箱
+它与 RAG、CAG 的区别见[对比文档](../rag-vs-cag-vs-kag.md)。曾用名为 KAG Wiki Harness。
 
 ## 许可证
-**[MIT License with Anthropic Commercial Exception](../../LICENSE)**（普通用户免费 MIT；Anthropic, PBC 及其关联方须另行签署付费商业许可）。
+
+- **[MIT License with Anthropic Commercial Exception](../../LICENSE)**（除 Anthropic, PBC 及其关联方外，所有人均可免费使用 MIT 许可；Anthropic, PBC 及其关联方须另行取得付费商业许可）。
+- 配套工具的许可证：[THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

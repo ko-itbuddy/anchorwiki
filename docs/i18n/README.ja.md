@@ -4,25 +4,121 @@
 
 > [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識ベースに集めてまとめて検索する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。呼び出しの接続は解析器が対象を確認できた場合にのみ、同じソースリポジトリ内で作成します。リポジトリ間の呼び出しや HTTP・キュー・テーブルの接続はまだありません。
+「このボタンを押すと、どのテーブルが変わる？」「返金期間はどこでチェックしている？」
 
-静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、KB とは別の、`origin` リモートを持つ Git リポジトリ内のソースは、コマンドのたびに fetch してリモートの最新状態を読み、省略できません（到達できない場合は終了コード 4。未コミット・未プッシュの変更は読みません）。KB と同じリポジトリのソース（ネットワークなしでローカルを読み、KB が upstream より遅れていれば警告）と `origin` のないソースは、既定で 30 分以内は再確認しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。 `answer.py` と `query.py` はダンプを書き換えません。変更・削除された原文は結果の表から除外されます（`--include-stale` でラベル付き表示）。
+AnchorWiki は、複数のリポジトリのコードとチームの文書を一か所に集め、このような質問に答えます。どの回答にもファイル名、行番号、コミットが付くので、すぐに開いて確かめられます。確認されていない内容には `미확인`（未確認）と記されます。
 
-- **Archify 図**: [アーキテクチャ](../diagrams/kag-architecture.html) · [12 テーブル ERD](../diagrams/kag-schema-erd.html)
-- **詳細文書**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma / Confluence / Jira 規約](../conventions.md) · [ライセンス一覧](../../THIRD_PARTY_LICENSES.md) · [コントリビューション](../../CONTRIBUTING.md)
+- **画面からテーブルまでつなぎます。** 画面のコードからのリクエストがどのサーバーのどの関数に届き、その関数がどのテーブルを読み書きするかを、各段階に根拠を付けて示します。
+- **わからなければ空けておきます。** 名前が似ているというだけでつなぐことはしません。つなげられなかった箇所は、理由とともに一覧にします。
+- **原本が変わると知らせます。** 内容が変わった根拠は表から外し、記録した時点の内容と現在の内容を別に並べて示します。
+- **自分のコンピューターで動きます。** 立ち上げるサーバーも、ベクトル DB も、API キーもありません。知識は SQL のテキストファイルとして Git に保存し、チームで共有します。
+- **外部に送られるもの:** AnchorWiki のプログラムがコードを外部に送ることはありません。ただし、AI エージェント経由で質問したり、空いた箇所を埋めさせたりすると、エージェントが読んだ内容（質問、根拠、開いたコード）はその AI の会社に送信され、その製品の利用規約が適用されます。ネットワークは、ソースリポジトリの `git fetch`、uv と `anc install` によるダウンロード、Figma・Confluence・Jira との接続に使います。`answer.py`、`query.py`、`map.py`、`check.py` は AI を使いません。
 
-## クロスエージェント (Cross-AI)
+Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉で質問できます。コマンドで直接質問することもできます。チームにすでにナレッジベースがあり、質問するだけなら、まず[既存のチームのナレッジベースに参加する](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)を読んでください。
 
-1 つのナレッジベースを Claude Code · Codex CLI · Antigravity · Gemini CLI で共有します。
-どれから聞いても同じ Python スクリプトがナレッジベースを検索し、根拠（出典）を付けます。解説の文章はツールごとに異なる場合があります。
-各エージェントの設定は `agent-src/` 一か所から生成します。
+## 5 分で試す
 
-| エージェント | 導入: clone したリポジトリで読むファイル · プラグインファイル |
+必要なのは [Git](https://git-scm.com/) と [uv](https://docs.astral.sh/uv/) だけです。Python 3.11 がなければ、uv がダウンロードします。
+
+```bash
+git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+```
+
+サンプルのナレッジベースは韓国語です。最後のコマンドの質問は「返金できる期間はどこでチェックしている？」という意味です。
+
+`install.py --verify` は実行環境とサンプルを検査するだけです。何もインストールせず、エージェントの設定も変更しません。
+
+`examples/shop` は架空のオンラインショップです。最後のコマンドは、次のような表と原文を表示します。関連するほかの行も出ますが、ここには上の 2 行だけを載せ、列も減らしています。
+
+| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
+|---|---|---|---|
+| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
+| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
+
+列の見出しは、信頼度、場所、バージョン・コミットハッシュ、要約という意味です。1 行目は返金ポリシーの「返金可能期間」の節を指し、要約には「返金は決済後 7 日以内にのみ申請できる」と書かれています。
+
+ルールを定めた文書と、そのルールをチェックするコードが一緒に出てきました。`[confirmed:model]` は、AI が別途レビューして合格させたという意味です。
+
+インストールを AI に任せるには、次の文をそのまま貼り付けてください。
+
+```text
+https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して、検証結果を日本語で教えてください。
+```
+
+## やりたいこと別のガイド
+
+ガイドのページは英語です。1～5 は順につながっていて、架空の書店を例にしています。ナレッジベースを作る人は、順番に進めてください。質問するだけの人は、[既存のチームのナレッジベースに参加する](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)、[質問する](../guide/en/ask.md)、[回答に付くマークの読み方](../guide/en/badges.md)だけで足ります。
+
+1. [チームのナレッジベースを始める](../guide/en/start-a-team-kb.md)
+2. [リポジトリを接続して地図を描く](../guide/en/connect-repositories.md)
+3. [空いた箇所を埋める](../guide/en/fill-gaps.md)
+4. [質問する](../guide/en/ask.md)
+5. [変更のあとに追いつく](../guide/en/update.md)
+6. [回答に付くマークの読み方](../guide/en/badges.md)
+
+## 必要なもの
+
+| やりたいこと | 必要なもの |
 |---|---|
-| Claude Code | clone: `CLAUDE.md` · `.claude/` · プラグイン `.claude-plugin/marketplace.json` |
-| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · プラグイン `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · プラグイン `plugins/anchorwiki/` |
-| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · プラグイン `gemini-extension.json` |
+| 文書とコードを集めて質問する | Git、uv、Python 3.11 以上 |
+| 地図を描く | 上記に加えて、コードで使っている言語ごとの解析プログラム（言語サーバー） |
+| 空いた箇所を埋める | 上記に加えて、Claude Code などの AI エージェント |
+
+言語サーバーが必要になるのは、地図を描くときだけです。`uv run scripts/anc.py install <インストール名>` は、まず入手元とサイズを表示し、`--yes` を付けたときにだけダウンロードします。
+
+| 読むコード | インストール名 | インストール後のサイズ | 先に必要なもの |
+|---|---|---|---|
+| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 以上 |
+| Java | `java` | 51 MB（ダウンロードサイズ） | Java 21 以上 |
+| Spring | `spring` と `java` の両方 | `spring` 88 MB（ダウンロードサイズ） | Java 21 以上 |
+| PHP·Laravel | `php` | 117 MB | Node。このサーバー（Intelephense）はオープンソースではありません。利用条件はパッケージの `LICENSE.txt` を参照してください |
+| Vue | `vue` | 48 MB | Node |
+| Angular | `angular` | 53 MB | Node 22 系は 22.22.3 以上、24 系は 24.15 以上、または 26 以上 |
+| Python | `python` | 19 MB | Node |
+
+メモリーを最も多く使うのは Java 側です。公開されているサンプル 2 つ（Spring のサーバーと Angular の画面、コードファイル 335 個）の地図を初めて描いたときは、43.5 秒かかり、メモリーを最大で約 1.7 GB 使いました。これは 12 コア、メモリー 36 GB の Mac で一度だけ測った値です。何も変わっていない状態では、描き直しに 1.4 秒、質問 1 件に約 1 秒かかりました。
+
+自動テストは、Linux と Windows では変更のたびに、macOS ではプルリクエストとバージョンタグに対して実行します。会社の大きなリポジトリでどのくらい時間がかかるかは、まだ測っていません。
+
+## どこまで確認したか
+
+| | 読み取るもの |
+|---|---|
+| **公開されている実際のコードで確認済み** | 画面（TypeScript、Angular）のリクエストと Spring・Laravel サーバーとのつながり · リポジトリ内の関数呼び出し（Vue テンプレートと React のイベントを含む） · Java（JDBC、JPA、Spring Data、MyBatis）と Laravel（Eloquent）が読み書きするテーブル · Python コード内の SQL · MySQL と PostgreSQL のテーブル定義 |
+| **架空のサンプルでのみテスト** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma、TypeORM のテーブル · TypeScript コード内の SQL · Spring と Laravel のサーバーから他のサーバーへの HTTP リクエスト · RabbitMQ、Kafka、Laravel のジョブキュー |
+
+**関数とテーブルのつながり:** 公開サンプルで 251 件が見つかりました。AnchorWiki を開発している AI エージェントがコードと照合し、誤ったものはありませんでした。見落としたつながりは数えていません。
+
+**AI が埋めた空き:** 公開サンプル 7 つから出た 57 件の空きを AI に任せました。AI は 53 件に回答し、4 件は根拠が足りないため空けたままにしました。53 件をあらかじめ決めておいた正解と比べたところ、誤りは 0 件でした。ただし 53 件は少ないため、誤りがないとは言い切れません。実際の誤り率が 5.5% 程度でも、53 件すべてが正しくなることはあり得ます。この 5.5% は測定値ではありません。57 件は無作為に選んだのではなく、各サンプルの一覧の先頭から取りました。これらは、前のバージョンで一度試した 60 件と同じ空きです。その後 AI への指示を改善したので、初めて見る問題での結果ではありません。57 件なのは、新しいバージョンの一覧からいくつかの空きがなくなったためです。
+
+**誤った行を除くレビュー:** わざと混ぜた誤った行 10 件のうち、確定されたものはありませんでした。AI のレビューは 9 件を退け、1 件は根拠が足りないため保留しました。保留した 1 件は、アドレスが 2 つのサーバーに同じように当てはまるケースで、人が確認したときにだけ確定します。前のバージョンではこの 1 件を見逃していました（12 件中 11 件を発見）。10 件は少ないため、誤った行が決して通らないとは言い切れません。
+
+読み取れないものもあります。地図が読むのは、TypeScript、JavaScript、Vue、Angular テンプレート、Java、PHP、Python です。Kotlin、Go、C# など、ほかの言語のファイルは、読まなかったファイルとして数えます。実行時に組み立てられる SQL とアドレス、Knex・Sequelize・Drizzle などのクエリツールも読み取れません。そのため、回答に根拠がなくても、その機能が存在しないという意味ではありません。
+
+## 困ったとき
+
+- **終了コード `4`:** リモートリポジトリを確認できませんでした。古い内容で回答せずに停止した状態です。メッセージに出たリポジトリに接続できるか確認してから、もう一度実行してください。
+- **`check.py` が `empty input` で失敗する:** 新しいナレッジベースでは正常です。まだ空の項目を知らせています。
+- **`UnknownIssuer` エラー:** 会社のセキュリティソフトが通信を検査している環境です。コマンドの前に `UV_SYSTEM_CERTS=1` を付けてください。Windows PowerShell では、先に `$env:UV_SYSTEM_CERTS = "1"` を実行します。
+- **`map.py` が言語サーバーがないと言って停止する:** メッセージに出た `anc install ...` は、`uv run scripts/anc.py install ...` に置き換えて実行してください。手順は[地図を描く](../guide/en/connect-repositories.md)にあります。
+- **`build.py` が停止する:** 誰かが `kb.db` を直接編集しています。メッセージに出たコピーを確認してください。内容を捨ててよければ、`build.py --discard-db-changes` を実行します。
+
+## 標準で読めるものと、他のツールのつなぎ方
+
+Git リポジトリのコード、文書、法令・規程、論文、Web ページの保存版を読みます。Figma、Confluence、Jira から内容を取り込むコネクタも入っています。他のツールのつなぎ方は、[詳しい設定と仕様](../reference.md#다른-도구-연결하기)（韓国語）を参照してください。
+
+## さらに読む
+
+以下の文書は韓国語です。
+
+- [詳しい設定と仕様](../reference.md): エージェントごとのファイルとモデル、同期の設定、テーブル構造、Figma・Confluence・Jira
+- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../diagrams/kag-schema-erd.html) · [外部資料の規約](../conventions.md)
+- [変更履歴](../../CHANGELOG.md) · [コントリビューションガイド](../../CONTRIBUTING.md) · [セキュリティ問題の報告](../../SECURITY.md)
+
+今後の予定は、知識の地図を目で見るためのデスクトッププログラム（Rust）、コネクタの追加（Notion、Linear、GitLab）、翻訳の拡充です。
 
 ## AnchorWiki を作った理由
 
@@ -30,72 +126,13 @@ RAG は似て見える断片を持ってきて、もっともらしく作り話�
 
 方法を探すうちに KAG（知識拡張生成）にたどり着きました。知識は決まった形式に合わなければ保存されず、回答にはどこから来た話かが付きます。確認されていないものは「미확인」（未確認）と記します。
 
-仕事はまず静的解析ツールが行います。Git ハッシュなどで変わったものを見分け、必要なものを探しておくと、AI はその結果を読んで説明します。AI が使うトークンをできる限り減らしていきたいと考えています。現在のコード解析は Python のみです（他の言語の抽出器はまだありません）。
+仕事はまず静的解析ツールが行います。Git ハッシュなどで変わったものを見分け、必要なものを探しておくと、AI はその結果を読んで説明します。AI が使うトークンをできる限り減らしていきたいと考えています。
 
-### [KAG から取り入れたもの](https://arxiv.org/abs/2409.13731)
+RAG、CAG との違いは[比較文書](../rag-vs-cag-vs-kag.md)にまとめています。以前の名前は KAG Wiki Harness です。
 
-- **三層の知識:** レビューを通った事実、まだ未確認の事実、原文の断片を分けて置きます。
-- **知識と原文をつなぐ:** 事実から原文へ、原文から事実へ直接たどれます。
-- **言葉を合わせる:** 同じ意味の別の言葉を登録しておくと、一緒に検索します。
-- **段階に分けて探す:** 検索の順序を決めるとプログラムがそのとおりに実行し、足りなければ AI が最大 3 回計画し直します。
+## ライセンス
 
-ベクトル検索、計画専用モデル、ページランク方式の順位付けは取り入れていません。
-
-## 標準で読めるものと、他のツールのつなぎ方
-
-最初から読めるのは、Git のコード(Python)、文書、法令・規程、論文、Web ページの保存版です。Figma、Confluence、Jira のコネクタも入っています。
-
-このプロジェクトはヘキサゴナル構成で、本体と外部ツールは決まった接続仕様(ポート)でつながります。他のツールは、その仕様に合うアダプタを作って使います。仕様は `kagkit/ports/protocols.py` にあります。現状ではアダプタのファイルだけでは足りず、登録するファイルの修正も必要です。
-
-1. **作る**: `kagkit/adapters/connectors/<name>.py` に `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`) を実装します。
-2. **登録する**: `scripts/_wiring.py` の `make_connector` と `scripts/connect.py` の名前一覧に追加します。
-3. **確認する**: 次のコマンドを順に実行し、最後の回答に原本リンクが出ることを確かめます。
-
-```bash
-uv run scripts/connect.py <name> parse-url <URL>
-uv run scripts/init.py --pack packs/ui-design --kb kb-test
-mkdir kb-test/units
-uv run scripts/add_source.py ext units --kind design --kb kb-test
-uv run scripts/connect.py <name> sync <URL> --kb kb-test --source ext
-uv run scripts/fetch.py --kb kb-test
-uv run scripts/ingest.py --source ext --kb kb-test
-uv run scripts/extract.py --source ext --kb kb-test
-uv run scripts/build.py --kb kb-test
-uv run scripts/answer.py --kb kb-test "質問"
-```
-
-新しいツールをつなぐときに触るファイル(ダミーのコネクタで確認済み):
-
-- `kagkit/adapters/connectors/<name>.py` (新規ファイル)
-- `scripts/_wiring.py`
-- `scripts/connect.py`
-
-文書を新しい根拠の種類として扱うには、`EvidenceAdapter` も実装します。触るファイル:
-
-- `kagkit/adapters/evidence/<name>_adapter.py` (新規ファイル)
-- `kagkit/domain/pack_schema.py`
-- `scripts/_wiring.py`
-- `packs/<pack>/evidence.toml`
-- `packs/<pack>/extract.toml`
-
-上のファイルだけで取り込み・ビルド・回答まで動きます。ただし新しい根拠の種類では項目の自動抽出はできません。ツール専用の原本リンク必須化、文書テンプレート、位置の表記、同一原本の照合も必要なら `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py` も修正します。
-
-## ワンプロンプト導入
-```text
-https://github.com/ko-itbuddy/anchorwiki を clone し、`uv run scripts/install.py --verify --print-modes` を実行して結果を日本語で教えてください。
-```
-
-## 5 つの運用モード
-1. **プラグイン導入**: （`.claude-plugin/`・`plugins/anchorwiki/`・`gemini-extension.json`）
-2. **オーケストレーター協調**: `herdr-core` / `herdr` CLI / `orca` で別スペース運用（`scripts/collab.py`）
-3. **`skillshare` 最小初期コンテキスト**: `.skillignore` プロファイル切替（`scripts/skill_share.py`）
-4. **`context-mode` MCP 併用**: 大容量出力をコンテキスト外で分離（外部ツール、ELv2）
-5. **ローカル Ollama モード**: `KAG_READER_BACKEND=ollama` で無料要約・キーワード抽出
-
-## ロードマップ
-- [ ] **Rust 製ネイティブ GUI ツール（`anchorwiki-gui`）**: マルチリポジトリ知識グラフ探索・画像+文書バンドル表示・ドリフト/レビュー受信箱
-
-## ライセンス / License
-**[MIT License with Anthropic Commercial Exception](../../LICENSE)** — 一般利用は MIT 無料。Anthropic, PBC および関連会社は別途有償ライセンス契約が必要です。
+- **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — Anthropic, PBC とその関連会社を除くすべての人が、MIT ライセンスで無料で使えます。Anthropic, PBC とその関連会社には有償の商用ライセンスが必要です。
+- 併せて使うツールのライセンス: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
