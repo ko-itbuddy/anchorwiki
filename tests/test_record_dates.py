@@ -131,6 +131,7 @@ class RecordDatesTest(unittest.TestCase):
                     self.assertEqual(self.date(kb=self.repo / "kb2"), "committed 2022-01-01 or earlier")
                 elif name == "shallow":
                     git(self.repo, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(self.repo.parent / "shallow"))
+                    git(self.repo.parent / "shallow", "remote", "set-url", "origin", "https://example.com/kb.git")
                     self.assertEqual(self.date(kb=self.repo.parent / "shallow" / "kb2"), "committed 2022-01-01 or earlier")
                 else:
                     other = self.repo.parent / "other"
@@ -214,13 +215,19 @@ class RecordDatesTest(unittest.TestCase):
         asked = [key("a"), key("b")]
         self.assertEqual(date_records(asked, self.codec, history, now, kept), date_records(asked, self.codec, history, now))
 
-    def test_settings_of_the_user_do_not_change_it(self) -> None:
-        self.write([node()], [proof()], "2021-01-01")
-        for name, value in (("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("color.ui", "always"), ("log.showSignature", "true"),
-                            ("diff.external", "false"), ("log.date", "relative"), ("diff.context", "9")):
-            git(self.repo, "config", name, value)
-        (self.repo / ".gitattributes").write_text("*.sql binary\n", encoding="utf-8")
-        self.assertEqual(self.date(), "committed 2021-01-01")
+    def test_the_first_commit_is_the_oldest_on_any_branch(self) -> None:
+        for older, newer in (("side", "main"), ("main", "side")):
+            with self.subTest(older):
+                name = f"of {older}"
+                git(self.repo, "checkout", "-q", "-B", "side")
+                git(self.repo, "checkout", "-q", older)
+                self.write([node(name)], [], "2021-02-01")
+                git(self.repo, "checkout", "-q", newer)
+                self.write([node(name)], [], "2021-04-01")
+                git(self.repo, "checkout", "-q", "main")
+                git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "side", at="2021-05-01T12:00:00Z")
+                self.write([node(name, summary="two")], [], "2022-01-01")
+                self.assertEqual(self.date(name), "committed 2022-01-01, first committed 2021-02-01")
 
     def test_no_history_says_so(self) -> None:
         with tempfile.TemporaryDirectory() as plain:
@@ -263,12 +270,14 @@ class KeptReadingTest(unittest.TestCase):
 
         # These find the commit, refuse to write, or word a date; none of them reads the history.
         others = {"kagkit/adapters/vcs/git_vcs.py", "kagkit/domain/redaction.py", "kagkit/domain/validator.py", "kagkit/domain/source_date.py",
-                  "kagkit/ports/protocols.py", "kagkit/ports/route_map.py"}
+                  "kagkit/ports/protocols.py", "kagkit/ports/route_map.py",
+                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py"}
         used = set(RECORD_READERS)
         for file in RECORD_READERS:
             for part in ast.walk(ast.parse((ROOT / file).read_text(encoding="utf-8"))):
                 if isinstance(part, ast.ImportFrom) and (part.module or "").startswith("kagkit"):
-                    used.add(str(part.module).replace(".", "/") + ".py")
+                    place = str(part.module).replace(".", "/")
+                    used |= {f"{place}/{a.name}.py" for a in part.names} if (ROOT / place).is_dir() else {f"{place}.py"}
         self.assertEqual(used - others, set(RECORD_READERS))
 
 

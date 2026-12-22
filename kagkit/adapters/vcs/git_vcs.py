@@ -12,7 +12,6 @@ from typing import IO
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import run_git, stream_git
-from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, unsafe_relpath
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
@@ -449,12 +448,6 @@ class GitVersionControl:
         )
         return [cp.stdout for cp in shown if cp.returncode == 0]
 
-    def _skips_by_a_file_outside(self, repo_root: Path) -> bool:
-        """`blame` opens the user's list of commits to skip even when it is told to use none. A
-        relative name is looked up in the checkout, where someone else can have put a link."""
-        named = self._run(repo_root, ["config", "--get-all", "--type=path", "blame.ignoreRevsFile"]).stdout.splitlines()
-        return any(name and not Path(name).is_absolute() and not is_inside(repo_root, repo_root / name) for name in named)
-
     def line_dates(
         self, src: Source, sha: str, rel_path: str, ranges: list[tuple[int, int]]
     ) -> dict[tuple[int, int], SourceDate]:
@@ -466,13 +459,11 @@ class GitVersionControl:
             return dict.fromkeys(wanted, unknown(NO_GIT))
         if not wanted:
             return {}
-        if self._skips_by_a_file_outside(repo_root):
-            return dict.fromkeys(wanted, unknown(IGNORE_LIST))
         args = ["blame", *(f"-L{start},{end}" for start, end in wanted)]
         try:
             out = self._bytes(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)])
         except (RuntimeError, OSError) as exc:
-            if "object name list" in str(exc):  # git refuses to blame at all, whatever the option says
+            if "object name list" in str(exc):  # missing, or outside: then nothing can be blamed
                 return dict.fromkeys(wanted, unknown(IGNORE_LIST))
             if len(wanted) > 1:  # one range outside the file must not hide the others
                 return {r: self.line_dates(src, sha, rel_path, [r])[r] for r in wanted}

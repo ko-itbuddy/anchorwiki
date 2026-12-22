@@ -18,7 +18,7 @@ _ANCHOR_COMMIT = re.compile(rb'"commit":"[0-9a-f]*"')
 _FIRST_VALUE = re.compile(rb"INSERT INTO \"[a-z_]+\" \([^)]*\) VALUES \('((?:[^']|'')*)'")
 _ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _MOVED_IDS = re.compile(rb'(?:.*/)?id-migration-[^/]*\.json"?')
-_DIFF = ["diff-tree", "--stdin", "--root", "-m", "-r", "-p", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H", "--", "."]
+_DIFF = ["diff-tree", "--stdin", "--root", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H", "--", "."]
 
 
 class GitDumpHistory:
