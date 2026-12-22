@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from kagkit.domain.peers import Identity
+
 # tool-checked: running the tool again on the indexed commit gives the same row. Not a review.
 TOOL_CHECKED = "tool-checked"
 REFUTED = "refuted"
@@ -186,6 +188,8 @@ class KBConfig:
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
+    identity: Identity = Identity()
+    identity_problems: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -272,8 +272,9 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 
 | Script | Does | Refuses / fails |
 |---|---|---|
-| `init.py --pack packs/<name>` | Creates `kb/` with `kb.toml` and empty dumps | Unknown pack |
-| `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing |
+| `init.py --pack packs/<name> [--name N] [--visibility private\|public]` | Creates `kb/` with `kb.toml` and empty dumps. `[kb] id` is random and stays with `--force`; name and visibility are written only when given | Unknown pack; an unreadable `[kb]` with `--force` |
+| `peers.py name\|add\|list\|remove` | `name` gives an existing KB its id and states its name and visibility; the others keep the user's own list `~/.config/anchorwiki/knowledge-bases.toml` (name → path, id, `trust`) | A value that is not allowed; a KB without id or name; a name taken by another id; a list that others can write or that cannot be read (never taken for an empty one) |
+| `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing; a name that begins with `kb.` |
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
 | `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
 | `extract.py` | Code is read through the `CodeAnalyzer` port (Python `ast`; pack regex rules for other files); law text by article rules. Node ids come from source, path and full name; a call edge exists only for a confirmed target. Each source that was read gets a `source_index` row. Hand-edited, confirmed or reviewed rows are not overwritten | Stale fetch → 4; zero matches or unused old-form ids → 1 |

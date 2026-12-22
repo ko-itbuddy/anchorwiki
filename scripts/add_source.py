@@ -38,6 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL add_source {exc}", file=sys.stderr)
         return 1
 
+    if args.name.lower().startswith("kb."):
+        print("FAIL add_source names that begin with kb. are kept for other knowledge bases; choose another name", file=sys.stderr)
+        return 1
+
     if args.kind not in ctx.pack.evidence_kinds:
         print(
             f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}",

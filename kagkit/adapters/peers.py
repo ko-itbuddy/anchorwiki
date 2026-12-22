@@ -1,0 +1,110 @@
+"""Where a KB says who it is, and the user's own list of KBs.
+
+The list belongs to one user on one machine and never lies in a KB: a KB that came from someone
+else must not be able to name the folders that are read here.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tomllib
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
+from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems, problem_with
+
+_TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
+
+
+def list_file() -> Path:
+    return settings_dir() / "knowledge-bases.toml"
+
+
+def _parsed(kb_dir: Path) -> tuple[str, dict[str, Any]]:
+    refuse_kb_link(kb_dir, "kb.toml")
+    text = (kb_dir / "kb.toml").read_text(encoding="utf-8")
+    return text, tomllib.loads(text)
+
+
+def read_identity(kb_dir: Path) -> Identity:
+    """Raises ValueError or OSError when the KB cannot say who it is."""
+    table = _parsed(kb_dir)[1].get("kb")
+    if problems := identity_problems(table):
+        raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: {'; '.join(problems)}")
+    return identity_of(table)
+
+
+def identity_lines(identity: Identity) -> str:
+    stated = (("id", identity.id), ("name", identity.name), ("visibility", identity.visibility))
+    return "".join(f'{key} = "{value}"\n' for key, value in stated if value)
+
+
+def write_identity(kb_dir: Path, identity: Identity) -> None:
+    """Change the table `[kb]` and nothing else of kb.toml: comments and other settings stay."""
+    text, before = _parsed(kb_dir)
+    lines = identity_lines(identity)
+    if found := _TABLE.search(text):
+        following = re.search(r"(?m)^[ \t]*\[", text[found.end():])
+        end = found.end() + following.start() if following else len(text)
+        kept = re.sub(r"(?m)^[ \t]*(?:id|name|visibility)[ \t]*=.*\n?", "", text[found.end():end].removeprefix("\n"))
+        new = f"{text[:found.end()]}\n{lines}{kept}{text[end:]}"
+    else:
+        new = f"{text.rstrip()}\n\n[kb]\n{lines}"
+    try:
+        said = tomllib.loads(new)
+    except tomllib.TOMLDecodeError:
+        said = {}
+    others = {key: value for key, value in before.get("kb", {}).items() if key not in ("id", "name", "visibility")}
+    wanted = {**before, "kb": {**others, **tomllib.loads(lines)}}
+    if said != wanted:
+        raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: [kb] is written in a form this command does not change; edit it by hand")
+    _replace(kb_dir / "kb.toml", new)
+
+
+def read_list() -> tuple[ListedKB, ...]:
+    """The user's KBs. A list that is there and cannot be used raises ValueError: it is not an empty one."""
+    file = list_file()
+    try:
+        if not (only_mine(file) and only_mine(file.parent)):
+            raise ValueError(f"{file} can be written by others, so it does not say what you listed: take that right away")
+        data = tomllib.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{file} cannot be read: {exc}") from exc
+    found = []
+    for name, entry in data.items():
+        if problem_with("name", name) or not isinstance(entry, dict):
+            raise ValueError(f"{file}: {shown(name)!r} is not an entry [<name of a KB>]")
+        path, trust = entry.get("path"), entry.get("trust", False)
+        if not (isinstance(path, str) and os.path.isabs(path) and isinstance(trust, bool)) or problem_with("id", entry.get("id")):
+            raise ValueError(f"{file}: [{name}] needs a whole path, an id and trust = true or false")
+        found.append(ListedKB(name, path, entry["id"], trust))
+    return tuple(found)
+
+
+def write_list(listed: Iterable[ListedKB]) -> None:
+    text = "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
+        f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"
+        for kb in sorted(listed, key=lambda kb: kb.name)
+    )
+    file = list_file()
+    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _replace(file, text, mode=0o600)
+
+
+def _replace(path: Path, text: str, mode: int | None = None) -> None:
+    """The old content or the new, never half; a link the user made stays a link."""
+    path = path.resolve()
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.unlink(missing_ok=True)
+    if mode is None:
+        mode = path.stat().st_mode & 0o777
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8", newline="\n") as out:
+        out.write(text)
+    os.replace(temporary, path)

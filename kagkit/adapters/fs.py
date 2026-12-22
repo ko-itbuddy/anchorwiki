@@ -9,10 +9,12 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import how_to_trust, may_read, outside_fact, shown
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
+from kagkit.domain.peers import identity_of, identity_problems
 
 
 class LocalFS:
@@ -67,6 +69,8 @@ class LocalFS:
             cache=str(data.get("cache", "sqlite-cache")),
             grouper=str(data.get("grouper", "none")),
             fallback_ok=fallback,
+            identity=identity_of(data.get("kb")),
+            identity_problems=tuple(identity_problems(data.get("kb"))),
         )
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:
@@ -76,6 +80,8 @@ class LocalFS:
             f'codec = "{cfg.codec}"\n'
             f'cache = "{cfg.cache}"\n'
         )
+        if cfg.identity.id:
+            content += f"\n[kb]\n{identity_lines(cfg.identity)}"
         self.write_text(str(Path(kb_dir) / "kb.toml"), content)
 
     def read_json(self, path: str) -> Any:

@@ -21,6 +21,7 @@ from kagkit.domain.model import (
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
@@ -119,6 +120,7 @@ def init_kb(
     codec_name: str = "sqldump-2",
     cache_name: str = "sqlite-cache",
     overwrite: bool = False,
+    identity: Identity = Identity(),
 ) -> None:
     """Create an empty KB. An existing one is emptied only with `overwrite`."""
     existing = fs.join_path(kb_dir, "dumps")
@@ -132,7 +134,7 @@ def init_kb(
     fs.mkdir(dump_dir)
     fs.mkdir(fs.join_path(kb_dir, "snapshots"))
 
-    cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name)
+    cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name, identity=identity)
     fs.write_kb_config(kb_dir, cfg)
     # What one machine keeps for itself must not reach others, who would take it for their own.
     ignore = fs.join_path(kb_dir, ".gitignore")

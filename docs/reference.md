@@ -95,6 +95,25 @@ KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속�
 
 막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.
 
+## KB의 이름과 공개 여부
+
+KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 KB에는 `id`가 저절로 들어갑니다. 이름과 공개 여부는 추측하지 않으니 직접 적습니다.
+
+```bash
+uv run scripts/peers.py name --name shop --visibility private --kb <dir>   # 이 KB가 누구인지 적기
+uv run scripts/peers.py add <dir>      # 내 컴퓨터의 KB 목록에 넣기
+uv run scripts/peers.py list           # 목록 보기
+uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
+```
+
+- `id`: 프로그램이 만드는 값입니다. 고치지 않습니다. `init.py --force`로 비워도 그대로입니다.
+- `name`: 영어 소문자, 숫자, `-`만 씁니다.
+- `visibility`: `private` 또는 `public`입니다. 적지 않으면 다른 KB는 이 KB를 `private`으로 봅니다.
+
+목록은 `~/.config/anchorwiki/knowledge-bases.toml`에 있고 KB에는 들어가지 않습니다. `--trust`는 나나 우리 팀이 쓰는 KB에만 붙입니다. 같은 이름의 KB라도 다른 폴더로 바뀌면 다시 붙여야 합니다.
+
+지금은 이름과 목록만 있습니다. KB끼리 잇는 기능은 아직 없습니다.
+
 ## 테이블 구조와 바꿔 쓰기
 
 ```mermaid

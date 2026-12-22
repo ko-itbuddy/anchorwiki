@@ -38,7 +38,7 @@ def _nameable(folder: Path) -> bool:
     return str(folder).isprintable() and str(folder) == str(folder).strip()
 
 
-def _only_mine(path: Path) -> bool:
+def only_mine(path: Path) -> bool:
     if not hasattr(os, "getuid"):
         return True
     info = path.stat()
@@ -48,7 +48,7 @@ def _only_mine(path: Path) -> bool:
 def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
     file = trust_file()
     try:
-        if not (_nameable(folder) and _only_mine(file) and _only_mine(file.parent)):
+        if not (_nameable(folder) and only_mine(file) and only_mine(file.parent)):
             return False  # others can write to the list, so it does not say what the user accepted
         lines = file.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
