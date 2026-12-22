@@ -1,0 +1,103 @@
+# 팀 지식 베이스 시작하기
+
+팀이 함께 쓸 지식 베이스를 만들고, 문서 하나를 넣어 물어봅니다. 지식 베이스는 팀의 Git 저장소 하나에 저장합니다.
+
+## 기존 팀 지식 베이스에 합류하기
+
+팀에 이미 지식 베이스가 있으면 아래만 하고, 1~5단계는 하지 마세요. 직접 준비하기 어려우면 AI 에이전트 설치를 포함해 팀 개발자에게 부탁하세요.
+
+1. [Git](https://git-scm.com/)과 [uv](https://docs.astral.sh/uv/)를 설치합니다.
+2. 한 폴더에 `anchorwiki`와 `team-wiki`를 나란히 내려받습니다. 이미 받은 것은 건너뜁니다. 팀 저장소 주소는 팀에서 받으세요.
+
+   ```bash
+   git clone https://github.com/ko-itbuddy/anchorwiki.git
+   git clone <팀 저장소 주소> team-wiki
+   ```
+
+3. 지식 베이스에 등록된 코드 저장소도 모두 내려받습니다. 지식 베이스를 만든 사람과 같은 위치 관계로 두어야 하니 폴더 배치를 팀에 물어보세요. 저장소가 제자리에 없으면 `answer.py`가 `FAIL ... not a git repository`로 멈춥니다.
+4. `anchorwiki` 폴더에서 [물어봅니다](ask.md). `build.py`와 언어 서버는 필요 없습니다. 새 지식은 `git -C ../team-wiki pull`로, AnchorWiki의 새 버전은 `git pull`로 받습니다. 버전은 팀이 함께 올리세요. 올린 뒤 할 일이 있으면 [변경 기록](../../CHANGELOG.md)에 적혀 있습니다.
+
+## 1. 저장소와 지식 베이스 만들기
+
+여기부터는 지식 베이스를 새로 만드는 사람을 위한 내용입니다. [README](../../README.md#5분-안에-해-보기)대로 `anchorwiki`를 내려받은 뒤 시작하세요. 명령은 모두 `anchorwiki` 폴더에서 실행합니다.
+
+`anchorwiki` 옆에 `team-wiki` 저장소를 새로 만들고 그 안에 지식 베이스를 둡니다.
+
+```bash
+git init -b main ../team-wiki
+uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
+```
+
+`packs/code-repo`는 코드와 문서를 함께 다루는 기본 양식입니다.
+
+## 2. 저장소에 올리지 않을 파일 정하기
+
+`team-wiki/.gitignore` 파일을 만들고 아래 세 줄을 넣으세요.
+
+```text
+kb.db
+kb.db-*
+.state/
+```
+
+원본은 `kb/dumps/`의 SQL 파일입니다. `kb.db`는 그 파일로 언제든 다시 만들 수 있으니 올리지 않습니다.
+
+이 SQL 파일에는 등록한 문서의 본문 전체가 조각으로 들어갑니다. 코드는 함수 본문이 들어가지 않습니다. 파일 경로, 줄 번호, 함수·API·테이블·컬럼 이름, 짧은 요약, 커밋 번호만 들어갑니다. 그 문서를 읽으면 안 되는 사람에게는 `team-wiki` 접근 권한을 주지 마세요.
+
+## 3. 문서 넣기
+
+`team-wiki/docs/orders.md` 파일을 만들고 아래 내용을 넣으세요.
+
+```markdown
+# 주문 규칙
+
+## 취소
+
+주문은 출고 전까지만 취소할 수 있다.
+```
+
+문서 폴더를 등록하고 읽습니다.
+
+```bash
+uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb
+uv run scripts/fetch.py --kb ../team-wiki/kb
+uv run scripts/ingest.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+```
+
+`rules`는 이 문서 폴더에 붙인 이름입니다. `../docs`는 지식 베이스 폴더(`team-wiki/kb`)에서 본 위치입니다. 이렇게 적어 두면 다른 팀원의 컴퓨터에서도 그대로 맞습니다.
+
+## 4. 물어보기
+
+```bash
+uv run scripts/answer.py --kb ../team-wiki/kb "주문은 언제까지 취소할 수 있어?"
+```
+
+답에 아래 두 줄이 보이면 성공입니다.
+
+```text
+- **`orders.md#주문 규칙 > 취소:1`** (`sha:0d411c17c3c1`):
+  > 주문은 출고 전까지만 취소할 수 있다.
+```
+
+표에는 `[heuristic:미확인]`이라고 붙습니다. 문서에서 그대로 가져왔지만 아직 아무도 검토하지 않았다는 뜻입니다. 확정된 사실로 남기고 싶으면 에이전트에게 "이 규칙을 사실로 적고 검토까지 해 줘"라고 말하세요.
+
+## 5. 팀에 나누기
+
+```bash
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Start the team wiki"
+```
+
+팀이 쓰는 Git 서버에 빈 저장소를 만들고 그 주소로 올립니다.
+
+```bash
+git -C ../team-wiki remote add origin <팀 저장소 주소>
+git -C ../team-wiki push -u origin main
+```
+
+팀원이 준비할 것은 [기존 팀 지식 베이스에 합류하기](#기존-팀-지식-베이스에-합류하기)에 있습니다.
+
+지금 `uv run scripts/check.py --kb ../team-wiki/kb`로 검사하면 `empty input`이라는 실패가 여러 줄 나옵니다. 아직 코드와 검토 기록이 없어서 나오는 정상적인 결과입니다.
+
+다음: [저장소를 연결하고 지도 그리기](connect-repositories.md)

@@ -48,11 +48,14 @@ def node_id_tokens(node_id: str) -> str:
     return " ".join(split_identifier(search_text(node_id)))
 
 
-def row_words(rows: Rows) -> dict[str, str]:
-    """Node -> the everyday words recorded for just this row. They are searched and never shown as facts."""
+def row_words(rows: Rows, *, reviewed: bool) -> dict[str, str]:
+    """Node -> the everyday words recorded for just this row, either the reviewed ones or the others.
+
+    They are indexed apart: an unreviewed word may help to find a row, and nothing more.
+    """
     terms: dict[str, list[str]] = {}
     for term in rows.table("term"):
-        if term["concept"].startswith(OWN_WORDS):
+        if term["concept"].startswith(OWN_WORDS) and (term["confidence"] == "confirmed") == reviewed:
             terms.setdefault(term["concept"], []).append(term["term"])
     return {
         link["node_id"]: " ".join(terms[link["concept"]])
@@ -147,7 +150,7 @@ def chunk_title(chunk: dict[str, Any]) -> str:
 
 
 # Raise when the derived tables change: a database built by other code then reads as stale.
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 
 
 def compute_fingerprint(pack_fingerprint: str, dump_fingerprint: str) -> str:

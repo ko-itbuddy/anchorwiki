@@ -9,6 +9,7 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
+from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
@@ -59,18 +60,32 @@ def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewI
 
     `only` limits it to these row keys.
     """
-    return next(_review_items(rows, only), None)
+    return next(_open_items(rows, only), None)
 
 
 def count_review_items(rows: Rows) -> int:
     """How many rows `next_review_item` would hand out, one after another."""
-    return sum(1 for _ in _review_items(rows, None))
+    return sum(1 for _ in _open_items(rows, None))
 
 
-def _review_items(rows: Rows, only: Collection[str] | None) -> Iterator[ReviewItem]:
+def _open_items(rows: Rows, only: Collection[str] | None) -> Iterator[ReviewItem]:
+    return (i for i in _items(rows, only, REVIEWABLE_TABLES) if only is not None or not _is_own(i.table, i.row))
+
+
+def review_items(rows: Rows, table: str) -> Iterator[ReviewItem]:
+    """What still needs a verdict in one table."""
+    return _items(rows, None, (table,))
+
+
+def _is_own(table: str, row: dict[str, Any]) -> bool:
+    """The everyday words of single rows, which `words.py --review` hands out, a whole row at once."""
+    return any(str(row.get(c, "")).startswith(OWN_WORDS) for c in {"term": ("concept",), "node_concept": ("concept",), "concept": ("key",)}.get(table, ()))
+
+
+def _items(rows: Rows, only: Collection[str] | None, tables: Collection[str]) -> Iterator[ReviewItem]:
     ev_map = _ev_by_key(rows)
     rv_map = _rv_by_key(rows)
-    for table in sorted(REVIEWABLE_TABLES):
+    for table in sorted(tables):
         for r in rows.table(table):
             if r.get("confidence") != "heuristic":
                 continue

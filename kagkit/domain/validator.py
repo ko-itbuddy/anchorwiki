@@ -597,6 +597,12 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             content = '',
             tokenize = 'unicode61'
         )""",
+        # Everyday words that nobody has reviewed; its row numbers are those of node_fts.
+        """CREATE VIRTUAL TABLE said_fts USING fts5(
+            words,
+            content = '',
+            tokenize = 'unicode61'
+        )""",
         """CREATE VIRTUAL TABLE chunk_fts USING fts5(
             title,
             body,

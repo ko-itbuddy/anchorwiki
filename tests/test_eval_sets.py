@@ -7,6 +7,7 @@ import json
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -17,12 +18,19 @@ for folder in (ROOT, ROOT / "tests"):
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.eval_uc import count_blind_use, parse_set, words_version  # noqa: E402
+from kagkit.adapters.clock import FixedClock  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict  # noqa: E402
+from kagkit.application.words_uc import add_words  # noqa: E402
+from kagkit.application.eval_uc import count_blind_use, parse_set, search_version  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 CHARGE = "fn.shop-code/payments.py::charge"
 SHIP = "rule.cancel_before_ship"
+
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 
 
 class ParseSetTest(unittest.TestCase):
@@ -69,6 +77,19 @@ class EvalSetsTest(unittest.TestCase):
         self.assertIn("aligned=rank 1 Q=charge", shown)
         self.assertIn("without word groups:", shown)
 
+    def test_an_old_index_says_so_and_a_refuted_word_does_not_count(self) -> None:
+        path = self.write("a.json", [{"question": "쿵짝 타령", "expected": [CHARGE]}])
+        folder, clock = str(self.kb / "dumps"), FixedClock(datetime(2026, 1, 2, tzinfo=timezone.utc))
+        self.assertNotIn("run build.py", self.run_eval(path))
+        self.assertTrue(add_words(SqlDumpCodec(), folder, PACK, {CHARGE: ["쿵짝 타령"]}).ok)
+        shown = self.run_eval(path)
+        self.assertIn("run build.py", shown)
+        self.assertIn("ok eval a.json first=1/1", shown)
+        self.assertIn("without everyday words: first=0/1", shown)
+        self.assertTrue(add_review_verdict(
+            SqlDumpCodec(), clock, folder, PACK, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
+        self.assertIn("ok eval a.json first=0/1", self.run_eval(path))
+
     def test_a_set_below_its_floor_fails(self) -> None:
         questions = [{"question": "우주선 연료", "expected": [CHARGE]}]
         low = self.write("low.json", {"floor": {"first20": 1}, "questions": questions})
@@ -91,15 +112,16 @@ class EvalSetsTest(unittest.TestCase):
         self.assertIn("Q=charge", shown)
         self.assertIn("WARN eval b.json has met 1 versions", shown)
 
-    def test_only_a_changed_version_of_the_words_counts(self) -> None:
+    def test_a_changed_word_and_a_changed_program_count(self) -> None:
         fs, kb = LocalFS(ROOT), str(self.kb)
         tested = parse_set("b", {"blind": True, "questions": [{"question": "q", "expected": []}]})
         rows = SqlDumpCodec().read(str(self.kb / "dumps"))
-        first = words_version(rows)
+        first = search_version(rows, "program")
         self.assertEqual([count_blind_use(fs, kb, tested, first) for _ in range(5)], [1] * 5)
         rows.upsert("term", {"term": "새말", "concept": rows.table("concept")[0]["key"], "origin": "agent", "evidence": "", "confidence": "heuristic"})
-        second = words_version(rows)
+        second = search_version(rows, "program")
         self.assertEqual([count_blind_use(fs, kb, tested, v) for v in (second, first, "third")], [2, 2, 3])
+        self.assertNotEqual(second, search_version(rows, "another weight"))
         other = parse_set("b", [{"question": "new", "expected": []}])
         self.assertEqual(count_blind_use(fs, kb, other, first), 1)
 

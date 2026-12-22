@@ -35,6 +35,8 @@ KAG (Knowledge Augmented Generation, Liang et al., arXiv 2409.13731) combines a 
 
 The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§12) so each user can measure alignment on their own data.
 
+Measured on the two examples with new questions (`eval.blind.json`) that a model wrote without seeing the search or the everyday words, run once after the code was final. Of 45 questions with an answer the right row came first for 27 and among the first 5 for 38; without everyday words 13 and 19, which is what a KB without them should expect. Of 32 questions without an answer, most of them close to a recorded row, 7 got an empty result, 15 rows with a warning (weak, or found only through unreviewed words) and 10 rows without one: a row that is found is not yet an answer. `eval.dev.json` holds the earlier questions; rules and weights were chosen with them, so they only show that nothing got worse.
+
 ## 2. Architecture — hexagonal (ports and adapters)
 
 ```
@@ -297,7 +299,7 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `check.py` | §11 | Any FAIL → 1 |
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
 | `cache.py stats\|prune\|purge` | §8 | — |
-| `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB with and without word groups: expected row first, in the first 5 and 20, right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words) and have a `floor` | Below a floor, empty set, or an expected row that is gone → 1 |
+| `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB three ways: as it is, without the everyday words of single rows, and without word groups. Counted: expected row first, in the first 5 and 20, right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words or the program on this machine) and have a `floor`. An index older than the dumps is reported; the scores are of the dumps | Below a floor, empty set, or an expected row that is gone → 1 |
 | `words.py` | Everyday words of single rows: `--row ID --add "a; b"`, `--file`, `--missing` | Unknown row or empty word → 1, nothing written |
 | `project.py [--check]` | Generates agent projections (§10) | Drift → 1 |
 | `pack.py new NAME` / `pack.py lint PATH` | Scaffolds a pack; validates one (types, rels, evidence kinds, migrations, reviewer checklist, example present) | Lint error → 1 |
@@ -327,10 +329,14 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 3. **Agent-proposed terms** (`build-terms` skill): `term → concept`, and `synonym`/`isA`/`partOf`/`causes` between concepts, as `heuristic` until reviewed.
 4. **Matching a question.** Terms of several words are matched whole, longest first, whatever the spacing, particles or Korean endings (`부분환불은` names `부분 환불`); a word names only the longest term it is part of. A named concept adds its terms, its synonyms and its isA children, and lifts the rows that `node_concept` links to it.
    - **Score.** Words of the question count 1.0, added words 0.7, a named row 0.4, each measured against its best hit. Letter pairs shared with the question (rare ones more, by BM25 over the pairs in the index) order the rows that were found and add none. A confirmed row wins only among rows that fit about as well. Superseded and refuted rows stay last.
-   - **Minimum.** A row that no concept names must hold about one rare word of the question, two common ones, or every word it has. Words of asking (`어디서`, `how`) do not count. Otherwise it is not offered.
-   - **Everyday words of one row** (`words.py`): a concept `say.<node id>` whose terms are what people call this row. They are indexed with the row, reviewed like other terms, and never shown or cited.
-   - **Three results.** Found; `RESULT nothing` with the known words that look alike; `RESULT undecided` when the best row in force, by rank, is an open decision (§3.2b). Widened words are listed (`searched "X" as Y`).
-   - **Missed questions** are kept in `kb/.state/missed/questions.json` on this machine, at most 500, ignored by git, never sent anywhere. `missed = "off"` in `kb.toml` keeps none.
+   - **Minimum.** A row is an answer when it holds about one rare word of the question, two common ones, or every word it has. Of a question with three or more content words a single word is enough only when it is really rare. A row holds a word itself, or by a concept that the word names. Words of asking (`어디서`, `how`) do not count.
+   - **Weak rows** miss that, but hold one fairly rare word or are linked to a named concept. They come after the others, are marked `[weak]`, and are shown only while fewer than 5 rows are listed. How many matches were left out is printed.
+   - **Everyday words of one row** (`words.py`): a concept `say.<node id>` whose terms are what people call this row. They are matched in a pass of their own, so they take no word from a term, and they are never listed or suggested as known words.
+     - *Unreviewed*, a word only helps to find a row. The words are indexed apart (`said_fts`). A row that is an answer without them is neither raised nor marked. A row that only they lead to must pass the same minimum, ranks below one that fits as well by itself, and names the word: `[found only through unreviewed everyday words: ...]`, `found_by` in the packet. Rows that are only beside such a row say so too.
+     - *Reviewed*: `words.py --review` prints a row with its words and the rows beside it for an independent reviewer (is this what people call THIS thing, and does it not fit another row better?), `--judge` records the verdicts. A word that passes counts like a term; a refuted one leads nowhere.
+     - `words.py` refuses a word that is a term or a word of another row, unless `--reason` says why both have it.
+   - **Four results**, also as `result` in the packet: `found`; `weak` (only weak rows); `nothing`, with the known words that look alike; `undecided` when the best row in force, by rank, is an open decision (§3.2b) and not a weak row. Every open decision carries its own mark, also when it is not the first. The order of §3.2b holds among the answers and among the weak rows, never across the two; a decision that is added counts like the row that led to it (`weak`, `found_by`). Widened words are listed (`searched "X" as Y`).
+   - **Missed questions.** Off by default, because the list holds what people asked. With `missed = "on"` in `kb.toml` a question with the result `nothing` is kept in `kb/.state/missed/questions.json`, at most 500, and the output says where. Only this user can read the file (0600 in a 0700 folder), git ignores it, and it is sent nowhere. AWS and GitHub keys and passwords in web addresses are masked; a password typed as a plain word is not recognized.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
 
 ## 8. Source cache

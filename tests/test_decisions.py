@@ -18,12 +18,13 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.decision import describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
-from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review  # noqa: E402
+from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -259,6 +260,37 @@ class DecisionKbTest(unittest.TestCase):
                 self.assertIn(f"[replaced by {NEW}]", shown)
         self.ok(build)
         self.assertIn("ok C17_decisions 2", run(check.main, "--kb", str(self.kb))[1])
+
+    def judged(self, question: str, strong: list[str], weak: list[str]) -> tuple[str, list[tuple[str, bool]]]:
+        """The answer when the search holds `strong` for answers and `weak` for weak rows."""
+        with mock.patch.object(query_uc, "judge", return_value=(dict.fromkeys(strong, 1.0), {i: ["refund"] for i in weak})):
+            packet = self.packet(question)
+        return packet["result"], [(f["id"], f["weak"]) for f in packet["facts"] if f["type"] == "decision"]
+
+    def test_the_order_holds_among_answers_and_among_weak_rows_but_not_across(self) -> None:
+        self.replaced()
+        self.waits()
+        ask = "refund window gift card fee"
+        for strong, weak, said, listed in (
+            ([OLD], [NEW], "found", [(NEW, False), (OLD, False)]),  # an answer leads to it: no longer weak
+            ([OLD], [], "found", [(NEW, False), (OLD, False)]),
+            ([NEW], [OLD], "found", [(NEW, False), (OLD, True)]),
+            ([], [OLD], "weak", [(NEW, True), (OLD, True)]),  # what a weak row leads to is no better
+            ([WAITS], [NEW], "undecided", [(WAITS, False), (NEW, True), (OLD, True)]),
+            ([NEW], [WAITS], "found", [(NEW, False), (OLD, False), (WAITS, True)]),
+            ([], [WAITS], "weak", [(WAITS, True)]),  # a weak row does not say that the question is open
+        ):
+            with self.subTest(strong=strong, weak=weak):
+                self.assertEqual(self.judged(ask, strong, weak), (said, listed))
+
+    def test_a_successor_says_that_only_everyday_words_led_there(self) -> None:
+        self.replaced()
+        self.ok(words, "--row", OLD, "--add", "moneyback span")
+        self.ok(build)
+        led = {f["id"]: f["found_by"] for f in self.packet("moneyback span")["facts"] if f["type"] == "decision"}
+        self.assertEqual(led, {NEW: [f"beside {OLD}"], OLD: ["moneyback span"]})
+        led = {f["id"]: f["found_by"] for f in self.packet("refund window fourteen moneyback span")["facts"] if f["type"] == "decision"}
+        self.assertEqual(led[NEW], [])  # it fits by itself
 
     def test_a_changed_or_refuted_successor_is_named(self) -> None:
         self.replaced()

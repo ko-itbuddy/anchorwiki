@@ -61,6 +61,8 @@ class CitedFact:
     evidence: tuple[EvidencePin, ...] = ()
     confirmed_by: str = ""  # model | person, for a confirmed row
     written: RecordDate = RecordDate()
+    found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it, or `beside <such a row>`
+    weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
 
     @property
@@ -76,6 +78,8 @@ class CitedFact:
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
             **self.written.to_dict(),
+            "found_by": list(self.found_by),
+            "weak": self.weak,
             "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             "evidence": [e.to_dict() for e in self.evidence],
         }
@@ -98,9 +102,10 @@ class AnswerPacket:
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
     about: tuple[str, ...] = ()  # what was searched and read; no warning
-    result: str = "found"  # or "nothing", or "undecided"
+    result: str = "found"  # or "weak", "nothing", "undecided"
     near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
     answered_at: str = ""
+    left_out: int = 0  # matches that hold too little of the question to be shown
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,6 +130,7 @@ class AnswerPacket:
             "about": list(self.about),
             "result": self.result,
             "near": list(self.near),
+            "left_out": self.left_out,
             "unverified_badge": self.unverified_badge,
         }
 
@@ -373,6 +379,8 @@ def build_answer_packet(
                         written=records.get(rk, RecordDate()),
                         decision=(decisions or {}).get(nid),
                         confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
+                        found_by=tuple(n.get("found_by") or ()),
+                        weak=bool(n.get("weak")),
                     )
                 )
             for e in vdata.get("edges", []):
@@ -407,6 +415,7 @@ def build_answer_packet(
                     CitedFact(
                         id=cid,
                         node_type="chunk",
+                        weak=bool(ch.get("weak")),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
                         confidence="heuristic",
@@ -425,7 +434,7 @@ def build_answer_packet(
                     )
                 )
 
-    facts.sort(key=lambda f: place(f.decision))
+    facts.sort(key=lambda f: (f.weak, place(f.decision)))
     return AnswerPacket(
         question=question,
         kb=kb,
@@ -451,6 +460,14 @@ def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") ->
     if confidence == "confirmed":
         return f"[confirmed:{item.get('confirmed_by') or MODEL}]"
     return f"[{confidence}]" if confidence in (TOOL_CHECKED, REFUTED) else f"[heuristic:{unverified_badge}]"
+
+
+def _notes(fact: CitedFact) -> str:
+    """What a reader must know about how the row was found."""
+    out = ""
+    if fact.found_by:
+        out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
+    return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 
 def _cell(text: str) -> str:
@@ -528,12 +545,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                         ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{written} |"
+                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                     )
             else:
                 lines.append(
                     f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
-                    f"{_cell(f.summary or f.label)}{_cell_mark(f)}{written} |"
+                    f"{_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
 
     if waiting := [f for f in packet.facts if f.is_open and f.decision]:
@@ -542,7 +559,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             until = f"그때까지 쓰는 것: {_cell(f.decision['default'])}" if f.decision["default"] else "그때까지 쓰는 것 없음 (nothing is in use)"
             pins = ", ".join(f"`{ev.locator}` ({ev.version})" for ev in f.evidence) or packet.unverified_badge
             lines.append(
-                f"- `[open]` `{f.id}`: {_cell(f.decision['question'] or f.label)} — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pins}")
+                f"- `[open]` `{f.id}`: {_cell(f.decision['question'] or f.label)} — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pins}{_notes(f)}")
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
     if not packet.edges:

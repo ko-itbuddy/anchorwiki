@@ -110,7 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"read: {age}")
     if res.result == NOTHING:
         try:
-            note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question)
+            if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question):
+                print(f"kept this question in {kept} on this machine (kb.toml: missed)")
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN query the question was not kept in the missed list: {exc}", file=sys.stderr)
     return 0
