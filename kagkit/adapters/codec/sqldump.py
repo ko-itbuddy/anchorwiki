@@ -16,8 +16,8 @@ from typing import Any
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.disclosure import Guard, RowKey
 from kagkit.domain.model import (
+    DUMP_FORMATS,
     INT_COLUMNS,
-    TABLE_ORDER,
     TABLE_SPECS,
     DumpState,
     Rows,
@@ -147,7 +147,6 @@ def parse_line(line: str, expected_table: str) -> dict[str, Any]:
 
 
 _HELD = threading.local()
-_DUMP_FILES = frozenset(f"{table}.sql" for table in TABLE_ORDER)
 
 
 def _lock_file(handle: Any) -> None:
@@ -177,8 +176,9 @@ def _journal_dir(base: Path) -> Path:
     return base.parent / ".state" / "dumps-journal"
 
 
-def _recover(base: Path) -> None:
+def _recover(base: Path, tables: tuple[str, ...]) -> None:
     """Finish a committed write, or throw away one that never committed. Caller holds the lock."""
+    dump_files = {f"{table}.sql" for table in tables}
     journal = _journal_dir(base)
     if not journal.is_dir():
         return
@@ -188,8 +188,8 @@ def _recover(base: Path) -> None:
     found = list(journal.iterdir())
     if not (
         all(_is_plain(path) for path in found)
-        and {path.name for path in found} <= _DUMP_FILES | {"COMMIT", "COMMIT.tmp"}
-        and _DUMP_FILES.issuperset(names)
+        and {path.name for path in found} <= dump_files | {"COMMIT", "COMMIT.tmp"}
+        and dump_files.issuperset(names)
     ):
         raise ValueError(
             f"{journal} is not what this program writes (a name that is no dump file, or a link); "
@@ -224,10 +224,10 @@ def _files(base: Path) -> dict[str, bytes]:
     return {path.stem: _read_dump(path) for path in sorted(base.glob("*.sql")) if path.is_file()}
 
 
-def _fingerprint(files: dict[str, bytes]) -> str:
+def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
     h = hashlib.sha256()
     h.update(b"sqldump\n")
-    for table in TABLE_ORDER:
+    for table in tables:
         h.update(table.encode("utf-8"))
         h.update(b"\0")
         h.update(files.get(table, b"").replace(b"\r\n", b"\n"))
@@ -235,12 +235,14 @@ def _fingerprint(files: dict[str, bytes]) -> str:
     return h.hexdigest()
 
 
-def _parse_files(files: dict[str, bytes], *, strict: bool) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
+def _parse_files(
+    files: dict[str, bytes], known: tuple[str, ...], *, strict: bool
+) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row."""
     tables: dict[str, list[dict[str, Any]]] = {}
     errors: list[str] = []
     for table, data in files.items():
-        if table not in TABLE_SPECS:
+        if table not in known:
             errors.append(f"unknown dump table file: {table}.sql")
             if strict:
                 raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki, or take the file away)")
@@ -290,8 +292,9 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
 class SqlDumpCodec:
     name = "sqldump"
 
-    def __init__(self, guard: Guard | None = None) -> None:
+    def __init__(self, dump_format: str = "sqldump-2", guard: Guard | None = None) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say."""
+        self.tables = DUMP_FORMATS[dump_format]
         self._guard = guard
 
     @contextmanager
@@ -310,7 +313,7 @@ class SqlDumpCodec:
             _lock_file(handle)
             held.add(path)
             try:
-                _recover(Path(dump_dir).resolve())
+                _recover(Path(dump_dir).resolve(), self.tables)
                 yield
             finally:
                 held.discard(path)
@@ -321,11 +324,11 @@ class SqlDumpCodec:
     def load(self, dump_dir: str) -> DumpState:
         base = Path(dump_dir)
         if not base.is_dir():
-            return DumpState(Rows.empty(), _fingerprint({}), ["empty input"])
+            return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"])
         with self.locked(dump_dir):
             files = _files(base)
-        tables, errors = _parse_files(files, strict=True)
-        return DumpState(Rows(tables), _fingerprint(files), errors)
+        tables, errors = _parse_files(files, self.tables, strict=True)
+        return DumpState(Rows(tables), _fingerprint(files, self.tables), errors)
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -334,8 +337,8 @@ class SqlDumpCodec:
         with self.locked(dump_dir):
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
-            files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in TABLE_SPECS}
-        return Rows(_parse_files(files, strict=True)[0]).table(table)
+            files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
+        return Rows(_parse_files(files, self.tables, strict=True)[0]).table(table)
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
@@ -359,9 +362,11 @@ class SqlDumpCodec:
         return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
 
     def _write_locked(self, base: Path, rows: Rows, stored: Rows | None = None) -> None:
+        if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
+            raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
         contents: dict[str, bytes] = {}
-        for table in TABLE_ORDER:
+        for table in self.tables:
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
             col_list = ", ".join(f'"{c}"' for c in cols)
@@ -397,15 +402,15 @@ class SqlDumpCodec:
             _fsync_write(journal / name, data)
         _fsync_write(journal / "COMMIT.tmp", "\n".join(changed).encode("utf-8"))
         os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
-        _recover(base.resolve())
+        _recover(base.resolve(), self.tables)
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), strict=False)[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False)[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)
         if not base.is_dir():
-            return _fingerprint({})
+            return _fingerprint({}, self.tables)
         with self.locked(dump_dir):
-            return _fingerprint(_files(base))
+            return _fingerprint(_files(base), self.tables)
