@@ -166,7 +166,18 @@ def server_name(name: str, typed: bool) -> str:
     return f"{name}.ts" if typed else f"{name}.js"
 
 
-class _Project:
+def for_server(files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """(files as the server gets them, name in the source -> name at the server where they differ)."""
+    given, shown = {}, {}
+    for name, source in files.items():
+        if name.endswith(".vue"):
+            source, grammar = script_of(source)
+            shown[name] = server_name(name, grammar == "typescript")
+        given[shown.get(name, name)] = source
+    return given, shown
+
+
+class Project:
     def __init__(self, server: LanguageServer | None = None, shown: dict[str, str] | None = None) -> None:
         self.server = server
         self._shown = shown or {}  # file -> its name at the server, when that differs
@@ -1031,7 +1042,7 @@ def _site_line(call: Ref) -> int:
     return line(call.node)
 
 
-def _finish(project: _Project, repo: str, request: Request) -> Call | Gap:
+def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
     site, client = request.site, request.client
     where = (repo, site.file, _site_line(site))
     function, function_lines = enclosing_function(site)
@@ -1054,7 +1065,7 @@ def _finish(project: _Project, repo: str, request: Request) -> Call | Gap:
     return Call(*where, verb, path, front, function, request.via, line_end, function_lines)
 
 
-def _unknown_client(project: _Project, repo: str, call: Ref, result: ReadResult) -> None:
+def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:
     """A call that looks like HTTP but whose client is not one that is read."""
     function, args = _function(call.node), _arguments(call.node)
     if function is None or not args:
@@ -1103,12 +1114,7 @@ class TsCallReader:
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         if self._servers is None:
             return self._read(repo, files, None, {})
-        given, shown = {}, {}
-        for name, source in files.items():
-            if name.endswith(".vue"):
-                source, grammar = script_of(source)
-                shown[name] = server_name(name, grammar == "typescript")
-            given[shown.get(name, name)] = source
+        given, shown = for_server(files)
         server = self._servers.open(repo, "typescript", given)
         if server is None:
             return self._read(repo, files, None, {})
@@ -1123,7 +1129,7 @@ class TsCallReader:
         self, repo: str, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> ReadResult:
         result = ReadResult()
-        project = _Project(server, shown)
+        project = Project(server, shown)
         for name, source in sorted(files.items()):
             if name.endswith(".json"):
                 continue

@@ -21,9 +21,13 @@ from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse
 _SUFFIXES = {
     "typescript": (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
     "java": (".java",),
+    "angular": (".ts", ".html"),
+    "php": (".php",),
+    "python": (".py",),
 }
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
-        ".cjs": "javascript", ".java": "java"}
+        ".cjs": "javascript", ".java": "java",
+        ".html": "html", ".php": "php", ".py": "python"}
 _CLASS_FILE = re.compile(r"jdt://contents/[^/]+/([\w.]+)/(\w+)\.(?:class|java)\b")
 _SPRING = "org.springframework."
 # One question with a known answer for each source, asked before any answer is believed.
@@ -42,6 +46,19 @@ _CANARY = {
             f"@org.springframework.web.bind.annotation.GetMapping(\"{CANARY}\") void c() {{}} }}\n"},
         "anchorwiki-canary/anchorwikicanary/B.java",
         ((2, 23, "anchorwiki-canary/anchorwikicanary/A.java"), (1, 34, STUB_DIR))),
+    "angular": (
+        {"anchorwiki-canary/a.ts": "import { Component } from '@angular/core';\n@Component({ selector: 'anchorwiki-canary',"
+                                   " templateUrl: './a.html' })\nexport class Canary { target() {} }\n",
+         "anchorwiki-canary/a.html": "<b (click)=\"target()\"></b>\n"},
+        "anchorwiki-canary/a.html", ((0, 12, "anchorwiki-canary/a.ts"),)),
+    "php": (
+        {"anchorwiki-canary/A.php": "<?php\nnamespace AnchorwikiCanary;\nclass A { static function target() {} }\n",
+         "anchorwiki-canary/B.php": "<?php\nuse AnchorwikiCanary\\A;\nA::target();\n"},
+        "anchorwiki-canary/B.php", ((2, 3, "anchorwiki-canary/A.php"),)),
+    "python": (
+        {"anchorwiki-canary/anchorwiki_canary_a.py": "def target():\n    pass\n",
+         "anchorwiki-canary/b.py": "from anchorwiki_canary_a import target\ntarget()\n"},
+        "anchorwiki-canary/b.py", ((1, 0, "anchorwiki-canary/anchorwiki_canary_a.py"),)),
 }
 
 
@@ -92,6 +109,11 @@ class ServerSession:
         if file in self._opened:
             return
         self._opened.add(file)
+        if self.language == "angular" and file.endswith(".html"):
+            # A template is known through its component.
+            for name, source in self.space.files.items():
+                if name.endswith(".ts") and file.rpartition("/")[2] in source:
+                    self._open(name)
         text = self.space.files.get(file)
         if text is None:
             text = (self.space.root / file).read_text(encoding="utf-8")
@@ -135,7 +157,11 @@ class ServerSession:
 
 
 class LocalServers:
-    """Language servers of this machine; a server is started once for each source and language."""
+    """Language servers of this machine; a server is started once for each source and language.
+
+    A server that is done stays for the next reader of the same files, until another source is
+    opened: the readers of routes and of calls ask about the same code.
+    """
 
     def __init__(
         self, catalog: dict[str, Pinned] | None = None, installer: Installer | None = None, timeout: float = 60.0
@@ -145,13 +171,21 @@ class LocalServers:
         self._timeout = timeout
         self._running: list[tuple[int, ServerSession, Path, float]] = []
         self._uses: list[ServerUse] = []
+        self._idle: list[tuple[str, str, dict[str, str], ServerSession]] = []
 
     def open(self, source: str, language: str, files: dict[str, str]) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
         if not wanted:
             return None
-        if language == "typescript":
+        if language in ("typescript", "angular"):
             wanted |= {n: t for n, t in files.items() if n.endswith(".json")}  # tsconfig and what it extends
+        for item in list(self._idle):
+            if item[:3] == (source, language, wanted):
+                self._idle.remove(item)
+                return item[3]
+            if item[0] != source:
+                self._idle.remove(item)
+                self._stop(item[3])
         begun = time.monotonic()
         server = self._catalog[language]
         use = ServerUse(source, language, server.name, "", "missing")
@@ -219,20 +253,37 @@ class LocalServers:
                 spring.client.close()
 
     def done(self, session: ServerSession) -> None:
-        """Stop one server; its account stays."""
+        """Its account is written down; the server itself waits for the next reader."""
+        for index, running, _, begun in self._running:
+            if running is session:
+                self._account(index, session, begun)
+                if session.failure:
+                    self._stop(session)
+                else:
+                    kept = {n: t for n, t in session.space.files.items() if n not in _CANARY[session.language][0]}
+                    self._idle.append((self._uses[index].source, session.language, kept, session))
+                return
+
+    def _account(self, index: int, session: ServerSession, begun: float) -> None:
+        self._uses[index] = replace(
+            self._uses[index], asked=session.asked, answered=session.answered,
+            state="failed" if session.failure else "used", reason=session.failure,
+            seconds=time.monotonic() - begun)
+
+    def _stop(self, session: ServerSession) -> None:
         for item in [i for i in self._running if i[1] is session]:
-            index, _, folder, begun = item
+            _, _, folder, _ = item
             self._running.remove(item)
             session.client.close()
             shutil.rmtree(folder, ignore_errors=True)
-            self._uses[index] = replace(
-                self._uses[index], asked=session.asked, answered=session.answered,
-                state="failed" if session.failure else "used", reason=session.failure,
-                seconds=time.monotonic() - begun)
 
     def uses(self) -> list[ServerUse]:
         return list(self._uses)
 
     def close(self) -> None:
-        for _, session, _, _ in list(self._running):
-            self.done(session)
+        idle = [item[3] for item in self._idle]
+        for index, session, _, begun in list(self._running):
+            if session not in idle:
+                self._account(index, session, begun)
+            self._stop(session)
+        self._idle.clear()

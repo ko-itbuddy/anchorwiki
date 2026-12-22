@@ -23,6 +23,11 @@ _SETTINGS: dict[str, dict[str, Any]] = {
     "php": {"intelephense": {"telemetry": {"enabled": False}, "files": {"maxSize": 1_000_000}}},
     "python": {"python": {"analysis": {"diagnosticMode": "workspace", "autoSearchPaths": True}}},
 }
+# What a server says when it has read the whole folder; before that it answers "nothing".
+_READY: dict[str, Callable[[str, Any], bool]] = {
+    "java": lambda method, params: method == "language/status" and params.get("type") == "ServiceReady",
+    "php": lambda method, params: method == "$/progress" and params["value"].get("kind") == "end",
+}
 _CAPABILITIES = {
     "general": {"positionEncodings": ["utf-16"]},
     "textDocument": {
@@ -91,9 +96,8 @@ def start(
         })
         client.notify("initialized", {})
         client.notify("workspace/didChangeConfiguration", {"settings": settings})
-        if ready.server.name == "java" and not client.wait_note(
-            lambda method, params: method == "language/status" and params.get("type") == "ServiceReady", timeout
-        ):
+        said = _READY.get(ready.server.name)
+        if said is not None and not client.wait_note(said, timeout):
             raise ServerFailed(f"not ready in {timeout:g} s")
     except ServerFailed:
         client.close()

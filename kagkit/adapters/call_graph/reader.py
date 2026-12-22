@@ -1,0 +1,357 @@
+"""Who calls whom inside one source.
+
+The only evidence taken from a language server is where a name is defined and, for a method
+without a body, which methods implement it. Its call hierarchy is not used: JDT LS fills that
+in by method name when it does not know a type.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+
+from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
+from kagkit.adapters.call_graph.templates import Component, components, template_sites
+from kagkit.adapters.call_graph.templates import for_server as template_server_text
+from kagkit.adapters.route_map import ts_calls
+from kagkit.adapters.route_map.syntax import ParseFailed, grammar_version, parse
+from kagkit.domain.code_facts import FileFacts, RefFact
+from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
+
+Target = tuple[str, str]
+Fallback = Callable[[str, Site], "Target | None"]
+
+NOT_HERE = "no such name in this source"  # a library's, or one a build generates
+NO_ANSWER = "definition not certain"
+SEVERAL = "more than one definition"
+NOT_A_FUNCTION = "not a function of this source"  # a parameter, a field, a value
+
+
+@dataclass
+class _Read:
+    codes: dict[str, FileCode] = field(default_factory=dict)
+    errors: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.places: dict[tuple[str, int, int], Definition] = {}
+        self.names: set[str] = set()
+        self.members: dict[Target, Definition] = {}
+
+    def add(self, file: str, code: FileCode) -> None:
+        self.codes[file] = code
+        for item in code.definitions:
+            self.places[(file, item.row, item.column)] = item
+            self.names.add(item.symbol.qualname.rpartition(".")[2])
+            self.members.setdefault((file, item.symbol.qualname), item)
+
+    def own_member(self, file: str, site: Site) -> Target | None:
+        """`site` as a member that the class around it defines itself."""
+        found = self.members.get((file, f"{site.owner}.{site.name}")) if site.owner else None
+        return (file, found.symbol.qualname) if found is not None and found.symbol.kind == "function" else None
+
+
+def _call(site: Site, target: Target | None, reason: str = "") -> RefFact:
+    return RefFact("calls", site.caller, target, site.line, site.line_end, "" if target else reason)
+
+
+def _resolve(
+    read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
+    real: dict[str, str], fallback: Fallback,
+) -> RefFact | None:
+    """The call as a reference; None for a call that certainly leaves this source."""
+    if server is not None:
+        places = server.definition(shown.get(file, file), site.row, site.column)
+        if places and not any(p.file for p in places):
+            return None
+        if places:
+            found: set[Target] = set()
+            for place in places:
+                origin = real.get(place.file, place.file)
+                item = read.places.get((origin, place.row, place.column))
+                if item is None:
+                    return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
+                found.add((origin, item.symbol.qualname))
+            return _call(site, found.pop() if len(found) == 1 else None, SEVERAL)
+    target = fallback(file, site)
+    return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
+
+
+def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str], real: dict[str, str]
+                     ) -> dict[str, list[RefFact]]:
+    found: dict[str, list[RefFact]] = {}
+    for file, code in read.codes.items():
+        for item in code.definitions:
+            if not item.abstract:
+                continue
+            for place in server.implementations(shown.get(file, file), item.row, item.column):
+                origin = real.get(place.file, place.file)
+                body = read.places.get((origin, place.row, place.column))
+                if body is not None and body is not item:
+                    found.setdefault(origin, []).append(RefFact(
+                        "implements", body.symbol.qualname, (file, item.symbol.qualname),
+                        body.symbol.line, body.symbol.signature_end or body.symbol.line))
+    return found
+
+
+def _facts(read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]]) -> list[FileFacts]:
+    result = [FileFacts(name, error=error) for name, error in read.errors.items()]
+    for name, code in read.codes.items():
+        result.append(FileFacts(
+            name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
+            line_count=files[name].count("\n") + 1))
+    return sorted(result, key=lambda f: f.path)
+
+
+class _Reader:
+    name = ""
+    version = ""
+    server = ""  # the language, as `Servers.open` names it
+    asks_implementations = False
+
+    def __init__(self, servers: Servers | None = None) -> None:
+        self._servers = servers
+
+    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
+        read = self._parse(files)
+        given, shown = self._given(files)
+        server = self._servers.open(source, self.server, given) if self._servers is not None else None
+        if self._servers is None or server is None:
+            return self._answer(read, files, None, {})
+        try:
+            return self._answer(read, files, server, shown)
+        except ServerFailed:
+            return self._answer(read, files, None, {})  # nothing of a failed server is kept
+        finally:
+            self._servers.done(server)
+
+    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+        return files, {}
+
+    def _grammar(self, name: str) -> str:
+        return self.server
+
+    def _text(self, name: str, source: str) -> str:
+        return source
+
+    def _parse(self, files: dict[str, str]) -> _Read:
+        read = _Read()
+        for name, source in sorted(files.items()):
+            if self.language(name) in (None, "typescript-config"):
+                continue
+            try:
+                read.add(name, parse_code(name, self._text(name, source), self._grammar(name)))
+            except ParseFailed as error:
+                read.errors[name] = f"parse_error: {error}"
+        return read
+
+    def language(self, rel_path: str) -> str | None:
+        raise NotImplementedError
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        raise NotImplementedError
+
+    def _answer(
+        self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
+    ) -> list[FileFacts]:
+        real = {there: here for here, there in shown.items()}
+        fallback = self._fallback(read, files)
+        refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
+        for file, code in read.codes.items():
+            made: Iterable[RefFact | None] = (
+                _resolve(read, file, s, server, shown, real, fallback) for s in code.sites)
+            refs.setdefault(file, []).extend(r for r in made if r is not None)
+        return _facts(read, files, refs)
+
+
+class JavaCallReader(_Reader):
+    name = "java-calls"
+    version = f"1+{grammar_version('tree-sitter-java')}"
+    server = "java"
+    asks_implementations = True
+
+    def language(self, rel_path: str) -> str | None:
+        return "java" if rel_path.endswith(".java") else None
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        return lambda file, site: read.own_member(file, site) if site.form in ("bare", "self") else None
+
+
+class PhpCallReader(_Reader):
+    name = "php-calls"
+    version = f"1+{grammar_version('tree-sitter-php')}"
+    server = "php"
+
+    def language(self, rel_path: str) -> str | None:
+        return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        return lambda file, site: read.own_member(file, site) if site.form == "self" else None
+
+
+class TsFunctionCallReader(_Reader):
+    name = "ts-function-calls"
+    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    server = "typescript"
+    asks_implementations = True
+
+    def language(self, rel_path: str) -> str | None:
+        return ts_calls.TsCallReader(self._servers).language(rel_path)
+
+    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+        return ts_calls.for_server(files)
+
+    def _grammar(self, name: str) -> str:
+        return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
+
+    def _text(self, name: str, source: str) -> str:
+        return ts_calls.script_of(source)[0] if name.endswith(".vue") else source
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        project = ts_calls.Project()
+        for name in read.codes:
+            source, grammar = files[name], self._grammar(name)
+            if name.endswith(".vue"):
+                source, grammar = ts_calls.script_of(source)
+            project.load(name, parse(grammar, source))
+
+        def answer(file: str, site: Site) -> Target | None:
+            if site.form == "self":
+                return read.own_member(file, site)
+            if site.form == "other":
+                return None
+            root = project.modules[file].root
+            end = site.column + len(site.name.encode("utf-8"))
+            at = root.at(root.node.descendant_for_point_range((site.row, site.column), (site.row, end)))
+            found = project.resolve(site.name, at)
+            if found is None or found.kind not in ("func", "class") or found.ref is None:
+                return None
+            node = found.ref.node
+            label = node.child_by_field_name("name")
+            if label is None and node.parent is not None and node.parent.type == "variable_declarator":
+                label = node.parent.child_by_field_name("name")
+            item = read.places.get((found.ref.file, *label.start_point)) if label is not None else None
+            return (found.ref.file, item.symbol.qualname) if item is not None else None
+
+        return answer
+
+
+class PythonCallReader(_Reader):
+    name = "python-calls"
+    version = "1"
+    server = "python"
+
+    def language(self, rel_path: str) -> str | None:
+        return "python" if rel_path.endswith(".py") else None
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        """The analyzer on `ast`; it reports a call by its lines, so a line with two answers has none."""
+        from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
+
+        certain: dict[tuple[str, str, int, int, str], set[Target]] = {}
+        for facts in PythonAstAnalyzer(_Given(files)).analyze(_Named(), "", list(read.codes)):
+            for ref in facts.refs:
+                if ref.rel == "calls" and ref.target is not None:
+                    name = ref.target[1].rpartition(".")[2]
+                    key = facts.path, ref.from_qualname, ref.line, ref.line_end, name
+                    certain.setdefault(key, set()).add(ref.target)
+
+        def answer(file: str, site: Site) -> Target | None:
+            found = certain.get((file, site.caller, site.line, site.line_end, site.name), set())
+            same = [s for s in read.codes[file].sites
+                    if (s.caller, s.line, s.line_end, s.name) == (site.caller, site.line, site.line_end, site.name)]
+            return next(iter(found)) if len(found) == 1 and len(same) == 1 else None
+
+        return answer
+
+
+class _Given:
+    """The files at hand, as the analyzer on `ast` asks for them."""
+
+    name = "given"
+
+    def __init__(self, files: dict[str, str]) -> None:
+        self._files = files
+
+    def list_files(self, src: object, sha: str) -> list[str]:
+        return list(self._files)
+
+    def show(self, src: object, sha: str, path: str) -> str:
+        return self._files[path]
+
+
+class _Named:
+    settings: dict[str, object] = {}
+
+
+class AngularTemplateReader(_Reader):
+    """Calls written in templates, to the methods of their component and what those reach."""
+
+    name = "angular-templates"
+    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    server = "angular"
+
+    def language(self, rel_path: str) -> str | None:
+        if rel_path.endswith(".html"):
+            return "html"
+        return "typescript" if rel_path.endswith(".ts") and not rel_path.endswith((".d.ts", ".spec.ts")) else None
+
+    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
+        if not any("@Component" in text for name, text in files.items() if name.endswith(".ts")):
+            return []
+        return super().read(source, files)
+
+    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+        given = {}
+        for name, source in files.items():
+            if name.endswith(".ts") and "@angular/core" in source:
+                try:
+                    source = template_server_text(source, parse("typescript", source))
+                except ParseFailed:
+                    continue
+            given[name] = source
+        return given, {}
+
+    def _parse(self, files: dict[str, str]) -> _Read:
+        """Definitions of the scripts, but the calls of the templates only."""
+        read = _Read()
+        self._of: dict[str, list[Component]] = {}
+        for name, source in sorted(files.items()):
+            if self.language(name) != "typescript":
+                continue
+            try:
+                code = parse_code(name, source, "typescript")
+                found = components(name, source, parse("typescript", source)) if "@Component" in source else []
+            except ParseFailed:
+                continue  # reported by the reader of the scripts
+            code.sites = []
+            for item in found:
+                if item.template_file:
+                    self._of.setdefault(item.template_file, []).append(item)
+                else:
+                    self._of.setdefault(name, []).append(item)
+                    code.sites += template_sites(item.template, source, item.start, item.name)
+            read.add(name, code)
+        for name, source in sorted(files.items()):
+            if name in self._of and name.endswith(".html"):
+                read.add(name, FileCode(sites=template_sites(source, source, 0, "")))
+        return read
+
+    def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
+        def answer(file: str, site: Site) -> Target | None:
+            owners = [c for c in self._of[file] if c.template_file or c.name == site.caller]
+            if site.form == "other" or len(owners) != 1:
+                return None
+            target = owners[0].file, f"{owners[0].name}.{site.name}"
+            found = read.members.get(target)
+            return target if found is not None and found.symbol.kind == "function" else None
+
+        return answer
+
+    def _answer(
+        self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
+    ) -> list[FileFacts]:
+        facts = super()._answer(read, files, server, shown)
+        return [FileFacts(f.path, refs=f.refs, line_count=f.line_count) for f in facts if f.refs]
+
+
+READERS = (JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader)

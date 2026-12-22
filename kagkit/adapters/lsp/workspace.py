@@ -83,15 +83,23 @@ class Workspace:
         for name, text in files.items():
             if _inside(posixpath.normpath(name)) and not name.endswith(".json"):
                 self._write(name, text)
-        (self._java if language == "java" else self._typescript)()
+        layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular}
+        layout.get(language, lambda: None)()  # Python and PHP need only their files
 
     def _write(self, name: str, text: str) -> None:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="")
 
-    def _typescript(self) -> None:
-        for stub in sorted((_STUBS / "ts").glob("*.d.ts")):
+    def _angular(self) -> None:
+        package = "node_modules/@angular/core"
+        self._write(f"{package}/package.json", json.dumps(
+            {"name": "@angular/core", "version": "22.3.4", "types": "index.d.ts"}))
+        self._write(f"{package}/index.d.ts", (_STUBS / "angular" / "index.d.ts").read_text(encoding="utf-8"))
+        self._typescript(stubs=False)
+
+    def _typescript(self, stubs: bool = True) -> None:
+        for stub in sorted((_STUBS / "ts").glob("*.d.ts")) if stubs else []:
             self._write(f"{STUB_DIR}/{stub.name}", stub.read_text(encoding="utf-8"))
         configs = [n for n in self.files if is_ts_config(n)]
         folders = {posixpath.dirname(n): n for n in sorted(configs)}  # tsconfig wins over jsconfig
@@ -103,6 +111,8 @@ class Workspace:
                 "moduleResolution": "bundler", "experimentalDecorators": True, "esModuleInterop": True,
                 "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False,
             }
+            if not stubs:
+                options["lib"] = ["esnext", "dom"]
             read = _compiler_options(self.files, name) if name else {}
             counted_from = folder or "."  # `paths` count from `baseUrl` when there is one
             if (base := read.get("baseUrl")) is not None and _inside(base):
@@ -118,6 +128,7 @@ class Workspace:
             self._write(posixpath.join(folder, "tsconfig.json"), json.dumps({
                 "compilerOptions": options,
                 "include": ["./**/*", f"{up}/{STUB_DIR}/*.d.ts"],
+                "angularCompilerOptions": {"strictTemplates": True},
             }))
 
     def _java(self) -> None:
