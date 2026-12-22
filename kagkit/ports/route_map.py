@@ -1,0 +1,37 @@
+"""Ports of the route map: one reader per client or server technology."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from kagkit.domain.route_map import Call, Gap, MapConfig, Route, Unread
+
+
+@dataclass
+class ReadResult:
+    calls: list[Call] = field(default_factory=list)
+    routes: list[Route] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+    unread: list[Unread] = field(default_factory=list)  # wanted files that could not be parsed
+
+
+class RouteMapReader(Protocol):
+    """Reads facts from the files of one repository; `files` maps relative path to text."""
+
+    def language(self, rel_path: str) -> str | None:
+        """Language name when this reader wants the file, else None."""
+        ...
+
+    def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult: ...
+
+
+@dataclass
+class SourceFiles:
+    files: dict[str, str] = field(default_factory=dict)
+    languages: dict[str, str] = field(default_factory=dict)  # file -> language
+    unread: list[Unread] = field(default_factory=list)
+
+
+class SourceTree(Protocol):
+    def load(self, repo: str, root: str, readers: tuple[RouteMapReader, ...]) -> SourceFiles: ...
