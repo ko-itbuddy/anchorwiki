@@ -36,9 +36,14 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```
      The gateway cites the statement and the target by itself. Add `--evidence` for the further line that decided it, such as the declaration of the field's type. Its two JSON values are strings, and `sha256` is the hash of the cited lines without the last line break:
      `[{"kind": "code", "source": "<source>", "locator_json": "{\"path\": \"a.py\", \"line\": 10, \"line_end\": 10}", "anchor_json": "{\"commit\": \"<the row's commit>\", \"sha256\": \"<hash>\"}"}]`
-     For a call, the target is one of `candidates` and never one in `refuted`. For a base address, `server` comes from a setting you can cite, and `prefix` is the whole path of the base URL as the server's route ids start, context path included: base `http://host/shop/api/` and route `GET /shop/api/carts` give `/shop/api`, not `/api`. Rerun step 1 before any review: if `--gaps --reason target-not-indexed` now lists that client's calls, the binding is probably wrong; do not send it to review until that is explained.
-   - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code does not show that the receiver's type is the candidate's class, as with most library calls, leave the gap open.
+     For a call, the target is one of `candidates` and never one in `refuted`.
+     For a base address, take `server` and `prefix` from one entry of the row's `prefixes`, context path included; its `settings` lines are cited for you. Compare its `matches` with `of`: when only part of the calls fit, find out why before writing (another server, another prefix), and leave the gap open if you cannot. No entry fits: is the server mapped? If it is, leave the gap open. A note that promote.py will refuse the binding means it is wrong. Rerun step 1 before any review: if `--gaps --reason target-not-indexed` now lists that client's calls, do not send the binding to review until that is explained.
+   - The code shows the call goes to none of the `candidates` (a library object, another class): record that answer, so it is not asked again. Only for `call-ambiguous`:
+     ```bash
+     uv run scripts/record.py none --kb <dir> --gap '<id>'
+     ```
+   - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code shows neither that the receiver's type is the candidate's class nor that it is something else, leave the gap open. "I could not find it" is open, not `none`.
 5. When `next` is null, or the user's limit is reached, rebuild with `uv run scripts/build.py --kb <dir>` and have only the filled rows reviewed: `review` skill, `uv run scripts/review.py next --filled --kb <dir>`. Never review rows you filled yourself.
-6. Report: links the tool made, rows filled and confirmed, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
+6. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
 
 Without a knowledge base there is nothing to fill: report the gaps. A base address can be tied in the config file, `[sources.<client>.bindings]` `"<base>" = { server = "<server source>", prefix = "/api" }`, with a setting you can cite as `file:line`.

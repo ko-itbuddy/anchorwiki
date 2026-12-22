@@ -90,6 +90,29 @@ class TestGuard(unittest.TestCase):
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "grep 환불 .env*"}))
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "rg -g '.env*' 환불"}))
 
+    def test_blocks_a_verdict_in_a_persons_name_all_agents(self) -> None:
+        add = "review.py add --kb kb --row-key 'edge:a|calls|b' --verdict pass --reason 'read a.py:3'"
+        blocked = (
+            f"uv run scripts/{add} --by-person",
+            f"uv run scripts/{add} --by",  # argparse accepts a shortened option
+            "uv run scripts/review.py add --by-person \\\n  --row-key 'node:x' --verdict pass --reason ok",
+            f"script -q /dev/null uv run scripts/{add} --by-person",
+            "anc review add --row-key 'node:x' --verdict pass --reason ok --by-person",
+        )
+        allowed = (
+            f"uv run scripts/{add}",
+            "uv run scripts/review.py add --row-key 'node:x' --verdict pass --reason 'found with --base /api'",
+            "uv run scripts/review.py next --filled --kb kb",
+            "grep -n -- --by-person scripts/review.py",
+        )
+        for agent, tool, key in (("claude", "Bash", "command"), ("codex", "Bash", "command"), ("agy", "run_command", "CommandLine")):
+            for cmd in blocked:
+                with self.subTest(agent=agent, blocked=cmd):
+                    self._assert_blocked(agent, _payload(agent, tool, {key: cmd}))
+            for cmd in allowed:
+                with self.subTest(agent=agent, allowed=cmd):
+                    self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
+
     def test_allows_gateway_calls_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent=agent):
