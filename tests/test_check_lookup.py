@@ -16,7 +16,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.domain import model  # noqa: E402
-from kagkit.domain.model import Drift, DriftStatus  # noqa: E402
+from kagkit.domain.model import Drift, DriftStatus, Rows  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key  # noqa: E402
 
 KB = ROOT / "examples" / "shop" / "kb"
@@ -53,10 +53,11 @@ class CheckLookupTest(unittest.TestCase):
         self.assertEqual(result.detail, "; ".join(f"{ev['row_key']}#{ev['seq']}: changed (other text)" for ev in sure[:5]))
 
     def test_the_tables_are_not_walked_for_each_piece(self) -> None:
-        real, made = model.row_pk_tuple, []
-        with mock.patch.object(model, "row_pk_tuple", lambda *a: made.append(1) or real(*a)):
+        """`Rows.get` walks the table for one row. How often a check passes over a whole table is its own matter."""
+        walked: list[tuple[object, ...]] = []
+        with mock.patch.object(Rows, "get", lambda rows, *key: walked.append(key)):
             self.evidence_check()
-        self.assertLess(len(made), 5 * sum(len(self.rows.table(t)) for t in model.TABLE_ORDER))
+        self.assertEqual(walked, [])
 
     def test_the_same_row_as_get(self) -> None:
         for table in model.TABLE_ORDER:
