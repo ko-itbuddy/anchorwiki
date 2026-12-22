@@ -11,6 +11,7 @@ from kagkit.application.ingest_uc import chunk_rows
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.query_uc import QueryOutcome, execute_query
 from kagkit.application.sync_uc import needs_fetch
+from kagkit.application.prefetch import prefetch_cited
 from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
@@ -197,6 +198,12 @@ def build_view(
             )
         return record
 
+    code = {
+        n: s for n, s in sources.items()
+        if ((k := pack.evidence_kinds.get(s.kind)) and k.adapter or s.kind) == "code"
+    }
+    if (code_vcs := vcs_by_kind.get("code")) is not None:
+        prefetch_cited(code_vcs, code, [*rows.table("evidence"), *rows.table("chunk")])
     checked = [inspect(str(e["row_key"]), int(e["seq"]), str(e["kind"]), e) for e in rows.table("evidence")]
     rows.set_table("evidence", checked)
     chunks = [

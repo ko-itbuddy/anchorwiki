@@ -38,6 +38,17 @@ def once(key: Hashable, read: Callable[[], T]) -> T:
     return facts[key]
 
 
+def active() -> bool:
+    return _FACTS.get() is not None
+
+
+def know(key: Hashable, value: Any) -> None:
+    """Put down an answer that was read together with others."""
+    facts = _FACTS.get()
+    if facts is not None:
+        facts.setdefault(key, value)
+
+
 def forget() -> None:
     """Drop everything read so far; call after anything that moves refs."""
     facts = _FACTS.get()

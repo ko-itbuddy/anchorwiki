@@ -5,11 +5,16 @@ from __future__ import annotations
 import contextlib
 import io
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from test_fresh_read import GitKBCase, commit_push
 
+from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.domain.model import Source
 from scripts import answer, ingest
 
 
@@ -51,6 +56,32 @@ class GitCallCountTest(GitKBCase):
         self.assertEqual(few_rows, many_rows)
         for small, large in zip(few_rows, many_files):
             self.assertGreater(large, small)
+
+
+class PrefetchTest(unittest.TestCase):
+    def test_what_is_read_together_is_what_git_says_for_each_file(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        files = {"in/a.py": b"x = 1\r\ny = 2\r\n", "in/b.txt": b"\xff\xfe bad\n", "in/\uac00 b.py": "\ud55c = 1\n".encode(), "in/empty.py": b""}
+        for name, content in files.items():
+            (root / name).parent.mkdir(exist_ok=True)
+            (root / name).write_bytes(content)
+        for args in (["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["add", "."],
+                     ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"]):
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+        vcs, src = GitVersionControl(), Source("s", "code", str(root / "in"), "main")
+        names = [n[3:] for n in files]
+
+        def facts() -> list[tuple[str, str, bool]]:
+            return [(vcs.show(src, sha, n), vcs.blob_sha(src, sha, n), vcs.exists(src, sha, n)) for n in names]
+
+        sha = vcs.head(src)
+        alone = facts()
+        with git_facts.command_scope():
+            vcs.prefetch(src, sha, [*names, "gone.py"])
+            with mock.patch.object(vcs, "_spawn", side_effect=AssertionError("git was started")):
+                self.assertEqual(facts(), alone)
+            self.assertFalse(vcs.exists(src, sha, "gone.py"))
+            vcs.prefetch(src, "0" * 40, names)  # an unknown commit is only a missed hint
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -212,6 +213,30 @@ class GitVersionControl:
 
     def read_files(self, src: Source, sha: str, paths: list[str]) -> dict[str, bytes]:
         """Contents of many files of one commit from two git processes; symlinks are left out."""
+        return {path: content for path, (_, content) in self._read_blobs(src, sha, paths).items()}
+
+    def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
+        """Read these files of one commit at once, so that `exists`, `show` and `blob_sha` need no
+        process of their own in this command. What cannot be read here is left to them."""
+        if not git_facts.active():
+            return
+        try:
+            repo_root, prefix = self._repo_and_prefix(src)
+            found = self._read_blobs(src, sha, sorted(set(paths)))
+        except (RuntimeError, ValueError, OSError):
+            return
+        for path, (blob, content) in found.items():
+            full = self._full_repo_path(prefix, path)
+            # As `_spawn` decodes it: UTF-8, every line end as "\n".
+            text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace").read()
+            for args, out in (
+                (["show", f"{sha}:{full}"], text),
+                (["rev-parse", f"{sha}:{full}"], f"{blob}\n"),
+                (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
+            ):
+                git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
+
+    def _read_blobs(self, src: Source, sha: str, paths: list[str]) -> dict[str, tuple[str, bytes]]:
         if not paths:
             return {}
         repo_root, prefix = self._repo_and_prefix(src)
@@ -224,7 +249,7 @@ class GitVersionControl:
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
         wanted = [(p, blobs[full]) for p in paths if (full := self._full_repo_path(prefix, p)) in blobs]
         out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for _, blob in wanted))
-        found: dict[str, bytes] = {}
+        found: dict[str, tuple[str, bytes]] = {}
         at = 0
         for path, blob in wanted:
             end = out.index(b"\n", at)
@@ -232,7 +257,7 @@ class GitVersionControl:
             if len(header) != 3 or header[0] != blob:
                 raise RuntimeError(f"git cat-file could not read {path}")
             size = int(header[2])
-            found[path] = out[end + 1 : end + 1 + size]
+            found[path] = blob.decode("ascii"), out[end + 1 : end + 1 + size]
             at = end + size + 2
         return found
 

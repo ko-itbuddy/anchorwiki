@@ -10,6 +10,7 @@ from typing import Any
 
 from kagkit.application.index_uc import INDEX, source_status
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
+from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
@@ -260,6 +261,9 @@ def run_checks(
             src_map = {
                 s["name"]: _source_obj(s, kb_dir, fs) for s in rows.table("source")
             }
+            if code_vcs is not None and pack is not None:
+                code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
+                prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds}, ev_rows)
             c7_fails: list[str] = []
             c7_warns: int = 0
             c8_fails: list[str] = []

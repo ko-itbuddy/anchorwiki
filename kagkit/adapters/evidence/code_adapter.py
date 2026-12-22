@@ -172,7 +172,8 @@ class CodeEvidenceAdapter:
                 old = self.vcs.show(src, commit, rel_path).replace("\r\n", "\n") if commit else None
             except FileNotFoundError:
                 old = None
-            if symbol and old is not None and _defined(symbol, rel_path, old):
+            untouched = old == full_tip  # then no definition can have moved or gone
+            if symbol and old is not None and not untouched and _defined(symbol, rel_path, old):
                 if not _defined(symbol, rel_path, full_tip):
                     return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
             if commit and self.vcs.ancestry(src, commit, src.main_branch) is False:
@@ -180,6 +181,9 @@ class CodeEvidenceAdapter:
                     status=DriftStatus.CHANGED,
                     detail=f"recorded commit {commit[:7]} is not in the history of the source branch",
                 )
+
+            if untouched and expected_sha == _sha256_text(_slice_lines(full_tip, line, line_end)):
+                return Drift(status=DriftStatus.SAME, detail="unchanged")
 
             tip_lines = full_tip.split("\n")
             old_scope = _scope(old.split("\n"), line - 1) if old is not None else None

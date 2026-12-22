@@ -179,7 +179,7 @@ class GitWorktreeSnapshotter:
             self._warn(f"source {name!r}: submodule contents under {repo / rel} were not read")
 
     def pinned_commit(self, repo_root: str) -> str | None:
-        return self._pinned.get(Path(repo_root).resolve())
+        return self._pinned.get(git_facts.once(("resolved", repo_root), Path(repo_root).resolve))
 
     def close(self) -> None:
         temp_root = Path(tempfile.gettempdir()).resolve()
