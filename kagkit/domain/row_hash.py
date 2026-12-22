@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.domain.model import (
     JSON_COLUMNS,
+    PERSON,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     Rows,
@@ -92,6 +93,34 @@ def compute_row_sha256(
     payload = {"table": table, "row": filtered_row, "evidence": normalized_ev}
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def checked_by_person(rows: Rows) -> frozenset[str]:
+    """Keys of the rows that a person passed as they are now; a model may have reviewed them too."""
+    current = latest_verdicts(rows)
+    said: dict[str, str] = {}
+    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
+        now = current.get(str(review["row_key"]))
+        if now and review["row_sha256"] == now["row_sha256"] and review["reviewer_checklist_version"] == PERSON:
+            said[str(review["row_key"])] = str(review["verdict"])
+    return frozenset(k for k, verdict in said.items() if verdict == "pass" and current[k]["verdict"] == "pass")
+
+
+def latest_verdicts(rows: Rows) -> dict[str, dict[str, Any]]:
+    """Row key -> its latest review, when that was given to the row and evidence as they are now."""
+    evidence: dict[str, list[dict[str, Any]]] = {}
+    for item in rows.table("evidence"):
+        evidence.setdefault(str(item["row_key"]), []).append(item)
+    found: dict[str, dict[str, Any]] = {}
+    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
+        found[str(review["row_key"])] = review
+    current = {}
+    for key, review in found.items():
+        table, pk = parse_row_key(key)
+        row = rows.get(table, pk)
+        if row is not None and review["row_sha256"] == compute_row_sha256(table, row, evidence.get(key, [])):
+            current[key] = review
+    return current
 
 
 def confirmed_problems(rows: Rows) -> dict[str, str]:

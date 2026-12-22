@@ -22,7 +22,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
-from kagkit.domain.source_date import SourceDate, unknown
+from kagkit.domain.source_date import COMMIT_GONE, SourceDate, unknown
 
 _PARSE_RE = re.compile(
     r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
@@ -246,7 +246,12 @@ class CodeEvidenceAdapter:
         for commit, path, span in places:
             if commit and path:
                 ranges.setdefault((commit, path), []).append(span)
-        dated = {place: self.vcs.line_dates(src, *place, spans) for place, spans in ranges.items()}
+        dated = {
+            # A commit that a force push dropped may still lie in the clone; it is no history.
+            place: dict.fromkeys(spans, unknown(COMMIT_GONE)) if self.vcs.ancestry(src, place[0]) is False
+            else self.vcs.line_dates(src, *place, spans)
+            for place, spans in ranges.items()
+        }
         return [dated[c, p][span] if (c, p) in dated else unknown() for c, p, span in places]
 
     def is_servable(

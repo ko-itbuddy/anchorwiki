@@ -1,7 +1,7 @@
 """Read the table definitions and the table use of the sources registered in a KB, then store them.
 
 A source holds definitions when its settings say so: `{"ddl": {"group": "...", "schema": "...",
-"paths": ["..."]}}`, all three optional. Without such a source nothing is read and nothing changes.
+"paths": ["..."], "dialect": "mysql"|"postgres"}}`, all optional. Without such a source nothing is read and nothing changes.
 """
 
 from __future__ import annotations
@@ -14,10 +14,11 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
 from kagkit.application.index_uc import INDEX, STALE
-from kagkit.domain.db_schema import Gap, TableKey
+from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without_refuted
 from kagkit.domain.table_access import READ, AccessGap, Spot, TableLink, Target, join
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
@@ -38,6 +39,7 @@ class DdlSetting:
     group: str
     schema: str
     paths: tuple[str, ...]
+    dialect: str = ""
 
 
 @dataclass
@@ -63,12 +65,13 @@ def ddl_setting(src: Source) -> DdlSetting | None:
     raw = src.settings.get("ddl")
     if raw is None:
         return None
-    ok = isinstance(raw, dict) and not set(raw) - {"group", "schema", "paths"}
+    ok = isinstance(raw, dict) and not set(raw) - {"group", "schema", "paths", "dialect"}
     ok = ok and all(isinstance(raw.get(k, ""), str) and "/" not in raw.get(k, "") for k in ("group", "schema"))
+    ok = ok and raw.get("dialect", MYSQL) in (MYSQL, POSTGRES)
     paths = raw.get("paths", []) if ok else None
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
-        raise ValueError(f"source {src.name!r}: settings 'ddl' takes the texts 'group' and 'schema' and a list 'paths'")
-    return DdlSetting(raw.get("group") or src.name, raw.get("schema", ""), tuple(p.strip("/") for p in paths))
+        raise ValueError(f"source {src.name!r}: settings 'ddl' takes the texts 'group' and 'schema', a list 'paths' and a 'dialect' ({MYSQL} or {POSTGRES})")
+    return DdlSetting(raw.get("group") or src.name, raw.get("schema", ""), tuple(p.strip("/") for p in paths), raw.get("dialect", ""))
 
 
 def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[str, Source]:
@@ -81,7 +84,7 @@ def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[s
 def _bindings(rows: Rows) -> dict[str, dict[str, tuple[str, str, bool]]]:
     """client -> base -> (source of the definitions, schema, reviewed)."""
     found: dict[str, dict[str, tuple[str, str, bool]]] = {}
-    for node in rows.table("node"):
+    for node in without_refuted(rows).table("node"):
         if node["type"] == "binding" and str((attrs := attrs_of(node))["base"]).startswith(_BASE):
             target = (str(attrs["server"]), str(attrs.get("schema") or ""), node["confidence"] == "confirmed")
             found.setdefault(str(attrs["client"]), {})[str(attrs["base"])] = target
@@ -158,7 +161,7 @@ def draw_tables(
 
     ddl_reader, readers = make_readers()
     bindings = _bindings(rows)
-    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths] for n, s in settings.items()})
+    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect] for n, s in settings.items()})
     use_tools = sorted([r.name, r.version] for r in readers)
     inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}))} for n in pinned}
     for name in settings:
@@ -252,7 +255,7 @@ def _read_ddl(
             return not setting.paths or any(path == p or path.startswith(f"{p}/") for p in setting.paths)
 
         loaded = tree.load(name, "", (SqlFiles(),))
-        sources.append(DdlSource(name, {f: t for f, t in loaded.files.items() if inside(f)}, setting.group, setting.schema))
+        sources.append(DdlSource(name, {f: t for f, t in loaded.files.items() if inside(f)}, setting.group, setting.schema, setting.dialect))
         lost = sorted((u.file, u.reason) for u in loaded.unread if u.reason in _NOT_READ and inside(u.file))
         unread[name] = {f for f, _ in lost}
         gaps += [DdlGap(name, f, 1, 1, "parse-error", why) for f, why in lost]
@@ -269,11 +272,17 @@ def _read_ddl(
         for s in sources
     }
 
+    dialects: dict[str, set[str]] = {}
+    for table in found.catalog.tables.values():
+        dialects.setdefault(table.group, set()).add(table.dialect)
+
     def target(server: str, schema: str, exact: bool) -> Target:
         setting = settings.get(server)
         if setting is None:
             return Target((), schema, exact, False)
-        return Target((setting.group,), schema or setting.schema, exact, setting.group not in doubtful)
+        folds = dialects.get(setting.group) == {POSTGRES}
+        usual = setting.schema or ("public" if folds else "")
+        return Target((setting.group,), schema or usual, exact, setting.group not in doubtful, folds)
 
     tables = [t for _, t in sorted(found.catalog.tables.items())]
     return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read), target

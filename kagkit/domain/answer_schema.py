@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from kagkit.domain.model import TOOL_CHECKED
+from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
+from kagkit.domain.source_date import CHANGED, SourceDate, describe_korean
 
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -52,6 +55,7 @@ class CitedFact:
     summary: str
     confidence: str
     evidence: tuple[EvidencePin, ...] = ()
+    confirmed_by: str = ""  # model | person, for a confirmed row
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +64,7 @@ class CitedFact:
             "label": self.label,
             "summary": self.summary,
             "confidence": self.confidence,
+            **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
 
@@ -279,6 +284,8 @@ def build_answer_packet(
             "confidence": str(erow.get("confidence") or "heuristic"),
             "origin": str(erow.get("origin") or ""),
         }
+        if info["confidence"] == "confirmed":
+            info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
         evs = ev_by_key.get(rk, [])
         if evs:
             ev0 = evs[0]
@@ -336,6 +343,7 @@ def build_answer_packet(
                         summary=str(n.get("summary") or ""),
                         confidence=str(n.get("confidence") or "heuristic"),
                         evidence=tuple(pins),
+                        confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
                     )
                 )
             for e in vdata.get("edges", []):
@@ -407,8 +415,12 @@ def build_answer_packet(
     )
 
 
-def _grade(confidence: str, unverified_badge: str) -> str:
-    return f"[{confidence}]" if confidence in ("confirmed", TOOL_CHECKED) else f"[heuristic:{unverified_badge}]"
+def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") -> str:
+    """The grade as shown; a confirmed row says who confirmed it, and without a record that is a model."""
+    confidence = item.get("confidence")
+    if confidence == "confirmed":
+        return f"[confirmed:{item.get('confirmed_by') or MODEL}]"
+    return f"[{confidence}]" if confidence in (TOOL_CHECKED, REFUTED) else f"[heuristic:{unverified_badge}]"
 
 
 def _cell(text: str) -> str:
@@ -464,7 +476,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             )
     else:
         for f in packet.facts:
-            badge = _grade(f.confidence, packet.unverified_badge)
+            badge = grade_badge(f.to_dict(), packet.unverified_badge)
             if f.evidence:
                 for ev in f.evidence:
                     origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
@@ -488,7 +500,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.append("- 연결된 관계 경로 없음")
     else:
         for e in packet.edges[:20]:
-            ebadge = _grade(e.get("confidence", "heuristic"), packet.unverified_badge)
+            ebadge = grade_badge(e, packet.unverified_badge)
             when = SourceDate(*(e.get(k, "") for k in ("source_changed_at", "date_precision", "date_unknown_reason", "date_meaning")))
             extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
@@ -544,6 +556,11 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(
                 f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다."
             )
+        confirmed = [x for x in (*(f.to_dict() for f in packet.facts), *packet.edges) if x.get("confidence") == "confirmed"]
+        if any(x.get("confirmed_by") != PERSON for x in confirmed):
+            lines.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
+        if any(x.get("confirmed_by") == PERSON for x in confirmed):
+            lines.append("- `[confirmed:person]` 행은 사람이 직접 확인한 것입니다.")
         if grades - {"confirmed", TOOL_CHECKED}:
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
@@ -553,7 +570,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     return "\n".join(lines) + "\n"
 
 
-_BADGE_RE = re.compile(r"(\[confirmed\]|\[tool-checked\]|\[heuristic:[^\]]+\]|미확인)")
+_BADGE_RE = re.compile(r"(\[confirmed(?::model|:person)?\]|\[tool-checked\]|\[refuted\]|\[heuristic:[^\]]+\]|미확인)")
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )
@@ -582,13 +599,13 @@ def validate_ai_response_markdown(
     )
     if not has_badge:
         errors.append(
-            f"missing confidence badge ([confirmed] / [{TOOL_CHECKED}] / [heuristic:{unverified_badge}] / {unverified_badge})"
+            f"missing confidence badge ([confirmed:model] / [confirmed:person] / [{TOOL_CHECKED}] / [heuristic:{unverified_badge}] / {unverified_badge})"
         )
     no_results = "일치하는 근거를 찾지 못했습니다" in md_text or "관계 경로/집계/드리프트 결과를 확인하세요" in md_text
     if require_commit_or_version and not no_results:
         if not _VERSION_PIN_RE.search(md_text):
             errors.append("missing commit/version pin (git:/rev:/effective:/@v/sha:)")
-    if require_locator and ("[confirmed]" in md_text or f"[{TOOL_CHECKED}]" in md_text) and not _LOCATOR_RE.search(md_text):
+    if require_locator and ("[confirmed" in md_text or f"[{TOOL_CHECKED}]" in md_text) and not _LOCATOR_RE.search(md_text):
         errors.append("confirmed citation requires a concrete locator (path:line, doc#sec:para, figma:/confluence:/jira:/제N조)")
 
     urls = _HTTP_LINK_RE.findall(md_text)
@@ -614,8 +631,8 @@ def validate_ai_response_against_packet(
     badge = str(packet_data.get("unverified_badge") or "미확인")
     ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
     facts_by_id = {str(f.get("id")): f for f in packet_data.get("facts") or []}
-    for m in re.finditer(r"`\[(confirmed|tool-checked)\]`\s*\|\s*`([^`]+)`", md_text):
-        grade, nid = m.group(1), m.group(2).strip()
+    for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
+        grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)
         if fact is None:
             errors.append(f"cited {grade} node {nid!r} not present in AnswerPacket")
@@ -623,6 +640,8 @@ def validate_ai_response_against_packet(
         if fact.get("confidence") != grade:
             errors.append(f"node {nid!r} is {fact.get('confidence')!r} in AnswerPacket, not {grade}")
             continue
+        if by != (fact.get("confirmed_by") or by):
+            errors.append(f"node {nid!r} is confirmed by a {fact['confirmed_by']} in AnswerPacket; write [confirmed:{fact['confirmed_by']}]")
         evs = fact.get("evidence") or []
         if evs and not any(str(e.get("version") or "").split(" ")[0] in md_text for e in evs if e.get("version")):
             errors.append(f"node {nid!r} missing matching version pin from AnswerPacket")

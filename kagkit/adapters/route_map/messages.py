@@ -53,10 +53,11 @@ class MessageRead:
             self.messages.append(message)
 
 
-def message_gap(broker: str, spot: Spot, reason: str, detail: str = "") -> Gap:
+def message_gap(role: str, broker: str, spot: Spot, reason: str, detail: str = "") -> Gap:
     told = "" if reason == "unbound_base" else f"{reason}: {detail}".removesuffix(": ")
     return Gap("call", reason, spot.repo, spot.file, spot.line, detail=told, base=f"mq:{broker}",
-               line_end=spot.line_end, function=spot.function, function_lines=spot.function_lines)
+               line_end=spot.line_end, function=spot.function, function_lines=spot.function_lines,
+               rel="" if reason == "unbound_base" else role)
 
 
 def topic_matches(pattern: str, key: str) -> bool:
@@ -100,11 +101,11 @@ def uses_of(read: MessageRead, config: MapConfig) -> tuple[list[Use], list[Gap]]
         bound = config.binding(item.spot.repo, f"mq:{item.broker}")
         owner = bound.server if bound is not None else item.spot.repo
         if bound is None and item.broker != LARAVEL:  # a job class is only known in its own source
-            gaps.append(message_gap(item.broker, item.spot, "unbound_base"))
+            gaps.append(message_gap(item.role, item.broker, item.spot, "unbound_base"))
         if item.exchange:
             there = [b for b in read.bindings if b.exchange == item.exchange]
             if len({b.kind for b in there}) > 1 or any(b.kind == "headers" for b in there):
-                gaps.append(message_gap(item.broker, item.spot, "exchange_not_certain", item.exchange))
+                gaps.append(message_gap(item.role, item.broker, item.spot, "exchange_not_certain", item.exchange))
                 continue
             use(item, f"{item.exchange}/{item.routing_key}", "routing-key", owner)
             for queue in sorted({b.queue for b in there if _takes(b, item.routing_key)}):
@@ -117,5 +118,5 @@ def uses_of(read: MessageRead, config: MapConfig) -> tuple[list[Use], list[Gap]]
             if _exact(binding):
                 use(item, f"{binding.exchange}/{binding.routing_key}", "routing-key", owner)
             elif bound is not None:
-                gaps.append(message_gap(item.broker, item.spot, "binding_takes_several_keys", binding.exchange))
+                gaps.append(message_gap(item.role, item.broker, item.spot, "binding_takes_several_keys", binding.exchange))
     return uses, gaps

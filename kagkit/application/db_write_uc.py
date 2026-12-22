@@ -14,6 +14,7 @@ from typing import Any
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
+from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
@@ -400,6 +401,7 @@ def write_db(
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
     if not result.ok:
         return DbOutcome(False, (result.error,))
+    updated = keep_stored_anchors(rows, updated, sources, vcs)
     refused = () if dry_run else codec.write(dump_dir, updated)
     return DbOutcome(
         True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted), refused)

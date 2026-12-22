@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Prefix, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -236,24 +236,24 @@ def _module_of(path: str) -> str:
     return path[: path.index("src/main/")] if "src/main/" in path else ""
 
 
-def _context_path(name: str, source: str) -> str:
-    """Context path (and servlet path) set in one application settings file."""
+def _context_path(name: str, source: str) -> list[tuple[str, int]]:
+    """(context path, line) and (servlet path, line) as far as one application settings file sets them."""
     keys = ("server.servlet.context-path", "spring.mvc.servlet.path")
-    found = dict.fromkeys(keys, "")
+    found = dict.fromkeys(keys, ("", 0))
     if name.endswith(".properties"):
-        for raw in source.splitlines():
+        for number, raw in enumerate(source.splitlines(), 1):
             label, sep, value = raw.partition("=")
             if sep and label.strip() in found:
-                found[label.strip()] = value.strip()
+                found[label.strip()] = value.strip(), number
     else:
         for document in parse_yaml(source):
             for label in keys:
                 entry: Entry | None = document
                 for part in label.split("."):
                     entry = entry.children.get(part) if entry else None
-                if entry and not found[label]:
-                    found[label] = entry.value
-    return "/".join(v for v in found.values() if v)
+                if entry and not found[label][0]:
+                    found[label] = entry.value, entry.line
+    return [(v, number) for v, number in found.values() if v.strip("/")]
 
 
 def _camel(words: str) -> str:
@@ -306,7 +306,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"2+{grammar_version('tree-sitter-java')}"
+    version = f"3+{grammar_version('tree-sitter-java')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
@@ -342,8 +342,10 @@ class SpringRouteReader:
         contexts: dict[str, set[str]] = {}
         for name, source in files.items():
             if _SETTINGS.search(name):
-                if value := _context_path(name, source).strip("/"):
-                    contexts.setdefault(_module_of(name), set()).add(value)
+                if parts := _context_path(name, source):
+                    contexts.setdefault(_module_of(name), set()).add("/".join(v.strip("/") for v, _ in parts))
+                    if configured is None:
+                        result.prefixes += [Prefix(repo, f"/{v.strip('/')}", name, number) for v, number in parts]
 
         def context_of(name: str) -> str:
             if configured is not None:

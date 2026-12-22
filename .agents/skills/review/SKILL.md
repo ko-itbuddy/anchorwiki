@@ -5,8 +5,11 @@ description: Independently check unconfirmed rows, promote passes. "미확인 �
 
 # review
 
-1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`.
-2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes).
-3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict <pass|refuted|unresolved> --reason "<reason>"`.
-4. If the verdict is `pass`, promote: `uv run scripts/promote.py "<key>" --kb <dir>`.
-5. Verify with `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`.
+1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key "<key>"` for one.
+2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.
+3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict <pass|refuted|unresolved> --reason "<reason>"`. It counts as a model's verdict. Never use `--by-person`: when the user wants to confirm a row personally, give them the command to run in their own terminal.
+4. Act on the verdict:
+   - `pass`: promote with `uv run scripts/promote.py "<key>" --kb <dir>`.
+   - `refuted`: the row does not become a fact. For a filled gap, the gap is open again and the refuted target is listed under `refuted`; the row itself stays `미확인` with its reviews. The gap can be filled with another target if evidence shows one; the same target needs new evidence. A refuted `none` answer opens the gap again too (`none_refuted`).
+   - `unresolved`: the row stays `미확인`. Do not ask for another verdict on the same evidence.
+5. Repeat until `next` prints `none`, then verify with `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`.

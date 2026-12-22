@@ -12,7 +12,7 @@ from pathlib import Path
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
 from kagkit.domain.model import Source, unsafe_relpath
-from kagkit.domain.source_date import COMMIT_GONE, EXACT, NO_GIT, OR_EARLIER, UNREADABLE, SourceDate, unknown
+from kagkit.domain.source_date import EXACT, NO_GIT, OR_EARLIER, UNREADABLE, SourceDate, unknown
 
 
 _BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
@@ -287,7 +287,7 @@ class GitVersionControl:
         except (RuntimeError, OSError):
             if len(wanted) > 1:  # one range outside the file must not hide the others
                 return {r: self.line_dates(src, sha, rel_path, [r])[r] for r in wanted}
-            return {wanted[0]: unknown(UNREADABLE if self.has_commit(src, sha) else COMMIT_GONE)}
+            return {wanted[0]: unknown(UNREADABLE)}
         by_line = _blamed_lines(out)
         found = {}
         for start, end in wanted:

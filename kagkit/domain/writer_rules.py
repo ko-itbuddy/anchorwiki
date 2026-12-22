@@ -16,6 +16,7 @@ from kagkit.domain.row_hash import row_key_for_row
 
 GAP = "gap"
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
+NONE = "none"  # a model read the call: it means none of the candidates that are listed in the row
 
 
 def attrs_of(row: dict[str, Any]) -> dict[str, Any]:
@@ -102,7 +103,11 @@ def hand_write_problem(
 
 def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
     """(problems, number of hand rows) among the rows the pack leaves to tools (check C16)."""
-    filled = {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP}
+    gaps = [attrs_of(n) for n in rows.table("node") if n["type"] == GAP]
+    filled = {gap.get("filled_by") for gap in gaps}
+    # A relation that was refuted, or whose target went away, stays with its reviews when another
+    # one fills the gap. It is not in force and never `confirmed`.
+    refilled = {(gap.get("from"), gap["rel"]) for gap in gaps if gap.get("filled_by")}
     evidence: dict[str, list[dict[str, Any]]] = {}
     for item in rows.table("evidence"):
         evidence.setdefault(str(item["row_key"]), []).append(item)
@@ -115,8 +120,12 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
                 continue
             count += 1
             key = row_key_for_row(table, row)
+            if row.get("type") == GAP and row["origin"] == "agent" and attrs_of(row)["state"] == NONE:
+                continue  # written by `record_none` only, in place of the row a tool would draw
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
+            elif table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
+                continue
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
                 problems.append(f"{key}: no gap was filled by it")
     return problems, count
