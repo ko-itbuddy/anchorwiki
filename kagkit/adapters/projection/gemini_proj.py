@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from kagkit import __version__
 from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
@@ -50,7 +51,7 @@ class GeminiProjection:
 
         extension = {
             "name": "anchorwiki",
-            "version": "0.2.0",
+            "version": __version__,
             "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
             "contextFileName": "GEMINI.md",
         }

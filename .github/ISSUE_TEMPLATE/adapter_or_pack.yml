@@ -1,0 +1,30 @@
+name: 어댑터·도메인 팩 제안
+description: 새 어댑터, 커넥터, 도메인 팩을 만들기 전에
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        회사 데이터, 내부 주소, 비밀번호, 토큰 값은 붙이지 마세요. 가짜 값으로 바꿔 주세요.
+        보안 문제는 이슈가 아니라 비공개 신고 양식으로 알려 주세요.
+  - type: textarea
+    id: port
+    attributes:
+      label: 구현할 포트
+      description: '예: ConnectorPort, EvidenceAdapter, ReaderPort, KnowledgeStore, DumpCodec. 도메인 팩이면 "팩"이라고 적어 주세요.'
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: 데이터 원본
+      description: 어떤 도구나 문서를 읽나요? 실제 데이터나 내부 주소는 적지 마세요.
+    validations:
+      required: true
+  - type: textarea
+    id: offline_test
+    attributes:
+      label: 네트워크 없이 시험하는 방법
+      description: 지어낸 예시 자료(fixture)로 어떻게 확인할지 적어 주세요.
+    validations:
+      required: true

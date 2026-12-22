@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from kagkit import __version__
 from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
@@ -25,7 +26,7 @@ class PluginProjection:
         # Claude Code & Codex CLI plugin manifest + marketplace catalog
         claude_plugin = {
             "name": "anchorwiki",
-            "version": "0.2.0",
+            "version": __version__,
             "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
             "author": {"name": "ko-itbuddy"},
             "repository": REPO_URL,
@@ -52,7 +53,7 @@ class PluginProjection:
         # Antigravity native plugin bundle (`plugins/anchorwiki/`)
         agy_plugin = {
             "name": "anchorwiki",
-            "version": "0.2.0",
+            "version": __version__,
             "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
             "author": {"name": "ko-itbuddy"},
             "homepage": REPO_URL,

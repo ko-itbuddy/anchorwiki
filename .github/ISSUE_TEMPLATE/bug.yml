@@ -1,0 +1,38 @@
+name: 버그 신고
+description: 기대와 다르게 동작할 때
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        회사 데이터, 내부 주소, 비밀번호, 토큰 값은 붙이지 마세요. 가짜 값으로 바꿔 주세요.
+        보안 문제는 이슈가 아니라 비공개 신고 양식으로 알려 주세요.
+  - type: input
+    id: version
+    attributes:
+      label: 버전
+      description: 릴리스 버전이나 커밋 해시
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: 실행한 명령
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 결과
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 출력과 종료코드
+      description: 붙이기 전에 회사 데이터와 비밀번호를 지웠는지 확인해 주세요.
+      render: text
+    validations:
+      required: true

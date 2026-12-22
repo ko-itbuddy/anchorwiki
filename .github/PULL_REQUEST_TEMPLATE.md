@@ -12,3 +12,7 @@
 - [ ] `uv run scripts/project.py --check`
 - [ ] `uv run scripts/check.py --kb examples/shop/kb`
 - [ ] `uv run scripts/security_audit.py`
+
+## 확인
+- [ ] 모든 커밋에 `Signed-off-by`가 있습니다 (`git commit -s`)
+- [ ] 회사 데이터, 내부 주소, 비밀번호, 토큰이 들어 있지 않습니다
