@@ -14,6 +14,7 @@ PARAM = "{}"
 ANY_VERB = "ANY"
 SAME_ORIGIN = "/"  # base of a call written as a bare absolute path
 Path = tuple[str, ...]
+Lines = tuple[int, int]  # first and last line, 1-based; (0, 0) = not known
 
 
 def split_path(text: str) -> Path:
@@ -64,6 +65,8 @@ class Call:
     base: str = SAME_ORIGIN
     function: str = ""  # enclosing function, dotted
     via: str = ""  # file:line of the request inside a wrapper
+    line_end: int = 0
+    function_lines: Lines = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,9 @@ class Route:
     handler: str
     handler_at: str = ""  # file:line when the handler is not where the route is declared
     ordered: bool = False  # the framework takes the first declared match
+    lines: Lines = (0, 0)  # the declaration, annotations included
+    handler_file: str = ""  # empty: the handler was not found in the source
+    handler_lines: Lines = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,9 @@ class Gap:
     detail: str = ""  # a name (variable, handler, binding); never a source line
     base: str = ""
     candidates: tuple[str, ...] = ()
+    line_end: int = 0
+    function: str = ""  # enclosing function of a call, dotted
+    function_lines: Lines = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -150,6 +159,7 @@ def join(
         gaps.append(Gap(
             "call", reason, call.repo, call.file, call.line, call.verb, show_path(path), detail,
             call.base, tuple(_at(r) for r in candidates),
+            call.line_end, call.function, call.function_lines,
         ))
 
     for call in calls:

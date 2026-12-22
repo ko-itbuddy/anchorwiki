@@ -13,7 +13,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, line, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
@@ -29,7 +29,7 @@ from kagkit.adapters.route_map.ts_values import (
     passes_through,
     settle,
 )
-from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
+from kagkit.domain.route_map import Call, Gap, Lines, MapConfig, Unread
 from kagkit.ports.route_map import ReadResult
 
 _EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
@@ -888,26 +888,33 @@ def _enclosing(call: Ref) -> Iterator[Ref]:
         node = node.parent
 
 
-def function_name(call: Ref) -> str:
-    """Dotted name of the functions, classes and objects around a node."""
+def enclosing_function(call: Ref) -> tuple[str, Lines]:
+    """Dotted name and lines of the nearest named function around a node; ("", (0, 0)) outside one.
+
+    The name includes the functions, classes and objects around that function.
+    """
     names: list[str] = []
+    where = (0, 0)
     node = call.node.parent
     while node is not None:
-        label = None
+        label, value = None, node
         if node.type in ("function_declaration", "class_declaration", "method_definition"):
             label = child(node, "name")
         elif node.type == "variable_declarator":
             value = child(node, "value")
             if value is not None and value.type in (*_FUNCTIONS, "object"):
                 label = child(node, "name")
-        elif node.type == "pair" and child(node, "value").type in (*_FUNCTIONS, "object"):
+        elif node.type == "pair" and (value := child(node, "value")).type in (*_FUNCTIONS, "object"):
             label = child(node, "key")
         elif node.type in ("public_field_definition", "field_definition"):
-            label = child(node, "name") or child(node, "property")
+            label, value = child(node, "name") or child(node, "property"), child(node, "value")
         if label is not None and label.type != "object_pattern":
-            names.append(_label(label))
+            if not names and value is not None and value.type in _FUNCTIONS:
+                where = lines(node)
+            if where != (0, 0):
+                names.append(_label(label))
         node = node.parent
-    return ".".join(reversed(names))
+    return ".".join(reversed(names)), where
 
 
 def _site_line(call: Ref) -> int:
@@ -920,6 +927,8 @@ def _site_line(call: Ref) -> int:
 def _finish(project: _Project, repo: str, request: Request) -> Call | Gap:
     site, client = request.site, request.client
     where = (repo, site.file, _site_line(site))
+    function, function_lines = enclosing_function(site)
+    line_end = lines(site.node)[1]
     verb = ""
     try:
         parts = settle(request.verb)
@@ -933,8 +942,9 @@ def _finish(project: _Project, repo: str, request: Request) -> Call | Gap:
         interceptor = project.interceptor if client.kind == "angular" else None
         front, path = assemble(request.url, base, interceptor)
     except Unreadable as error:
-        return Gap("call", error.reason, *where, verb, "", error.detail)
-    return Call(*where, verb, path, front, function_name(site), request.via)
+        return Gap("call", error.reason, *where, verb, "", error.detail, line_end=line_end,
+                   function=function, function_lines=function_lines)
+    return Call(*where, verb, path, front, function, request.via, line_end, function_lines)
 
 
 def _unknown_client(project: _Project, repo: str, call: Ref, result: ReadResult) -> None:
@@ -957,10 +967,14 @@ def _unknown_client(project: _Project, repo: str, call: Ref, result: ReadResult)
     if any(p[0] == "lit" and p[1].startswith("/") for p in value[:2]):
         label = label if re.fullmatch(r"[\w$.]+", label) else ""
         verb = verb.upper() if verb != "request" else ""
-        result.gaps.append(Gap("call", "unknown_client", repo, call.file, _site_line(call), verb, "", label))
+        name, name_lines = enclosing_function(call)
+        result.gaps.append(Gap("call", "unknown_client", repo, call.file, _site_line(call), verb, "", label,
+                               line_end=lines(call.node)[1], function=name, function_lines=name_lines))
 
 
 class TsCallReader:
+    name = "ts-calls"
+    version = f"1+{grammar_version('tree-sitter-typescript')}"
     side = "call"
 
     def count_sites(self, files: dict[str, str]) -> int:
