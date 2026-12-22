@@ -111,7 +111,7 @@ class _Repo(unittest.TestCase):
         cls.repo = Path(tmp.name).resolve()
         for name, text in FILES.items():
             (cls.repo / name).parent.mkdir(parents=True, exist_ok=True)
-            (cls.repo / name).write_text(text, encoding="utf-8")
+            (cls.repo / name).write_text(text, encoding="utf-8", newline="\n")
         _git(cls.repo, "init", "-q", "-b", "main")
         _git(cls.repo, "config", "user.name", "tester")
         _git(cls.repo, "config", "user.email", "tester@example.invalid")

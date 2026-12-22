@@ -50,7 +50,7 @@ class TestEvidenceContract(unittest.TestCase):
             git("init", "-b", "main")
             git("config", "user.name", "tester")
             git("config", "user.email", "tester@example.invalid")
-            (repo / "m.py").write_text("def f():\n    return 7\n", encoding="utf-8")
+            (repo / "m.py").write_text("def f():\n    return 7\n", encoding="utf-8", newline="\n")
             git("add", "m.py")
             git("commit", "-m", "c1")
             c1 = git("rev-parse", "HEAD")
@@ -65,7 +65,7 @@ class TestEvidenceContract(unittest.TestCase):
             self.assertTrue(ad.is_servable(src, anc))
 
             # Moved
-            (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 7\n", encoding="utf-8")
+            (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 7\n", encoding="utf-8", newline="\n")
             git("add", "m.py")
             git("commit", "-m", "c2")
             c2 = git("rev-parse", "HEAD")
@@ -74,7 +74,7 @@ class TestEvidenceContract(unittest.TestCase):
             self.assertEqual(d_moved.new_locator.data["line"], 3)
 
             # Changed
-            (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 14\n", encoding="utf-8")
+            (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 14\n", encoding="utf-8", newline="\n")
             git("add", "m.py")
             git("commit", "-m", "c3")
             self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
@@ -98,7 +98,7 @@ class TestEvidenceContract(unittest.TestCase):
                 return subprocess.check_output(["git", *args], cwd=str(repo), text=True).strip()
 
             def commit(text: str) -> None:
-                (repo / "m.py").write_text(text, encoding="utf-8")
+                (repo / "m.py").write_text(text, encoding="utf-8", newline="\n")
                 git("add", "m.py")
                 git("commit", "-m", "c")
 

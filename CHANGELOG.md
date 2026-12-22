@@ -12,6 +12,7 @@
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
 - 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. 메시지에 나온 한 줄을 `~/.config/anchorwiki/trusted-folders.txt`에 붙여 넣으면 됩니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈추고 붙여 넣을 줄을 보여 줍니다.** `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
@@ -71,6 +72,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
 - It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file or a signing program into the settings of the repository itself, or when its address is a folder on your computer. Paste the line from the message into `~/.config/anchorwiki/trusted-folders.txt`. Your global git settings are used as before.
+- In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - A KB that names sources or packs outside its own repository and the folder that holds the KB needs the same line. **Such a KB stops with exit code 4 on the first run after the upgrade.** Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
@@ -125,7 +127,7 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 - 답과 메시지에서 화면을 조작하는 문자는 다른 글자로 바꿔 보여 줍니다.
 - KB나 소스 폴더에 있는 링크가 폴더 밖을 가리키면 따라가지 않고 알려 줍니다. 그 폴더가 필요하면 소스로 따로 등록하세요.
 - 읽을 도구가 없는 근거는 이제 「확인 못 함」으로 빠집니다. 전에는 최신인 것처럼 나왔습니다.
-- 새 KB는 `.state/`를 git에서 빼는 `.gitignore`를 함께 만듭니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
+- 새 KB는 `.state/`와 검색 DB(`kb.db`)를 git에서 빼는 `.gitignore`를 함께 만듭니다. 전에 만든 KB라면 `kb/.gitignore`에 `.state/`, `kb.db`, `kb.db-*` 세 줄을 직접 넣으세요. `kb.db`가 이미 git에 들어 있으면 `git rm --cached kb/kb.db`로 뺍니다. 이미 있는 KB에서 `.state/`가 git에 들어 있으면 `check.py`가 경고합니다.
 - 코드 노드 id가 `fn.<소스>/<경로>::<전체 이름>` 형식으로 바뀝니다. 소스를 더해도 바뀌지 않지만 파일을 옮기면 바뀝니다. `extract.py`가 `stranded`로 알려 주면 `migrate.py --ids --resolve-path <소스>:<옛 경로>=<새 경로>`로 옮깁니다.
 - 이름만 같으면 잇던 호출 연결을 없앴습니다. 분석기가 대상을 확인한 연결만 남고, 저장소 간 호출 연결은 생기지 않습니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않으며 `pack.py lint`가 경고합니다.
 - 옮길 대상이 하나로 정해지지 않는 검토·수작업 행은 옛 id에 남고(`held`) `--resolve <row_key>=<새 id>`로 고릅니다.

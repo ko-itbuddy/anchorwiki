@@ -1013,11 +1013,22 @@ class TestStateFolder(Case):
         kb.mkdir()
         (kb / ".gitignore").write_text("mine.txt", encoding="utf-8")
         self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))[0], 0)
-        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\n")
+        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\nkb.db\nkb.db-*\n")
         SqlDumpCodec().read(str(kb / "dumps"))
         self.assertTrue((kb / ".state").is_dir())
+        for name in ("kb.db", "kb.db-wal", "kb.db-shm"):
+            (kb / name).write_bytes(b"built")
         git(home, "add", "-A")
-        self.assertNotIn(".state", git(home, "ls-files"))
+        kept = git(home, "ls-files")
+        self.assertNotIn(".state", kept)
+        self.assertNotIn("kb.db", kept)
+        self.assertIn("kb/dumps/", kept)
+
+    def test_a_second_init_adds_no_line_twice(self) -> None:
+        kb = self.tmp / "new" / "kb"
+        for extra in ([], ["--force"]):
+            self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb), *extra)[0], 0)
+        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\nkb.db\nkb.db-*\n")
 
     def test_check_warns_when_git_keeps_it(self) -> None:
         home = self.tmp / "team"

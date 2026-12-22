@@ -171,7 +171,7 @@ class LocalFindingsTest(unittest.TestCase):
         self.src = Source(name="app", kind="code", location=str(self.repo), main_branch="main", settings_json="{}")
 
     def write(self, text: str, name: str = "app.py") -> None:
-        (self.repo / name).write_text(text, encoding="utf-8")
+        (self.repo / name).write_text(text, encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "c", "--allow-empty")
 
