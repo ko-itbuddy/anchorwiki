@@ -4,11 +4,13 @@ With a knowledge base (stores databases, schemas, tables, columns, foreign keys,
 each function reads or writes; what is not certain is stored as a gap):
   uv run --extra map --extra ddl scripts/ddl.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
   uv run scripts/ddl.py --kb <dir> --touched-by <function> [--json]
+Definitions are MySQL files (`.sql`) and Laravel migrations (PHP files in a `migrations` folder).
 A source holds definitions when its settings say so; group, schema and paths are optional:
   add_source.py --settings '{"ddl": {"group": "main", "schema": "shop", "paths": ["db/migration"]}}'
 The code of a source is tied to its database by a `binding` row with the base `db:default`, or
 `db:<connection>`; an open gap asks for it (scripts/record.py node --gap <id>). A table is never
-linked by its name alone. What did not change since the last run is not read again.
+linked by its name alone. A class that names no table gets the default name of Spring Boot or
+Laravel, unless the source sets another rule. What did not change since the last run is not read again.
 `--touched-by` follows requests, routes and calls from a function (a name or a node id) to the
 tables, and prints the file and line behind every step.
 

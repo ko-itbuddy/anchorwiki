@@ -247,6 +247,20 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         self.assertNotIn("no-table", {a["reason"] for a in self.gaps().values()})  # it may be in the file that was not read
 
+    def test_a_default_name_needs_an_existing_table_and_cites_its_class(self) -> None:
+        up = "<?php\nuse Illuminate\\Database\\Migrations\\Migration;\nreturn new class extends Migration { public function up() {\n"
+        php = "<?php\nnamespace App;\nuse Illuminate\\Database\\Eloquent\\Model;\nclass Parcel extends Model {}\nclass Ghost extends Model {}\n"
+        commit(self.root / "db", {"database/migrations/2024_01_01_000000_a.php": up + "Schema::create('parcels', function ($t) { $t->id(); });\n} };\n"})
+        commit(self.root / "api", {"app/M.php": php, "app/f.php": "<?php\nnamespace App;\nfunction all() { Parcel::all(); Ghost::all(); }\n"})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        edge = ("fn.api/app/f.php::all", "reads", "table.db/shop/parcels")
+        self.assertIn(edge, self.edges("reads"))
+        self.assertIn("ghosts", {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
+        shown = self.ddl("--touched-by", "fn.api/app/f.php::all")
+        self.assertIn("table named at api:app/M.php:4 (the framework's default name for Parcel)", shown)
+
     def test_without_definitions_nothing_happens(self) -> None:
         kb = self.root / "other"
         self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
