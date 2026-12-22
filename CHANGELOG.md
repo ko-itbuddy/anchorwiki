@@ -25,7 +25,7 @@
 - **빈 곳 채우기:** 에이전트에게 "지도 채워 줘"라고 하면 도구가 잇지 못한 곳을 코드를 읽고 채웁니다. 채운 내용은 다른 에이전트가 검토해야 확정됩니다.
 - **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
 - **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
-- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다.
+- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
@@ -86,7 +86,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Filling gaps:** tell your agent "fill the map" and it reads the code for the links the tools could not make. What it fills is confirmed only after another agent has reviewed it.
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
-- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster.
+- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
@@ -233,12 +233,12 @@ If C7 or C15 of `check.py` fails, your source may have nested folders of the sam
 
     | 새 질문: 답이 있는 45개 | 첫째 | 5위 안 | 단서로만 |
     |---|---|---|---|
-    | 그대로 (예제의 일상어 171개는 모두 검토 전) | 13 | 19 | 19 |
-    | 일상어가 모두 검토를 통과한다면 | 31 | 39 | 0 |
+    | 그대로 (예제의 일상어 171개를 검토한 뒤) | 29 | 37 | 0 |
+    | 검토하기 전 | 13 | 19 | 19 |
     | 일상어를 적지 않은 KB | 13 | 19 | 0 |
 
-  - 둘째 줄은 상한입니다. 실제 검토에서는 반박되는 말이 나옵니다.
-  - 답이 없는 새 질문 32개 중 11개는 빈 답이 나옵니다. 13개는 "질문의 일부만 맞음"이라는 표시와 함께 행을 보여 주고, 8개는 그런 표시 없이 행을 보여 줍니다. 일상어가 모두 검토를 통과하면 표시 없이 나오는 것이 15개로 늘어납니다. 대부분 기록된 내용과 비슷하지만 답은 없는 질문입니다. **행이 나왔다고 답이 있는 것은 아니므로 인용된 원문을 확인하세요.**
+  - 일상어 171개는 행마다 새로 시작한 검토 에이전트가 판정했습니다. 137개가 통과했고, 26개는 반박됐고, 8개는 판정하지 못해 검토 전으로 남았습니다. 사람이 확인한 것은 아닙니다.
+  - 답이 없는 새 질문 32개 중 7개는 빈 답이 나옵니다. 10개는 "질문의 일부만 맞음"이라는 표시와 함께 행을 보여 주고, 15개는 그런 표시 없이 행을 보여 줍니다. 일상어를 검토하기 전에는 11개, 13개, 8개였습니다. 일상어가 늘면 맞는 행도, 답이 아닌 행도 더 많이 나옵니다. 대부분 기록된 내용과 비슷하지만 답은 없는 질문입니다. **행이 나왔다고 답이 있는 것은 아니므로 인용된 원문을 확인하세요.**
 - 원격 저장소 확인이 빨라졌습니다. 모든 저장소에 동시에 한 번씩만 묻고, 바뀐 것만 받습니다. 확인을 건너뛰는 방법은 없습니다. 읽은 커밋과 그 나이를 함께 보여 줍니다.
 - 에이전트가 다른 저장소 폴더로 옮겨 가면 가드 훅을 찾지 못해 모든 도구 호출이 막히던 문제를 고쳤습니다. 옮겨 간 저장소에 `agent-src/hooks/guard.py`가 있으면 그 파일이 대신 판단하던 문제도 함께 고쳤습니다. 이제 Claude Code와 Gemini CLI에서는 세션을 시작한 폴더의 가드가 판단합니다. Codex는 시작한 폴더를 알려 주지 않으므로 전처럼 세션의 폴더에 있는 가드가 판단합니다. Codex 세션을 다른 저장소에서 열면 그 저장소의 가드가 돕니다.
 - uv가 없거나 가드가 오류로 끝나면 이제 도구 호출을 막습니다. 전에는 그대로 통과했습니다. macOS의 sh·bash·dash·zsh에서 확인했고, Windows에서는 CI가 powershell.exe와 pwsh로 확인했습니다. Windows의 실제 Claude Code·Gemini CLI 세션에서는 아직 확인하지 않았습니다. **Codex를 쓰면 바뀐 훅을 다시 신뢰하도록 승인해야 합니다.**

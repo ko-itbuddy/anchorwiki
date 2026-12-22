@@ -217,9 +217,10 @@ def open_view(
             ),
         )
         if kept is not None:
+            full = stores("full")
             return CheckedView(
-                stores("full"),
-                stores("current" if kept["stale"] else "full"),
+                full,
+                stores("current") if kept["stale"] else full,  # the same object: what is not stale is searched once
                 kept["stale"],
                 {(item, seq): cite for item, seq, cite in kept["superseded"]},
                 kept["downgraded"],

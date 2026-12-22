@@ -336,8 +336,11 @@ def _examine(cwd: Path) -> _Repository | None:
     """None outside a repository."""
     listed = _ask(cwd, "config", "--list", "--show-scope", "-z")
     if listed.returncode != 0:
+        said = [line for line in listed.stderr.splitlines() if line.strip()]
+        cause = next((line for line in said if line.startswith(("fatal:", "error:"))), said[0] if said else "it gave no reason")
         raise UntrustedRepositoryError(
-            f"git could not list its settings in {shown(cwd)} (exit {listed.returncode}); git 2.30 or newer is needed"
+            f"git could not list its settings in {shown(cwd)} (exit {listed.returncode}): {shown(cause.strip(), 200)}; "
+            "git 2.30 or newer is needed"
         )
     parts = listed.stdout.split("\0")
     entries = [(scope, *entry.partition("\n")[::2]) for scope, entry in zip(parts[::2], parts[1::2])]
