@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import unittest
@@ -43,12 +44,12 @@ class TestUpdate(KbCase):
             done = run(add_source.main, name, f"../{name}", "--kb", str(self.kb), *more)
             self.assertEqual(done[0], 0, done)
 
-    def update(self, *args: str, stop: str = "") -> tuple[str, str]:
+    def update(self, *args: str, stop: str = "", code: int = 1) -> tuple[str, str]:
         """An invented KB has checks that no new KB passes: the run is complete when `check` is its last step."""
-        code, out, err = run(update.main, "--kb", str(self.kb), *args)
+        ended, out, err = run(update.main, "--kb", str(self.kb), *args)
         done = [line[1:line.index("]")] for line in out.splitlines() if line.startswith("[") and not line.startswith("[load")]
         self.assertEqual(done, list(STEPS[: STEPS.index(stop or "check") + 1]), (out, err))
-        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(ended, code, (out, err))
         return out, err
 
     def step(self, out: str, name: str) -> str:
@@ -135,20 +136,136 @@ class TestUpdate(KbCase):
         self.assertIn("docs", self.step(out, "fetch"))
         self.assertTrue([c for c in self.rows().table("chunk") if c["source"] == "docs"])
 
-    def test_it_stops_at_the_first_failure_and_goes_on(self) -> None:
+    def failed(self, out: str) -> dict[str, str]:
+        """What the last lines name: "source (step)" -> the rest."""
+        lines = out.partition("NOT UP TO DATE")[2].splitlines()[1:]
+        return dict(line.strip().split(": ", 1) for line in lines)
+
+    def test_a_missing_server_holds_up_only_what_needs_it(self) -> None:
         self.update()
-        before = self.copy("single")
+        self.bind()
+        self.update()
+        before, links = self.copy("single"), self.edges("requests")
+        self.assertTrue(links)  # from web to api
         commit(self.root / "api", {"src/main/java/Orders.java": API.replace("one(", "single(")})
+        commit(self.root / "web", {"src/orders.ts": "// moved\n" + WEB})
         commit(self.root / "tool", {"rates.py": TOOL + "# x\n\n\ndef late():\n    return 1\n"})
         self.states["java"] = "missing"
-        out, err = self.update(stop="map")
-        self.assertIn("exit 1", self.step(out, "map"))
-        self.assertIn("STOPPED at map. Stored: fetch, evidence, ingest", err)
-        self.assertIn("Not run: extract, build, check", err)
+        out, _ = self.update()
+        self.assertIn("FAILED", self.step(out, "map"))
+        failed = self.failed(out)
+        self.assertEqual(set(failed), {"api (map)", "web (map)"})
+        self.assertRegex(failed["api (map)"], r"\| more: uv run --extra map --extra ddl scripts/map.py --kb \S+ --source api$")
+        self.assertIn("lead to api, which could not be read", failed["web (map)"])
+        self.assertEqual(self.edges("requests"), links)  # nothing is lost because a server is away
+        self.assertIsNotNone(self.rows().get("node", ("fn.tool/rates.py::late",)))
+        self.assertIn("ok C4_store_fresh", out)
+        self.assertRegex(out, r"C15_sources_indexed.*api")  # the old rows are not shown as new
         self.states.clear()
         out, _ = self.update()
-        self.assertIn("to read again: api, tool", self.step(out, "fetch"))
+        self.assertIn("to read again: api, web", self.step(out, "fetch"))
+        self.assertEqual(self.failed(out), {})
         self.same_as_single_commands(before)
+
+    def test_a_server_source_that_is_away_costs_no_link(self) -> None:
+        self.update()
+        self.bind()
+        self.update()
+        links, stored = self.edges("requests"), self.stored(self.kb)
+        self.assertTrue(links)
+        (self.root / "api").rename(self.root / "away")
+        out, _ = self.update(code=4)
+        self.assertEqual(set(self.failed(out)), {"api (fetch)"})  # web did not change: nothing to say about it
+        self.assertEqual(self.stored(self.kb), stored)
+        commit(self.root / "web", {"src/orders.ts": "// moved\n" + WEB})
+        out, _ = self.update(code=4)
+        self.assertEqual(set(self.failed(out)), {"api (fetch)", "web (map)"})
+        self.assertEqual(self.edges("requests"), links)
+        (self.root / "away").rename(self.root / "api")
+        out, _ = self.update()
+        self.assertEqual((self.failed(out), set(self.edges("requests"))), ({}, set(links)))
+
+    def test_a_refused_piece_is_named_until_it_is_gone(self) -> None:
+        self.update()
+        guide, token = self.root / "docs" / "guide.md", "ghp_" + "a1B2" * 9
+        guide.write_text(GUIDE + f"\n# Key\n\nUse {token} here.\n\n# More\n\nNew text.\n", encoding="utf-8")
+        commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
+        for _ in range(2):  # it is not taken for read the second time
+            out, err = self.update()
+            self.assertEqual(set(self.failed(out)), {"docs (ingest)"})
+            self.assertIn("guide.md:", self.failed(out)["docs (ingest)"])
+            self.assertNotIn(token, out + err + str(self.stored(self.kb)))
+            self.assertIn("docs", self.step(out, "fetch"))
+        self.assertIn("New text.", {c["text"] for c in self.rows().table("chunk")})
+        self.assertIsNotNone(self.rows().get("node", ("fn.tool/rates.py::late",)))
+        guide.write_text(GUIDE, encoding="utf-8")
+        self.assertNotIn("NOT UP TO DATE", self.update()[0])
+        self.assertIn("to read again: none", self.update()[0])
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "needs files that cannot be read")
+    def test_an_unreadable_file_keeps_its_pieces(self) -> None:
+        more = self.root / "docs" / "more.md"
+        more.write_text("# More\n\nOne.\n", encoding="utf-8")
+        self.update()
+        guide = self.root / "docs" / "guide.md"
+        guide.chmod(0)
+        self.addCleanup(guide.chmod, 0o600)
+        more.write_text("# More\n\nTwo.\n", encoding="utf-8")
+        out, _ = self.update()
+        self.assertIn("guide.md cannot be read", self.failed(out)["docs (ingest)"])
+        texts = {c["text"] for c in self.rows().table("chunk") if c["source"] == "docs"}
+        self.assertEqual(texts, {"The window is thirty days.", "Two."})
+        guide.chmod(0o600)
+        self.assertNotIn("NOT UP TO DATE", self.update()[0])
+
+    def test_a_source_that_is_away_and_one_that_breaks_a_step(self) -> None:
+        self.update()
+        (self.root / "docs").rename(self.root / "away")
+        commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
+        commit(self.root / "shop", {"routes/web.php": "<?php\n"})
+        real = update.extract_sources
+
+        def extract_sources(*args, source_filter, **more):
+            if "shop" in source_filter:
+                raise RuntimeError("cannot be parsed")
+            return real(*args, source_filter=source_filter, **more)
+
+        with mock.patch.object(update, "extract_sources", extract_sources):
+            out, _ = self.update(code=4)
+        self.assertEqual(set(self.failed(out)), {"docs (fetch)", "shop (extract)"})
+        self.assertIn("FAIL C7_evidence_current source 'docs' was not checked", out)
+        self.assertTrue([c for c in self.rows().table("chunk") if c["source"] == "docs"])
+        self.assertIsNotNone(self.rows().get("node", ("fn.tool/rates.py::late",)))
+        (self.root / "away").rename(self.root / "docs")
+        out, _ = self.update()
+        self.assertIn("to read again: docs, shop", self.step(out, "fetch"))
+
+    def test_a_kb_that_is_not_sound_stops_the_run(self) -> None:
+        self.update()
+        before = self.stored(self.kb)
+        commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
+        with mock.patch.object(SqlDumpCodec, "write", side_effect=ValueError("row does not survive a dump round trip")):
+            out, err = self.update(stop="evidence")
+        self.assertIn("STOPPED at evidence: the KB itself is not sound. Stored: fetch. Not run: ingest, map", err)
+        self.assertEqual(self.stored(self.kb), before)
+        with mock.patch.object(update, "build_kb", side_effect=OSError("disk full")):
+            self.assertIn("STOPPED at build", self.update(stop="build")[1])
+        self.assertIn("tool", self.step(self.update()[0], "fetch"))  # nothing was taken for done
+
+    def test_a_kb_cannot_bring_its_own_word_that_nothing_changed(self) -> None:
+        self.update()
+        kept = [p for p in (self.root / "cache").rglob("*.json") if '"docs":' in p.read_text(encoding="utf-8")]
+        self.assertTrue(kept)
+        self.assertFalse([p for p in self.kb.rglob("*") if p.is_file() and p.name == "update.json"])
+        (self.root / "docs" / "guide.md").write_text("# Guide\n\nChanged.\n", encoding="utf-8")
+        for path in kept:  # what an earlier version read from here, and what this one keeps elsewhere
+            shutil.copy(path, self.kb / ".state" / "update.json")
+            shutil.copy(path, self.kb / ".state" / path.name)
+        self.assertIn("docs", self.step(self.update()[0], "fetch"))
+        self.assertIn("Changed.", {c["text"] for c in self.rows().table("chunk")})
+        self.kb = self.copy("elsewhere")  # the same KB in another place is another KB
+        self.dumps = str(self.kb / "dumps")
+        self.assertIn("to read again: api, docs, shop, tool, web", self.step(self.update()[0], "fetch"))
 
     def test_what_a_person_or_a_review_said_stays(self) -> None:
         self.update()
@@ -188,32 +305,54 @@ class TestUpdate(KbCase):
             command = again.call_args.args[0]
             self.assertEqual((command[:2], command[-2:]), (["uv", "run"], ["--kb", str(self.kb)]))
             with mock.patch.dict(update.os.environ, {update._AGAIN: "1"}):
-                code, _, err = run(update.main, "--kb", str(self.kb))
-            self.assertEqual((code, "parsers are missing" in err, again.call_count), (1, True, 1))
+                code, out, _ = run(update.main, "--kb", str(self.kb))
+            self.assertEqual((code, again.call_count), (1, 1))
+            self.assertIn("parsers are missing", self.failed(out)["the KB (map)"])  # and the other steps ran
 
     def test_a_kb_without_sources(self) -> None:
         SqlDumpCodec().write(self.dumps, SqlDumpCodec().read(self.dumps).empty())
-        self.assertIn("STOPPED at fetch. Stored: nothing", self.update(stop="fetch")[1])
+        self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch")[1])
 
 
 class TestOrigin(GitKBCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.tmp / "cache")))
+        config = self.kb / "kb.toml"  # with a cache: without one everything is read each time
+        config.write_text(config.read_text(encoding="utf-8").replace('cache = "null"\n', ""), encoding="utf-8")
+
     def run_update(self) -> str:
         cp = self.cli("update")
         self.assertIn("[check]", cp.stdout, cp.stderr)
         return cp.stdout
 
-    def test_it_reads_what_was_pushed_and_stops_without_origin(self) -> None:
+    def test_it_reads_what_was_pushed_and_goes_on_without_one_origin(self) -> None:
         self.register()
+        notes = self.tmp / "notes"
+        notes.mkdir()
+        (notes / "a.md").write_text("# A\n\nFirst.\n", encoding="utf-8")
+        self.ok("add_source", "notes", str(notes), "--kind", "doc")
         self.run_update()
         commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
         self.assertIn("to read again: app", self.run_update())
         self.assertIn("amount - 1", self.dumps())
         self.assertIn("to read again: none", self.run_update())
-        before = self.dumps()
         run_git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
+        (self.user / "code" / "app.py").write_text("def only_local():\n    return 0\n", encoding="utf-8")
+        (notes / "a.md").write_text("# A\n\nSecond.\n", encoding="utf-8")
         cp = self.cli("update")
-        self.assertEqual((cp.returncode, "FAIL update" in cp.stderr, self.dumps()), (4, True, before))
+        self.assertEqual(cp.returncode, 4, cp.stderr)
+        self.assertIn("to read again: notes\n", cp.stdout)
+        for name in ("app", "guide"):
+            self.assertRegex(cp.stdout, rf"\n  {name} \(fetch\): not checked, its latest state could not be read: .*fetch.py")
+            self.assertIn(f"source '{name}' was not checked", cp.stdout)
+        self.assertIn("Second.", self.dumps())
+        self.assertIn("amount - 1", self.dumps())  # kept
+        self.assertNotIn("only_local", self.dumps() + cp.stdout)  # local content never stands in
+        self.assertEqual(self.cli("answer", "First").returncode, 4)  # nobody is told that this is fresh
         self.assert_no_leftovers()
+        run_git(self.user, "remote", "set-url", "origin", f"{HOST}remote.git")
+        self.assertIn("to read again: app, guide", self.run_update())
 
     def test_a_rewritten_history_is_read_again(self) -> None:
         self.register()

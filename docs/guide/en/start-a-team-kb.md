@@ -1,0 +1,107 @@
+# Start a team knowledge base
+
+Make a knowledge base for the team to share, add one document to it and ask a question. The knowledge base is stored in one of the team's Git repositories.
+
+## Join an existing team knowledge base
+
+If your team already has a knowledge base, do only what is below and skip steps 1 to 5. If setting it up yourself is hard, ask a developer on your team, including for installing the AI agent.
+
+1. Install [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/).
+2. Clone `anchorwiki` and `team-wiki` side by side in one folder. Skip what you already have. Get the team repository address from your team.
+
+   ```bash
+   git clone https://github.com/ko-itbuddy/anchorwiki.git
+   git clone <team repository address> team-wiki
+   ```
+
+3. Also clone every code repository registered in the knowledge base. They must sit in the same relative positions as for the person who built the knowledge base, so ask your team about the folder layout. If a repository is not where it should be, `answer.py` stops with `FAIL ... not a git repository`.
+4. [Ask your question](ask.md) from the `anchorwiki` folder. You need neither `build.py` nor a language server. Get new knowledge with `git -C ../team-wiki pull`, and new versions of AnchorWiki with `git pull`. Upgrade versions together as a team. If there is something to do after upgrading, it is written in the [changelog](../../../CHANGELOG.md).
+
+## 1. Make the repository and the knowledge base
+
+From here on, this is for the person making a new knowledge base. Start after cloning `anchorwiki` as described in the [README](../../i18n/README.en.md#try-it-in-5-minutes). Run every command in the `anchorwiki` folder.
+
+Create a new `team-wiki` repository next to `anchorwiki` and put the knowledge base inside it.
+
+```bash
+git init -b main ../team-wiki
+uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
+```
+
+`packs/code-repo` is the basic template for handling code and documents together.
+
+## 2. Choose the files that stay out of the repository
+
+Create a `team-wiki/.gitignore` file and put the three lines below in it.
+
+```text
+kb.db
+kb.db-*
+.state/
+```
+
+The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed.
+
+These SQL files contain the full text of registered documents, split into pieces. For code, function bodies are not included. Only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents.
+
+## 3. Add a document
+
+Create a `team-wiki/docs/orders.md` file and put the content below in it.
+
+```markdown
+# 주문 규칙
+
+## 취소
+
+주문은 출고 전까지만 취소할 수 있다.
+```
+
+The example is in Korean. It is titled "Order rules", has a section "Cancellation", and says "An order can be cancelled only until it is shipped."
+
+Register the document folder and read it.
+
+```bash
+uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb
+uv run scripts/fetch.py --kb ../team-wiki/kb
+uv run scripts/ingest.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+```
+
+`rules` is the name given to this document folder. `../docs` is its location as seen from the knowledge base folder (`team-wiki/kb`). Written this way, it also works unchanged on other team members' computers.
+
+## 4. Ask a question
+
+```bash
+uv run scripts/answer.py --kb ../team-wiki/kb "주문은 언제까지 취소할 수 있어?"
+```
+
+The question means "Until when can an order be cancelled?"
+
+It worked if the two lines below appear in the answer.
+
+```text
+- **`orders.md#주문 규칙 > 취소:1`** (`sha:0d411c17c3c1`):
+  > 주문은 출고 전까지만 취소할 수 있다.
+```
+
+The table marks it `[heuristic:미확인]` ("미확인" means unverified). This means it was taken straight from the document, but nobody has reviewed it yet. If you want to keep it as a confirmed fact, tell the agent "Record this rule as a fact and get it reviewed too."
+
+## 5. Share with the team
+
+```bash
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Start the team wiki"
+```
+
+Make an empty repository on the Git server your team uses and push to its address.
+
+```bash
+git -C ../team-wiki remote add origin <team repository address>
+git -C ../team-wiki push -u origin main
+```
+
+What team members need to prepare is in [Join an existing team knowledge base](#join-an-existing-team-knowledge-base).
+
+If you check now with `uv run scripts/check.py --kb ../team-wiki/kb`, you get several failure lines saying `empty input`. This is the normal result, because there is no code or review record yet.
+
+Next: [Connect repositories and draw the map](connect-repositories.md)
