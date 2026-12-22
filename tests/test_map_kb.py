@@ -257,7 +257,7 @@ class TestCallsInsideASource(KbCase):
         self.assertEqual((gap["waits"], gap["closed_by"], gap["at"]), (1, "tool", "api:src/Store.java:10"))
         proof = next(e for e in self.rows().table("evidence") if e["row_key"] == f"edge:{self.RUN}|calls|{self.SAVE}")
         self.assertEqual(json.loads(proof["locator_json"])["line"], 10)
-        self.assertEqual(self.index("api")["coverage"], "calls=partial requests=none routes=full")
+        self.assertEqual(self.index("api")["coverage"], "calls=partial requests=full routes=full")
 
     def test_a_run_without_changes_reads_nothing_and_a_full_one_gives_the_same(self) -> None:
         self.states.clear()
@@ -396,8 +396,8 @@ class TestMapIntoKb(KbCase):
         self.assertTrue(all(s.closed for s in self.started))
         web, api, shop = (self.index(n) for n in ("web", "api", "shop"))
         self.assertEqual((web["methods"], api["methods"], shop["methods"]), (
-            "calls=server requests=server routes=none", "calls=server requests=none routes=server",
-            "calls=server requests=none routes=server"))
+            "calls=server requests=server routes=none", "calls=server requests=server routes=server",
+            "calls=server requests=server routes=server"))
         self.assertIn("lsp.php@4.0", shop["analyzers"].split())
         self.assertIn("lsp.typescript@1.0", web["analyzers"].split())
         self.assertIn("lsp.java@2.0", api["analyzers"].split())
@@ -431,7 +431,7 @@ class TestMapIntoKb(KbCase):
         self.map("--full")
         api = self.index("api")
         self.assertEqual((api["methods"], api["coverage"]), (
-            "calls=parse requests=none routes=parse", "calls=partial requests=none routes=partial"))
+            "calls=parse requests=parse routes=parse", "calls=partial requests=partial routes=partial"))
         self.assertNotIn("lsp.", api["analyzers"])
         self.assertEqual([(g["at"], g["raw"]) for g in self.gaps("no-analyzer")], [("api:src/main/java/Orders.java:1", "java missing")])
         self.assertIn("without a language server=1", self.c15())
@@ -617,7 +617,7 @@ class TestTranslate(unittest.TestCase):
         done = self.translate(links=[], gaps=[missing])
         self.assertEqual([g.reason for g in done.map.gaps], ["no-route"])
         done = self.translate(links=[], gaps=[missing], unread=[Unread("api", "P.java", "parse_error: syntax error")])
-        self.assertEqual(sorted(g.reason for g in done.map.gaps), ["parse-error", "target-not-indexed"])
+        self.assertEqual(sorted(g.reason for g in done.map.gaps), ["parse-error", "parse-error", "target-not-indexed"])
 
     def test_a_route_declared_twice_is_a_gap(self) -> None:
         done = self.translate(links=[], calls={}, routes=[self.ROUTE, replace(self.ROUTE, line=9, lines=(9, 9))])

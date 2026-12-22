@@ -142,9 +142,9 @@ class TestFixtureMap(unittest.TestCase):
         coverage = self.data["coverage"]
         self.assertEqual(
             coverage["scanned"],
-            {"web": {"typescript": 3}, "orders": {"java": 2}, "catalog": {"php": 2}},
+            {"web": {"typescript": 3}, "orders": {"java": 2}, "catalog": {"php": 3}},
         )
-        self.assertIn({"repo": "catalog", "file": "app/helpers.php", "reason": "no_reader"}, coverage["not_read"])
+        self.assertIn({"repo": "catalog", "file": "README.md", "reason": "no_reader"}, coverage["not_read"])
         self.assertEqual({s["status"] for s in coverage["sites"]}, {"ok"})
 
 

@@ -306,7 +306,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"1+{grammar_version('tree-sitter-java')}"
+    version = f"2+{grammar_version('tree-sitter-java')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
@@ -405,8 +405,8 @@ class SpringRouteReader:
                             Gap("route", reason, repo, name, at, ",".join(verbs), "", handler))
 
                     if "FeignClient" in annotations:
-                        gap("client_interface_not_read")
-                    elif not controller:
+                        continue  # a request, not a route: see `spring_clients`
+                    if not controller:
                         inherited.append(_Inherited(name, method, own, mapping, declared_at, gap))
                     elif own.error or mapping.error:
                         gap(own.error or mapping.error)
