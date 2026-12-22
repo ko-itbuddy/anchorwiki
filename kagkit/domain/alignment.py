@@ -41,6 +41,9 @@ KOREAN_PARTICLES: tuple[str, ...] = (
 _TOKEN_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
 
 
+_HANGUL_RE = re.compile(r"[가-힣]{2,}")
+
+
 def strip_korean_particle(token: str) -> str:
     """Strip one trailing Korean particle when the stem stays at least 2 chars."""
     low = token.lower()
@@ -79,6 +82,7 @@ OWN_WORDS = "say."  # before a node id: the concept that holds the everyday word
 RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
 TYPED, ADDED, LIFT, CONFIRMED = 1.0, 0.7, 0.4, 0.1
+ALIKE = 1.0  # letter pairs shared with the question, rare ones more (the index weighs them)
 
 
 @dataclass(frozen=True)
@@ -179,6 +183,11 @@ def fitting(words: list[str], total: int, holders: dict[str, tuple[int, set[str]
     return {key for key in ids if key in held and (sum(held[key]) >= enough or len(held[key]) == len(words))}
 
 
+def letter_pairs(words: list[str]) -> list[str]:
+    """Every two neighbouring syllables of the Korean words, so that `반납일` and `반납한` have one in common."""
+    return list(dict.fromkeys(w[i : i + 2] for word in words for w in _HANGUL_RE.findall(word) for i in range(len(w) - 1)))
+
+
 def nearest(question: str, known: Collection[str], limit: int = 5) -> list[str]:
     """Known words that look most like the words of the question, by the letter pairs they share."""
 
@@ -262,13 +271,18 @@ def expand_terms(
 
 
 def rank(
-    typed: dict[str, float], added: dict[str, float], named: dict[str, float], confirmed: Collection[str] = ()
+    typed: dict[str, float],
+    added: dict[str, float],
+    named: dict[str, float],
+    confirmed: Collection[str] = (),
+    alike: dict[str, float] | None = None,
 ) -> dict[str, float]:
     """One score per row from the word scores and the rows that the concepts name.
 
     Word scores depend on the size of the KB, so each kind is measured against its best hit.
     A typed word counts more than one that a group added. A confirmed row wins among rows that
-    fit about as well; it does not pass one that fits clearly better.
+    fit about as well; it does not pass one that fits clearly better. `alike` holds the scores by
+    letter pairs: they order the rows that the other parts found and add none.
     """
 
     def share(scores: dict[str, float], weight: float) -> dict[str, float]:
@@ -279,6 +293,9 @@ def rank(
     for part in (share(typed, TYPED), share(added, ADDED), {k: LIFT * w for k, w in named.items()}):
         for key, score in part.items():
             total[key] = total.get(key, 0.0) + score
+    for key, score in share(alike or {}, ALIKE).items():
+        if key in total:
+            total[key] += score
     return {key: score + (CONFIRMED if key in confirmed else 0.0) for key, score in total.items()}
 
 

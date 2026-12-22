@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.alignment import expand, find_named, rank  # noqa: E402
+from kagkit.domain.alignment import expand, find_named, letter_pairs, rank  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
 PHRASES = {
@@ -81,6 +81,12 @@ class RankTest(unittest.TestCase):
     def test_a_named_row_is_lifted_and_a_confirmed_one_wins_only_close_calls(self) -> None:
         score = rank({"a": 2.0, "b": 2.0, "weak": 0.2}, {}, {"b": 1.0}, {"weak", "a"})
         self.assertEqual(sorted(score, key=lambda k: -score[k]), ["b", "a", "weak"])
+
+    def test_letter_pairs_order_the_found_rows_and_add_none(self) -> None:
+        score = rank({"a": 1.0, "b": 1.0}, {}, {}, (), {"b": 5.0, "new": 9.0})
+        self.assertEqual(set(score), {"a", "b"})
+        self.assertGreater(score["b"], score["a"])
+        self.assertEqual(letter_pairs(["반납일", "반납", "x1", "책"]), ["반납", "납일"])
 
     def test_no_hits(self) -> None:
         self.assertEqual(rank({}, {}, {}), {})

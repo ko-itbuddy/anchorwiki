@@ -18,6 +18,7 @@ from kagkit.domain.alignment import (
     expand,
     expand_terms,
     fitting,
+    letter_pairs,
     nearest,
     rank,
     tokenize_question,
@@ -388,9 +389,11 @@ def execute_query(
             confirmed = {nid for nid, node in node_by_id.items() if node["confidence"] == "confirmed"}
             typed, added = word_scores(words.typed), word_scores(words.added) if words.added else {}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit)} if words.added else set()
+            pairs = letter_pairs(words.typed) if use_alignment else []
+            alike = {str(n["id"]): float(n["score"]) for n in store.search_nodes(pairs, types=types, limit=row_budget)} if pairs else {}
             keep = fit({*typed, *(c["chunk_id"] for c in chunk_hits)}) | set(added) | set(named) | by_added
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
-            scored = {nid: score for nid, score in rank(typed, added, named, confirmed).items() if nid in keep}
+            scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike).items() if nid in keep}
             ranked = [
                 dict(node_by_id[nid], score=round(score, 6))
                 for nid, score in sorted(scored.items(), key=lambda item: (-item[1], item[0]))
