@@ -159,7 +159,10 @@ class DocEvidenceAdapter:
         base = Path(src.location).resolve()
         if base.is_file():
             return base
-        return base / doc_id
+        target = (base / doc_id).resolve()
+        if not target.is_relative_to(base):
+            raise ValueError(f"doc_id leaves the source: {doc_id!r}")
+        return target
 
     def _load_raw_doc(self, src: Source, doc_id: str, revision: str | None = None) -> str:
         if revision is not None and self.revision_port is not None:
@@ -220,13 +223,17 @@ class DocEvidenceAdapter:
         para = int(loc.data.get("paragraph", 1))
 
         cur_rev = self.current_revision(src, doc_id)
-        if expected_rev is not None and cur_rev is not None and cur_rev == expected_rev:
+        # Only a real revision port may vouch for text without reading it; a local
+        # .revisions.json can be left unchanged while the file changes.
+        if self.revision_port is not None and expected_rev is not None and cur_rev == expected_rev:
             return Drift(status=DriftStatus.SAME, detail=f"revision unchanged ({cur_rev})")
 
         try:
             _, chunks = self._load_chunks(src, doc_id, revision=cur_rev)
         except FileNotFoundError:
             return Drift(status=DriftStatus.GONE, detail=f"{doc_id} missing")
+        except (OSError, ValueError) as exc:
+            return Drift(status=DriftStatus.UNCHECKED, detail=str(exc))
 
         new_anc_data: dict[str, Any] = {"sha256": expected_sha}
         if cur_rev is not None:
@@ -234,39 +241,26 @@ class DocEvidenceAdapter:
             new_anc_data["revision"] = cur_rev
         new_anc = Anchor(kind=self.kind, data=new_anc_data)
 
+        def moved(mloc: dict[str, Any], detail: str) -> Drift:
+            return Drift(
+                status=DriftStatus.MOVED,
+                detail=detail,
+                new_locator=Locator(kind=self.kind, data=dict(mloc)),
+                new_anchor=new_anc,
+            )
+
         for cloc, ctext in chunks:
             if cloc.get("section") == section and int(cloc.get("paragraph", 0)) == para:
                 if _sha256_text(ctext) == expected_sha:
                     if expected_rev is not None and cur_rev is not None and cur_rev != expected_rev:
-                        return Drift(
-                            status=DriftStatus.MOVED,
-                            detail=f"revision {expected_rev} -> {cur_rev}, block unchanged",
-                            new_locator=Locator(kind=self.kind, data=dict(cloc)),
-                            new_anchor=new_anc,
-                        )
+                        return moved(cloc, f"revision {expected_rev} -> {cur_rev}, block unchanged")
                     return Drift(status=DriftStatus.SAME, detail="unchanged")
-                for mloc, mtext in chunks:
-                    if _sha256_text(mtext) == expected_sha:
-                        return Drift(
-                            status=DriftStatus.MOVED,
-                            detail=f"moved to {mloc.get('section')}:{mloc.get('paragraph')}",
-                            new_locator=Locator(kind=self.kind, data=dict(mloc)),
-                            new_anchor=new_anc,
-                        )
-                return Drift(
-                    status=DriftStatus.CHANGED,
-                    detail=f"text changed in {doc_id}#{section}:{para}",
-                )
 
-        for mloc, mtext in chunks:
-            if _sha256_text(mtext) == expected_sha:
-                return Drift(
-                    status=DriftStatus.MOVED,
-                    detail=f"moved to {mloc.get('section')}:{mloc.get('paragraph')}",
-                    new_locator=Locator(kind=self.kind, data=dict(mloc)),
-                    new_anchor=new_anc,
-                )
-        return Drift(status=DriftStatus.GONE, detail=f"section {section}:{para} gone")
+        # Moved only inside the same section, and only when the block is unambiguous.
+        hits = [mloc for mloc, mtext in chunks if _sha256_text(mtext) == expected_sha]
+        if len(hits) == 1 and hits[0].get("section") == section:
+            return moved(hits[0], f"moved to paragraph {hits[0].get('paragraph')}")
+        return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
 
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None

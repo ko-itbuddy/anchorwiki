@@ -159,6 +159,7 @@ def execute_query(
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     check_store_fresh: bool = True,
+    item_labels: dict[str, str] | None = None,
 ) -> QueryOutcome:
     if check_store_fresh:
         expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
@@ -580,6 +581,7 @@ def execute_query(
 
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
+    marks = item_labels or {}
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
@@ -595,11 +597,11 @@ def execute_query(
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {_badge(n.get('confidence', 'heuristic'))} {n['id']} ({n['type']}): {n['label']} — {cite_str}")
+                lines.append(f"  - {_badge(n.get('confidence', 'heuristic'))} {n['id']} ({n['type']}): {n['label']} — {cite_str}{marks.get(rk, '')}")
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
-                lines.append(f"  - {_badge(s.get('confidence', 'heuristic'))} {s['citation']} ({s['label']})")
+                lines.append(f"  - {_badge(s.get('confidence', 'heuristic'))} {s['citation']} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {s['read_error']}>")
                 else:
@@ -619,7 +621,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {cite}: {first_line[:100]}")
+                lines.append(f"  - {cite}{marks.get(ch['chunk_id'], '')}: {first_line[:100]}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
@@ -628,7 +630,8 @@ def execute_query(
         elif kind == "edges":
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']}")
+                mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
+                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']}{mark}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 

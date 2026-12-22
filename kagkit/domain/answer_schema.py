@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 
+_NOT_CURRENT = ("changed", "gone", "unchecked")
+
+
 @dataclass(frozen=True)
 class EvidencePin:
     source: str
@@ -71,6 +74,8 @@ class AnswerPacket:
     unverified_badge: str = "미확인"
     counts: tuple[dict[str, Any], ...] = ()
     drifts: tuple[dict[str, Any], ...] = ()
+    stale: tuple[dict[str, str], ...] = ()
+    gone: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -87,6 +92,8 @@ class AnswerPacket:
             "edges": [dict(e) for e in self.edges],
             "counts": [dict(c) for c in self.counts],
             "drifts": [dict(d) for d in self.drifts],
+            "stale": [dict(s) for s in self.stale],
+            "gone": self.gone,
             "warnings": list(self.warnings),
             "unverified_badge": self.unverified_badge,
         }
@@ -236,6 +243,8 @@ def build_answer_packet(
     sync_fetched: list[str] | None = None,
     warnings: list[str] | None = None,
     unverified_badge: str = "미확인",
+    stale: list[dict[str, str]] | None = None,
+    gone: int = 0,
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -271,6 +280,9 @@ def build_answer_packet(
             info["source"] = str(ev0["source"])
             info["locator"] = loc_s
             info["version"] = ver_s
+            status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
+            if status in _NOT_CURRENT:
+                info["drift_status"] = status
         return info
 
     for vdata in bundle.values():
@@ -299,7 +311,7 @@ def build_answer_packet(
                             locator=loc_s,
                             version=ver_s,
                             origin_url=origin_u,
-                            excerpt=excerpts.get(ev_id, ""),
+                            excerpt="" if d_status in _NOT_CURRENT else excerpts.get(ev_id, ""),
                             drift_status=d_status,
                             superseded_by=sup_by if d_status == "superseded" else "",
                             read_error=errors.get(ev_id, ""),
@@ -342,6 +354,7 @@ def build_answer_packet(
                 loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
                 origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
                 txt = str(ch.get("text") or "")
+                ch_status = drifts_map.get((cid, 0), ("same", ""))[0]
                 facts.append(
                     CitedFact(
                         id=cid,
@@ -356,7 +369,8 @@ def build_answer_packet(
                                 locator=loc_s,
                                 version=ver_s,
                                 origin_url=origin_u,
-                                excerpt=txt[:400],
+                                excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
+                                drift_status=ch_status,
                             ),
                         ),
                     )
@@ -375,6 +389,8 @@ def build_answer_packet(
         unverified_badge=unverified_badge,
         counts=tuple(counts),
         drifts=tuple(drifts_out),
+        stale=tuple(stale or []),
+        gone=gone,
     )
 
 
@@ -382,15 +398,34 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
+def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
+    """Recorded text next to current text, for evidence whose original changed."""
+    lines: list[str] = []
+    for s in entries:
+        status = "could not check" if s["status"] == "unchecked" else s["status"]
+        lines.append(f"- `{s['id']}` **`{s['locator']}`** (`{s['source']}`, {status})")
+        lines.append("  - 기록 당시 (recorded):")
+        lines.extend(f"    > {ln}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
+        version = f" {s['current_version']}" if s["current_version"] else ""
+        lines.append(f"  - 현재 (current{version}):")
+        lines.extend(f"    > {ln}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
+    return lines
+
+
 def render_answer_markdown(packet: AnswerPacket) -> str:
     has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
     lines: list[str] = [
         f"# AnchorWiki 응답: {packet.question}",
         "",
+        *(
+            [f"> **원본이 바뀌었습니다 (the original has changed): {len(packet.stale) + packet.gone}건.** 바뀐 항목은 4b 를 확인하세요.", ""]
+            if packet.stale or packet.gone
+            else []
+        ),
         "## 1. 핵심 결과 (DB Query Summary)",
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{', '.join(packet.sync_fetched) or 'none(fresh)'}`",
-        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.drifts)}건**",
+        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
         "",
         "## 2. 근거 명세표 (Provenance Table)",
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
@@ -414,7 +449,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                     ver_cell = _cell(ev.version)
                     if ev.drift_status == "superseded":
                         ver_cell = f"{ver_cell} [superseded -> {_cell(ev.superseded_by)}]"
-                    elif ev.drift_status in ("changed", "gone"):
+                    elif ev.drift_status in _NOT_CURRENT:
                         ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
@@ -434,7 +469,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             econf = e.get("confidence", "heuristic")
             ebadge = "[confirmed]" if econf == "confirmed" else f"[heuristic:{packet.unverified_badge}]"
             extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}")
+            mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{mark}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
@@ -453,16 +489,22 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     shown_excerpts = 0
     for f in packet.facts:
         for ev in f.evidence:
-            if ev.excerpt:
+            if ev.excerpt and ev.drift_status not in _NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`** (`{ev.version}`):")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
-            elif ev.read_error:
+            elif ev.read_error and ev.drift_status not in _NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`**: 읽기 오류 (`{ev.read_error}`)")
     if shown_excerpts == 0:
         lines.append("- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)")
+
+    if packet.stale or packet.gone:
+        lines.extend(["", "## 4b. 바뀐 원본 (Changed Originals, not verified)"])
+        lines.extend(render_stale(packet.stale))
+        if packet.gone:
+            lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
 
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:

@@ -6,16 +6,19 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import (
     chunk_code_symbols,
     chunk_design_units,
     chunk_law_articles,
     chunk_markdown_sections,
     chunk_paper_paragraphs,
+    stable_chunk_id,
     chunk_web_sections,
     glob_matches,
 )
-from kagkit.domain.model import Anchor, Locator, Source, canonical_json
+from kagkit.domain.model import Rows, Anchor, Locator, Source, canonical_json
+from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -43,23 +46,33 @@ def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Sou
     )
 
 
-def ingest_sources(
+def _reviewed_chunk_ids(rows: Rows) -> set[str]:
+    pinned = {str(cn["chunk_id"]) for cn in rows.table("chunk_node") if cn.get("confidence") == "confirmed"}
+    for table in ("evidence", "review"):
+        for row in rows.table(table):
+            name, parts = parse_row_key(str(row["row_key"]))
+            if name == "chunk_node":
+                pinned.add(str(parts[0]))
+    return pinned
+
+
+def chunk_rows(
     fs: WorkspaceFS,
-    codec: DumpCodec,
     pack: Pack,
     vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter],
+    rows: Rows,
     *,
     kb_dir: str,
-    dump_dir: str,
     source_filter: str | None = None,
-) -> IngestOutcome:
-    rows = codec.read(dump_dir)
+    only_if_changed: bool = False,
+) -> tuple[Rows, IngestOutcome]:
+    """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved."""
     sources = rows.table("source")
     if source_filter:
         sources = [s for s in sources if s["name"] == source_filter]
     if not sources:
-        return IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero sources to ingest"])
+        return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero sources to ingest"])
 
     new_chunks: list[dict[str, object]] = []
     errors: list[str] = []
@@ -106,8 +119,12 @@ def ingest_sources(
                     )
             continue
 
-        sha = vcs.head(src)
-        rel_files = vcs.list_files(src, sha)
+        try:
+            sha = vcs.head(src)
+            rel_files = vcs.list_files(src, sha)
+        except RuntimeError as exc:
+            errors.append(f"source {src.name!r}: {exc}")
+            continue
         for rel in rel_files:
             matched_rule = next(
                 (r for r in rules if any(glob_matches(rel, g) for g in r.globs)),
@@ -131,6 +148,13 @@ def ingest_sources(
                 raw_chunks = chunk_design_units(src.name, rel, text)
             else:
                 errors.append(f"unknown chunker strategy: {matched_rule.strategy!r}")
+                continue
+
+            if adapter_name == "code" and any("path" not in rc.locator for rc in raw_chunks):
+                errors.append(
+                    f"source {src.name!r}: {rel} is split by {matched_rule.strategy!r}, which a code "
+                    "source cannot cite; register markdown folders as a 'doc' source"
+                )
                 continue
 
             for rc in raw_chunks:
@@ -176,13 +200,46 @@ def ingest_sources(
                 )
 
     if errors:
-        return IngestOutcome(ok=False, chunks_written=0, errors=errors)
-    if not new_chunks:
-        return IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
+        return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors)
+    if not new_chunks and not only_if_changed:
+        return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
+
+    # Identical blocks under identical headings would share an id: number the repeats.
+    seen: dict[str, int] = {}
+    for c in new_chunks:
+        cid = str(c["chunk_id"])
+        seen[cid] = seen.get(cid, 0) + 1
+        if seen[cid] > 1:
+            c["chunk_id"] = stable_chunk_id(str(c["source"]), f"{cid}#{seen[cid]}", str(c["text"]))
 
     # Replace chunks for ingested sources cleanly (preserving other sources).
     affected_sources = {str(c["source"]) for c in new_chunks}
+    if only_if_changed:
+        affected_sources = {str(s["name"]) for s in sources}
+
+        def identity(chunks: list[dict[str, object]]) -> list[tuple[str, str]]:
+            return sorted(
+                (str(c["chunk_id"]), canonical_json(json.loads(str(c["locator_json"]))))
+                for c in chunks
+                if c["source"] in affected_sources
+            )
+
+        new_ids = {c["chunk_id"] for c in new_chunks}
+        kept_old = _reviewed_chunk_ids(rows)
+        old = [c for c in rows.table("chunk") if not (c["chunk_id"] in kept_old and c["chunk_id"] not in new_ids)]
+        if identity(old) == identity(new_chunks):
+            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[])
     kept_chunks = [c for c in rows.table("chunk") if c["source"] not in affected_sources]
+    # A chunk that carries a reviewed or evidenced link is never deleted: its evidence
+    # and review history would dangle. It reads as changed and is filtered at search.
+    reviewed = _reviewed_chunk_ids(rows)
+    new_ids = {c["chunk_id"] for c in new_chunks}
+    kept_chunks += [
+        c
+        for c in rows.table("chunk")
+        if c["source"] in affected_sources and c["chunk_id"] in reviewed and c["chunk_id"] not in new_ids
+    ]
+    rows = rows.copy()
     rows.set_table("chunk", kept_chunks + new_chunks)
     # Keep only valid chunk_node references.
     valid_cids = {c["chunk_id"] for c in rows.table("chunk")}
@@ -193,5 +250,32 @@ def ingest_sources(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    codec.write(dump_dir, rows)
-    return IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[])
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[])
+
+
+@locks_dumps
+def ingest_sources(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter],
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    source_filter: str | None = None,
+    only_if_changed: bool = False,
+) -> IngestOutcome:
+    rows, outcome = chunk_rows(
+        fs,
+        pack,
+        vcs_by_kind,
+        evidence_adapters,
+        codec.read(dump_dir),
+        kb_dir=kb_dir,
+        source_filter=source_filter,
+        only_if_changed=only_if_changed,
+    )
+    if outcome.ok and outcome.chunks_written:
+        codec.write(dump_dir, rows)
+    return outcome

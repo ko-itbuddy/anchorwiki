@@ -11,11 +11,18 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS, normalize_row  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
+def _chunk_kind(ctx, source: str) -> str:
+    rows = ctx.codec.read(str(ctx.dump_dir)).table("source")
+    return next((str(r["kind"]) for r in rows if r["name"] == source), "")
+
+
+@closes_snapshots("record")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write a validated row through the gateway.")
     parser.add_argument("table", help="Target table name")
@@ -75,14 +82,28 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="read" if ev_list or args.table == "chunk" else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
 
+    claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
+    if claims:
+        evidence = [
+            dict(c, kind=c.get("kind") or _chunk_kind(ctx, str(c.get("source"))))
+            for c in claims
+        ]
+        problems = stale_evidence(
+            ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
+        )
+        if problems:
+            for problem in problems:
+                print(f"FAIL record {problem}", file=sys.stderr)
+            return 1
+
     res = record_row(
         ctx.codec,
-        ctx.store,
         str(ctx.dump_dir),
         ctx.pack,
         args.table,

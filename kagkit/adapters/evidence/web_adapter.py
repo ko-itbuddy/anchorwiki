@@ -11,6 +11,7 @@ from typing import Any
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
+    unsafe_relpath,
     Anchor,
     CachePolicy,
     Drift,
@@ -50,7 +51,7 @@ class WebEvidenceAdapter:
 
     def _snapshot_path(self, src: Source, loc: Locator, anc: Anchor) -> Path:
         snap_name = str(anc.data.get("snapshot") or loc.data.get("snapshot") or src.settings.get("snapshot", ""))
-        if snap_name and self.snapshots_dir is not None:
+        if snap_name and self.snapshots_dir is not None and not unsafe_relpath(snap_name):
             cand = self.snapshots_dir / snap_name
             if cand.is_file():
                 return cand

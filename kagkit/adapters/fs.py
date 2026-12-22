@@ -13,7 +13,8 @@ from kagkit.domain.model import KBConfig
 
 
 class LocalFS:
-    def __init__(self, repo_root: Path | None = None) -> None:
+    def __init__(self, repo_root: Path | None = None, redirects: dict[str, str] | None = None) -> None:
+        self.redirects = redirects or {}
         self.repo_root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
 
     def read_text(self, path: str) -> str:
@@ -74,9 +75,8 @@ class LocalFS:
 
     def resolve_path(self, base: str, rel: str) -> str:
         p = Path(rel)
-        if p.is_absolute():
-            return str(p.resolve())
-        return str((Path(base) / p).resolve())
+        resolved = str(p.resolve() if p.is_absolute() else (Path(base) / p).resolve())
+        return self.redirects.get(resolved, resolved)
 
     def join_path(self, *parts: str) -> str:
         return str(Path(*parts))

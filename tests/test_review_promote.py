@@ -49,16 +49,14 @@ class TestReviewPromote(unittest.TestCase):
         dump_dir = str(kb_dir / "dumps")
         record_row(
             codec,
-            store,
-            dump_dir,
+        dump_dir,
             pack,
             "source",
             {"name": "s1", "kind": "code", "location": "../code", "main_branch": "main", "settings_json": "{}"},
         )
         record_row(
             codec,
-            store,
-            dump_dir,
+        dump_dir,
             pack,
             "node",
             {
@@ -81,8 +79,7 @@ class TestReviewPromote(unittest.TestCase):
         )
         record_row(
             codec,
-            store,
-            dump_dir,
+        dump_dir,
             pack,
             "concept_rel",
             {"src": "partial_refund", "rel": "isA", "dst": "refund", "evidence": "doc", "confidence": "heuristic"},
@@ -97,26 +94,27 @@ class TestReviewPromote(unittest.TestCase):
             rk = "node:fn.a"
 
             # Unreviewed promote fails.
-            self.assertFalse(promote_row(codec, store, dump_dir, pack, rk).ok)
+            self.assertFalse(promote_row(codec, dump_dir, pack, rk).ok)
 
             # Refuted verdict -> promote fails.
             self.assertTrue(
                 add_review_verdict(
-                    codec, store, clock, dump_dir, pack, row_key=rk, verdict="refuted", reason="wrong window"
+                    codec,
+        clock, dump_dir, pack, row_key=rk, verdict="refuted", reason="wrong window"
                 ).ok
             )
-            self.assertFalse(promote_row(codec, store, dump_dir, pack, rk).ok)
+            self.assertFalse(promote_row(codec, dump_dir, pack, rk).ok)
 
             # Pass on round 2 -> mutate row -> promote fails due to hash mismatch.
             self.assertTrue(
                 add_review_verdict(
-                    codec, store, clock, dump_dir, pack, row_key=rk, verdict="pass", reason="matches 7 days"
+                    codec,
+        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="matches 7 days"
                 ).ok
             )
             record_row(
                 codec,
-                store,
-                dump_dir,
+        dump_dir,
                 pack,
                 "node",
                 {
@@ -129,22 +127,24 @@ class TestReviewPromote(unittest.TestCase):
                     "confidence": "heuristic",
                 },
             )
-            bad_p = promote_row(codec, store, dump_dir, pack, rk)
+            bad_p = promote_row(codec, dump_dir, pack, rk)
             self.assertFalse(bad_p.ok)
             self.assertIn("sha256", bad_p.error)
 
             # Round 3 passes at new hash -> promote succeeds; round 4 rejected.
             self.assertTrue(
                 add_review_verdict(
-                    codec, store, clock, dump_dir, pack, row_key=rk, verdict="pass", reason="re-verified"
+                    codec,
+        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="re-verified"
                 ).ok
             )
             self.assertFalse(
                 add_review_verdict(
-                    codec, store, clock, dump_dir, pack, row_key=rk, verdict="pass", reason="round 4"
+                    codec,
+        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="round 4"
                 ).ok
             )
-            ok_p = promote_row(codec, store, dump_dir, pack, rk)
+            ok_p = promote_row(codec, dump_dir, pack, rk)
             self.assertTrue(ok_p.ok, ok_p.error)
 
             # C9 and C10 both pass now.
@@ -175,8 +175,7 @@ class TestReviewPromote(unittest.TestCase):
             # Introduce isA cycle: partial_refund -> refund -> partial_refund
             record_row(
                 codec,
-                store,
-                dump_dir,
+        dump_dir,
                 pack,
                 "concept_rel",
                 {"src": "refund", "rel": "isA", "dst": "partial_refund", "evidence": "bad", "confidence": "heuristic"},

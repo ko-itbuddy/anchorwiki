@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -135,9 +136,8 @@ class TestStoreContract(unittest.TestCase):
                 self.assertEqual({n["id"] for n in nodes}, {"fn.a", "fn.b"})
                 self.assertEqual(len(edges), 1)
 
-                # Valid apply succeeds.
-                ok_res = store.apply(
-                    [
+                # Valid rows build.
+                for good in [
                         Change(
                             op="upsert",
                             table="node",
@@ -151,10 +151,11 @@ class TestStoreContract(unittest.TestCase):
                                 "confidence": "heuristic",
                             },
                         )
-                    ],
-                    self.pack,
-                )
-                self.assertTrue(ok_res.ok, ok_res.error)
+                ]:
+                    more = rows.copy()
+                    more.upsert(good.table, good.row)
+                    store.rebuild(more, self.pack, "fp-more", discard=True)
+                    self.assertIsNotNone(store.fingerprint())
 
                 # Bad rows refused (unknown type, missing required field, self-loop, bad endpoint).
                 bad_cases = [
@@ -210,29 +211,33 @@ class TestStoreContract(unittest.TestCase):
                     ),
                 ]
                 for bad in bad_cases:
-                    res = store.apply([bad], self.pack)
-                    self.assertFalse(res.ok, msg=f"{name} should reject {bad}")
+                    broken = rows.copy()
+                    broken.upsert(bad.table, bad.row)
+                    with self.assertRaises(sqlite3.Error, msg=f"{name} should reject {bad}"):
+                        store.rebuild(broken, self.pack, "fp-bad", discard=True)
 
-                # Review table is append-only.
-                rev_row = {
-                    "row_key": "node:fn.a",
-                    "round": 1,
-                    "verdict": "pass",
-                    "row_sha256": "a" * 64,
-                    "reason": "verified",
-                    "reviewer_checklist_version": "1",
-                    "reviewed_at": "2026-12-21T00:00:00+00:00",
-                }
-                self.assertTrue(store.apply([Change("upsert", "review", rev_row)], self.pack).ok)
-                self.assertFalse(
-                    store.apply(
-                        [Change("upsert", "review", dict(rev_row, reason="mutated"))],
-                        self.pack,
-                    ).ok
+                # Review table is append-only, even against direct SQL.
+                reviewed = rows.copy()
+                reviewed.upsert(
+                    "review",
+                    {
+                        "row_key": "node:fn.a",
+                        "round": 1,
+                        "verdict": "pass",
+                        "row_sha256": "a" * 64,
+                        "reason": "verified",
+                        "reviewer_checklist_version": "1",
+                        "reviewed_at": "2026-12-21T00:00:00+00:00",
+                    },
                 )
-                self.assertFalse(
-                    store.apply([Change("delete", "review", rev_row)], self.pack).ok
-                )
+                store.rebuild(reviewed, self.pack, "fp-review", discard=True)
+                conn = sqlite3.connect(str(store.db_path))
+                try:
+                    for statement in ("UPDATE review SET reason = 'mutated'", "DELETE FROM review"):
+                        with self.assertRaises(sqlite3.Error):
+                            conn.execute(statement)
+                finally:
+                    conn.close()
 
 
 if __name__ == "__main__":

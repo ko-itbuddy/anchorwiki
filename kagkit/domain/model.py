@@ -101,6 +101,25 @@ class DriftStatus(str, Enum):
     SUPERSEDED = "superseded"
     CHANGED = "changed"
     GONE = "gone"
+    UNCHECKED = "unchecked"
+
+
+def unsafe_relpath(path: str) -> bool:
+    """True when a locator path could leave its source folder."""
+    clean = path.replace("\\", "/")
+    return clean.startswith("/") or (len(clean) > 1 and clean[1] == ":") or ".." in clean.split("/")
+
+
+class StoreDivergedError(Exception):
+    """The derived database holds content that its build did not put there."""
+
+
+class SourceUnreachableError(BaseException):
+    """A git source with an origin remote could not be read at its latest remote state.
+
+    Derives from BaseException so that no broad `except Exception` can turn it into
+    a fallback to local content; the CLI boundary maps it to exit code 4.
+    """
 
 
 @dataclass(frozen=True)

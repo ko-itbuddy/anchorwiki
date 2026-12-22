@@ -7,11 +7,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.query_uc import execute_query
-from kagkit.application.sync_uc import sync_kb
+from kagkit.application.view_uc import build_view, query_view, refresh_stamp
+from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.model import Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key
 from kagkit.ports.protocols import (
@@ -20,6 +21,7 @@ from kagkit.ports.protocols import (
     EvidenceAdapter,
     KnowledgeStore,
     SourceCache,
+    SourceHistory,
     VersionControl,
     WorkspaceFS,
 )
@@ -63,42 +65,31 @@ def produce_answer(
     cache: SourceCache | None = None,
     sync_mode: str = "auto_before_io",
     ttl_seconds: int = 1800,
-    auto_refresh: bool = True,
-    auto_rebuild: bool = True,
     unverified_badge: str = "미확인",
+    latest_sources: frozenset[str] = frozenset(),
+    history: SourceHistory | None = None,
+    notes: tuple[str, ...] = (),
+    include_stale: bool = False,
 ) -> AnswerOutcome:
-    sres = sync_kb(
-        fs,
-        codec,
-        store,
-        clock,
-        pack,
-        vcs_by_kind,
-        evidence_adapters,
-        kb_dir=kb_dir,
-        dump_dir=dump_dir,
-        mode=sync_mode,
-        ttl_seconds=ttl_seconds,
-        auto_refresh=auto_refresh,
-        auto_rebuild=auto_rebuild,
+    """Answer from an in-memory view of the KB. Dumps are never written; `store` holds the view."""
+    fetched, fetch_errors = refresh_stamp(
+        fs, codec, clock, vcs_by_kind,
+        kb_dir=kb_dir, dump_dir=dump_dir, mode=sync_mode, ttl_seconds=ttl_seconds,
     )
-    if not sres.ok:
-        return AnswerOutcome(False, sres.exit_code, errors=tuple(sres.errors))
-
-    qres = execute_query(
-        fs=fs,
-        codec=codec,
-        store=store,
-        clock=clock,
-        pack=pack,
-        evidence_adapters=evidence_adapters,
-        kb_dir=kb_dir,
-        dump_dir=dump_dir,
-        question=question,
-        plan=plan,
-        use_alignment=use_alignment,
-        cache=cache,
+    if fetch_errors:
+        return AnswerOutcome(False, 1, errors=tuple(fetch_errors))
+    view, view_errors = build_view(
+        fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
+        kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
     )
+    if view_errors:
+        return AnswerOutcome(False, 1, errors=tuple(view_errors))
+    result = query_view(
+        fs, codec, store, clock, pack, evidence_adapters, view,
+        kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
+        question=question, plan=plan, use_alignment=use_alignment, cache=cache,
+    )
+    qres = result.outcome
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
@@ -127,57 +118,27 @@ def produce_answer(
                         excerpt_by_ev[(rk, seq)] = str(s["text"])
 
     warnings: list[str] = []
-    for rk in sres.downgraded:
-        warnings.append(f"변경 감지로 `heuristic` 강등됨: `{rk}`")
-    for sup in sres.superseded:
-        warnings.append(f"대체된 조항/버전: `{sup}`")
+    for rk in view.downgraded:
+        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
-    # Evaluate live drift / superseded status for returned facts so AnswerPacket matches query.py.
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
-    checked_ev_keys: set[tuple[str, int]] = set()
-    for vdata in qres.bundle.values():
-        if vdata.get("kind") not in ("nodes", "graph"):
-            continue
-        for item in vdata.get("items", []):
-            nid = str(item.get("id") or "")
-            if not nid:
-                continue
-            rk = format_row_key("node", (nid,))
-            for ev in ev_by_key.get(rk, []):
-                seq = int(ev["seq"])
-                ev_id = (rk, seq)
-                if ev_id in checked_ev_keys:
-                    continue
-                checked_ev_keys.add(ev_id)
-                ad_name = adapter_by_kind.get(str(ev["kind"]), str(ev["kind"]))
-                ad = evidence_adapters.get(ad_name)
-                src = src_map.get(str(ev["source"]))
-                if ad is None or src is None:
-                    continue
-                try:
-                    loc = Locator(kind=ad_name, data=json.loads(str(ev["locator_json"])))
-                    anc = Anchor(kind=ad_name, data=json.loads(str(ev["anchor_json"])))
-                    drift = ad.is_current(src, loc, anc)
-                except Exception as exc:  # noqa: BLE001
-                    error_by_ev.setdefault(ev_id, str(exc))
-                    continue
-                if drift.status == DriftStatus.SUPERSEDED:
-                    new_cite = (
-                        ad.format(drift.new_locator or loc, drift.new_anchor)
-                        if drift.new_anchor is not None
-                        else drift.detail
-                    )
-                    drift_by_ev[ev_id] = ("superseded", new_cite)
-                    warnings.append(
-                        f"대체된 구판 근거 포함: `{rk}#{seq}` ({ad.format(loc, anc)} -> {new_cite})"
-                    )
-                elif drift.status in (DriftStatus.CHANGED, DriftStatus.GONE):
-                    drift_by_ev[ev_id] = (drift.status.value, drift.detail)
-                    warnings.append(
-                        f"변경/누락 근거 감지 ({drift.status.value}): `{rk}#{seq}` ({drift.detail})"
-                    )
-                elif drift.status == DriftStatus.MOVED:
-                    drift_by_ev[ev_id] = ("moved", drift.detail)
+    for (item, seq), new_cite in view.superseded.items():
+        drift_by_ev[(item, seq)] = ("superseded", new_cite)
+        warnings.append(f"대체된 구판 근거: `{item}#{seq}` -> {new_cite}")
+    for item, entries in view.stale.items():
+        for entry in entries:
+            drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
+    for entry in result.changed:
+        warnings.append(f"원본이 바뀜 ({entry['status']}): `{entry['id']}` ({entry['locator']})")
+    warnings.extend(notes)
+
+    stamp = load_fetch_stamp(fs, kb_dir)
+    if fetched:
+        synced_at = clock.now().isoformat()
+    elif stamp:
+        synced_at = max(stamp.values())
+    else:
+        synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
     packet = build_answer_packet(
         question=qres.question,
@@ -190,10 +151,12 @@ def produce_answer(
         excerpt_by_ev=excerpt_by_ev,
         error_by_ev=error_by_ev,
         drift_by_ev=drift_by_ev,
-        synced_at=sres.synced_at,
-        store_fingerprint=sres.store_fingerprint,
-        sync_mode=sres.mode,
-        sync_fetched=sres.fetched_sources,
+        synced_at=synced_at,
+        store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
+        sync_mode=sync_mode,
+        sync_fetched=fetched,
+        stale=result.changed,
+        gone=len({e["id"] for e in result.gone}),
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )

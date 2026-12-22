@@ -36,7 +36,8 @@ class TestE2E(unittest.TestCase):
         pack = TomlPackLoader().load(str(ROOT / "packs" / pack_name))
         clock = FixedClock(datetime.now(timezone.utc))
         vcs_map = {
-            "code": GitVersionControl(),
+            # The examples live in this repository: read the local checkout, no network.
+            "code": GitVersionControl(is_kb_repo=lambda root: Path(root).resolve() == ROOT),
             "doc": NoneVersionControl(),
             "law": NoneVersionControl(),
             "none": NoneVersionControl(),

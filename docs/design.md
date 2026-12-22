@@ -63,7 +63,7 @@ The paper measured its gains with dense retrieval present; whether they carry ov
 
 | Port | Methods (sketch) | Default adapter | Second adapter (proves the swap) |
 |---|---|---|---|
-| `KnowledgeStore` — graph, chunks, terms, reviews | `load_all() -> Rows`, `apply(changes) -> Result`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
+| `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all() -> Rows`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
 | `DumpCodec` — canonical files | `read(dir) -> Rows`, `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
 | `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code` | `doc`, `law`, `paper`, `web` |
 | `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess) | `none` (plain folders, content hash as version) |
@@ -81,9 +81,9 @@ codec = "sqldump"       # or "jsonl"
 cache = "sqlite-cache"  # or "null"
 ```
 
-**Swap proof.** `tests/test_store_contract.py` runs one contract suite (load, apply, refuse a bad row, search, neighbours, fingerprint, empty input fails) against **every** registered store adapter, and `test_e2e` runs the shop example once with `sqlite` and once with `jsonfile`; both must print the same evidence lines.
+**Swap proof.** `tests/test_store_contract.py` runs one contract suite (load, rebuild, refuse a bad row, search, neighbours, fingerprint, empty input fails) against **every** registered store adapter, and `test_e2e` runs the shop example once with `sqlite` and once with `jsonfile`; both must print the same evidence lines.
 
-**Where the rules live when the store is not SQLite.** The DDL is generated from the pack (§3), and the domain also holds a pure validator generated from the same pack. SQLite enforces through DDL; `jsonfile` calls the validator inside `apply`. Both read the one pack, so there is no second rule list.
+**Where the rules live when the store is not SQLite.** The DDL is generated from the pack (§3), and the domain also holds a pure validator generated from the same pack. SQLite enforces through DDL; `jsonfile` calls the validator when it loads rows. Both read the one pack, so there is no second rule list.
 
 **Folder layout.**
 
@@ -252,7 +252,7 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
 | `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
 | `extract.py` | Pack symbol rules (code pack: regex per language for functions/classes/imports/calls, optional tree-sitter if installed) → `heuristic` nodes and edges with evidence | Stale fetch → 4; zero matches → 1 |
-| `record.py <table> --json '{...}'` | The gateway for agent-written rows. Runs the pack validator and the store's `apply`; the store rejects bad rows | Any violation → 1 with the reason |
+| `record.py <table> --json '{...}'` | The gateway for agent-written rows. Runs the pack validator and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
 | `review.py next` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; appends a verdict | — |
 | `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1 |
 | `migrate.py` | Applies pending pack migrations to the dumps | Edited or missing migration → 1 |
@@ -304,10 +304,32 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 ## 9. Fetch-freshness rule
 
+**Git sources with an `origin` remote in a repository other than the KB's** (every kind except `web`):
+
+- `load_kb_context` is the single choke point. Each command fetches `origin <source branch>` (the remote default branch when the source names none), adds a detached worktree of the fetched commit in a fresh temporary directory, redirects the source path there, and removes it when the command ends. There is no TTL and no `manual` bypass. `build.py`, `migrate.py`, `add_source.py` and `record.py` without evidence open no source and skip this.
+- In the snapshot, the source branch name means the fetched commit, not the user's local branch. A recorded commit that is no longer an ancestor of it (force push) is `changed`.
+- Fetch, branch or path failure → exit 4 before anything is refreshed or written. No fallback to local content.
+- `record.py` with evidence or a chunk, `review.py add --verdict pass` and `promote.py` refuse evidence that is `changed`, `gone` or could not be checked, and chunk text that is not the text at its locator.
+- The user's checkout is never changed; uncommitted or unpushed changes and submodule contents produce a warning and are not read. Commands that write unit files (`connect.py sync`, `design_unit.py save` / `import-dir`) fetch, then write to the real folder.
+
+**The KB's own repository** is not snapshotted and its sources need no fetch: they move with the KB and are read from the local checkout. If the current branch has an upstream, it is fetched and one warning (also an answer note) says how many commits the checkout is behind, or that the remote could not be checked. It never refuses, pulls or changes the checkout.
+
+**Reads never write.** `answer.py`, `query.py` and the other read commands never write dumps or `kb.db`. They build the current view in memory (re-chunked and re-anchored from what they read), load it into a temporary store and search that. Dumps change only through explicit write commands.
+
+**Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
+
+**Writing safely.**
+
+- SQL dumps are the source of truth; SQLite is only ever produced from them by `build.py`.
+- Every write command takes an exclusive lock, checks that the rows survive a round trip and add no broken references, skips unchanged files, and replaces the changed files as one set (staged, committed by one rename, finished by the next lock holder after a crash).
+- `build.py` stores a hash of the database's own core tables. If an existing database no longer matches it, something wrote to it directly: it is copied to a recovery file and not replaced (`--discard-db-changes` overrides). A database without a hash is copied aside once and rebuilt with a warning. Deletions and pulls do not trigger this.
+
+**Stamp rule (all sources):**
+
 - `fetch.py` writes `kb/.state/fetch-stamp.json`: UTC time per source.
 - `extract.py`, `refresh`, and every `Source`/`Drift` step call `require_fresh_fetch(sources)`: a missing stamp or one older than 30 minutes for any listed source → one stderr line, exit 4.
 - **An empty source list is an error, not a pass.**
-- No bypass flag or variable; the only way through is running `fetch.py`.
+- No bypass flag or variable for this stamp; the only way through is running `fetch.py`.
 - Sources with no remote (plain folders, local PDFs) are stamped too, so the rule is uniform. `web` sources are not re-fetched by `fetch.py`; their freshness is the snapshot's `retrieved_at`, shown in every citation.
 
 ## 10. Agent layer — one source, three projections
@@ -318,7 +340,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 | Skill | When | Steps |
 |---|---|---|
-| `ask` | Any question about the sources | `fetch.py` if older than 30 min → `build.py` if dumps changed → `query.py` (default plan, then written plans, ≤ 3 rounds) → answer citing evidence; anything without evidence is "미확인" |
+| `ask` | Any question about the sources | `answer.py` (remote sources are re-read every time; others if older than 30 min) → `build.py` if dumps changed → `query.py` (default plan, then written plans, ≤ 3 rounds) → answer citing evidence; anything without evidence is "미확인" |
 | `record` | A fact worth keeping was learned | `record.py` as `heuristic` with an evidence record → `check.py`. Never edit `kb/` dumps by hand |
 | `add-source` | "이 폴더/규정/논문도 넣어줘" | `add_source.py` → `fetch.py` → `ingest.py` / `extract.py` → `build.py` → `check.py` |
 | `build-terms` | After new sources, or when answers miss everyday words | Read chunks and labels → propose terms and concept relations → `record.py` → hand to `review` |
@@ -433,7 +455,7 @@ Each prints `ok <name> <count>` or `FAIL <name> <reason>`; any `FAIL` → exit 1
    - 「내 문서 폴더 ~/문서/메모 를 지식 창고에 넣어줘」
    - 「방금 넣은 자료에서 쓰는 말과 이름을 이어 주는 용어를 만들고 검토까지 해줘」
 5. **답을 믿어도 되나요** — `confirmed`(다른 검토자가 반박해 보고 통과) 와 `heuristic`(아직 추정), 근거 없는 답은 「미확인」.
-6. **막혔을 때** — 종료코드 4: 최신화가 30분 넘게 지남, fetch 다시. 1: 점검 실패, FAIL 줄을 에이전트에게 보여 주기.
+6. **막혔을 때** — 종료코드 4: 원격 저장소에 닿지 않았거나, 최신화가 30분 넘게 지남(fetch 다시). 1: 점검 실패, FAIL 줄을 에이전트에게 보여 주기.
 7. **지우고 싶을 때** — 캐시 `uv run scripts/cache.py purge`, 지식 창고는 `kb/` 폴더 하나.
 
 ### 13.2 "내 분야로 바꾸기" (pack guide, written as prompts)

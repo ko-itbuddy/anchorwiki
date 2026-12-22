@@ -29,7 +29,7 @@ class NoneVersionControl:
             h.update(base.read_bytes())
         else:
             for p in sorted(base.rglob("*")):
-                if p.is_file() and "__pycache__" not in p.parts:
+                if p.is_file() and "__pycache__" not in p.parts and p.name != ".git":
                     h.update(p.relative_to(base).as_posix().encode("utf-8"))
                     h.update(b"\0")
                     h.update(p.read_bytes())
@@ -41,7 +41,9 @@ class NoneVersionControl:
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         base = self._base(src)
-        target = base if base.is_file() else (base / rel_path)
+        target = base if base.is_file() else (base / rel_path).resolve()
+        if not target.is_relative_to(base):
+            raise ValueError(f"path leaves the source: {rel_path!r}")
         return target.read_text(encoding="utf-8")
 
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
@@ -57,5 +59,5 @@ class NoneVersionControl:
         return sorted(
             p.relative_to(base).as_posix()
             for p in base.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts
+            if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
         )

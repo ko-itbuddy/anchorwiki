@@ -11,10 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, next_review_item  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
+@closes_snapshots("review")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect next review item or record a reviewer verdict.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -55,10 +57,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "add":
+        if args.verdict == "pass":
+            evidence = [
+                ev for ev in ctx.codec.read(str(ctx.dump_dir)).table("evidence") if ev["row_key"] == args.row_key
+            ]
+            problems = stale_evidence(
+                ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)
+            )
+            if problems:
+                for problem in problems:
+                    print(f"FAIL review add {problem}", file=sys.stderr)
+                return 1
         res = add_review_verdict(
             ctx.codec,
-            ctx.store,
-            ctx.clock,
+        ctx.clock,
             str(ctx.dump_dir),
             ctx.pack,
             row_key=args.row_key,

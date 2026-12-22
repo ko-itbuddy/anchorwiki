@@ -3,18 +3,43 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
-from kagkit.domain.model import Source
+from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
+from kagkit.domain.model import Source, unsafe_relpath
 
 
 class GitVersionControl:
     name = "git"
 
+    def __init__(
+        self,
+        pinned_commit: Callable[[str], str | None] | None = None,
+        is_kb_repo: Callable[[str], bool] | None = None,
+    ) -> None:
+        self._pinned_commit = pinned_commit
+        self._is_kb_repo = is_kb_repo
+
+    def _pinned(self, repo_root: Path) -> str | None:
+        return self._pinned_commit(str(repo_root)) if self._pinned_commit else None
+
+    def _ref(self, repo_root: Path, src: Source, ref: str | None = None) -> str:
+        """Resolve a ref name; in a snapshot the source branch means the fetched remote commit.
+
+        A worktree shares refs with the user's repository, so the branch name there
+        would still resolve to the stale local branch.
+        """
+        pinned = self._pinned(repo_root)
+        if pinned and ref in (None, "", "HEAD", src.main_branch):
+            return pinned
+        return ref or src.main_branch or "HEAD"
+
     def _run(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["git", *args],
+            ["git", *SAFE_CONFIG, *args],
             cwd=str(cwd),
+            env=git_env(),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -37,6 +62,8 @@ class GitVersionControl:
         return repo_root, rel
 
     def _full_repo_path(self, prefix: str, rel_path: str) -> str:
+        if unsafe_relpath(rel_path):
+            raise ValueError(f"path leaves the source: {rel_path!r}")
         clean = rel_path.replace("\\", "/")
         while clean.startswith("./"):
             clean = clean[2:]
@@ -52,10 +79,15 @@ class GitVersionControl:
             repo_root, _ = self._repo_and_prefix(src)
         except RuntimeError as exc:
             return False, str(exc)
+        pinned = self._pinned(repo_root)
+        if pinned:
+            return True, pinned  # already fetched when the snapshot was made
+        # The KB's own repository is read from its working tree and needs no network.
+        local = self._is_kb_repo is not None and self._is_kb_repo(str(repo_root))
         remotes = self._run(repo_root, ["remote"])
-        if remotes.returncode == 0 and remotes.stdout.strip():
+        if not local and remotes.returncode == 0 and remotes.stdout.strip():
             # Best-effort fetch from origin if configured.
-            cp = self._run(repo_root, ["fetch", "--quiet", "origin"])
+            cp = self._run(repo_root, ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/*:refs/remotes/origin/*"])
             if cp.returncode != 0:
                 return False, f"git fetch failed: {cp.stderr.strip()}"
         branch = src.main_branch or "HEAD"
@@ -66,7 +98,7 @@ class GitVersionControl:
 
     def head(self, src: Source, branch: str | None = None) -> str:
         repo_root, _ = self._repo_and_prefix(src)
-        ref = branch or src.main_branch or "HEAD"
+        ref = self._ref(repo_root, src, branch)
         cp = self._run(repo_root, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
         if cp.returncode != 0:
             raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}")
@@ -77,9 +109,31 @@ class GitVersionControl:
             repo_root, _ = self._repo_and_prefix(src)
         except RuntimeError:
             return False
-        ref = branch or src.main_branch or "HEAD"
+        ref = self._ref(repo_root, src, branch)
         cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
         return cp.returncode == 0
+
+    def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
+        """True/False when git can decide, None when it cannot (shallow clone, git error)."""
+        try:
+            repo_root, _ = self._repo_and_prefix(src)
+        except RuntimeError:
+            return None
+        ref = self._ref(repo_root, src, branch)
+        cp = self._run(repo_root, ["merge-base", "--is-ancestor", sha, ref])
+        if cp.returncode == 0:
+            return True
+        if self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() != "false":
+            return None
+        unknown_commit = "Not a valid" in cp.stderr or "bad object" in cp.stderr
+        return False if cp.returncode == 1 or unknown_commit else None
+
+    def exists(self, src: Source, sha: str, rel_path: str) -> bool:
+        repo_root, prefix = self._repo_and_prefix(src)
+        cp = self._run(repo_root, ["ls-tree", "--name-only", sha, "--", self._full_repo_path(prefix, rel_path)])
+        if cp.returncode != 0:
+            raise RuntimeError(f"git ls-tree failed: {cp.stderr.strip()}")
+        return bool(cp.stdout.strip())
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         repo_root, prefix = self._repo_and_prefix(src)
@@ -97,15 +151,25 @@ class GitVersionControl:
             raise FileNotFoundError(f"blob not found: {sha}:{full_rel}")
         return cp.stdout.strip()
 
+    def versions(self, src: Source, rel_path: str) -> list[str]:
+        try:
+            repo_root, prefix = self._repo_and_prefix(src)
+        except RuntimeError:
+            return []
+        full_rel = prefix if Path(src.location).is_file() else self._full_repo_path(prefix, rel_path)
+        log = self._run(repo_root, ["log", "-n", "30", "--format=%H", "--", full_rel])
+        shown = (self._run(repo_root, ["show", f"{sha}:{full_rel}"]) for sha in log.stdout.split())
+        return [cp.stdout for cp in shown if cp.returncode == 0]
+
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
-        ref = sha or src.main_branch or "HEAD"
-        args = ["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", ref]
+        ref = self._ref(repo_root, src, sha)
+        args = ["git", *SAFE_CONFIG, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        cp = subprocess.run(args, cwd=str(repo_root), capture_output=True, check=False)
+        cp = subprocess.run(args, cwd=str(repo_root), env=git_env(), capture_output=True, check=False)
         if cp.returncode != 0:
-            return []
+            raise RuntimeError(f"git ls-tree {ref} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         files: list[str] = []
         for raw_part in cp.stdout.split(b"\0"):
             p = raw_part.decode("utf-8", errors="replace").strip()

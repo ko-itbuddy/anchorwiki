@@ -22,7 +22,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
     parse_unit_markdown,
     sanitize_unit_slug,
 )
-from scripts._wiring import load_kb_context, make_asset_cache  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_asset_cache  # noqa: E402
 
 
 def _sha256_file(path: Path) -> str:
@@ -116,7 +116,7 @@ def _cmd_save(args: argparse.Namespace) -> int:
         img_ext = img_p.suffix
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="verify")
         src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), args.source)
         cfg, cfg_errs = load_effective_kag_config(
             ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml")
@@ -184,7 +184,7 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
             return 2
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="verify")
         src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), args.source)
         cfg, cfg_errs = load_effective_kag_config(
             ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml")
@@ -366,6 +366,7 @@ def _cmd_export_bundle(args: argparse.Namespace) -> int:
     return 0
 
 
+@closes_snapshots("design_unit")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Manage unit-level Figma/Confluence/Jira images (external cache) and .unit.md bundles."

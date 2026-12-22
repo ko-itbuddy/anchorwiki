@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,9 +21,10 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_markdown,
 )
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._wiring import load_kb_context, make_cache, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_store, make_vcs_by_kind  # noqa: E402
 
 
+@closes_snapshots("answer")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Emit a standardized DB-first AnswerPacket (Markdown table with origin links or JSON)."
@@ -33,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--no-align", action="store_true")
+    parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the tables, labelled")
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     args = parser.parse_args(argv)
@@ -98,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL answer config {e}", file=sys.stderr)
         return 2
 
+    if ctx.snapshotted and args.sync == "manual":
+        print("FAIL answer --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
+        return 2
+
     plan = None
     if args.plan:
         try:
@@ -113,27 +120,33 @@ def main(argv: list[str] | None = None) -> int:
         cache = None
 
     raw_mode = str(cfg["sync"]["mode"]) if args.sync is None else ("auto_before_io" if args.sync == "auto" else args.sync)
-    res = produce_answer(
-        fs=ctx.fs,
-        codec=ctx.codec,
-        store=ctx.store,
-        clock=ctx.clock,
-        pack=ctx.pack,
-        vcs_by_kind=make_vcs_by_kind(),
-        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-        kb_label=str(args.kb),
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        question=args.question,
-        plan=plan,
-        use_alignment=not args.no_align,
-        cache=cache,
-        sync_mode=raw_mode,
-        ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
-        auto_refresh=bool(cfg["sync"]["auto_refresh_on_drift"]),
-        auto_rebuild=bool(cfg["sync"]["rebuild_on_drift"]),
-        unverified_badge=str(cfg["answer"]["unverified_badge"]),
-    )
+    if ctx.snapshotted:
+        raw_mode = "always"
+    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
+        res = produce_answer(
+            include_stale=args.include_stale,
+            latest_sources=ctx.snapshotted,
+            history=make_history(),
+            notes=ctx.notes,
+            fs=ctx.fs,
+            codec=ctx.codec,
+            store=make_store(ctx.cfg.store, Path(view_dir)),
+            clock=ctx.clock,
+            pack=ctx.pack,
+            vcs_by_kind=make_vcs_by_kind(),
+            evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+            kb_label=str(args.kb),
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            question=args.question,
+            plan=plan,
+            use_alignment=not args.no_align,
+            cache=cache,
+            sync_mode=raw_mode,
+            ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+            unverified_badge=str(cfg["answer"]["unverified_badge"]),
+        )
+
     if not res.ok or res.packet is None:
         for e in res.errors:
             print(f"FAIL answer {e}", file=sys.stderr)

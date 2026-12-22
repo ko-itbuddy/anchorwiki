@@ -45,8 +45,7 @@ class TestGateway(unittest.TestCase):
             # Direct confirmed write refused.
             res = record_row(
                 codec,
-                store,
-                dump_dir,
+        dump_dir,
                 pack,
                 "node",
                 {
@@ -65,8 +64,7 @@ class TestGateway(unittest.TestCase):
             # Missing required field refused.
             res_bad = record_row(
                 codec,
-                store,
-                dump_dir,
+        dump_dir,
                 pack,
                 "node",
                 {
@@ -86,8 +84,7 @@ class TestGateway(unittest.TestCase):
             for nid in ("fn.z", "fn.a", "fn.m"):
                 ok = record_row(
                     codec,
-                    store,
-                    dump_dir,
+        dump_dir,
                     pack,
                     "node",
                     {

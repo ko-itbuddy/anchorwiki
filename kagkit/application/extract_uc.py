@@ -7,6 +7,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles, glob_matches
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
@@ -65,6 +66,7 @@ def _code_namespace(src_name: str, rel_path: str, multi_code_sources: bool, dup_
     return ".".join(p for p in parts if p)
 
 
+@locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
     codec: DumpCodec,

@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.locking import locks_dumps
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows, canonical_json
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.row_hash import row_key_for_row
@@ -142,20 +143,15 @@ def _apply_step(rows: Rows, step_op: str, params: dict[str, Any]) -> None:
     raise ValueError(f"unknown migration op {step_op!r}")
 
 
-def apply_pending_migrations(
-    codec: DumpCodec,
-    clock: Clock,
-    dump_dir: str,
-    pack: Pack,
-) -> MigrationStatus:
-    rows = codec.read(dump_dir)
+def migrate_rows(rows: Rows, pack: Pack, now_iso: str) -> tuple[Rows, MigrationStatus]:
+    """Apply pending pack migrations in memory."""
     if not pack.migrations:
-        return MigrationStatus(ok=False, applied=[], errors=["empty input: pack has zero migrations"])
+        return rows, MigrationStatus(ok=False, applied=[], errors=["empty input: pack has zero migrations"])
 
     versions = [m.version for m in pack.migrations]
     nums = sorted(int(v) for v in versions if v.isdigit())
     if nums != list(range(1, len(pack.migrations) + 1)):
-        return MigrationStatus(
+        return rows, MigrationStatus(
             ok=False,
             applied=[],
             errors=[f"migration numbering gap or invalid version: {versions}"],
@@ -170,18 +166,17 @@ def apply_pending_migrations(
         elif rec["sha256"] != pack_by_ver[ver].sha256:
             errors.append(f"migration {ver} sha256 mismatch (history was edited)")
     if errors:
-        return MigrationStatus(ok=False, applied=[], errors=errors)
+        return rows, MigrationStatus(ok=False, applied=[], errors=errors)
 
     applied: list[str] = []
     working = rows.copy()
-    now_iso = clock.now().isoformat()
     pending: list[MigrationSpec] = [m for m in pack.migrations if m.version not in recorded]
     for mig in pending:
         try:
             for step in mig.steps:
                 _apply_step(working, step.op, step.params)
         except ValueError as exc:
-            return MigrationStatus(ok=False, applied=applied, errors=[f"migration {mig.version}: {exc}"])
+            return rows, MigrationStatus(ok=False, applied=applied, errors=[f"migration {mig.version}: {exc}"])
         working.upsert(
             "schema_migration",
             {
@@ -196,5 +191,18 @@ def apply_pending_migrations(
     if applied:
         # Ensure mutated rows remain structurally clean for review keys.
         _ = {row_key_for_row(t, r) for t in REVIEWABLE_TABLES for r in working.table(t)}
+    return working, MigrationStatus(ok=True, applied=applied, errors=[])
+
+
+@locks_dumps
+def apply_pending_migrations(
+    codec: DumpCodec,
+    clock: Clock,
+    dump_dir: str,
+    pack: Pack,
+) -> MigrationStatus:
+    rows = codec.read(dump_dir)
+    working, status = migrate_rows(rows, pack, clock.now().isoformat())
+    if status.ok and status.applied:
         codec.write(dump_dir, working)
-    return MigrationStatus(ok=True, applied=applied, errors=[])
+    return status

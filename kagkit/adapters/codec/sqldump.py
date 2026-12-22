@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import shutil
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +20,7 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
+from kagkit.domain.validator import check_referential_integrity
 
 _INSERT_RE = re.compile(
     r'^INSERT INTO "([a-z_]+)" \(([^)]+)\) VALUES \((.*)\);$'
@@ -27,7 +34,7 @@ def _encode_value(val: Any) -> str:
         return "1" if val else "0"
     if isinstance(val, int):
         return str(val)
-    text = str(val).replace("\r\n", "\n")
+    text = str(val)
     parts: list[str] = []
     buf: list[str] = []
     for ch in text:
@@ -143,14 +150,86 @@ def _parse_line(line: str, expected_table: str) -> dict[str, Any]:
     return row
 
 
+_HELD = threading.local()
+
+
+def _lock_file(handle: Any) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                time.sleep(0.1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+
+def _fsync_write(path: Path, data: bytes) -> None:
+    with path.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _journal_dir(base: Path) -> Path:
+    return base.parent / ".state" / "dumps-journal"
+
+
+def _recover(base: Path) -> None:
+    """Finish a committed write, or throw away one that never committed. Caller holds the lock."""
+    journal = _journal_dir(base)
+    if not journal.is_dir():
+        return
+    commit = journal / "COMMIT"
+    if commit.is_file():
+        for name in commit.read_text(encoding="utf-8").split():
+            if (journal / name).is_file():
+                os.replace(journal / name, base / name)
+    shutil.rmtree(journal)
+
+
+def _lines(text: str) -> list[str]:
+    """Split on newline only: form feed, U+2028 and friends belong to the stored text."""
+    lines = text.split("\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
 class SqlDumpCodec:
     name = "sqldump"
 
+    @contextmanager
+    def locked(self, dump_dir: str) -> Iterator[None]:
+        """Exclusive lock for one read-modify-write of the dumps (reentrant per thread)."""
+        path = Path(dump_dir).resolve().parent / ".state" / "dumps.lock"
+        held: set[Path] = _HELD.__dict__.setdefault("paths", set())
+        if path in held:
+            yield
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as handle:  # closing the handle releases the lock
+            _lock_file(handle)
+            held.add(path)
+            try:
+                _recover(Path(dump_dir).resolve())
+                yield
+            finally:
+                held.discard(path)
+
     def read(self, dump_dir: str) -> Rows:
-        base = Path(dump_dir)
-        tables: dict[str, list[dict[str, Any]]] = {}
-        if not base.is_dir():
+        if not Path(dump_dir).is_dir():
             return Rows.empty()
+        with self.locked(dump_dir):
+            return self._read_locked(Path(dump_dir))
+
+    def _read_locked(self, base: Path) -> Rows:
+        tables: dict[str, list[dict[str, Any]]] = {}
         for table in TABLE_ORDER:
             path = base / f"{table}.sql"
             if not path.is_file():
@@ -158,7 +237,7 @@ class SqlDumpCodec:
                 continue
             rows_list: list[dict[str, Any]] = []
             text = path.read_text(encoding="utf-8")
-            for lineno, line in enumerate(text.splitlines(), start=1):
+            for lineno, line in enumerate(_lines(text), start=1):
                 if not line:
                     raise ValueError(f"{path.name}:{lineno}: blank line not allowed in dump")
                 rows_list.append(_parse_line(line, table))
@@ -166,8 +245,13 @@ class SqlDumpCodec:
         return Rows(tables)
 
     def write(self, dump_dir: str, rows: Rows) -> None:
-        base = Path(dump_dir)
+        """Validate, then atomically replace only the table files whose content changed."""
+        with self.locked(dump_dir):
+            self._write_locked(Path(dump_dir), rows)
+
+    def _write_locked(self, base: Path, rows: Rows) -> None:
         base.mkdir(parents=True, exist_ok=True)
+        contents: dict[str, bytes] = {}
         for table in TABLE_ORDER:
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
@@ -177,7 +261,37 @@ class SqlDumpCodec:
                 for r in items
             ]
             content = ("\n".join(lines) + "\n") if lines else ""
-            (base / f"{table}.sql").write_text(content, encoding="utf-8", newline="\n")
+            for line, row in zip(_lines(content), items, strict=True):
+                parsed = _parse_line(line, table)
+                if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
+                    raise ValueError(f"{table}: row does not survive a dump round trip")
+            contents[table] = content.encode("utf-8")
+
+        try:
+            before = set(check_referential_integrity(self.read(str(base))))
+        except ValueError:
+            before = set()
+        broken = [e for e in check_referential_integrity(rows) if e not in before]
+        if broken:
+            raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
+
+        changed = {
+            f"{table}.sql": data
+            for table, data in contents.items()
+            if not (base / f"{table}.sql").is_file()
+            or (base / f"{table}.sql").read_bytes().replace(b"\r\n", b"\n") != data
+        }
+        if not changed:
+            return
+        # All-or-nothing: stage every file, commit with one rename, then move them into place.
+        # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
+        journal = _journal_dir(base.resolve())
+        journal.mkdir(parents=True)
+        for name, data in changed.items():
+            _fsync_write(journal / name, data)
+        _fsync_write(journal / "COMMIT.tmp", "\n".join(changed).encode("utf-8"))
+        os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
+        _recover(base.resolve())
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
@@ -219,7 +333,12 @@ class SqlDumpCodec:
         return errors
 
     def fingerprint(self, dump_dir: str) -> str:
-        base = Path(dump_dir)
+        if not Path(dump_dir).is_dir():
+            return self._fingerprint_locked(Path(dump_dir))
+        with self.locked(dump_dir):
+            return self._fingerprint_locked(Path(dump_dir))
+
+    def _fingerprint_locked(self, base: Path) -> str:
         h = hashlib.sha256()
         h.update(b"sqldump\n")
         for table in TABLE_ORDER:

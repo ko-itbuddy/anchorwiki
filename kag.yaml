@@ -7,12 +7,14 @@ project:
   default_kb: "kb"
 
 # 읽기/쓰기 전 정적 도구(AI 호출 0회) 동기화 옵션
+# KB 와 다른 저장소의 origin 원격 있는 Git 소스는 여기 설정과 상관없이 명령마다 fetch 해서 원격 최신 상태를 읽습니다(건너뛸 수 없음).
+# mode 와 ttl_seconds 는 그 밖의 소스(KB 와 같은 저장소, origin 없음)에만 적용됩니다.
 sync:
   mode: "auto_before_io"          # auto_before_io | always | ttl | periodic | manual
   ttl_seconds: 1800               # ttl/auto_before_io 기준 초 (기본 30분)
   periodic_interval_seconds: 300  # scripts/sync.py watch 기본 주기(초)
-  auto_refresh_on_drift: true     # 이동된 라인·리비전 자동 갱신, 변경된 근거는 heuristic 강등
-  rebuild_on_drift: true          # 덤프 지문이 바뀌면 SQLite 인덱스 자동 재구축
+  auto_refresh_on_drift: true     # sync.py: 이동된 라인·리비전 갱신, 변경된 근거는 heuristic 강등 (answer/query 는 덤프를 쓰지 않음)
+  rebuild_on_drift: true          # sync.py: 덤프 지문이 바뀌면 SQLite 인덱스 재구축
 
 # 파이썬 표준 응답(AnswerPacket) 규격
 answer:

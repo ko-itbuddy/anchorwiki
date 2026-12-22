@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import apply_pending_migrations
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.model import StoreDivergedError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
@@ -18,14 +20,18 @@ class BuildResult:
     counts: dict[str, int] | None = None
     applied_migrations: list[str] | None = None
     errors: list[str] | None = None
+    warning: str | None = None
 
 
+@locks_dumps
 def build_kb(
     codec: DumpCodec,
     store: KnowledgeStore,
     clock: Clock,
     dump_dir: str,
     pack: Pack,
+    *,
+    discard_db_changes: bool = False,
 ) -> BuildResult:
     mig_res = apply_pending_migrations(codec, clock, dump_dir, pack)
     if not mig_res.ok:
@@ -37,11 +43,15 @@ def build_kb(
         return BuildResult(ok=False, errors=val_errors)
 
     fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
-    store.rebuild(rows, pack, fp)
+    try:
+        warning = store.rebuild(rows, pack, fp, discard=discard_db_changes)
+    except StoreDivergedError as exc:
+        return BuildResult(ok=False, errors=[str(exc)])
     return BuildResult(
         ok=True,
         fingerprint=fp,
         counts=rows.counts(),
         applied_migrations=mig_res.applied,
         errors=[],
+        warning=warning,
     )

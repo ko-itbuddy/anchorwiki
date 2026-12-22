@@ -193,7 +193,7 @@ class TestJiraOriginHexagonal(unittest.TestCase):
         from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
         from kagkit.adapters.projection._frontmatter import toml_escape_multiline
         from kagkit.adapters.reader.cli_reader import HaikuCliReaderAdapter
-        from kagkit.application.sync_uc import _needs_fetch
+        from kagkit.application.sync_uc import needs_fetch
         from kagkit.domain.confluence_md import parse_confluence_url
         from kagkit.domain.design_unit import sanitize_unit_slug
         from datetime import datetime, timezone
@@ -229,8 +229,8 @@ class TestJiraOriginHexagonal(unittest.TestCase):
         self.assertEqual(sp["space_key"], "ENG")
         self.assertEqual(sp["page_id"], "")
 
-        # sync_kb _needs_fetch returns False when zero sources even if mode="always"
-        self.assertFalse(_needs_fetch([], {}, datetime.now(timezone.utc), "always", 1800))
+        # sync_kb needs_fetch returns False when zero sources even if mode="always"
+        self.assertFalse(needs_fetch([], {}, datetime.now(timezone.utc), "always", 1800))
 
         # Non-vision CLI reader rejects image_bytes cleanly
         with self.assertRaises(ValueError):

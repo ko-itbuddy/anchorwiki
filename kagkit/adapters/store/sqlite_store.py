@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
+import time
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -20,12 +22,24 @@ from kagkit.domain.model import (
     TABLE_ORDER,
     TABLE_SPECS,
     VERDICT_VALUES,
-    ApplyResult,
-    Change,
     Rows,
+    StoreDivergedError,
 )
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.validator import generate_sqlite_ddl
+
+
+def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
+    tables: dict[str, list[tuple[Any, ...]]] = {}
+    for table in TABLE_ORDER:
+        cols, _ = TABLE_SPECS[table]
+        col_sql = ", ".join(f'"{c}"' for c in cols)
+        tables[table] = sorted((tuple(r) for r in conn.execute(f'SELECT {col_sql} FROM "{table}"')), key=repr)
+    return tables
+
+
+def _content_hash(conn: sqlite3.Connection) -> str:
+    return hashlib.sha256(repr(_core_rows(conn)).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 class SqliteStore:
@@ -83,23 +97,63 @@ class SqliteStore:
             tuple(row[c] for c in cols),
         )
 
-    def _upsert_row(self, conn: sqlite3.Connection, table: str, row: dict[str, Any]) -> None:
-        cols, pk_cols = TABLE_SPECS[table]
-        placeholders = ", ".join("?" for _ in cols)
-        col_sql = ", ".join(f'"{c}"' for c in cols)
-        pk_sql = ", ".join(f'"{c}"' for c in pk_cols)
-        non_pk = [c for c in cols if c not in pk_cols]
-        if non_pk:
-            update_sql = ", ".join(f'"{c}" = excluded."{c}"' for c in non_pk)
-            sql = (
-                f'INSERT INTO "{table}" ({col_sql}) VALUES ({placeholders}) '
-                f"ON CONFLICT ({pk_sql}) DO UPDATE SET {update_sql}"
-            )
-        else:
-            sql = f'INSERT INTO "{table}" ({col_sql}) VALUES ({placeholders}) ON CONFLICT ({pk_sql}) DO NOTHING'
-        conn.execute(sql, tuple(row[c] for c in cols))
+    def _copy_aside(self, label: str) -> Path:
+        target = self.db_path.with_name(f"{self.db_path.name}-{label}-{time.time_ns()}")
+        try:
+            source = sqlite3.connect(str(self.db_path))
+            copy = sqlite3.connect(str(target))
+            try:
+                source.backup(copy)
+            finally:
+                copy.close()
+                source.close()
+        except sqlite3.Error:  # not a readable database: keep its bytes
+            target.write_bytes(self.db_path.read_bytes())
+        return target
 
-    def rebuild(self, rows: Rows, pack: Pack, fingerprint: str) -> None:
+    def _guard_existing(self, built: Path, discard: bool) -> str | None:
+        """Never lose rows that were written to the database behind the dumps' back.
+
+        The check is against the hash stored at build time, not against the new dumps:
+        deletions and git pulls legitimately make those differ.
+        """
+        if not self.db_path.is_file():
+            return None
+        try:
+            conn = sqlite3.connect(str(self.db_path))
+            try:
+                stored = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
+                current = _content_hash(conn) if stored else ""
+                old_rows = _core_rows(conn) if stored and stored[0] != current else {}
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            stored = None
+        if stored is None:
+            backup = self._copy_aside("legacy")
+            return f"existing database has no content hash (older version); copied to {backup} and rebuilt"
+        if stored[0] == current or discard:
+            return None
+        backup = self._copy_aside("recovery")
+        new = sqlite3.connect(str(built))
+        try:
+            new_rows = _core_rows(new)
+        finally:
+            new.close()
+        missing = [
+            f"{table}{list(row[: len(TABLE_SPECS[table][1])])}"
+            for table in TABLE_ORDER
+            for row in old_rows[table]
+            if row not in set(new_rows[table])
+        ]
+        listed = ", ".join(missing[:10]) or "none (rows were deleted from the database)"
+        raise StoreDivergedError(
+            f"the database was changed after it was built; not replacing it. Copy kept at {backup}. "
+            f"Rows not in the SQL dumps ({len(missing)}): {listed}. "
+            "Record them again, or run build.py --discard-db-changes."
+        )
+
+    def rebuild(self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
         if tmp_path.exists():
@@ -146,6 +200,10 @@ class SqliteStore:
                 "INSERT INTO build_info (key, value) VALUES ('pack', ?)",
                 (f"{pack.name}@{pack.version}",),
             )
+            conn.execute(
+                "INSERT INTO build_info (key, value) VALUES ('content_hash', ?)",
+                (_content_hash(conn),),
+            )
             conn.commit()
         except Exception:
             conn.close()
@@ -153,7 +211,12 @@ class SqliteStore:
                 tmp_path.unlink()
             raise
         conn.close()
-        tmp_path.replace(self.db_path)
+        try:
+            warning = self._guard_existing(tmp_path, discard)
+            tmp_path.replace(self.db_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+        return warning
 
     def load_all(self) -> Rows:
         if not self.db_path.is_file():
@@ -167,59 +230,6 @@ class SqliteStore:
                 cur = conn.execute(f'SELECT {col_sql} FROM "{table}"')
                 tables[table] = [dict(r) for r in cur.fetchall()]
             return Rows(tables)
-        finally:
-            conn.close()
-
-    def apply(self, changes: list[Change], pack: Pack) -> ApplyResult:
-        if not self.db_path.is_file():
-            return ApplyResult(ok=False, error="store db does not exist; run build first")
-        conn = self._connect()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            applied = 0
-            for ch in changes:
-                if ch.table not in TABLE_SPECS:
-                    raise ValueError(f"unknown table {ch.table!r}")
-                if ch.op == "upsert":
-                    if ch.table == "review":
-                        # Review is strictly append-only; use INSERT so triggers/PK reject overwrite.
-                        self._insert_row(conn, ch.table, ch.row)
-                    else:
-                        self._upsert_row(conn, ch.table, ch.row)
-                    applied += 1
-                elif ch.op == "delete":
-                    _, pk_cols = TABLE_SPECS[ch.table]
-                    where = " AND ".join(f'"{c}" = ?' for c in pk_cols)
-                    conn.execute(
-                        f'DELETE FROM "{ch.table}" WHERE {where}',
-                        tuple(ch.row[c] for c in pk_cols),
-                    )
-                    applied += 1
-                else:
-                    raise ValueError(f"unknown change op {ch.op!r}")
-            fk_issues = conn.execute("PRAGMA foreign_key_check").fetchall()
-            if fk_issues:
-                raise sqlite3.IntegrityError(f"foreign_key_check failed: {len(fk_issues)} violation(s)")
-            # Refresh derived FTS/rule tables for changed rows inside same tx.
-            if any(c.table == "node" for c in changes):
-                conn.execute("DELETE FROM node_fts")
-                for n in conn.execute("SELECT id, label, summary FROM node").fetchall():
-                    conn.execute(
-                        "INSERT INTO node_fts (id, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
-                        (n["id"], node_id_tokens(n["id"]), n["label"], n["summary"]),
-                    )
-            if any(c.table == "chunk" for c in changes):
-                conn.execute("DELETE FROM chunk_fts")
-                for c in conn.execute("SELECT chunk_id, text FROM chunk").fetchall():
-                    conn.execute(
-                        "INSERT INTO chunk_fts (chunk_id, text) VALUES (?, ?)",
-                        (c["chunk_id"], c["text"]),
-                    )
-            conn.commit()
-            return ApplyResult(ok=True, applied=applied)
-        except (sqlite3.Error, ValueError) as exc:
-            conn.rollback()
-            return ApplyResult(ok=False, error=str(exc))
         finally:
             conn.close()
 

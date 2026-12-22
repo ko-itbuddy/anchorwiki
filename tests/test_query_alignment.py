@@ -214,8 +214,7 @@ class TestQueryAlignment(unittest.TestCase):
             docs_loc = str((ROOT / "examples" / "shop" / "docs").resolve())
             res_src = record_row(
                 codec,
-                None,
-                dump_dir,
+        dump_dir,
                 pack,
                 "source",
                 {

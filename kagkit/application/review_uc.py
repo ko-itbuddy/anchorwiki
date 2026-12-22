@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
 from kagkit.domain.model import REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
@@ -64,9 +65,9 @@ def next_review_item(rows: Rows) -> ReviewItem | None:
     return None
 
 
+@locks_dumps
 def add_review_verdict(
     codec: DumpCodec,
-    store: KnowledgeStore | None,
     clock: Clock,
     dump_dir: str,
     pack: Pack,
@@ -115,12 +116,12 @@ def add_review_verdict(
         "reviewer_checklist_version": pack.checklist_version,
         "reviewed_at": clock.now().isoformat(),
     }
-    return record_row(codec, store, dump_dir, pack, "review", rev_row)
+    return record_row(codec, dump_dir, pack, "review", rev_row)
 
 
+@locks_dumps
 def promote_row(
     codec: DumpCodec,
-    store: KnowledgeStore | None,
     dump_dir: str,
     pack: Pack,
     row_key: str,
@@ -160,7 +161,6 @@ def promote_row(
     promoted = dict(target, confidence="confirmed")
     return record_row(
         codec,
-        store,
         dump_dir,
         pack,
         table,

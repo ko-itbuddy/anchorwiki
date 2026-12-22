@@ -12,9 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.gateway import record_row  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
 
+@closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
     parser.add_argument("name", help="Source identifier")
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL add_source {exc}", file=sys.stderr)
         return 1
@@ -57,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         "main_branch": args.branch,
         "settings_json": json.dumps(settings_obj, ensure_ascii=False, sort_keys=True),
     }
-    res = record_row(ctx.codec, ctx.store, str(ctx.dump_dir), ctx.pack, "source", row)
+    res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", row)
     if not res.ok:
         print(f"FAIL add_source {res.error}", file=sys.stderr)
         return 1

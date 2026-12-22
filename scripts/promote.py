@@ -10,10 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.review_uc import promote_row  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
+@closes_snapshots("promote")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Promote a reviewed row to confirmed.")
     parser.add_argument("row_key", help="Canonical row key (e.g. node:fn.refunds.check_refund_window)")
@@ -26,7 +28,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL promote {exc}", file=sys.stderr)
         return 1
 
-    res = promote_row(ctx.codec, ctx.store, str(ctx.dump_dir), ctx.pack, args.row_key)
+    evidence = [
+        ev for ev in ctx.codec.read(str(ctx.dump_dir)).table("evidence") if ev["row_key"] == args.row_key
+    ]
+    problems = stale_evidence(
+        ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)
+    )
+    if problems:
+        for problem in problems:
+            print(f"FAIL promote {problem}", file=sys.stderr)
+        return 1
+
+    res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, args.row_key)
     if not res.ok:
         print(f"FAIL promote {res.error}", file=sys.stderr)
         return 1

@@ -421,7 +421,8 @@ class TestDesignUnit(unittest.TestCase):
             )
             store = SqliteStore(str(kb / "kb.db"))
             record_row(
-                codec, store, str(kb / "dumps"), pack, "source",
+                codec,
+        str(kb / "dumps"), pack, "source",
                 {"name": "ui", "kind": "design", "location": str(ui_src), "main_branch": None, "settings_json": "{}"},
             )
             unit_path = ui_src / "card.unit.md"
@@ -449,7 +450,8 @@ class TestDesignUnit(unittest.TestCase):
 
             # Record & promote a node referencing card.unit.md
             record_row(
-                codec, store, str(kb / "dumps"), pack, "node",
+                codec,
+        str(kb / "dumps"), pack, "node",
                 {
                     "id": "component.card",
                     "type": "component",
@@ -462,10 +464,11 @@ class TestDesignUnit(unittest.TestCase):
                 [{"kind": "design", "source": "ui", "locator_json": loc.to_json(), "anchor_json": anc.to_json()}],
             )
             add_review_verdict(
-                codec, store, clock, str(kb / "dumps"), pack,
+                codec,
+        clock, str(kb / "dumps"), pack,
                 row_key="node:component.card", verdict="pass", reason="verified",
             )
-            promote_row(codec, store, str(kb / "dumps"), pack, "node:component.card")
+            promote_row(codec, str(kb / "dumps"), pack, "node:component.card")
             fs.write_json(str(kb / STAMP_REL), {"ui": now.isoformat()})
 
             # Version bump with identical image+text -> MOVED, stays confirmed!

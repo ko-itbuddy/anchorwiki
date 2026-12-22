@@ -12,12 +12,14 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
     make_vcs_by_kind,
 )
 
 
+@closes_snapshots("extract")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
     parser.add_argument("--source", default=None, help="Limit extraction to one source name")

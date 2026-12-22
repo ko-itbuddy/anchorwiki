@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import atexit
+import functools
+import signal
 import sys
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,7 +25,9 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.domain.model import KBConfig
+from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from kagkit.application.snapshot_uc import snapshot_sources
+from kagkit.domain.model import KBConfig, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +44,59 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
+    snapshotted: frozenset[str] = frozenset()
+    notes: tuple[str, ...] = ()
+
+
+_SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
+
+
+def _warn(message: str) -> None:
+    print(f"WARN {message}", file=sys.stderr)
+
+
+def _pinned_commit(repo_root: str) -> str | None:
+    return next((c for s in _SNAPSHOTTERS if (c := s.pinned_commit(repo_root))), None)
+
+
+def _is_kb_repo(repo_root: str) -> bool:
+    return any(s.is_kb_repo(repo_root) for s in _SNAPSHOTTERS)
+
+
+def make_history() -> GitVersionControl:
+    return GitVersionControl()
+
+
+def close_snapshots() -> None:
+    while _SNAPSHOTTERS:
+        _SNAPSHOTTERS.pop().close()
+
+
+atexit.register(close_snapshots)
+
+
+def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
+    """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots."""
+
+    def decorate(main: Callable[..., int]) -> Callable[..., int]:
+        @functools.wraps(main)
+        def run(*args: Any, **kwargs: Any) -> int:
+            previous = None
+            if threading.current_thread() is threading.main_thread():
+                previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+            try:
+                return main(*args, **kwargs)
+            except SourceUnreachableError as exc:
+                print(f"FAIL {command} {exc}", file=sys.stderr)
+                return 4
+            finally:
+                close_snapshots()
+                if previous is not None:
+                    signal.signal(signal.SIGTERM, previous)
+
+        return run
+
+    return decorate
 
 
 def make_codec(name: str) -> Any:
@@ -67,7 +127,7 @@ def make_cache(name: str, cap_bytes: int | None = None) -> Any:
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
-    git_vcs = GitVersionControl()
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -81,7 +141,7 @@ def make_vcs_by_kind() -> dict[str, Any]:
 
 
 def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
-    git_vcs = GitVersionControl()
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
     adapters: dict[str, Any] = {
         "code": CodeEvidenceAdapter(git_vcs),
         "doc": DocEvidenceAdapter(),
@@ -163,7 +223,13 @@ def resolve_pack_path(pack_ref: str) -> Path:
     return p.resolve()
 
 
-def load_kb_context(kb_arg: str) -> KBContext:
+def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
+    """Load the KB. This is the single place where git sources are fetched and snapshotted.
+
+    `sources`: "read" reads git/origin sources from their latest remote state;
+    "verify" only fetches them (commands that write into the source folder);
+    "skip" is for commands that never open a source.
+    """
     kb_dir = Path(kb_arg).resolve()
     fs = LocalFS(REPO_ROOT)
     clock = SystemClock()
@@ -173,7 +239,28 @@ def load_kb_context(kb_arg: str) -> KBContext:
     pack = loader.load(str(pack_path))
     codec = make_codec(cfg.codec)
     store = make_store(cfg.store, kb_dir)
+    snapshotted: frozenset[str] = frozenset()
+    notes: tuple[str, ...] = ()
+    if sources != "skip":
+        snapshotter = GitWorktreeSnapshotter(_warn)
+        _SNAPSHOTTERS.append(snapshotter)
+        plan = snapshot_sources(
+            fs,
+            codec,
+            snapshotter,
+            kb_dir=str(kb_dir),
+            dump_dir=str(kb_dir / "dumps"),
+            require_path=sources == "read",
+        )
+        notes = plan.notes
+        for note in notes:
+            _warn(note)
+        if sources == "read":
+            fs = LocalFS(REPO_ROOT, plan.redirects)
+            snapshotted = plan.names
     return KBContext(
+        snapshotted=snapshotted,
+        notes=notes,
         kb_dir=kb_dir,
         dump_dir=kb_dir / "dumps",
         cfg=cfg,

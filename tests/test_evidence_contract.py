@@ -100,9 +100,13 @@ class TestEvidenceContract(unittest.TestCase):
             self.assertIn("First block", ad.read(src, loc, anc))
             self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
 
-            # Moved
-            p.write_text("# Guide\n\n## Gamma\nIntro.\n\n## Beta\nFirst block.\n", encoding="utf-8")
+            # Moved within its section
+            p.write_text("# Guide\n\n## Alpha\nIntro.\n\nFirst block.\n", encoding="utf-8")
             self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.MOVED)
+
+            # The same words under another heading are a different statement
+            p.write_text("# Guide\n\n## Gamma\nIntro.\n\n## Beta\nFirst block.\n", encoding="utf-8")
+            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
 
             # Changed
             p.write_text("# Guide\n\n## Alpha\nModified block.\n", encoding="utf-8")
@@ -234,7 +238,7 @@ class TestEvidenceContract(unittest.TestCase):
                 "main_branch": None,
                 "settings_json": "{}",
             }
-            record_row(codec, store, dump_dir, pack, "source", src_row)
+            record_row(codec, dump_dir, pack, "source", src_row)
             # Write fresh fetch stamp.
             fs.mkdir(str(kb_dir / ".state"))
             fs.write_json(str(kb_dir / STAMP_REL), {"wiki": clock.now().isoformat()})
@@ -258,7 +262,8 @@ class TestEvidenceContract(unittest.TestCase):
                 ("rule.b", "Stable", loc_b, anc_b),
             ):
                 record_row(
-                    codec, store, dump_dir, pack, "node",
+                    codec,
+        dump_dir, pack, "node",
                     {
                         "id": nid,
                         "type": "policy_rule",
@@ -278,10 +283,11 @@ class TestEvidenceContract(unittest.TestCase):
                     ],
                 )
                 add_review_verdict(
-                    codec, store, clock, dump_dir, pack,
+                    codec,
+        clock, dump_dir, pack,
                     row_key=f"node:{nid}", verdict="pass", reason="verified",
                 )
-                promote_row(codec, store, dump_dir, pack, f"node:{nid}")
+                promote_row(codec, dump_dir, pack, f"node:{nid}")
 
             # Reset call counters before refresh #1 (no revisions changed).
             fixture.revision_calls.clear()

@@ -8,6 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
@@ -57,6 +58,7 @@ def _downgrade_row(working: Any, row_key: str, downgraded: list[str]) -> None:
         pass
 
 
+@locks_dumps
 def refresh_evidence(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -110,7 +112,7 @@ def refresh_evidence(
 
     handled_ev_indices: set[int] = set()
     rev_port: Any = revisioned_doc
-    if rev_port is None and doc_adapter is not None and hasattr(doc_adapter, "current_revision") and hasattr(doc_adapter, "fetch_doc"):
+    if rev_port is None and getattr(doc_adapter, "revision_port", None) is not None:
         rev_port = doc_adapter
     if rev_port is not None:
         for (src_name, doc_id), indices in sorted(doc_ev_groups.items()):
@@ -142,7 +144,8 @@ def refresh_evidence(
                 ev = ev_list[i]
                 anc_obj = json.loads(ev["anchor_json"])
                 old_sha = str(anc_obj.get("sha256", ""))
-                if old_sha in sha_to_loc:
+                section = json.loads(ev["locator_json"]).get("section")
+                if old_sha in sha_to_loc and sha_to_loc[old_sha].get("section") == section:
                     # Unchanged block hash: mechanically update revision/locator, keep confirmed!
                     new_loc = Locator(kind="doc", data=dict(sha_to_loc[old_sha]))
                     new_anc = Anchor(

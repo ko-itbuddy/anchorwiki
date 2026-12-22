@@ -125,10 +125,10 @@ TLS 검사 프록시 환경에서 `uv`가 파이썬을 내려받을 때 `Unknown
 
 ## 4. DB 원천 쿼리 → 파이썬 표준 응답 → AI 해설
 
-AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 자동으로 동기화합니다(기본값은 30분 안에 다시 하지 않음, [`kag.yaml`](kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
+AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 다시 확인합니다. `answer.py`·`query.py` 같은 읽기 명령은 **덤프를 고치지 않고** 지금 원문으로 만든 임시 화면에서 답합니다. 바뀌었거나 사라진 항목은 결과 표에서 빼고 「바뀐 원본」 칸에만 보여 주며, `--include-stale` 을 주면 표시를 달아 표에 넣습니다. KB 와 **다른** Git 저장소(`origin` 원격 있음)의 소스는 코드든 문서든 **읽고 쓸 때마다** fetch 해서 임시 worktree 에 만든 원격 최신 상태를 읽습니다(건너뛸 수 없고, 원격에 닿지 않으면 종료코드 4). 커밋·푸시하지 않은 내용은 읽지 않고 경고만 냅니다. KB 와 같은 저장소의 소스는 네트워크 없이 로컬 checkout 을 읽고, KB 브랜치가 upstream 보다 뒤처지면 경고합니다. 바뀐 원문은 검증된 발췌에 넣지 않고 기록 당시와 현재 원문을 함께 보여 줍니다. 같은 저장소이거나 `origin` 이 없는 소스는 기본 30분 주기를 따릅니다([`kag.yaml`](kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
 
 ```bash
-# 읽기 전 자동 동기화(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
+# 읽기 전 원문 확인(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
 uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
 uv run scripts/answer.py --kb examples/shop/kb --format json "환불 가능 기간은 어디서 검사해?"
 
@@ -137,6 +137,8 @@ uv run scripts/answer.py --validate-file ./reply.md
 ```
 
 ### 동기화 옵션 (`scripts/sync.py` & `kag.yaml`)
+아래 옵션은 `origin` 이 없는 소스에만 적용됩니다. KB 와 다른 저장소의 `origin` 있는 Git 소스는 항상 `always` 로 동작하고 `manual` 지정은 거절됩니다.
+
 - `auto_before_io` (기본): 읽기/쓰기 전 TTL 초과 시 자동 동기화
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
@@ -206,6 +208,8 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 uv run scripts/security_audit.py --include-git-history
 ```
 
+- **`build.py` 가 DB 를 바꾸지 않고 멈춤**: 빌드 뒤에 누가 `kb.db` 를 직접 고친 경우입니다. 메시지에 나온 복사본 파일과 행을 확인해 `record.py` 로 다시 남기거나, 버려도 되면 `build.py --discard-db-changes` 를 실행합니다. SQL 덤프가 원본이고 `kb.db` 는 거기서 만들어집니다.
+- **종료코드 `4` (원격 확인 실패)**: `origin` 이 있는 소스를 fetch 하지 못했거나 브랜치·경로가 원격에 없습니다. 메시지의 소스와 원격 접속을 확인하고 다시 실행하세요. 로컬 내용으로 대신 답하지 않습니다.
 - **종료코드 `4` (최신화 필요)**: `uv run scripts/fetch.py --kb <dir>` 또는 `uv run scripts/answer.py --sync auto ...`
 - **종료코드 `1` (`empty input`)**: 새 KB 직후 또는 문서 전용 소스(`doc`)에서 `C3`/`C7–C10` 또는 `extract.py`가 `empty input`으로 실패하는 것은 **정상**입니다. `add_source.py` → `fetch.py` → `ingest.py` → `extract.py`/`record.py node --evidence` → `record.py concept_rel` (`isA`) → `review.py add` + `promote.py` → `build.py` → `check.py` 순서로 해소됩니다.
 - **`UnknownIssuer` 오류**: TLS 검사 프록시 환경에서 `UV_SYSTEM_CERTS=1`을 붙여 실행하세요.

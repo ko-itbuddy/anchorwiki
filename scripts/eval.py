@@ -12,9 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.eval_uc import run_eval  # noqa: E402
-from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
+@closes_snapshots("eval")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate KB retrieval with and without term expansion.")
     parser.add_argument("--kb", default="kb", help="KB directory")

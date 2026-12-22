@@ -284,7 +284,7 @@ def run_checks(
                 except ValueError:
                     pass
                 drift = adapter.is_current(src, loc, anc)
-                if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE):
+                if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
                     if conf == "confirmed":
                         c7_fails.append(
                             f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})"

@@ -11,21 +11,28 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
 
 
+@closes_snapshots("build")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Rebuild derived KB query store from dumps.")
     parser.add_argument("--kb", default="kb", help="KB directory")
+    parser.add_argument(
+        "--discard-db-changes", action="store_true",
+        help="Replace the database even if it was changed after its build (a recovery copy is not needed)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL build {exc}", file=sys.stderr)
         return 1
 
-    res = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    res = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, discard_db_changes=args.discard_db_changes)
+    if res.warning:
+        print(f"WARN build {res.warning}", file=sys.stderr)
     if not res.ok:
         for err in res.errors or []:
             print(f"FAIL build {err}", file=sys.stderr)

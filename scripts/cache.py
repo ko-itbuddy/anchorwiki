@@ -13,9 +13,10 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
-from scripts._wiring import load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
 
 
+@closes_snapshots("cache")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect, prune, or purge the local source cache.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
@@ -27,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     ctx = None
     kb_toml = Path(args.kb) / "kb.toml"
     if kb_toml.is_file():
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="read" if args.action == "prune" else "skip")
         cache_name = ctx.cfg.cache
 
     cache = make_cache(cache_name, cap_bytes=args.cap)

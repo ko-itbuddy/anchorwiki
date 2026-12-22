@@ -1,0 +1,275 @@
+"""Regression tests: git sources with an origin are always read at their latest remote state."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+
+CODE_V1 = "def apply_refund(amount):\n    return amount\n"
+CODE_V2 = "def apply_refund(amount):\n    return amount - 1\n"
+DOC_V1 = "# Refund rule\n\nThe refund window is thirty days.\n"
+DOC_V2 = "# Refund rule\n\nThe refund window is fourteen days.\n"
+
+
+def git(cwd: Path, *args: str) -> str:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    cp = subprocess.run(["git", *identity, *args], cwd=str(cwd), capture_output=True, text=True, check=True)
+    return cp.stdout.strip()
+
+
+def commit_push(repo: Path, files: dict[str, str], msg: str) -> str:
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", msg)
+    git(repo, "push", "-q", "origin", "HEAD:main")
+    return git(repo, "rev-parse", "HEAD")
+
+
+class GitKBCase(unittest.TestCase):
+    """A bare remote, an author clone, a user clone and a KB outside both."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.scratch = self.tmp / "scratch"
+        self.scratch.mkdir()
+        self.remote = self.tmp / "remote.git"
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.remote))
+        self.author = self.tmp / "author"
+        git(self.tmp, "clone", "-q", str(self.remote), str(self.author))
+        git(self.author, "checkout", "-qB", "main")
+        commit_push(self.author, {"code/app.py": CODE_V1, "docs/guide.md": DOC_V1}, "v1")
+        self.user = self.tmp / "user"
+        git(self.tmp, "clone", "-q", str(self.remote), str(self.user))
+        self.kb = self.tmp / "kb"
+        self.kb.mkdir()
+        self._write_kb_toml(ROOT / "packs" / "code-repo")
+        (self.kb / "dumps").mkdir()
+
+    def _write_kb_toml(self, pack: Path) -> None:
+        (self.kb / "kb.toml").write_text(
+            f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump"\ncache = "null"\n',
+            encoding="utf-8",
+        )
+
+    def cli(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, TMPDIR=str(self.scratch), TEMP=str(self.scratch), TMP=str(self.scratch))
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
+            env=env, capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def ok(self, script: str, *args: str) -> str:
+        cp = self.cli(script, *args)
+        self.assertEqual(cp.returncode, 0, f"{script}: {cp.stdout}{cp.stderr}")
+        return cp.stdout
+
+    def register(self) -> None:
+        self.ok("add_source", "app", str(self.user / "code"), "--kind", "code", "--branch", "main")
+        self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc")
+        for script in ("fetch", "ingest", "extract", "build"):
+            self.ok(script)
+
+    def dumps(self) -> str:
+        return "".join(p.read_text(encoding="utf-8") for p in sorted((self.kb / "dumps").rglob("*")) if p.is_file())
+
+    def checkout_state(self) -> tuple[str, ...]:
+        return tuple(
+            git(self.user, *args)
+            for args in (("rev-parse", "HEAD"), ("rev-parse", "main"), ("branch", "--show-current"), ("status", "--porcelain"))
+        )
+
+    def assert_no_leftovers(self) -> None:
+        self.assertEqual(list(self.scratch.glob("kag-snapshot-*")), [])
+        self.assertEqual(len(git(self.user, "worktree", "list").splitlines()), 1)
+
+
+class FreshReadTest(GitKBCase):
+    def test_remote_commit_is_detected_for_code_and_documents(self) -> None:
+        self.register()
+        before = self.checkout_state()
+        commit_push(self.author, {"code/app.py": CODE_V2, "docs/guide.md": DOC_V2}, "v2")
+
+        answer = self.ok("answer", "window")
+        self.assertIn("fourteen", answer)
+        self.assertNotIn("thirty", answer)
+        self.assertIn("## 4b.", self.ok("answer", "apply_refund"))
+        self.assertEqual(before, self.checkout_state())
+        self.assertNotIn("kag-snapshot-", self.dumps())
+        self.assert_no_leftovers()
+
+    def test_changed_original_shows_new_value_and_is_not_verified(self) -> None:
+        commit_push(self.author, {"code/app.py": "def apply_refund(amount):\n    return 30\n"}, "thirty")
+        git(self.user, "pull", "-q")
+        self.register()
+        commit_push(self.author, {"code/app.py": "def apply_refund(amount):\n    return 7\n"}, "seven")
+
+        answer = self.ok("answer", "apply_refund")
+        self.assertIn("the original has changed", answer.split("## 1.")[0])
+        verified = answer.split("## 4. ")[1].split("## 4b.")[0]
+        self.assertNotIn("return 30", verified)
+        changed = answer.split("## 4b.")[1]
+        self.assertIn("return 30", changed)
+        self.assertIn("return 7", changed)
+        self.assertNotIn("드리프트 **0건**", answer)
+
+        query = self.ok("query", "apply_refund")
+        self.assertIn("NOTICE: the original has changed", query)
+        self.assertNotIn("return 30", query.split("[Changed originals]")[0])
+        self.assertIn("return 7", query.split("[Changed originals]")[1])
+
+    def test_kb_repository_source_is_read_offline_and_behind_kb_warns(self) -> None:
+        # KB and source in one repository: working tree is read, only the KB upstream is checked.
+        self.kb = self.user / "kb"
+        (self.kb / "dumps").mkdir(parents=True)
+        self._write_kb_toml(ROOT / "packs" / "code-repo")
+        self.register()
+        commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
+        cp = self.cli("answer", "apply_refund")
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertIn("1 commit(s) behind", cp.stderr)
+        self.assertIn("1 commit(s) behind", cp.stdout.split("## 5.")[1])
+        self.assertNotIn("return amount - 1", cp.stdout)
+        (self.user / "code" / "app.py").write_text("def apply_refund(amount):\n    return 7\n", encoding="utf-8")
+        git(self.user, "commit", "-qam", "local only")  # code sources read the local branch, as before
+        self.assertIn("return 7", self.ok("answer", "apply_refund"))
+
+        git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        for script, args in (("fetch", ()), ("answer", ("apply_refund",))):
+            cp = self.cli(script, *args)
+            self.assertEqual(cp.returncode, 0, cp.stderr)
+            self.assertIn("could not be checked", cp.stderr)
+        self.assertEqual(list(self.scratch.glob("kag-snapshot-*")), [])
+
+    def test_read_never_writes_record_is_gated_and_manual_is_rejected(self) -> None:
+        self.register()
+        sha = git(self.user, "rev-parse", "HEAD")
+        commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
+        stale = {
+            "kind": "code", "source": "app",
+            "locator_json": json.dumps({"path": "app.py", "line": 1, "line_end": 2}),
+            "anchor_json": json.dumps({"commit": sha, "sha256": "0" * 64}),
+        }
+        row = {
+            "id": "fn.app.other", "type": "function", "label": "other", "summary": "", "attrs_json": "{}",
+            "origin": "agent", "confidence": "heuristic",
+        }
+        cp = self.cli("record", "node", "--json", json.dumps(row), "--evidence", json.dumps(stale))
+        self.assertEqual(cp.returncode, 1, cp.stdout)
+        self.assertIn("changed at the source", cp.stderr)
+        commit_push(self.author, {"code/app.py": "# header\n" + CODE_V1}, "v3 moved")
+        before = self.dumps()
+        self.ok("query", "apply_refund")
+        self.assertEqual(before, self.dumps())  # read commands never write
+        self.ok("sync", "once")
+        self.assertNotEqual(before, self.dumps())  # the explicit write re-anchors to the remote state
+        self.assertEqual(self.cli("query", "apply_refund", "--sync", "manual").returncode, 2)
+        self.assertEqual(self.cli("answer", "apply_refund", "--sync", "manual").returncode, 2)
+
+    def test_unreachable_remote_exits_4_without_touching_the_kb(self) -> None:
+        self.register()
+        before = self.dumps()
+        git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        for script, args in (
+            ("answer", ("refund",)), ("query", ("refund",)), ("check", ()), ("ingest", ()),
+            ("extract", ()), ("refresh", ()), ("fetch", ()), ("review", ("next",)),
+            ("promote", ("node:none",)), ("sync", ("once",)),
+        ):
+            cp = self.cli(script, *args)
+            self.assertEqual(cp.returncode, 4, f"{script}: {cp.stdout}{cp.stderr}")
+            self.assertIn("source 'app'", cp.stderr)
+        self.assertEqual(before, self.dumps())
+        self.assert_no_leftovers()
+
+    def test_path_missing_on_origin_fails_and_leaves_no_worktree(self) -> None:
+        self.register()
+        git(self.author, "rm", "-rq", "docs")
+        commit_push(self.author, {}, "drop docs")
+        cp = self.cli("answer", "refund")
+        self.assertEqual(cp.returncode, 4, cp.stderr)
+        self.assertIn("'guide'", cp.stderr)
+        self.assert_no_leftovers()
+
+    def test_unpushed_changes_warn_and_are_not_read(self) -> None:
+        self.register()
+        (self.user / "docs" / "guide.md").write_text(DOC_V2, encoding="utf-8")
+        cp = self.cli("answer", "window")
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertIn("were not read", cp.stderr)
+        self.assertIn("thirty", cp.stdout)
+        self.assertNotIn("fourteen", cp.stdout)
+
+    def test_force_pushed_commit_is_not_current(self) -> None:
+        self.register()
+        git(self.author, "commit", "-q", "--amend", "-m", "rewritten")
+        git(self.author, "push", "-qf", "origin", "HEAD:main")
+        cp = self.cli("check")
+        self.assertEqual(cp.returncode, 1, cp.stdout + cp.stderr)
+        self.assertIn("not servable", cp.stdout)
+        self.assertIn("is not in the history", self.ok("answer", "apply_refund", "--format", "json"))
+
+
+class CodeAdapterDriftTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        git(self.repo, "init", "-q", "-b", "main")
+        self.src = Source(name="app", kind="code", location=str(self.repo), main_branch="main", settings_json="{}")
+
+    def write(self, text: str) -> None:
+        (self.repo / "app.py").write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "c")
+
+    def test_duplicate_blocks_are_reported_as_changed(self) -> None:
+        block = "def f():\n    return 1\n"
+        self.write(block)
+        adapter = CodeEvidenceAdapter()
+        loc = Locator(kind="code", data={"path": "app.py", "line": 1, "line_end": 2})
+        anc = adapter.anchor(self.src, loc)
+        self.write("# moved\n" + block)
+        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.MOVED)
+        self.write("# moved\n" + block + block)
+        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.CHANGED)
+
+    def test_markdown_locator_does_not_crash(self) -> None:
+        self.write("x = 1\n")
+        loc = Locator(kind="code", data={"doc_id": "a.md", "section": "root", "paragraph": 1})
+        drift = CodeEvidenceAdapter().is_current(self.src, loc, Anchor(kind="code", data={}))
+        self.assertEqual(drift.status, DriftStatus.CHANGED)
+        self.assertIn("path", drift.detail)
+
+
+class CodeMarkdownIngestTest(GitKBCase):
+    def test_ingest_refuses_markdown_chunks_in_a_code_source(self) -> None:
+        pack = self.tmp / "pack"
+        shutil.copytree(ROOT / "packs" / "code-repo", pack)
+        rules = (pack / "extract.toml").read_text(encoding="utf-8")
+        rules = rules.replace('globs = ["*.py"]\nstrategy = "code_symbols"', 'globs = ["*.md"]\nstrategy = "markdown_sections"', 1)
+        (pack / "extract.toml").write_text(rules, encoding="utf-8")
+        self._write_kb_toml(pack)
+        self.ok("add_source", "notes", str(self.user / "docs"), "--kind", "code", "--branch", "main")
+        cp = self.cli("ingest")
+        self.assertEqual(cp.returncode, 1, cp.stdout)
+        self.assertIn("'doc' source", cp.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

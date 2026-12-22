@@ -11,9 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from scripts._wiring import load_kb_context, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_vcs_by_kind  # noqa: E402
 
 
+@closes_snapshots("fetch")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch all KB sources and update fetch-stamp.json.")
     parser.add_argument("--kb", default="kb", help="KB directory")

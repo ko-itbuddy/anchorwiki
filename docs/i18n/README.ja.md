@@ -6,7 +6,7 @@
 
 AnchorWiki は、**Cross-Git-Repo**（複数 Git リポジトリ）・**Figma 単位画面**・**Confluence Wiki**・**Jira チケット**・規定を 1 つの知識グラフに統合する、**API キー不要・ベクトル DB 不要**のローカル KAG ハーネスです。外部コネクタの全単位にクリック可能な **`origin_url`（元リンク）** と標準テンプレートを強制します。
 
-静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、既定では 30 分以内に再実行しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。
+静的 Python ツール（`sync.py` / `answer.py`）が **Git リポジトリと文書フォルダ**の変更を確認し（AI 呼び出し 0 回。`answer.py` は回答前に実行し、KB とは別の、`origin` リモートを持つ Git リポジトリ内のソースは、コマンドのたびに fetch してリモートの最新状態を読み、省略できません（到達できない場合は終了コード 4。未コミット・未プッシュの変更は読みません）。KB と同じリポジトリのソース（ネットワークなしでローカルを読み、KB が upstream より遅れていれば警告）と `origin` のないソースは、既定で 30 分以内は再確認しません。Figma・Confluence・Jira は `connect.py <name> sync` で更新します）、根拠表（`AnswerPacket`）を返した上で AI が最小トークンで解説します。 `answer.py` と `query.py` はダンプを書き換えません。変更・削除された原文は結果の表から除外されます（`--include-stale` でラベル付き表示）。
 
 - **Archify 図**: [アーキテクチャ](../diagrams/kag-architecture.html) · [12 テーブル ERD](../diagrams/kag-schema-erd.html)
 - **詳細文書**: [RAG vs CAG vs KAG](../rag-vs-cag-vs-kag.md) · [Figma / Confluence / Jira 規約](../conventions.md) · [ライセンス一覧](../../THIRD_PARTY_LICENSES.md) · [コントリビューション](../../CONTRIBUTING.md)

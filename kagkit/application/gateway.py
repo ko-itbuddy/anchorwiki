@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from kagkit.application.locking import locks_dumps
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -13,11 +15,12 @@ from kagkit.domain.model import (
     Rows,
     normalize_row,
     row_pk_tuple,
+    unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.validator import validate_single_row
-from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore, PackLoader, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
 
 
 def apply_gateway_changes(
@@ -59,6 +62,11 @@ def apply_gateway_changes(
                         "record as 'heuristic', review, and run promote.py"
                     ),
                 )
+            if ch.table in ("chunk", "evidence"):
+                locator = json.loads(norm["locator_json"])
+                for key in ("path", "doc_id", "file", "snapshot"):
+                    if unsafe_relpath(str(locator.get(key) or "")):
+                        return rows, ApplyResult(ok=False, error=f"locator {key} leaves the source folder")
             working.upsert(ch.table, norm)
             errs = validate_single_row(ch.table, norm, pack, working)
             if errs:
@@ -133,9 +141,9 @@ def init_kb(
     codec.write(dump_dir, rows)
 
 
+@locks_dumps
 def record_row(
     codec: DumpCodec,
-    store: KnowledgeStore | None,
     dump_dir: str,
     pack: Pack,
     table: str,
@@ -178,9 +186,6 @@ def record_row(
     )
     if not result.ok:
         return result
-    if store is not None and store.fingerprint() is not None:
-        store_res = store.apply(changes, pack)
-        if not store_res.ok:
-            return store_res
+    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
     codec.write(dump_dir, updated)
     return result

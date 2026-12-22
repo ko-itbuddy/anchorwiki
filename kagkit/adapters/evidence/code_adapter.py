@@ -7,6 +7,7 @@ import re
 from datetime import date
 
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.domain.chunking import chunk_code_symbols
 from kagkit.domain.cache_policy import (
     DEFAULT_CODE_ALLOW_EXTENSIONS,
     check_cache_path_admission,
@@ -34,6 +35,38 @@ def _slice_lines(full_text: str, line: int, line_end: int) -> str:
     start = max(1, line)
     end = min(len(lines), max(start, line_end))
     return "\n".join(lines[start - 1 : end])
+
+
+_NO_PATH = (
+    "code locator has no 'path' (a markdown chunk in a code source?); "
+    "register markdown folders as a 'doc' source"
+)
+
+
+def _require_path(loc: Locator) -> str:
+    if "path" not in loc.data:
+        raise ValueError(_NO_PATH)
+    return str(loc.data["path"])
+
+
+_DEF_RE = re.compile(r"^(\s*)(?:export\s+)?(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_]\w*)")
+
+
+def _scope(lines: list[str], start: int) -> tuple[str, ...]:
+    """Names of the functions/classes that enclose (or open) the block starting at `start`."""
+    first = next((ln for ln in lines[start:] if ln.strip()), "")
+    indent = len(first) - len(first.lstrip()) + (1 if _DEF_RE.match(first) else 0)
+    names: list[str] = []
+    for idx in range(min(start, len(lines) - 1), -1, -1):
+        match = _DEF_RE.match(lines[idx])
+        if match and len(match.group(1)) < indent:
+            names.append(match.group(2))
+            indent = len(match.group(1))
+    return tuple(reversed(names))
+
+
+def _symbols(rel_path: str, text: str) -> set[object]:
+    return {c.locator.get("symbol") for c in chunk_code_symbols("", rel_path, text)}
 
 
 class CodeEvidenceAdapter:
@@ -68,7 +101,7 @@ class CodeEvidenceAdapter:
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         commit = str(anc.data.get("commit") or self.vcs.head(src))
-        rel_path = str(loc.data["path"])
+        rel_path = _require_path(loc)
         full = self.vcs.show(src, commit, rel_path)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
@@ -82,7 +115,7 @@ class CodeEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         requested = str(loc.data.get("commit") or "").strip()
         commit = self.vcs.head(src, requested) if requested else self.vcs.head(src)
-        rel_path = str(loc.data["path"])
+        rel_path = _require_path(loc)
         full = self.vcs.show(src, commit, rel_path)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
@@ -98,36 +131,64 @@ class CodeEvidenceAdapter:
         )
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
+        if "path" not in loc.data:
+            return Drift(status=DriftStatus.CHANGED, detail=_NO_PATH)
         rel_path = str(loc.data["path"])
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
         expected_sha = str(anc.data.get("sha256", ""))
+        commit = str(anc.data.get("commit", ""))
+        symbol = loc.data.get("symbol")
         try:
             tip = self.vcs.head(src)
-            full_tip = self.vcs.show(src, tip, rel_path)
-        except FileNotFoundError:
-            return Drift(status=DriftStatus.GONE, detail=f"{rel_path} not found at {src.main_branch or 'HEAD'}")
-        except RuntimeError as exc:
-            return Drift(status=DriftStatus.GONE, detail=str(exc))
-
-        cur_snippet = _slice_lines(full_tip, line, line_end)
-        if _sha256_text(cur_snippet) == expected_sha:
-            return Drift(status=DriftStatus.SAME, detail="unchanged")
-
-        # Search for identical block at different line numbers (moved).
-        tip_lines = full_tip.replace("\r\n", "\n").split("\n")
-        span = max(1, line_end - line + 1)
-        for idx in range(0, max(0, len(tip_lines) - span + 1)):
-            candidate = "\n".join(tip_lines[idx : idx + span])
-            if _sha256_text(candidate) == expected_sha:
-                new_loc = Locator(
-                    kind=self.kind,
-                    data={**loc.data, "line": idx + 1, "line_end": idx + span},
+            if not self.vcs.exists(src, tip, rel_path):
+                return Drift(status=DriftStatus.GONE, detail=f"{rel_path} not found at {src.main_branch or 'HEAD'}")
+            full_tip = self.vcs.show(src, tip, rel_path).replace("\r\n", "\n")
+            try:
+                old = self.vcs.show(src, commit, rel_path).replace("\r\n", "\n") if commit else None
+            except FileNotFoundError:
+                old = None
+            if symbol and old is not None and symbol in _symbols(rel_path, old):
+                if symbol not in _symbols(rel_path, full_tip):
+                    return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
+            if commit and self.vcs.ancestry(src, commit, src.main_branch) is False:
+                return Drift(
+                    status=DriftStatus.CHANGED,
+                    detail=f"recorded commit {commit[:7]} is not in the history of the source branch",
                 )
+
+            tip_lines = full_tip.split("\n")
+            old_scope = _scope(old.split("\n"), line - 1) if old is not None else None
+
+            def same_scope(idx: int) -> bool:
+                if old_scope is not None:
+                    return _scope(tip_lines, idx) == old_scope
+                return bool(symbol) and symbol in _scope(tip_lines, idx)
+
+            def matches_at(text: str) -> bool:
+                return expected_sha in (_sha256_text(text), _sha256_text(text.strip("\n")))
+
+            if matches_at(_slice_lines(full_tip, line, line_end)) and (old_scope is None or same_scope(line - 1)):
+                return Drift(status=DriftStatus.SAME, detail="unchanged")
+
+            # Search for the identical block at other line numbers (moved within its scope).
+            span = max(1, line_end - line + 1)
+            found = [
+                idx
+                for idx in range(0, max(0, len(tip_lines) - span + 1))
+                if _sha256_text("\n".join(tip_lines[idx : idx + span])) == expected_sha
+            ]
+            if len(found) > 1:
+                return Drift(
+                    status=DriftStatus.CHANGED,
+                    detail=f"{len(found)} identical blocks in {rel_path}; cannot tell which one moved",
+                )
+            if found and same_scope(found[0]):
+                idx = found[0]
                 return Drift(
                     status=DriftStatus.MOVED,
                     detail=f"moved from line {line} to {idx + 1}",
-                    new_locator=new_loc,
+                    new_locator=Locator(kind=self.kind, data={**loc.data, "line": idx + 1, "line_end": idx + span}),
                     new_anchor=Anchor(
                         kind=self.kind,
                         data={
@@ -137,6 +198,8 @@ class CodeEvidenceAdapter:
                         },
                     ),
                 )
+        except (RuntimeError, OSError, ValueError) as exc:
+            return Drift(status=DriftStatus.UNCHECKED, detail=f"could not check: {exc}")
 
         return Drift(status=DriftStatus.CHANGED, detail=f"content differs at {rel_path}:{line}")
 

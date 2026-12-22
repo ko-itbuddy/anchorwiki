@@ -37,7 +37,8 @@ class TestMigrations(unittest.TestCase):
         )
         pack = loader.load(str(pack_dir))
         record_row(
-            codec, None, str(kb_dir / "dumps"), pack, "node",
+            codec,
+        str(kb_dir / "dumps"), pack, "node",
             {
                 "id": "ob.1",
                 "type": "obligation",

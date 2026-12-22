@@ -20,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate {exc}", file=sys.stderr)
         return 1

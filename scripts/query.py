@@ -5,30 +5,35 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.application.sync_uc import sync_kb  # noqa: E402
+from kagkit.application.view_uc import build_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    closes_snapshots,
     load_kb_context,
     make_cache,
     make_evidence_adapters,
+    make_history,
+    make_store,
     make_vcs_by_kind,
 )
 
 
+@closes_snapshots("query")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Query KB with deterministic logical-form plans.")
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Path to logical-form JSON plan")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
-    parser.add_argument("--sync", default="manual", choices=["manual", "auto", "always"], help="Run static sync before querying")
+    parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
+    parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     args = parser.parse_args(argv)
 
     if not args.question and not args.plan:
@@ -40,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL query {exc}", file=sys.stderr)
         return 1
+
+    if ctx.snapshotted and args.sync == "manual":
+        print("FAIL query --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
+        return 2
+    sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
 
     plan = None
     if args.plan:
@@ -57,38 +67,31 @@ def main(argv: list[str] | None = None) -> int:
         cache = None
 
     adapters = make_evidence_adapters(ctx.kb_dir)
-    if args.sync != "manual":
-        sres = sync_kb(
-            ctx.fs,
-            ctx.codec,
-            ctx.store,
-            ctx.clock,
-            ctx.pack,
-            make_vcs_by_kind(),
-            adapters,
-            kb_dir=str(ctx.kb_dir),
-            dump_dir=str(ctx.dump_dir),
-            mode="auto_before_io" if args.sync == "auto" else "always",
-        )
-        if not sres.ok:
-            for err in sres.errors:
-                print(f"FAIL query sync {err}", file=sys.stderr)
-            return sres.exit_code
-
-    res = execute_query(
-        fs=ctx.fs,
-        codec=ctx.codec,
-        store=ctx.store,
-        clock=ctx.clock,
-        pack=ctx.pack,
-        evidence_adapters=adapters,
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        question=args.question,
-        plan=plan,
-        use_alignment=not args.no_align,
-        cache=cache,
+    vcs_by_kind = make_vcs_by_kind()
+    mode = "auto_before_io" if sync_arg == "auto" else sync_arg
+    _, errors = refresh_stamp(
+        ctx.fs, ctx.codec, ctx.clock, vcs_by_kind,
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), mode=mode, ttl_seconds=1800,
     )
+    if errors:
+        for err in errors:
+            print(f"FAIL query sync {err}", file=sys.stderr)
+        return 1
+    view, errors = build_view(
+        ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
+        latest_sources=ctx.snapshotted, history=make_history(),
+    )
+    if errors:
+        for err in errors:
+            print(f"FAIL query {err}", file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
+        res = query_view(
+            ctx.fs, ctx.codec, make_store(ctx.cfg.store, Path(view_dir)), ctx.clock, ctx.pack, adapters, view,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache,
+        ).outcome
     if not res.ok:
         for err in res.errors:
             print(f"FAIL query {err}", file=sys.stderr)

@@ -16,7 +16,8 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
-from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from scripts._wiring import close_snapshots, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
 def load_effective_yaml(kb_dir: Path) -> dict:
@@ -33,6 +34,11 @@ def _run_once(args: argparse.Namespace) -> int:
     sync_cfg = cfg["sync"]
     mode = args.mode or sync_cfg["mode"]
     ttl = args.ttl_seconds if args.ttl_seconds is not None else int(sync_cfg["ttl_seconds"])
+    if ctx.snapshotted:
+        if mode == "manual" and args.mode == "manual":
+            print("FAIL sync --mode manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
+            return 2
+        mode = "always"
     res = sync_kb(
         ctx.fs,
         ctx.codec,
@@ -45,6 +51,7 @@ def _run_once(args: argparse.Namespace) -> int:
         dump_dir=str(ctx.dump_dir),
         mode=mode,
         ttl_seconds=ttl,
+        latest_sources=ctx.snapshotted,
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
@@ -64,6 +71,7 @@ def _run_once(args: argparse.Namespace) -> int:
     return res.exit_code
 
 
+@closes_snapshots("sync")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Static zero-AI sync (git hashes, doc revisions, drift checks, SQLite rebuild)."
@@ -120,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "plan":
         try:
-            ctx = load_kb_context(args.kb)
+            ctx = load_kb_context(args.kb, sources="skip")
             cfg = load_effective_yaml(ctx.kb_dir)
             plan = plan_sync_kb(
                 ctx.fs,
@@ -177,7 +185,13 @@ def main(argv: list[str] | None = None) -> int:
             while True:
                 runs += 1
                 ns = argparse.Namespace(kb=args.kb, mode="always", ttl_seconds=0)
-                rc = _run_once(ns)
+                try:
+                    rc = _run_once(ns)
+                except SourceUnreachableError as exc:
+                    print(f"FAIL sync watch {exc}", file=sys.stderr)
+                    rc = 4
+                finally:
+                    close_snapshots()
                 if args.max_runs and runs >= args.max_runs:
                     return rc
                 time.sleep(max(1, interval))

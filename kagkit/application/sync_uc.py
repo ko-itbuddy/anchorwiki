@@ -7,6 +7,7 @@ from datetime import datetime
 
 from kagkit.application.build_uc import build_kb
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
+from kagkit.application.ingest_uc import ingest_sources
 from kagkit.application.refresh_uc import refresh_evidence
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch
@@ -36,7 +37,7 @@ class SyncOutcome:
     errors: list[str] = field(default_factory=list)
 
 
-def _needs_fetch(
+def needs_fetch(
     source_names: list[str],
     stamp: dict[str, str] | None,
     now: datetime,
@@ -132,6 +133,7 @@ def sync_kb(
     ttl_seconds: int = 1800,
     auto_refresh: bool = True,
     auto_rebuild: bool = True,
+    latest_sources: frozenset[str] = frozenset(),
 ) -> SyncOutcome:
     """Mechanically synchronize git commits, document revisions, drift flags, and SQLite index."""
     now = clock.now()
@@ -146,7 +148,7 @@ def sync_kb(
     superseded: list[str] = []
     rebuilt = False
 
-    if _needs_fetch(source_names, stamp, now, mode, ttl_seconds):
+    if needs_fetch(source_names, stamp, now, mode, ttl_seconds):
         fres = fetch_sources(
             fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir
         )
@@ -159,7 +161,7 @@ def sync_kb(
                 errors=list(fres.errors),
             )
         fetched_list = sorted(fres.fetched.keys())
-        if auto_refresh and rows.table("evidence"):
+        if (auto_refresh or latest_sources) and rows.table("evidence"):
             rres = refresh_evidence(
                 fs,
                 codec,
@@ -176,9 +178,25 @@ def sync_kb(
                 downgraded = list(rres.downgraded)
                 superseded = list(rres.superseded)
 
+    # Stored chunk text of a remote source is a copy: re-chunk it so old text is never served.
+    chunked = {str(c["source"]) for c in codec.read(dump_dir).table("chunk")}
+    for name in sorted(latest_sources & chunked):
+        ires = ingest_sources(
+            fs,
+            codec,
+            pack,
+            vcs_by_kind,
+            evidence_adapters,
+            kb_dir=kb_dir,
+            dump_dir=dump_dir,
+            source_filter=name,
+            only_if_changed=True,
+        )
+        errors.extend(ires.errors)
+
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint()
-    if auto_rebuild and (actual_fp is None or actual_fp != expected_fp):
+    if (auto_rebuild or latest_sources) and (actual_fp is None or actual_fp != expected_fp):
         bres = build_kb(codec, store, clock, dump_dir, pack)
         if not bres.ok:
             return SyncOutcome(

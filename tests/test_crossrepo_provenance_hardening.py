@@ -31,7 +31,7 @@ from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.sync_uc import _needs_fetch, plan_sync_kb, sync_kb  # noqa: E402
+from kagkit.application.sync_uc import needs_fetch, plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
     AnswerPacket,
     CitedFact,
@@ -73,8 +73,8 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
     def test_fresh_clone_sync_when_stamp_missing(self) -> None:
         now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
         # Must not crash with AttributeError when stamp is None
-        self.assertTrue(_needs_fetch(["repo"], None, now, "auto_before_io", 1800))
-        self.assertFalse(_needs_fetch(["repo"], None, now, "manual", 1800))
+        self.assertTrue(needs_fetch(["repo"], None, now, "auto_before_io", 1800))
+        self.assertFalse(needs_fetch(["repo"], None, now, "manual", 1800))
 
     def test_layer_rules_block_dynamic_import(self) -> None:
         viols = check_module_imports("domain", "evil.py", 'm = __import__("os")\n')
@@ -125,13 +125,15 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             )
             self.assertTrue(
                 record_row(
-                    codec, None, dump_dir, pack, "source",
+                    codec,
+        dump_dir, pack, "source",
                     {"name": "auth-repo", "kind": "code", "location": str(auth), "main_branch": "main", "settings_json": "{}"},
                 ).ok
             )
             self.assertTrue(
                 record_row(
-                    codec, None, dump_dir, pack, "source",
+                    codec,
+        dump_dir, pack, "source",
                     {"name": "order-repo", "kind": "code", "location": str(order), "main_branch": "main", "settings_json": "{}"},
                 ).ok
             )
