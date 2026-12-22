@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--kb DIR]"""
+"""CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence '[...]'] [--gap ID] [--kb DIR]"""
 
 from __future__ import annotations
 
@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None) -> int:
         dest="ev_json",
         default=None,
         help="Optional evidence row object or JSON list of evidence rows",
+    )
+    parser.add_argument(
+        "--gap", default="", metavar="GAP_ID", help="The open gap this row fills (relations that tools write need one)"
     )
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
@@ -110,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         args.table,
         row_data,
         ev_list,
+        gap_id=args.gap,
     )
     if not res.ok:
         print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)

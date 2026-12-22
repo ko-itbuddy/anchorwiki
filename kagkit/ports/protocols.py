@@ -97,6 +97,9 @@ class SourceArchive(Protocol):
 
 
 class CodeAnalyzer(Protocol):
+    name: str
+    version: str  # raise it when the same files would give different facts
+
     def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
         """One `FileFacts` per requested file, in order. Takes a whole source at once
         because resolving a reference may need any other file of it."""

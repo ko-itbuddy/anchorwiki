@@ -20,6 +20,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 검토 3회 제한을 행이 아니라 행의 내용마다 셉니다.
 - 같은 코드가 여러 곳에 있는지는 기록한 범위 안에서만 셉니다. `클래스.메서드` 심볼도 찾습니다.
 - Python 코드는 표준 라이브러리 `ast`로 읽고, 모듈 요약은 docstring에서 가져옵니다.
+- 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
+- 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
+- 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없거나 그 뒤에 파일이 바뀌면 `check.py`의 C15가 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
 - `scripts/map.py`(읽기 전용 미리 보기)를 더했습니다. TypeScript의 HTTP 호출을 Spring·Laravel 라우트와 잇고, 잇지 못한 것은 목록으로 보여 줍니다.
 
 ## 0.1.0

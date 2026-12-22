@@ -8,15 +8,16 @@ rule could have produced, so leftovers are recognised from the rows themselves.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
 
-from kagkit.domain.model import Rows
+from kagkit.domain.model import Rows, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 
-KIND_PREFIX = {"function": "fn", "class": "cla", "module": "mod"}
+KIND_PREFIX = {"function": "fn", "class": "cla", "module": "mod", "binding": "bind", "source_index": "idx"}
 # Tables whose rows point at nodes, with the columns that do.
 NODE_REFERENCES = {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}
 
@@ -28,6 +29,12 @@ def _escape(text: str, extra: str = "") -> str:
 def new_id(node_type: str, source: str, path: str, qualname: str = "") -> str:
     head = f"{KIND_PREFIX.get(node_type, node_type)}.{_escape(source, '/')}/{_escape(path)}"
     return f"{head}::{_escape(qualname)}" if qualname else head
+
+
+def gap_id(source: str, path: str, qualname: str, kind: str, key: dict[str, str]) -> str:
+    """Where it is and what is missing, never the line: the id survives moved lines."""
+    digest = hashlib.sha256(canonical_json(key).encode("utf-8")).hexdigest()[:8]
+    return f"{new_id('gap', source, path, qualname)}#{_escape(kind)}:{digest}"
 
 
 def search_text(node_id: str) -> str:

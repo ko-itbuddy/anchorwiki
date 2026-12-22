@@ -13,12 +13,18 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_projections  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    closes_snapshots,
+    load_kb_context,
+    make_evidence_adapters,
+    make_projections,
+    make_vcs_by_kind,
+)
 
 
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C14.")
+    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C16.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 
@@ -54,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         enable_evidence_checks=True,
         enable_review_checks=True,
         enable_projection_check=True,
+        enable_index_check=True,
+        code_vcs=make_vcs_by_kind()["code"],
     )
     ok = True
     for r in results:

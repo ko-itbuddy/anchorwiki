@@ -16,6 +16,7 @@ from kagkit.domain.model import (
     ORIGIN_VALUES,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
+    TOOL_CHECKED,
     VERDICT_VALUES,
     Rows,
     row_pk_tuple,
@@ -123,6 +124,9 @@ def validate_single_row(
     source_by_name = lookup.source_by_name
     chunk_by_id = lookup.chunk_by_id
     concept_by_key = lookup.concept_by_key
+
+    if row.get("confidence") == TOOL_CHECKED and row.get("origin") != "extract":
+        errors.append(f"{row_key_for_row(table, row)}: only a tool row can be {TOOL_CHECKED!r}")
 
     if table == "node":
         ntype = pack.node_types.get(row["type"])
@@ -252,6 +256,17 @@ def validate_single_row(
         except ValueError as exc:
             errors.append(f"review row_key invalid: {exc}")
 
+    return errors
+
+
+def validate_touched(rows: Rows, pack: Pack, touched: list[tuple[str, tuple[Any, ...]]]) -> list[str]:
+    """Validate only the named rows, each against everything in `rows`."""
+    lookup = _Lookup(rows)
+    index = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in {t for t, _ in touched}}
+    errors: list[str] = []
+    for table, pk in touched:
+        if pk in index[table]:
+            errors.extend(validate_single_row(table, index[table][pk], pack, rows, lookup))
     return errors
 
 

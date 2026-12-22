@@ -14,6 +14,7 @@ from kagkit.domain.derived import (
     build_fts_match_expr,
     derive_chunk_node_rules,
     derive_term_rules,
+    is_searchable,
     node_id_tokens,
 )
 from kagkit.domain.model import (
@@ -173,6 +174,8 @@ class SqliteStore:
 
             # Derived tables
             for node in rows.table("node"):
+                if not is_searchable(node, pack):
+                    continue
                 conn.execute(
                     "INSERT INTO node_fts (id, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
                     (node["id"], node_id_tokens(node["id"]), node["label"], node["summary"]),
@@ -187,7 +190,7 @@ class SqliteStore:
                     "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
                     (tr["term"], tr["node_id"], tr["rule_kind"]),
                 )
-            for cnr in derive_chunk_node_rules(rows):
+            for cnr in derive_chunk_node_rules(rows, pack):
                 conn.execute(
                     "INSERT INTO chunk_node_rule (chunk_id, node_id, matched_literal) VALUES (?, ?, ?)",
                     (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),

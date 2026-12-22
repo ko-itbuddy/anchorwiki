@@ -47,12 +47,19 @@ def node_id_tokens(node_id: str) -> str:
     return " ".join(split_identifier(search_text(node_id)))
 
 
+def is_searchable(node: dict[str, Any], pack: Pack) -> bool:
+    """Bookkeeping of the tools (gaps, source indexes) is not a fact, so a search never offers it."""
+    spec = pack.node_types.get(node["type"])
+    return spec is None or spec.writer != "tool-only"
+
+
 def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     """Derive non-committed `term_rule` rows from pack `terms.toml` rules."""
     out: dict[tuple[str, str, str], dict[str, str]] = {}
+    nodes = [n for n in rows.table("node") if is_searchable(n, pack)]
     for rule in pack.term_rules:
         allowed_types = set(rule.node_types)
-        for node in rows.table("node"):
+        for node in nodes:
             if allowed_types and "*" not in allowed_types and node["type"] not in allowed_types:
                 continue
             terms: list[str] = []
@@ -78,10 +85,12 @@ def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     return [out[k] for k in sorted(out)]
 
 
-def derive_chunk_node_rules(rows: Rows) -> list[dict[str, str]]:
+def derive_chunk_node_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     """Derive literal-mention links between chunks and nodes."""
     candidates: list[tuple[str, str]] = []
     for node in rows.table("node"):
+        if not is_searchable(node, pack):
+            continue
         label = node["label"].strip()
         if len(label) >= 3:
             candidates.append((label, node["id"]))

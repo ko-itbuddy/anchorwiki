@@ -65,6 +65,9 @@ def _references(lines: list[str], rules: list[ExtractorRule], symbols: list[Symb
 
 
 class RegexRulesAnalyzer:
+    name = "regex_rules"
+    version = "1"
+
     def __init__(self, vcs: VersionControl, rules: tuple[ExtractorRule, ...]) -> None:
         self.vcs = vcs
         self.rules = tuple(r for r in rules if r.source_kind == "code")

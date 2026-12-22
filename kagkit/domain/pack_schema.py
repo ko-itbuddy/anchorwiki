@@ -22,6 +22,10 @@ VALID_MIGRATION_OPS: frozenset[str] = frozenset(
         "map_values",
     }
 )
+# "tool": only tools write it, or a hand that fills an open gap. "tool-only": never by hand.
+VALID_WRITERS: frozenset[str] = frozenset({"", "tool", "tool-only"})
+# Who may close a gap with this reason: `tool` means indexing or an analyzer has to change.
+VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -47,6 +51,7 @@ class NodeTypeSpec:
     key: str
     label_ko: str
     fields: dict[str, FieldSpec] = field(default_factory=dict)
+    writer: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,7 @@ class RelSpec:
     label_ko: str
     src: tuple[str, ...]
     dst: tuple[str, ...]
+    writer: str = ""
 
 
 @dataclass(frozen=True)
@@ -135,6 +141,7 @@ class Pack:
     has_examples: bool
     has_eval: bool
     raw_fingerprint: str = ""
+    gap_reasons: dict[str, str] = field(default_factory=dict)  # reason code -> who may close it
 
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
@@ -163,6 +170,8 @@ def lint_pack(pack: Pack) -> list[str]:
     for tkey, tspec in sorted(pack.node_types.items()):
         if not tspec.label_ko.strip():
             errors.append(f"node type {tkey!r} missing label_ko")
+        if tspec.writer not in VALID_WRITERS:
+            errors.append(f"node type {tkey!r} has invalid writer {tspec.writer!r}")
         for fname, fspec in sorted(tspec.fields.items()):
             if fspec.field_type not in VALID_FIELD_TYPES:
                 errors.append(
@@ -172,6 +181,8 @@ def lint_pack(pack: Pack) -> list[str]:
     if not pack.rels:
         errors.append("types.toml defines zero relations (empty input)")
     for rkey, rspec in sorted(pack.rels.items()):
+        if rspec.writer not in VALID_WRITERS:
+            errors.append(f"relation {rkey!r} has invalid writer {rspec.writer!r}")
         if not rspec.src:
             errors.append(f"relation {rkey!r} has empty src types")
         if not rspec.dst:
@@ -180,6 +191,10 @@ def lint_pack(pack: Pack) -> list[str]:
             _check_type_ref(f"relation {rkey!r} src", st, known_types, errors)
         for dt in rspec.dst:
             _check_type_ref(f"relation {rkey!r} dst", dt, known_types, errors)
+
+    for reason, closer in sorted(pack.gap_reasons.items()):
+        if closer not in VALID_GAP_CLOSERS:
+            errors.append(f"gap reason {reason!r} has invalid closer {closer!r}")
 
     if not pack.evidence_kinds:
         errors.append("evidence.toml defines zero evidence kinds (empty input)")

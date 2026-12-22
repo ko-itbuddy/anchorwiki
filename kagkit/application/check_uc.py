@@ -1,4 +1,4 @@
-"""Verification checks C1-C14. Every check fails on empty input."""
+"""Verification checks C1-C16. Every check fails on empty input; C15 and C16 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
+from kagkit.application.index_uc import INDEX, source_status
 from kagkit.application.migrate_uc import check_migrations, listed_held
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
@@ -23,11 +24,13 @@ from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.validator import check_referential_integrity, validate_rows
+from kagkit.domain.writer_rules import unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
     Projection,
+    VersionControl,
     WorkspaceFS,
 )
 
@@ -100,6 +103,8 @@ def run_checks(
     enable_evidence_checks: bool = False,
     enable_review_checks: bool = False,
     enable_projection_check: bool = False,
+    enable_index_check: bool = False,
+    code_vcs: VersionControl | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
 
@@ -387,5 +392,23 @@ def run_checks(
         results.append(CheckResult("C14_stored_values", False, "empty input"))
     else:
         results.append(CheckResult("C14_stored_values", True, str(total_rows)))
+
+    # C15: every code source is indexed, at the content it has now
+    if enable_index_check:
+        if code_vcs is None:
+            results.append(CheckResult("C15_sources_indexed", False, "empty input (no version control)"))
+        else:
+            statuses = source_status(rows, pack, code_vcs, fs, kb_dir)
+            behind = [s.problem for s in statuses if s.problem]
+            fix = "run: uv run scripts/extract.py --kb <dir>"
+            if INDEX not in pack.node_types:
+                fix = f"pack {pack.name!r} has no node type {INDEX!r}; copy it from packs/code-repo/types.toml"
+            n_gaps = sum(sum(s.open_gaps.values()) for s in statuses)
+            detail = "; ".join([*behind[:5], fix]) if behind else f"{len(statuses)} (open gaps={n_gaps})"
+            results.append(CheckResult("C15_sources_indexed", not behind, detail))
+
+    # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
+    unpaired, n_hand = unpaired_hand_rows(rows, pack)
+    results.append(CheckResult("C16_hand_relations", not unpaired, "; ".join(unpaired[:5]) or str(n_hand)))
 
     return results

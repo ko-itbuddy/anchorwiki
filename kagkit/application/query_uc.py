@@ -12,7 +12,7 @@ from kagkit.domain.alignment import expand_terms
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.model import TOOL_CHECKED, Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key
@@ -142,7 +142,7 @@ def _format_evidence_entry(
 
 
 def _badge(conf: str) -> str:
-    return "[confirmed]" if conf == "confirmed" else "[heuristic:미확인]"
+    return f"[{conf}]" if conf in ("confirmed", TOOL_CHECKED) else "[heuristic:미확인]"
 
 
 def execute_query(

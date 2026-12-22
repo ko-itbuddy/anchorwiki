@@ -130,7 +130,7 @@ vocab_node_type(key, label_ko, fields_json)      -- fields_json: declared extra 
 vocab_rel(key, label_ko, src_types_json, dst_types_json)
 vocab_concept_rel(key)                           -- synonym isA partOf causes (core default, pack may add)
 vocab_evidence_kind(key, adapter, locator_schema_json)
-vocab_confidence(key)                            -- heuristic confirmed (fixed)
+vocab_confidence(key)                            -- heuristic tool-checked confirmed (fixed)
 vocab_origin(key)                                -- extract agent owner (fixed)
 vocab_verdict(key)                               -- pass refuted unresolved (fixed)
 
@@ -204,6 +204,15 @@ dst = ["regulation"]
 - A migration already recorded with a different sha256 → FAIL (history was edited). A gap in numbering → FAIL.
 - `check` validates every row against the **current** pack: unknown type, unknown field, missing required field, wrong field type, relation endpoint not allowed → FAIL. The core has no type list of its own.
 
+### 3.4 Code map: tools first, hands fill the gaps
+
+- **Grade `tool-checked`**: running the tool again on the indexed commit gives the same row. Only a row with origin `extract` can have it. It is not a review: `review.py next` skips it, and `confirmed` and C9 mean what they meant.
+- **`writer` in `types.toml`**: `"tool"` marks relations and node types that tools draw; `"tool-only"` marks their bookkeeping (`gap`, `source_index`), which nobody writes by hand and no search offers. Relations without it (`implements`, `documents`, …) are recorded as before.
+- **Gap**: one node per statement a tool could not join, with a reason code from the pack's `[gap_reasons]`. The code maps to who may close it: `model`, `person` or `tool`. The id has the source, file, function and a hash of what is missing, not the line. States: `open`, `filled`, `contradicted` (a tool later joined the same statement to something else; the hand row drops to `heuristic`), `void` (the statement is no longer there).
+- **Hand rows**: origin `agent` needs `--gap` with an open gap of the same start and relation, and the same write marks it `filled`. Origin `owner` needs evidence from a registered document. Origin `extract` is refused.
+- **`write_map`** (`application/map_write_uc.py`) stores a `CodeMap` (`domain/code_map.py`) in one write: routes, links, gaps, and the index of each source that was read completely. Tool rows of those sources that were not found again are deleted; reviewed or still used ones drop to `heuristic`. A source missing from the indexes keeps its rows.
+- **`source_status`** (`application/index_uc.py`) gives, for each code source, the latest commit, the indexed commit, analyzer versions, coverage, links and open gaps by reason.
+
 ## 4. Pluggable evidence — the `EvidenceAdapter` port
 
 Today's default is `path:line@commit`. The port generalises it into a **locator** (where) and an **anchor** (which version), and every freshness and drift check goes through the same port.
@@ -251,8 +260,8 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing |
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
 | `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
-| `extract.py` | Code is read through the `CodeAnalyzer` port (Python `ast`; pack regex rules for other files); law text by article rules. Node ids come from source, path and full name; a call edge exists only for a confirmed target. Hand-edited, confirmed or reviewed rows are not overwritten | Stale fetch → 4; zero matches or unused old-form ids → 1 |
-| `record.py <table> --json '{...}'` | The gateway for agent-written rows. Runs the pack validator and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
+| `extract.py` | Code is read through the `CodeAnalyzer` port (Python `ast`; pack regex rules for other files); law text by article rules. Node ids come from source, path and full name; a call edge exists only for a confirmed target. Each source that was read gets a `source_index` row. Hand-edited, confirmed or reviewed rows are not overwritten | Stale fetch → 4; zero matches or unused old-form ids → 1 |
+| `record.py <table> --json '{...}' [--gap ID]` | The gateway for agent-written rows. A relation the pack leaves to tools needs the open gap it fills (§3.4). Runs the pack validator and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
 | `review.py next` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; appends a verdict | — |
 | `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1 |
 | `migrate.py` | Applies pending pack migrations to the dumps. `--ids [--apply]` moves pre-0.2.0 code node ids and writes `id-migration-*.json`; a row without exactly one target is held under the old id. Where rows merge, a passed row wins over a hand edit, then the newest commit; two different passed rows are both held. The written dumps are read back and compared with the plan | Edited or missing migration → 1; recorded commits not readable → 4 |
@@ -428,6 +437,8 @@ Sources:
 | C12 | Dump format | not one row per line, or not sorted by primary key |
 | C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
+| C15 | Sources indexed | a code source has no `source_index` row, its files changed after the indexed commit, or its latest commit cannot be read. A commit that changed none of its files does not count. No code source is not a failure |
+| C16 | Hand relations | a relation or node the pack leaves to tools was written by hand, but no gap names it in `filled_by` and no document evidence backs an `owner` row. None is not a failure |
 
 A refused value never stops the accepted items: the command writes them, prints `refused <source>:<file>:<line>` on stdout and exits 1 (a stale fetch still exits 4). `migrate` alone is all or nothing: one refused row and nothing is written or recorded as applied; library callers must check `outcome.refused` (ingest, extract, refresh, migrate, sync, unit save), since `ok` alone does not say so.
 

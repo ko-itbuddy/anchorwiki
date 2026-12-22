@@ -1,0 +1,344 @@
+"""Write a drawn map into the KB: routes, links, gaps and the index of every source that was read."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+from kagkit.application.code_rows import resolve_source
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.index_uc import INDEX, index_row
+from kagkit.application.locking import locks_dumps
+from kagkit.domain.code_map import CodeMap, CodePlace, MapGap, MapLink, MapRoute
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
+from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+
+# Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
+_MAP_RELS = frozenset({"requests", "routes"})
+_MAP_TYPES = frozenset({"route", GAP})
+_NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
+
+
+@dataclass(frozen=True)
+class MapOutcome:
+    ok: bool
+    errors: tuple[str, ...] = ()
+    routes: int = 0
+    links: int = 0  # `requests` relations; several calls of one function to one route are one
+    gaps: int = 0  # open gaps after the write
+    deleted: tuple[str, ...] = ()  # row keys the tools no longer find
+    lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
+    contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
+    refused: tuple[Refusal, ...] = ()
+
+
+class _MapError(ValueError):
+    pass
+
+
+@dataclass
+class _Drawn:
+    """The rows a map wants, by row key."""
+
+    rows: dict[str, tuple[str, dict[str, Any], list[dict[str, Any]]]] = field(default_factory=dict)
+    # (function, hash of the call statement) -> routes the tools joined it to
+    calls: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+
+
+class _Drawer:
+    def __init__(self, sources: dict[str, Source], commits: dict[str, str], adapter: EvidenceAdapter, pack: Pack) -> None:
+        self.sources, self.commits, self.adapter, self.pack = sources, commits, adapter, pack
+        self.drawn = _Drawn()
+
+    def _evidence(self, source: str, path: str, line: int, line_end: int, symbol: str) -> dict[str, Any]:
+        if source not in self.commits:
+            raise _MapError(f"source {source!r} is used by the map but was not indexed")
+        data: dict[str, Any] = {"path": path, "line": line, "line_end": line_end}
+        if symbol:
+            data["symbol"] = symbol
+        src = self.sources[source]
+        anchor = self.adapter.anchor(src, Locator(kind="code", data={**data, "commit": self.commits[source]}))
+        return {
+            "kind": src.kind,
+            "source": source,
+            "locator_json": canonical_json(data),
+            "anchor_json": anchor.to_json(),
+        }
+
+    def _put(self, table: str, row: dict[str, Any], evidence: list[dict[str, Any]], exact: bool) -> str:
+        row = {**row, "origin": "extract", "confidence": TOOL_CHECKED if exact else "heuristic"}
+        key = row_key_for_row(table, row)
+        # The first statement is the evidence; an exact one replaces one that is not.
+        if key not in self.drawn.rows or (exact and self.drawn.rows[key][1]["confidence"] != TOOL_CHECKED):
+            self.drawn.rows[key] = (table, row, evidence)
+        return key
+
+    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool) -> str:
+        row = {"id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}
+        self._put("node", row, [ev], exact)
+        return node_id
+
+    def place(self, at: CodePlace, exact: bool) -> str:
+        kind = "function" if at.qualname else "module"
+        evidence = self._evidence(at.source, at.path, at.line, at.line_end, at.qualname)
+        attrs = {"path": at.path, **({"symbol": at.qualname} if at.qualname else {})}
+        label = at.qualname or at.path.rsplit("/", 1)[-1]
+        summary = f"{kind} {at.qualname} in {at.path}" if at.qualname else f"Module {at.path}"
+        return self._node(new_id(kind, at.source, at.path, at.qualname), kind, label, summary, attrs, evidence, exact)
+
+    def route(self, route: MapRoute) -> None:
+        name = f"{route.method} {route.template}"
+        evidence = self._evidence(route.source, route.path, route.line, route.line_end, "")
+        node_id = new_id("route", route.source, name)
+        if f"node:{node_id}" in self.drawn.rows:
+            raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
+        attrs = {"method": route.method, "path": route.template}
+        self._node(node_id, "route", name, f"{name} in {route.path}", attrs, evidence, route.exact)
+        if route.handler is not None:
+            edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
+            self._put("edge", edge, [evidence], route.exact)
+
+    def link(self, link: MapLink) -> None:
+        dst = new_id("route", link.server, f"{link.method} {link.template}")
+        if f"node:{dst}" not in self.drawn.rows:
+            raise _MapError(f"link to {dst!r}, which is not among the routes of this map")
+        call = self._evidence(link.caller.source, link.caller.path, link.line, link.line_end, link.caller.qualname)
+        src = self.place(link.caller, link.exact)
+        self._put(
+            "edge", {"src": src, "rel": "requests", "dst": dst}, [call, self.drawn.rows[f"node:{dst}"][2][0]], link.exact
+        )
+        if link.exact:
+            self.drawn.calls.setdefault((src, _text_hash(call)), set()).add(dst)
+
+    def gap(self, gap: MapGap) -> None:
+        if gap.reason not in self.pack.gap_reasons:
+            raise _MapError(f"unknown gap reason {gap.reason!r}; the pack has {sorted(self.pack.gap_reasons)}")
+        if gap.rel not in self.pack.rels and gap.rel not in self.pack.node_types:
+            raise _MapError(f"gap asks for unknown relation {gap.rel!r}")
+        node_id = gap_id(gap.at.source, gap.at.path, gap.at.qualname, gap.kind, gap.key.to_dict())
+        attrs: dict[str, Any] = {
+            "kind": gap.kind,
+            "reason": gap.reason,
+            "rel": gap.rel,
+            "waits": gap.waits,
+            "tool": gap.tool,
+            "state": OPEN,
+            **{k: v for k, v in gap.key.to_dict().items() if v},
+        }
+        if gap.rel in self.pack.rels:
+            attrs["from"] = self.place(gap.at, True)
+        if gap.raw:
+            attrs["raw"] = gap.raw
+        if gap.candidates:
+            attrs["candidates"] = canonical_json(sorted(gap.candidates))
+        earlier = self.drawn.rows.pop(f"node:{node_id}", None)
+        if earlier is not None:  # the same call twice in one function
+            attrs = {**attrs_of(earlier[1]), "waits": attrs_of(earlier[1])["waits"] + gap.waits}
+        evidence = self._evidence(gap.at.source, gap.at.path, gap.line, gap.line_end, gap.at.qualname)
+        what = " ".join(v for v in (gap.key.method, gap.key.path or gap.raw or gap.key.base) if v)
+        label = f"{gap.reason} {what}".strip()
+        self._node(node_id, GAP, label, "", attrs, earlier[2][0] if earlier else evidence, True)
+
+
+def _text_hash(evidence: dict[str, Any]) -> str:
+    return str(json.loads(evidence["anchor_json"]).get("sha256", ""))
+
+
+class _Merge:
+    """Compare what is drawn with what is stored and collect the changes."""
+
+    def __init__(self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexed: set[str], adapter: EvidenceAdapter) -> None:
+        self.rows, self.drawn, self.sources, self.indexed, self.adapter = rows, drawn, sources, indexed, adapter
+        self.evidence = evidence_by_key(rows)
+        self.reviewed = {str(r["row_key"]) for r in rows.table("review")}
+        self.unbacked = confirmed_problems(rows)
+        self.stored = {row_key_for_row(t, r): (t, r) for t in ("node", "edge") for r in rows.table(t)}
+        self.changes: list[Change] = []
+        self.deleted: list[str] = []
+        self.lowered: list[str] = []
+        self.contradicted: list[str] = []
+
+    def _current(self, key: str) -> bool:
+        for item in self.evidence.get(key, []):
+            src = self.sources.get(str(item["source"]))
+            if src is None or src.name not in self.indexed:
+                continue
+            locator = Locator(kind="code", data=json.loads(item["locator_json"]))
+            anchor = Anchor(kind="code", data=json.loads(item["anchor_json"]))
+            if self.adapter.is_current(src, locator, anchor).status in _NOT_CURRENT:
+                return False
+        return True
+
+    def _keeps(self, key: str) -> bool:
+        """A stored row the map leaves alone although a tool found the same thing."""
+        table, row = self.stored[key]
+        if row["confidence"] == "confirmed":
+            return key not in self.unbacked and self._current(key)
+        # Definitions that extraction or a person wrote; the map only adds the missing ones.
+        return table == "node" and row["type"] not in _MAP_TYPES and row["confidence"] != TOOL_CHECKED
+
+    def _write(self, key: str, table: str, row: dict[str, Any], evidence: list[dict[str, Any]]) -> None:
+        wanted = [{"row_key": key, "seq": seq, **item} for seq, item in enumerate(evidence, 1)]
+        for old in self.evidence.get(key, [])[len(wanted):]:
+            self.changes.append(Change("delete", "evidence", old))
+        self.changes.append(Change("upsert", table, row))
+        self.changes += [Change("upsert", "evidence", item) for item in wanted]
+
+    def _lower(self, key: str) -> None:
+        table, row = self.stored[key]
+        if row["confidence"] != "heuristic":
+            self.changes.append(Change("upsert", table, {**row, "confidence": "heuristic"}))
+            self.lowered.append(key)
+
+    def draw(self) -> set[str]:
+        """Write everything drawn except gaps; return the keys of hand rows a tool now writes."""
+        taken: set[str] = set()
+        for key, (table, row, evidence) in self.drawn.rows.items():
+            if row.get("type") == GAP or (key in self.stored and self._keeps(key)):
+                continue
+            if key in self.stored and self.stored[key][1]["origin"] != "extract":
+                taken.add(key)
+            self._write(key, table, row, evidence)
+        return taken
+
+    def _in_scope(self, key: str) -> bool:
+        """Every source the row rests on was read completely this time."""
+        items = self.evidence.get(key, [])
+        return bool(items) and all(e["source"] in self.indexed for e in items)
+
+    def settle_gaps(self, taken: set[str]) -> set[str]:
+        """Update reported gaps, then decide about the stored ones; return the ids to delete."""
+        gone: set[str] = set()
+        for key, (table, row, evidence) in self.drawn.rows.items():
+            if row.get("type") != GAP:
+                continue
+            old = attrs_of(self.stored[key][1]) if key in self.stored else {}
+            by = old.get("filled_by", "")
+            if by in self.stored and by not in taken:
+                state = {"state": FILLED, "filled_by": by}
+                row = {**row, "attrs_json": canonical_json({**attrs_of(row), **state})}
+            self._write(key, table, row, evidence)
+        for key, (table, row) in self.stored.items():
+            if row.get("type") != GAP or key in self.drawn.rows or not self._in_scope(key):
+                continue
+            attrs = attrs_of(row)
+            by = attrs.get("filled_by", "")
+            if by not in self.stored or by in taken:
+                gone.add(key)
+                continue
+            filler_table, filler = self.stored[by]
+            if filler_table != "edge":
+                continue  # a binding stays in force; its gap is the proof of why it was written
+            joined = self.drawn.calls.get((str(attrs.get("from")), _text_hash(self.evidence[key][0])), set())
+            if filler["dst"] in joined:
+                state_now = FILLED
+            elif joined:
+                state_now = CONTRADICTED
+                self._lower(by)
+                self.contradicted.append(by)
+            else:
+                state_now = CONTRADICTED if attrs["state"] == CONTRADICTED else VOID
+            if state_now != attrs["state"]:
+                changed = canonical_json({**attrs, "state": state_now})
+                self.changes.append(Change("upsert", "node", {**row, "attrs_json": changed}))
+        return gone
+
+    def clear(self, gone: set[str]) -> None:
+        """Delete tool rows that were not found again, unless a review or another row needs them."""
+        old = {
+            key
+            for key, (table, row) in self.stored.items()
+            if key not in self.drawn.rows
+            and row["origin"] == "extract"
+            and self._in_scope(key)
+            and (
+                row["rel"] in _MAP_RELS
+                if table == "edge"
+                else row["type"] == "route" or (row["type"] in ("function", "module") and row["confidence"] == TOOL_CHECKED)
+            )
+        }
+        kept = {key for key in old if key in self.reviewed}
+        used: set[str] = {str(attrs_of(r).get("from")) for k, (_, r) in self.stored.items() if r.get("type") == GAP and k not in gone}
+        for table, columns in NODE_REFERENCES.items():
+            for row in self.rows.table(table):
+                if row_key_for_row(table, row) not in old - kept:
+                    used.update(str(row[c]) for c in columns)
+        kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
+        for key in sorted(kept):
+            self._lower(key)
+        for key in sorted((old - kept) | gone):
+            table, row = self.stored[key]
+            self.changes.append(Change("delete", table, row))
+            self.changes += [Change("delete", "evidence", item) for item in self.evidence.get(key, [])]
+            self.deleted.append(key)
+
+
+@locks_dumps
+def write_map(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    vcs: VersionControl,
+    adapter: EvidenceAdapter,
+    found: CodeMap,
+    *,
+    kb_dir: str,
+    dump_dir: str,
+) -> MapOutcome:
+    """Store `found` in one write. Any error writes nothing.
+
+    Tool rows of the indexed sources that `found` no longer has are deleted. A source that is
+    not in `found.indexes` was not read completely: its rows stay and it gets no new index.
+    """
+    rows = codec.read(dump_dir)
+    if not found.indexes:
+        return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
+    missing = sorted({INDEX, *_MAP_TYPES} - set(pack.node_types)) + sorted(_MAP_RELS - set(pack.rels))
+    if missing:
+        return MapOutcome(ok=False, errors=(f"pack {pack.name!r} cannot hold a map; types.toml lacks {missing}",))
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
+    commits = {i.source: i.commit for i in found.indexes}
+    if unknown := sorted(set(commits) - set(sources)):
+        return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))
+
+    drawer = _Drawer(sources, commits, adapter, pack)
+    try:
+        for route in found.routes:
+            drawer.route(route)
+        for link in found.links:
+            drawer.link(link)
+        for gap in found.gaps:
+            drawer.gap(gap)
+        indexes = [
+            index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage) for i in found.indexes
+        ]
+    except (_MapError, RuntimeError, OSError) as exc:
+        return MapOutcome(ok=False, errors=(str(exc),))
+
+    merge = _Merge(rows, drawer.drawn, sources, set(commits), adapter)
+    merge.clear(merge.settle_gaps(merge.draw()))
+    merge.changes += [Change("upsert", "node", row) for row in indexes]
+    updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
+    if not result.ok:
+        return MapOutcome(ok=False, errors=(result.error,))
+    after = {row_key_for_row(t, r) for t in ("node", "edge") for r in updated.table(t)}
+    if set(merge.stored) - after != set(merge.deleted):
+        return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
+    refused = codec.write(dump_dir, updated)
+    nodes = updated.table("node")
+    return MapOutcome(
+        ok=True,
+        routes=sum(n["type"] == "route" for n in nodes),
+        links=sum(e["rel"] == "requests" for e in updated.table("edge")),
+        gaps=sum(n["type"] == GAP and attrs_of(n)["state"] == OPEN for n in nodes),
+        deleted=tuple(merge.deleted),
+        lowered=tuple(merge.lowered),
+        contradicted=tuple(merge.contradicted),
+        refused=refused,
+    )

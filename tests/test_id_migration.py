@@ -425,7 +425,8 @@ class MigrationTest(_Case):
             [("fn.one/tasks/tools.py::run", "heuristic")],
         )
         self.assertEqual(reviews(rows, "node_concept:fn.one/tasks/tools.py::run|mail"), before)
-        self.assertEqual(sorted(n["id"] for n in rows.table("node")), ["fn.one/tasks/tools.py::run", "mod.one/tasks/tools.py"])
+        code = sorted(n["id"] for n in rows.table("node") if n["type"] != "source_index")
+        self.assertEqual(code, ["fn.one/tasks/tools.py::run", "mod.one/tasks/tools.py"])
         self.assertEqual(evidence(rows, "node:fn.one/tasks/tools.py::run"), [(1, "one", "tasks/tools.py", 1, 2)])
 
     def test_two_different_hand_edits_are_both_held(self) -> None:
