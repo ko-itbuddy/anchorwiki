@@ -44,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
@@ -365,8 +366,8 @@ class Update:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
         for failure in self.failures:
             source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
-            shows = _SHOWS_MORE[failure.step].format(kb=self.kb_dir, source=source)
-            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more: uv run {shows}"
+            shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
+            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir)}: uv run {shows}"
 
 
 STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build")

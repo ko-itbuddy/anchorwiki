@@ -118,12 +118,90 @@ class TestTrust(Case):
     def test_a_folder_of_the_kb_that_lies_elsewhere_is_asked_first(self) -> None:
         shutil.move(self.kb / "snapshots", self.outside / "kept") if (self.kb / "snapshots").exists() else (self.outside / "kept").mkdir()
         (self.kb / "snapshots").symlink_to(self.outside / "kept")
-        done = self.cli("check")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("scripts/trust.py --kb", done.stdout + done.stderr)
+        for command, args in (("check", ()), ("query", ("words",)), ("update", ()), ("fetch", ()), ("sync", ("plan",)), ("words", ("--missing",))):
+            with self.subTest(command):
+                done = self.cli(command, *args)
+                self.assertEqual(done.returncode, 4, done.stderr)
+                self.assertIn("Nothing was fetched", done.stderr)
+                self.assertLess(done.stderr.index("scripts/trust.py --kb"), done.stderr.index("trusted-folders.txt"))
         code, said = self.answer("y", "y", "y", "y")
         self.assertEqual((code, said.count("[y/N]")), (0, 4), said)
         self.assertLess(said.index("snapshots is a link"), said.index("outside its own repository"))
+
+    def test_everything_that_a_yes_accepts_is_on_the_screen(self) -> None:
+        self.answer("y", "y", "y")
+        for i in range(28):
+            git(self.user, "config", f"odd{i}.name", f"value-{i}")
+        git(self.user, "config", "alias.zz", "!start-this")
+        git(self.user, "config", "http.https://h.invalid/.extraHeader", "AUTHORIZATION: basic aGVsbG8=")
+        login = "me:pa55"
+        git(self.user, "config", f"http.https://{login}@h.invalid/.sslVerify", "false")
+        git(self.user, "config", "credential.helper", "!f() { echo password=pa55; run-it $(also-this); }; f")
+        short = self.cli("query", "words").stderr
+        self.assertIn("33 in all; scripts/trust.py shows each", short)
+        code, said = self.answer("n")
+        self.assertEqual(code, 4)
+        for i in range(28):
+            self.assertIn(f"  odd{i}.name = value-{i}\n", said)
+        for told in ("core.sshcommand = ssh -i deploy", "alias.zz = !start-this", "run-it $(also-this)", "extraheader = value hidden",
+                     "git --no-pager config --show-origin --get-all http.https://h.invalid/.extraheader", "(hidden)@h.invalid/.sslverify = false"):
+            self.assertIn(told, said)
+        for kept in ("aGVsbG8", "pa55"):
+            self.assertNotIn(kept, said + short)
+        for early in ("core.sshcommand =", "alias.zz =", "credential.helper ="):
+            self.assertLess(said.index(early), said.index("Other settings"))
+        self.assertLess(said.index("odd27.name"), said.index("[y/N]"))
+
+    def test_what_is_too_much_for_a_screen_gets_no_yes(self) -> None:
+        self.answer("y", "y", "y")
+        before = self.lines()
+        for name, value, many in (("odd.name", "x" * 990 + "; start-this", 1), ("odd{}.name", "x", 101), ("odd{}.name", "y" * 900, 30)):
+            with self.subTest(name, many=many):
+                saved = (self.user / ".git" / "config").read_bytes()
+                with (self.user / ".git" / "config").open("a", encoding="utf-8") as out:
+                    out.write("".join(f'[odd{i}]\n\tname = "{value}"\n' for i in range(many)))
+                code, said = self.answer("y", "y")
+                self.assertEqual((code, said.count("[y/N]"), self.lines()), (4, 0, before), said)
+                self.assertIn(str(self.user / ".git" / "config"), said)
+                (self.user / ".git" / "config").write_bytes(saved)
+
+    def test_long_paths_and_odd_characters_are_shown_in_full(self) -> None:
+        deep = self.outside.joinpath(*["d" * 100] * 5)
+        deep.mkdir(parents=True)
+        (deep / "a.md").write_text("# deep\n\nwords\n", encoding="utf-8")
+        self.ok("add_source", "deep", str(deep), "--kind", "doc")
+        self.list.unlink()
+        git(self.user, "config", "odd.name", "a\x1b[2Kb\nc")
+        said = self.answer("n")[1]
+        self.assertIn(f"outside its own repository: {deep}.", said)
+        self.assertIn("odd.name = a\\x1b[2Kb\\nc", said)
+        self.assertNotIn("\x1b", said)
+
+    def test_a_command_to_paste_starts_nothing_else(self) -> None:
+        for text, bare in (("C:\\team\\my-kb_1.0", True), ("C:\\a b", False), ("C:\\$(calc)", False), ("C:\\it's", False), ("C:\\x\u2019; calc", False), ("-x", False), ("a&b", False)):
+            with self.subTest(text):
+                got = trust_list.quoted(text, windows=True)
+                self.assertEqual((got == text, trust_list.in_powershell(text, windows=True) == ""), (bare, bare))
+                if not bare:
+                    self.assertEqual((got[0], got[-1]), ("'", "'"))
+                    inner = got[1:-1]
+                    for quote in "'\u2018\u2019\u201a\u201b":
+                        self.assertNotIn(quote, inner.replace(quote * 2, ""))
+        self.assertEqual(trust_list.quoted("/a b", windows=False), "'/a b'")
+        tab = trust_list.how_to_accept(Path("/x/a\tb"))
+        self.assertIn("rename the folder", tab)
+        self.assertNotIn("uv run", tab)
+
+    def test_the_list_keeps_its_line_ends_and_holds_nothing_twice(self) -> None:
+        self.answer("y", "y", "y")
+        self.list.write_bytes(self.list.read_bytes().replace(b"\n", b"\r\n") + b"# note\r\n")
+        self.assertEqual(self.answer(args=("--remove", str(self.outside / "one")))[0], 0)
+        kept = self.list.read_bytes()
+        self.assertEqual((kept.count(b"\r\n"), kept.count(b"\n")), (3, 3))
+        if hasattr(os, "getuid"):
+            self.list.chmod(0o666)
+            self.answer("y")
+            self.assertEqual(self.list.read_bytes(), kept)
 
     def test_show_and_take_back(self) -> None:
         self.answer("y", "y", "y")

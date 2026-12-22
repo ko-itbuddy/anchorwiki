@@ -370,7 +370,8 @@ class KeptReadingTest(unittest.TestCase):
         others = {"kagkit/adapters/vcs/git_vcs.py", "kagkit/domain/redaction.py", "kagkit/domain/validator.py", "kagkit/domain/source_date.py",
                   "kagkit/domain/disclosure.py", "kagkit/domain/peers.py",
                   "kagkit/ports/protocols.py", "kagkit/ports/route_map.py",
-                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py"}
+                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py",
+                  "kagkit/adapters/vcs/all_settings.py"}
         used = set(RECORD_READERS)
         for file in RECORD_READERS:
             for part in ast.walk(ast.parse((ROOT / file).read_text(encoding="utf-8"))):

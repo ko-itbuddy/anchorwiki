@@ -117,7 +117,7 @@ class TestGuard(unittest.TestCase):
         run = "uv run scripts/trust.py --kb kb"
         blocked = (
             run, f"cd x && {run}", f"yes | {run}", f"script -q /dev/null {run}", f"bash -lc '{run}'", "anc trust --kb kb",
-            "uv run \\\n scripts/trust.py --remove /x", "python3 scripts/trust.py", "./scripts/trust.py", "uv run scripts/anc.py trust",
+            "uv run \\\n scripts/trust.py --remove /x", "python3 scripts/trust.py", "python3 -m scripts.trust --kb kb", "uv run python -Im scripts.trust", "python3 -mscripts.trust", "./scripts/trust.py", "uv run scripts/anc.py trust",
         )
         allowed = (
             "cat scripts/trust.py", "grep -n yes scripts/trust.py", "git diff scripts/trust.py", "uv run scripts/check.py --kb trust",

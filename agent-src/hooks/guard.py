@@ -228,6 +228,8 @@ def _answers_for_the_user(command: str) -> bool:
             continue
         if any(_basename(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
             return True
+        if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
+            return True  # python -m scripts.trust
         if any(_basename(p) in ("anc", "anc.py", "anc.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):

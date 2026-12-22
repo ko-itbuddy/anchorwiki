@@ -392,6 +392,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
+    if linked := linked_folders(kb_dir):  # before anything in the KB is read
+        raise UntrustedRepositoryError(refusal(kb_dir, linked))
     fs = LocalFS(REPO_ROOT)
     clock = SystemClock()
     loader = TomlPackLoader()

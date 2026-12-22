@@ -33,6 +33,11 @@ def shown(text: object, limit: int = 120) -> str:
     return "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in str(text))[:limit]
 
 
+def spelled(text: object) -> str:
+    """All of it, on one line: what cannot be shown is written as its code."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(text))
+
+
 def _line(folder: Path, facts: Iterable[str]) -> str:
     said = json.dumps([str(folder), *sorted(set(facts))])
     return f"{hashlib.sha256(said.encode('utf-8', 'surrogatepass')).hexdigest()} {folder}"
@@ -44,11 +49,17 @@ def _nameable(folder: Path) -> bool:
 
 @dataclass(frozen=True)
 class Question:
-    """Something only the user can accept: the folder, what was found there, and why it is asked."""
+    """Something only the user can accept: the folder, what was found there, and why it is asked.
+
+    `whole` says all that a yes accepts, when `why` is only a short form of it; `too_much` says why
+    that cannot be shown on a screen, and then no yes is asked for.
+    """
 
     folder: Path
     facts: tuple[str, ...]
     why: str
+    whole: str = ""
+    too_much: str = ""
 
     UNSHOWABLE = "The name of this folder has characters that cannot be shown, so it cannot be accepted: rename it first"
 
@@ -83,10 +94,33 @@ def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
     return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}"
 
 
-def command_to_accept(kb_dir: Path) -> str:
-    kb = shown(kb_dir.resolve(), 4000)
-    quoted = shlex.quote(kb) if os.name == "posix" else f'"{kb}"'
-    return f"uv run scripts/trust.py --kb {quoted}"
+_BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
+
+
+def quoted(text: str, windows: bool = os.name == "nt") -> str:
+    """One argument of a command that a person may paste. On Windows it is right in PowerShell and in
+    cmd.exe when it needs no quotes, and else only in PowerShell: say so with `in_powershell`."""
+    if not windows:
+        return shlex.quote(text)
+    if _BARE.fullmatch(text):
+        return text
+    # PowerShell runs `$(...)` inside double quotes, and takes curly quotes for straight ones.
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
+
+
+def in_powershell(*texts: str, windows: bool = os.name == "nt") -> str:
+    return " (in PowerShell)" if windows and not all(_BARE.fullmatch(text) for text in texts) else ""
+
+
+def how_to_accept(kb_dir: Path) -> str:
+    """The command that asks about everything, or why there is none."""
+    kb = str(kb_dir.resolve())
+    if not kb.isprintable():
+        return "The path of this knowledge base has characters that cannot be shown, so no command can be printed for it: rename the folder first"
+    return (
+        f"Run this yourself in a terminal window{in_powershell(kb)}. It shows each one and asks yes or no:\n"
+        f"  uv run scripts/trust.py --kb {quoted(kb)}"
+    )
 
 
 def remember(folder: Path, facts: Iterable[str]) -> None:
@@ -96,7 +130,10 @@ def remember(folder: Path, facts: Iterable[str]) -> None:
     file = trust_file()
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        cut = file.read_bytes()[-1:] not in (b"", b"\n")  # the last line was pasted without an end
+        there = file.read_bytes()
+        cut = there[-1:] not in (b"", b"\n")  # the last line was pasted without an end
+        if not (only_mine(file) and only_mine(file.parent)):
+            return  # others can write to the list: what is added does not count either
     except FileNotFoundError:
         cut = False
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as out:
@@ -120,7 +157,7 @@ def take_back(folder: str) -> int:
     file = trust_file().resolve()  # people keep such files elsewhere and link to them
     if not file.exists():
         return 0
-    lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
     kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) == folder)]
     if len(kept) < len(lines):
         handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it

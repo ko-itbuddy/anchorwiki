@@ -21,14 +21,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, shown, take_back, trust_file  # noqa: E402
+from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, spelled, take_back, trust_file  # noqa: E402
 from scripts._wiring import closes_snapshots, what_is_open  # noqa: E402
 
 
 def _says_yes(question: Question) -> bool:
-    print(f"\n{question.why}")
+    print(f"\n{question.why if question.too_much else question.whole or question.why}")
     if not question.line:
         print(question.UNSHOWABLE)
+        return False
+    if question.too_much:
+        print(
+            f"No yes is asked for here: {question.too_much}. If you know all of it, "
+            f"add this line to {trust_file()} yourself:\n  {question.line}"
+        )
         return False
     print("Accept it on this machine? [y/N] ", end="", flush=True)
     return sys.stdin.readline().strip().lower() in ("y", "yes")
@@ -37,6 +43,7 @@ def _says_yes(question: Question) -> bool:
 def _ask(kb_dir: Path) -> int:
     asked: set[tuple[Path, tuple[str, ...]]] = set()
     left = 0
+    print(f"For the knowledge base {spelled(kb_dir)}:")
     # Again after the answers: behind an accepted folder there may be something new to ask.
     while fresh := [q for q in what_is_open(kb_dir) if (q.folder, q.facts) not in asked]:
         for question in fresh:
@@ -52,7 +59,7 @@ def _ask(kb_dir: Path) -> int:
     if left:
         print(f"{left} not accepted: commands for this knowledge base go on ending with 4")
         return 4
-    print(f"ok nothing is open for {shown(kb_dir, 400)}")
+    print(f"ok nothing is open for {spelled(kb_dir)}")
     return 0
 
 
@@ -68,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.list:
             for folder, count in sorted(Counter(accepted()).items()):
-                print(shown(folder, 4000) + (f" ({count} times)" if count > 1 else ""))
+                print(spelled(folder) + (f" ({count} times)" if count > 1 else ""))
             return 0
         if args.remove:
             if not person:
@@ -82,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         if questions := what_is_open(kb_dir):
             print(f"FAIL trust {refusal(kb_dir, questions)}", file=sys.stderr)
             return 4
-        print(f"ok nothing is open for {shown(kb_dir, 400)}")
+        print(f"ok nothing is open for {spelled(kb_dir)}")
         return 0
     except KeyboardInterrupt:
         print("\nstopped; what you accepted before is kept")

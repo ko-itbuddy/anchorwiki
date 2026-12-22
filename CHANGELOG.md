@@ -35,7 +35,7 @@
 
 1. 모두 KB에 적어 둔 내용을 푸시합니다. 5단계가 끝날 때까지 KB에 새로 기록하지 않습니다.
 2. 모두 AnchorWiki 폴더에서 `git pull`을 실행하고 에이전트를 새로 시작합니다. Codex를 쓰면 바뀐 훅을 다시 승인합니다. 이제 uv가 없는 컴퓨터에서는 가드 훅이 에이전트의 도구 호출을 모두 막으니, uv가 있는지 확인하세요.
-3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **대부분은 여기서 처음으로 질문을 받습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 바로 끝납니다. 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트는 이 질문에 대신 답할 수 없습니다.
+3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **대부분은 여기서 처음으로 질문을 받습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 바로 끝납니다. 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트가 대신 답하려 하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽은 아닙니다.
 4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
@@ -96,7 +96,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
 
 1. Everyone pushes what they recorded in the KB. Nobody records anything new until step 5 is done.
 2. Everyone runs `git pull` in the AnchorWiki folder and restarts the agent. Codex users approve the changed hooks again. On a computer without uv the guard hook now blocks every tool call of the agent, so make sure uv is installed.
-3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **For most people this is the first thing they are asked.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command ends at once. If you skip this step, the next command stops with exit code 4 and names the same command. Your agent cannot answer for you.
+3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **For most people this is the first thing they are asked.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command ends at once. If you skip this step, the next command stops with exit code 4 and names the same command. The guard hook refuses the command when your agent runs it. That is a hurdle against mistakes, no wall.
 4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash

@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
-from kagkit.adapters.vcs.trust import shown  # noqa: E402
+from kagkit.adapters.vcs.trust import in_powershell, quoted, shown  # noqa: E402
 from kagkit.domain.peers import VISIBILITIES, ListedKB, problem_with  # noqa: E402
 
 
@@ -39,7 +39,7 @@ def _add(args: argparse.Namespace) -> str:
         raise ValueError("the path of this folder has characters that cannot be shown: rename it first")
     who = read_identity(kb)
     if not (who.id and who.name):
-        raise ValueError(f"{kb} has no id or no name yet; run: uv run scripts/peers.py name --name <name> --kb {kb}")
+        raise ValueError(f"{kb} has no id or no name yet; run{in_powershell(str(kb))}: uv run scripts/peers.py name --name <name> --kb {quoted(str(kb))}")
     listed = {entry.name: entry for entry in read_list()}
     there = listed.get(who.name)
     if there and there.id != who.id:
