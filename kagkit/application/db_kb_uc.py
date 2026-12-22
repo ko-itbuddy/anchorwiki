@@ -132,10 +132,12 @@ def draw_tables(
     only: Sequence[str] = (),
     full: bool = False,
     dry_run: bool = False,
+    leave: Mapping[str, str] | None = None,
 ) -> DbRun:
     """Store tables and their use. Definitions are always read together, since one source may change
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
-    only when there is something to read, so a KB without definitions needs no parser."""
+    only when there is something to read, so a KB without definitions needs no parser. `leave`: sources
+    not to open, with the reason."""
     rows = codec.read(dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
     if unknown := sorted(set(only) - set(registered)):
@@ -151,6 +153,9 @@ def draw_tables(
     trees: dict[str, str] = {}
     failed: dict[str, str] = {}
     for name, src in sorted(registered.items()):
+        if name in (leave or {}):
+            failed[name] = (leave or {})[name]
+            continue
         try:
             sha = vcs.head(src)
             trees[name] = vcs.blob_sha(src, sha, "")
