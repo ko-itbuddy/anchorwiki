@@ -51,3 +51,21 @@ def spring_physical(name: str) -> str:
     if re.search(r"\d[A-Z]|[a-z][A-Z]\d", name):
         return ""
     return re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", "_", name.replace(".", "_")).lower()
+
+
+def flask_table(class_name: str) -> str:
+    """Table of a Flask-SQLAlchemy model without `__tablename__`: the class name in snake case."""
+    return re.sub(r"((?<=[a-z0-9])[A-Z]|(?!^)[A-Z](?=[a-z]))", r"_\1", class_name).lower().lstrip("_")
+
+
+def django_table(app_label: str, class_name: str) -> str:
+    """Table of a Django model without `db_table`; "" when the server's limit would shorten it."""
+    name = f"{app_label}_{class_name.lower()}"
+    return name if len(name.encode("utf-8")) <= 63 else ""
+
+
+def typeorm_table(class_name: str) -> str:
+    """Table of a TypeORM entity without a name, by `DefaultNamingStrategy`: words split at every
+    capital letter that follows a small letter, or that a small letter follows."""
+    split = re.sub(r"([A-Z])([A-Z])([a-z])", r"\1_\2\3", class_name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", split).lower()

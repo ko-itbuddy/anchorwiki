@@ -37,11 +37,11 @@ HAS_PARSER = importlib.util.find_spec("sqlglot") is not None
 needs_parser = unittest.skipUnless(HAS_PARSER, "needs the ddl extra (uv run --extra ddl)")
 
 
-def read(sql: str | dict[str, str], schema: str = "app") -> DbSchema:
-    from kagkit.adapters.ddl.mysql_sqlglot import MySqlDdlReader
+def read(sql: str | dict[str, str], schema: str = "app", dialect: str = "mysql") -> DbSchema:
+    from kagkit.adapters.ddl.sql_files import SqlDdlReader
 
     files = {"a.sql": sql} if isinstance(sql, str) else sql
-    return read_db_schema([DdlSource("s", files, schema=schema)], MySqlDdlReader())
+    return read_db_schema([DdlSource("s", files, schema=schema, dialect=dialect)], SqlDdlReader())
 
 
 class TestWithoutParser(unittest.TestCase):
@@ -115,8 +115,8 @@ class TestFixture(unittest.TestCase):
             [
                 sys.executable,
                 str(ROOT / "scripts" / "ddl.py"),
-                f"--source=shop={FIXTURES / 'shop'}",
-                f"--source=archive={FIXTURES / 'archive'},group=cold,schema=shop",
+                f"--source=shop={FIXTURES / 'shop'},dialect=mysql",
+                f"--source=archive={FIXTURES / 'archive'},group=cold,schema=shop,dialect=mysql",
                 "--json",
             ],
             capture_output=True,

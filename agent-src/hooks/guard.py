@@ -160,6 +160,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         )
         if not cmd:
             return None
+        if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
+            return "--by-person records a person's verdict; ask the user to run it in their own terminal"
         # Allow legitimate gateway invocations as long as they do not chain secret reads or shell redirects to dumps.
         has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
@@ -199,6 +201,10 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     return None
+
+
+# A person's verdict is typed by a person; argparse also accepts the shortened option.
+_PERSON_VERDICT_RE = re.compile(r"\breview(?:\.py)?['\"]?\s+add\b.*\s--by?(?:-[\w-]*)?(?=[\s;&|)]|$)", re.DOTALL)
 
 
 # --- Report-only rule: a knowledge-base agent reads code only for named gaps -----------------

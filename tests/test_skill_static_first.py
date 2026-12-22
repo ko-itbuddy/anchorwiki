@@ -90,6 +90,21 @@ class TestSkillStaticFirst(unittest.TestCase):
                 self.assertIn("context path included", text)
                 self.assertIn("--reason target-not-indexed", text)
 
+    def test_texts_name_the_none_answer_and_leave_a_persons_verdict_to_people(self) -> None:
+        texts = {
+            name: (ROOT / "agent-src" / name).read_text(encoding="utf-8")
+            for name in ("skills/map/SKILL.md", "skills/review/SKILL.md", "skills/ask/SKILL.md",
+                         "agents/kb-writer.md", "agents/kb-reviewer.md")
+        }
+        for name in ("skills/map/SKILL.md", "agents/kb-writer.md"):
+            self.assertIn("record.py none --kb <dir> --gap", texts[name], name)
+            self.assertIn("`prefixes`", texts[name], name)
+        self.assertIn('`state` is `none`', texts["agents/kb-reviewer.md"])
+        for name in ("skills/review/SKILL.md", "agents/kb-reviewer.md"):
+            self.assertRegex(texts[name], r"[Nn]ever use `--by-person`", name)
+        self.assertIn("[confirmed:model]", texts["skills/ask/SKILL.md"])
+        self.assertNotIn("[confirmed]", "".join(texts.values()))
+
     def test_wrong_order_is_reported(self) -> None:
         bad = {
             "agent only": "1. Spawn an agent for each repository.",

@@ -17,6 +17,10 @@ class FileDdl:
 class DdlReader(Protocol):
     name: str  # reader and parser version, recorded next to the facts
 
-    def read(self, source: str, file: str, text: str) -> FileDdl:
-        """Never raises for bad SQL: what cannot be read carries a gap."""
+    def dialects(self, file: str, text: str) -> frozenset[str]:
+        """Dialects (`mysql`, `postgres`) whose own words the file uses; empty when it could be either."""
+        ...
+
+    def read(self, source: str, file: str, text: str, dialect: str = "") -> FileDdl:
+        """Never raises for bad SQL: what cannot be read carries a gap. An empty dialect: not known."""
         ...
