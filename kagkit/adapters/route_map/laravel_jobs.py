@@ -38,7 +38,7 @@ class LaravelJobs:
                 if found in jobs:
                     result.add(Message(PUBLISHES, LARAVEL, spot, found))
                 elif not found:
-                    result.gaps.append(message_gap(LARAVEL, spot, "job_not_certain"))
+                    result.gaps.append(message_gap(PUBLISHES, LARAVEL, spot, "job_not_certain"))
         return result
 
     @staticmethod

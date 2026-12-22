@@ -81,6 +81,7 @@ class Target:
     schema: str
     exact: bool  # the binding passed review
     complete: bool  # everything that defines this database was read
+    folds: bool = False  # PostgreSQL: a name written without quotes means its lower-case form
 
 
 @dataclass(frozen=True)
@@ -113,8 +114,10 @@ def join(
         if target is None:
             unbound.setdefault(access.base, []).append(access)
             continue
-        schema = access.table.schema or target.schema
-        found = [k for k in tables if k[0] in target.groups and k[1:] == (schema, access.table.name)]
+        folds = target.folds and access.table.folds
+        schema = (access.table.schema.lower() if folds else access.table.schema) or target.schema
+        name = access.table.name.lower() if folds else access.table.name
+        found = [k for k in tables if k[0] in target.groups and k[1:] == (schema, name)]
         if len(found) == 1:
             links.append(TableLink(access, found[0], target.exact))
             continue

@@ -1,12 +1,14 @@
-"""Read MySQL definition files, and which code reads or writes their tables.
+"""Read MySQL and PostgreSQL definition files, and which code reads or writes their tables.
 
 With a knowledge base (stores databases, schemas, tables, columns, foreign keys, and the tables
 each function reads or writes; what is not certain is stored as a gap):
   uv run --extra map --extra ddl scripts/ddl.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
   uv run scripts/ddl.py --kb <dir> --touched-by <function> [--json]
-Definitions are MySQL files (`.sql`) and Laravel migrations (PHP files in a `migrations` folder).
-A source holds definitions when its settings say so; group, schema and paths are optional:
-  add_source.py --settings '{"ddl": {"group": "main", "schema": "shop", "paths": ["db/migration"]}}'
+Definitions are SQL files and Laravel migrations (PHP files in a `migrations` folder).
+A source holds definitions when its settings say so; everything in them is optional:
+  add_source.py --settings '{"ddl": {"group": "main", "schema": "shop", "paths": ["db/migration"], "dialect": "postgres"}}'
+Without a dialect (`mysql` or `postgres`) the words that only one of them knows decide, in the file or in the
+other files of the source; a file that could be either is a gap. PostgreSQL names without a schema are in `public`.
 The code of a source is tied to its database by a `binding` row with the base `db:default`, or
 `db:<connection>`; an open gap asks for it (scripts/record.py node --gap <id>). A table is never
 linked by its name alone. A class that names no table gets the default name of Spring Boot or
@@ -15,10 +17,10 @@ Laravel, unless the source sets another rule. What did not change since the last
 tables, and prints the file and line behind every step.
 
 Without one (a preview; writes nothing):
-  uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>] [--json]
+  uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>][,dialect=<d>] [--json]
 
-The preview shows the databases, schemas, tables, columns and foreign keys found in MySQL definition
-files (`.sql`), and lists every statement that could not be read. Reads files only: it opens no
+The preview shows the databases, schemas, tables, columns and foreign keys found in SQL definition
+files, and lists every statement that could not be read. Reads files only: it opens no
 database connection.
 
   group   database server the files belong to; sources with the same group share tables
@@ -46,7 +48,7 @@ from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
-from kagkit.domain.db_schema import Gap, database_id, schema_id  # noqa: E402
+from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -119,8 +121,10 @@ def _make_readers():
     from kagkit.adapters.ddl.by_file import DefinitionReader
     from kagkit.adapters.table_access.java import JavaTableReader
     from kagkit.adapters.table_access.php import PhpTableReader
+    from kagkit.adapters.table_access.python import PythonTableReader
+    from kagkit.adapters.table_access.typescript import TypeScriptTableReader
 
-    return DefinitionReader(), (JavaTableReader(), PhpTableReader())
+    return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
 
 
 def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bool) -> int:
@@ -221,9 +225,9 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 
 @closes_snapshots("ddl")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Tables in MySQL definition files, and the code that uses them.")
+    parser = argparse.ArgumentParser(description="Tables in SQL definition files, and the code that uses them.")
     parser.add_argument("--kb", help="KB directory; without it the tables are only printed")
-    parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR[,group=G][,schema=S]]")
+    parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR[,group=G][,schema=S][,dialect=D]]")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: show the counts, write nothing")
     parser.add_argument("--full", action="store_true", help="with --kb: read again what did not change")
     parser.add_argument("--touched-by", metavar="FUNCTION", help="with --kb: the tables a function reaches, step by step")
@@ -243,15 +247,17 @@ def main(argv: list[str] | None = None) -> int:
         pairs = dict(s.partition("=")[::2] for s in settings)
         if not name or not folder or not Path(folder).is_dir():
             parser.error(f"--source needs NAME=DIR with an existing directory: {item}")
-        if set(pairs) - {"group", "schema"} or not all(pairs.values()):
-            parser.error(f"--source takes only group=<name> and schema=<name>: {item}")
+        if set(pairs) - {"group", "schema", "dialect"} or not all(pairs.values()):
+            parser.error(f"--source takes only group=<name>, schema=<name> and dialect=<name>: {item}")
+        if pairs.get("dialect", MYSQL) not in (MYSQL, POSTGRES):
+            parser.error(f"dialect is {MYSQL} or {POSTGRES}: {item}")
         if any(name == n for n, _, _ in wanted):
             parser.error(f"duplicate source name: {name}")
         wanted.append((name, folder, pairs))
     try:
-        from kagkit.adapters.ddl.mysql_sqlglot import MySqlDdlReader
+        from kagkit.adapters.ddl.sql_files import SqlDdlReader
 
-        reader = MySqlDdlReader()
+        reader = SqlDdlReader()
     except (ImportError, RuntimeError) as error:
         print(f"error: {error}. Run: uv run --extra ddl scripts/ddl.py ...", file=sys.stderr)
         return 1
@@ -259,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, folder, pairs in wanted:
         files, gaps = load_sql_files(name, folder)
         unread += gaps
-        sources.append(DdlSource(name, files, pairs.get("group", ""), pairs.get("schema", "")))
+        sources.append(DdlSource(name, files, pairs.get("group", ""), pairs.get("schema", ""), pairs.get("dialect", "")))
     found = read_db_schema(sources, reader)
     found.gaps = unread + found.gaps
     print(json.dumps(as_data(found), ensure_ascii=False, indent=2) if args.json else as_text(found))
