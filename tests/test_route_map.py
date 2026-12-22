@@ -51,7 +51,7 @@ def routes_of(reader, files: dict[str, str]) -> tuple[set[str], set[str]]:
 def write(folder: Path, files: dict[str, str]) -> Path:
     for name, content in files.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(content, encoding="utf-8")
+        (folder / name).write_text(content, encoding="utf-8", newline="\n")
     return folder
 
 

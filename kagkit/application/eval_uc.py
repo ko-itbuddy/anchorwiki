@@ -23,7 +23,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
-COUNTS = ("first", "first5", "first20", "nothing", "cited")
+COUNTS = ("first", "first5", "first20", "leads", "nothing", "cited")  # `leads`: not in the answer, but named behind it
 DEPTH = 20  # rows of one search that are looked at
 WORN_OUT = 4  # a blind set scored against this many versions of the search is no longer blind
 OWN = (("term", "concept"), ("node_concept", "concept"), ("concept", "key"))  # where everyday words of a row are kept
@@ -42,6 +42,7 @@ class SetScore:
     """How many questions of a set came out right; `plain` is the same without word groups.
 
     `bare` is the same without the everyday words of single rows: what a KB that has none can expect.
+    `passed` is what it would be if a reviewer passed every word that is still unreviewed.
     """
 
     name: str
@@ -49,6 +50,7 @@ class SetScore:
     empty: int  # questions whose right result is empty
     citing: int  # questions with `expected_citations`
     aligned: dict[str, int]
+    passed: dict[str, int]
     bare: dict[str, int]
     plain: dict[str, int]
     details: tuple[str, ...] = ()
@@ -154,7 +156,10 @@ def run_eval(
     bare = rows.copy()
     for table, column in OWN:
         bare.set_table(table, [r for r in rows.table(table) if not str(r[column]).startswith(OWN_WORDS)])
-    indexes = {"aligned": stores("eval"), "bare": stores("eval-bare")}
+    passed = rows.copy()
+    passed.set_table("term", [dict(t, confidence="confirmed") if str(t["concept"]).startswith(OWN_WORDS) else t for t in rows.table("term")])
+    indexes = {"aligned": stores("eval"), "passed": stores("eval-passed"), "bare": stores("eval-bare")}
+    indexes["passed"].rebuild(passed, pack, "eval")
     indexes["aligned"].rebuild(rows, pack, "eval")
     indexes["bare"].rebuild(bare, pack, "eval")
     indexes["plain"] = indexes["bare"]
@@ -183,7 +188,7 @@ def run_eval(
             return ([], f"{len(found)} {'weak' if done.result == WEAK else 'unrelated'}") if found else (["nothing"], "nothing, right")
         rank = next((at for at, node in enumerate(found, start=1) if node in item["expected"]), 0)
         if not rank:
-            return [], "MISS"
+            return (["leads"], "only a lead") if any(n["id"] in item["expected"] for n in done.leads) else ([], "MISS")
         return [name for name, last in (("first", 1), ("first5", 5), ("first20", DEPTH)) if rank <= last], f"rank {rank}"
 
     scores = []
@@ -196,13 +201,13 @@ def run_eval(
                 names, shown[how] = right(item, how)
                 for name in names:
                     totals[how][name] += 1
-            details.append(f"plain={shown['plain']} bare={shown['bare']} aligned={shown['aligned']} Q={item['question']}")
+            details.append(f"plain={shown['plain']} bare={shown['bare']} passed={shown['passed']} aligned={shown['aligned']} Q={item['question']}")
         below = tuple(f"{name} {totals['aligned'][name]} < {least}" for name, least in tested.floor.items() if totals["aligned"][name] < least)
         scores.append(SetScore(
             name=tested.name,
             answerable=sum(bool(q.get("expected")) for q in tested.questions),
             empty=sum(q.get("expected") == [] for q in tested.questions),
             citing=sum("expected_citations" in q for q in tested.questions),
-            aligned=totals["aligned"], bare=totals["bare"], plain=totals["plain"], details=tuple(details), below=below,
+            aligned=totals["aligned"], passed=totals["passed"], bare=totals["bare"], plain=totals["plain"], details=tuple(details), below=below,
         ))
     return scores

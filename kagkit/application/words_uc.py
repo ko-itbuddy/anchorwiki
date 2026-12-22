@@ -14,11 +14,12 @@ from typing import Any
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
 from kagkit.application.review_uc import add_review_verdict, promote_row, review_items
-from kagkit.domain.alignment import OWN_WORDS, letter_pairs
+from kagkit.domain.alignment import OWN_WORDS, letter_pairs, squeeze
 from kagkit.domain.derived import is_searchable, row_words
 from kagkit.domain.model import VERDICT_VALUES, Change, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import latest_verdicts
+from kagkit.domain.refuted import refuted_rows
+from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec
 
 
@@ -43,10 +44,6 @@ def _tidy(word: str) -> str:
     return " ".join(word.lower().split())
 
 
-def _squeezed(word: str) -> str:
-    return "".join(word.lower().split())
-
-
 @dataclass(frozen=True)
 class WordsReview:
     """The unreviewed everyday words of one row, and what a reviewer needs to try to refute them."""
@@ -60,10 +57,11 @@ def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview 
     """The next row (or this one) with words that nobody has judged yet."""
     nodes = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
     judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
+    gone = refuted_rows(rows)
     open_words: dict[str, list[dict[str, str]]] = {}
     for item in review_items(rows, "term"):
         node = str(item.row["concept"]).removeprefix(OWN_WORDS)
-        if str(item.row["concept"]).startswith(OWN_WORDS) and node in nodes and node_id in ("", node) and judged.get(item.row_key) != item.row_sha256:
+        if str(item.row["concept"]).startswith(OWN_WORDS) and node in nodes and node_id in ("", node) and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
             open_words.setdefault(node, []).append({
                 "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
     if not open_words:
@@ -98,15 +96,22 @@ def add_words(
     rows = codec.read(dump_dir)
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
-    errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if w.strip()]]
+    errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if squeeze(w)]]
+    # Compared as a search compares them: written with other spaces it is the same word.
+    gone = refuted_rows(rows)
+    have = {(str(t["concept"]), squeeze(str(t["term"]))): row_key_for_row("term", t) in gone for t in rows.table("term")}
+    errors += [
+        f"{node}: {_tidy(w)!r} was refuted by a review for this row" for node, words in given.items() for w in words
+        if have.get((OWN_WORDS + node, squeeze(w)))
+    ]
     taken: dict[str, set[str]] = {}
     for word, concept in [(t["term"], t["concept"]) for t in rows.table("term")] + [
         (c["phrase"], c["key"]) for c in rows.table("concept") if not c["key"].startswith(OWN_WORDS)
     ] + [(w, OWN_WORDS + node) for node, words in given.items() for w in words]:
-        taken.setdefault(_squeezed(str(word)), set()).add(str(concept))
+        taken.setdefault(squeeze(str(word)), set()).add(str(concept))
     shared = {
         (node, w): others for node, words in given.items() for w in words
-        if w.strip() and (others := taken[_squeezed(w)] - {OWN_WORDS + node}) and rows.get("term", (_tidy(w), OWN_WORDS + node)) is None
+        if squeeze(w) and (others := taken[squeeze(w)] - {OWN_WORDS + node}) and (OWN_WORDS + node, squeeze(w)) not in have
     }
     if not reason.strip():
         errors += [
@@ -125,8 +130,8 @@ def add_words(
             changes.append(Change("upsert", "node_concept", {
                 "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
         why = {_tidy(w) for w in words if (node, w) in shared}
-        for word in dict.fromkeys(_tidy(w) for w in words if w.strip()):
-            if rows.get("term", (word, concept)) is None:
+        for same, word in {squeeze(w): _tidy(w) for w in reversed(words) if squeeze(w)}.items():
+            if (concept, same) not in have:
                 new += 1
                 changes.append(Change("upsert", "term", {
                     "term": word, "concept": concept, "origin": "agent",

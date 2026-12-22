@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -106,6 +106,8 @@ class AnswerPacket:
     near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
     answered_at: str = ""
     left_out: int = 0  # matches that hold too little of the question to be shown
+    leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
+    leads_left_out: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -131,6 +133,8 @@ class AnswerPacket:
             "result": self.result,
             "near": list(self.near),
             "left_out": self.left_out,
+            "leads": [f.to_dict() for f in self.leads],
+            "leads_left_out": self.leads_left_out,
             "unverified_badge": self.unverified_badge,
         }
 
@@ -285,6 +289,7 @@ def build_answer_packet(
     record_by_key: Mapping[str, RecordDate] | None = None,
     answered_at: str = "",
     decisions: Mapping[str, Mapping[str, Any]] | None = None,
+    leads: Sequence[dict[str, Any]] = (),
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -301,11 +306,11 @@ def build_answer_packet(
     counts: list[dict[str, Any]] = []
     drifts_out: list[dict[str, Any]] = []
 
-    def _enrich_edge(src: str, rel: str, dst: str) -> dict[str, str]:
+    def _enrich_edge(src: str, rel: str, dst: str, undecided: Sequence[str] = ()) -> dict[str, Any]:
         ekey = (src, rel, dst)
         erow = edges_lookup.get(ekey) or {}
         rk = f"edge:{src}|{rel}|{dst}"
-        info: dict[str, str] = {
+        info: dict[str, Any] = {
             "src": src,
             "rel": rel,
             "dst": dst,
@@ -319,6 +324,8 @@ def build_answer_packet(
         info |= records.get(rk, RecordDate()).to_dict()
         if beside := stands_beside(info, decisions or {}):
             info["decisions"] = beside.strip()
+        if undecided:
+            info["undecided"] = list(undecided)
         evs = ev_by_key.get(rk, [])
         if evs:
             ev0 = evs[0]
@@ -335,6 +342,47 @@ def build_answer_packet(
                 info["drift_status"] = status
         return info
 
+    def _fact(n: dict[str, Any]) -> CitedFact:
+        nid = str(n["id"])
+        rk = f"node:{nid}"
+        pins: list[EvidencePin] = []
+        for ev in ev_by_key.get(rk, []):
+            seq = int(ev.get("seq") or 0)
+            ev_id = (rk, seq)
+            ad_kind = adapter_by_kind.get(str(ev["kind"]), str(ev["kind"]))
+            loc_obj = json.loads(str(ev["locator_json"]))
+            anc_obj = json.loads(str(ev["anchor_json"]))
+            loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
+            origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
+            d_status, sup_by = drifts_map.get(ev_id, ("same", ""))
+            pins.append(
+                EvidencePin(
+                    source=str(ev["source"]),
+                    kind=ad_kind,
+                    locator=loc_s,
+                    version=ver_s,
+                    origin_url=origin_u,
+                    excerpt="" if d_status in _NOT_CURRENT else excerpts.get(ev_id, ""),
+                    drift_status=d_status,
+                    superseded_by=sup_by if d_status == "superseded" else "",
+                    read_error=errors.get(ev_id, ""),
+                    when=dates.get(ev_id, SourceDate()),
+                )
+            )
+        return CitedFact(
+            id=nid,
+            node_type=str(n.get("type") or ""),
+            label=str(n.get("label") or ""),
+            summary=str(n.get("summary") or ""),
+            confidence=str(n.get("confidence") or "heuristic"),
+            evidence=tuple(pins),
+            confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
+            found_by=tuple(n.get("found_by") or ()),
+            weak=bool(n.get("weak")),
+            decision=(decisions or {}).get(nid) or n.get("decision"),
+            written=records.get(rk, RecordDate()),
+        )
+
     for vdata in bundle.values():
         vkind = vdata.get("kind")
         if vkind in ("nodes", "graph"):
@@ -343,57 +391,18 @@ def build_answer_packet(
                 if not nid or nid in seen_ids:
                     continue
                 seen_ids.add(nid)
-                rk = f"node:{nid}"
-                pins: list[EvidencePin] = []
-                for ev in ev_by_key.get(rk, []):
-                    seq = int(ev.get("seq") or 0)
-                    ev_id = (rk, seq)
-                    ad_kind = adapter_by_kind.get(str(ev["kind"]), str(ev["kind"]))
-                    loc_obj = json.loads(str(ev["locator_json"]))
-                    anc_obj = json.loads(str(ev["anchor_json"]))
-                    loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-                    origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
-                    d_status, sup_by = drifts_map.get(ev_id, ("same", ""))
-                    pins.append(
-                        EvidencePin(
-                            source=str(ev["source"]),
-                            kind=ad_kind,
-                            locator=loc_s,
-                            version=ver_s,
-                            origin_url=origin_u,
-                            excerpt="" if d_status in _NOT_CURRENT else excerpts.get(ev_id, ""),
-                            drift_status=d_status,
-                            superseded_by=sup_by if d_status == "superseded" else "",
-                            read_error=errors.get(ev_id, ""),
-                            when=dates.get(ev_id, SourceDate()),
-                        )
-                    )
-                facts.append(
-                    CitedFact(
-                        id=nid,
-                        node_type=str(n.get("type") or ""),
-                        label=str(n.get("label") or ""),
-                        summary=str(n.get("summary") or ""),
-                        confidence=str(n.get("confidence") or "heuristic"),
-                        evidence=tuple(pins),
-                        written=records.get(rk, RecordDate()),
-                        decision=(decisions or {}).get(nid),
-                        confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
-                        found_by=tuple(n.get("found_by") or ()),
-                        weak=bool(n.get("weak")),
-                    )
-                )
+                facts.append(_fact(n))
             for e in vdata.get("edges", []):
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append(_enrich_edge(*key))
+                    edges.append(_enrich_edge(*key, e.get("undecided") or ()))
         elif vkind == "edges":
             for e in vdata.get("items", []):
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append(_enrich_edge(*key))
+                    edges.append(_enrich_edge(*key, e.get("undecided") or ()))
         elif vkind == "counts":
             counts.extend(dict(c) for c in vdata.get("items", []))
         elif vkind == "drifts":
@@ -451,6 +460,7 @@ def build_answer_packet(
         stale=tuple(stale or []),
         gone=gone,
         answered_at=answered_at,
+        leads=tuple(_fact(n) for n in leads),
     )
 
 
@@ -571,7 +581,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}")
+            undecided = f" **[undecided: {', '.join(e['undecided'])}]**" if e.get("undecided") else ""
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}{undecided}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
@@ -636,6 +647,13 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             )
         elif TOOL_CHECKED not in grades:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
+    if packet.leads:
+        total = len(packet.leads) + packet.leads_left_out
+        lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
+                      "- 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
+        for f in packet.leads:
+            pins = ", ".join(f"`{_cell(ev.locator)}` (`{_cell(ev.version)}`)" for ev in f.evidence) or packet.unverified_badge
+            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pins}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 
@@ -700,7 +718,7 @@ def validate_ai_response_against_packet(
     """Cross-check an AI Markdown response against the exact DB-first AnswerPacket JSON."""
     badge = str(packet_data.get("unverified_badge") or "미확인")
     ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
-    facts_by_id = {str(f.get("id")): f for f in packet_data.get("facts") or []}
+    facts_by_id = {str(f.get("id")): f for key in ("leads", "facts") for f in packet_data.get(key) or []}
     for nid, fact in facts_by_id.items():
         state = (fact.get("decision") or {}).get("state")
         about = "\n".join(line for line in md_text.splitlines() if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line))

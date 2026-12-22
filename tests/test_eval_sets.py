@@ -75,7 +75,7 @@ class EvalSetsTest(unittest.TestCase):
             {"question": "charge 함수", "expected": []},
             {"question": "charge", "expected_citations": ["payments.py"]},
         ]))
-        self.assertIn("ok eval a.json first=1/2 first5=1/2 first20=1/2 nothing=1/2 cited=1/1", shown)
+        self.assertIn("ok eval a.json first=1/2 first5=1/2 first20=1/2 leads=0/2 nothing=1/2 cited=1/1", shown)
         self.assertIn("aligned=rank 1 Q=charge", shown)
         self.assertIn("without word groups:", shown)
 
@@ -86,11 +86,14 @@ class EvalSetsTest(unittest.TestCase):
         self.assertTrue(add_words(SqlDumpCodec(), folder, PACK, {CHARGE: ["쿵짝 타령"]}).ok)
         shown = self.run_eval(path)
         self.assertIn("run build.py", shown)
-        self.assertIn("ok eval a.json first=1/1", shown)
-        self.assertIn("without everyday words: first=0/1", shown)
+        self.assertIn("ok eval a.json first=0/1 first5=0/1 first20=0/1 leads=1/1", shown)  # a lead is no answer
+        self.assertIn("aligned=only a lead", shown)
+        self.assertIn("if a review passed every unreviewed everyday word: first=1/1", shown)
+        self.assertIn("without everyday words: first=0/1 first5=0/1 first20=0/1 leads=0/1", shown)
         self.assertTrue(add_review_verdict(
             SqlDumpCodec(), clock, folder, PACK, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
-        self.assertIn("ok eval a.json first=0/1", self.run_eval(path))
+        shown = self.run_eval(path)
+        self.assertEqual(shown.count("first=0/1 first5=0/1 first20=0/1 leads=0/1"), 4, shown)
 
     def test_a_set_below_its_floor_fails(self) -> None:
         questions = [{"question": "우주선 연료", "expected": [CHARGE]}]

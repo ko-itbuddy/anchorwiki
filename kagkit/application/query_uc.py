@@ -10,11 +10,9 @@ from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.alignment import (
-    ALIKE,
     OWN_WORDS,
+    LEADS,
     Expansion,
-    SAID,
-    TYPED,
     WEAK,
     WEAK_ROWS,
     Named,
@@ -72,7 +70,9 @@ class QueryOutcome:
     widened: list[str] = field(default_factory=list)  # which words were searched as which others
     near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
     left_out: int = 0  # matches that hold too little of the question
-    only_led: bool = False  # only unreviewed everyday words lead to these rows
+    # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
+    leads: list[dict[str, Any]] = field(default_factory=list)
+    leads_left_out: int = 0
 
 
 def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
@@ -226,10 +226,14 @@ def _known_words(rows: Rows) -> set[str]:
     )
 
 
-def _led_by(node: Mapping[str, Any]) -> str:
-    words = node.get("found_by")
-    led = f" [found only through unreviewed everyday words: {', '.join(words)}]" if words else ""
-    return f"{led} [weak: holds only a part of the question]" if node.get("weak") else led
+def _marks(item: Mapping[str, Any]) -> str:
+    """What a reader must know of a row, a passage, an excerpt or a relation before using it."""
+    out = " [undecided]" if is_open(item.get("decision")) else ""
+    if item.get("undecided"):  # it goes to such a row
+        out += f" [undecided: {', '.join(item['undecided'])}]"
+    if item.get("found_by"):
+        out += f" [found only through unreviewed everyday words: {', '.join(item['found_by'])}]"
+    return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
 def _widened(named: list[Named], rows: Rows) -> list[str]:
@@ -346,10 +350,9 @@ def execute_query(
     named_words: list[Named] = []
     known = standing(rows, pack, refuted=refuted_directly(rows)) if decisions is None else decisions
     best: list[str] = []  # the best row in force of each search
-    found_by: dict[str, list[str]] = {}  # row -> the unreviewed everyday words that led to it
+    leads: dict[str, tuple[float, list[str]]] = {}  # row that only unreviewed everyday words lead to -> its fit, the words
     weak: dict[str, list[str]] = {}  # row or chunk that holds too little to be an answer -> the words it holds
     answers: set[str] = set()  # what some search of this plan found to hold enough of its question
-    by_itself: set[str] = set()  # of those, the ones that no unreviewed word was needed for
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that hold too little of the question
 
@@ -377,24 +380,26 @@ def execute_query(
         for faint in (False, True):
             group = [i for i in given if (i in weak) is faint and i not in out]
             listed = arranged(group, known, there - set(out))
-            reached = list(group)
-            for one in reached:  # grows: a successor may lead on to the other side of its conflict
-                for new in (known[one]["replaced_by"], *known[one]["conflicts_with"]) if one in known else ():
-                    if new in listed and new not in reached:
-                        reached.append(new)
-                        leaders = [i for i in reached if i in known and new in (known[i]["replaced_by"], *known[i]["conflicts_with"])]
-                        if any(i not in found_by for i in leaders):
-                            found_by.pop(new, None)
-                        elif new not in by_itself:
-                            found_by.setdefault(new, [f"beside {one}"])
-                        if not faint:
-                            answers.add(new)
-                            weak.pop(new, None)
-                        elif new not in answers:
-                            weak.setdefault(new, [])
+            for new in listed:
+                if new in group:
+                    continue
+                if not faint:
+                    answers.add(new)
+                    weak.pop(new, None)
+                elif new not in answers:
+                    weak.setdefault(new, [])
             out += listed
         left_out.difference_update(out)
         return [given.get(i) or dict(node_by_id[i], score=0.0) for i in out]
+
+    undecided = {one for one, item in known.items() if is_open(item)}
+
+    def decision_of(nid: str) -> Standing | None:
+        return known.get(nid)
+
+    def to_undecided(edge: dict[str, Any]) -> dict[str, Any]:
+        ends = sorted(undecided & {edge["src"], edge["dst"]})
+        return dict(edge, undecided=ends) if ends else edge
 
     row_budget = pack.max_rows
     citations: list[str] = []
@@ -491,29 +496,21 @@ def execute_query(
             keep = {*strong, *faint}
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
             scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike(store.search_nodes)).items() if nid in keep}
-            led: dict[str, float] = {}
+            if use_alignment:
+                most = max(strong.values(), default=0.0) or 1.0
+                scored = {nid: score * strong.get(nid, most) / most for nid, score in scored.items()}
             if use_alignment and hasattr(store, "search_said"):
-                # Unreviewed words lead to a row, below one that fits as well by itself, and it says so.
+                # Unreviewed words change nothing of the answer; the rows they lead to are kept apart.
                 hits = {str(n["id"]): float(n["score"]) for n in store.search_said(words.typed, types=types, limit=row_budget)}
                 whole = {nid: 1.0 for nid in words.said if nid in node_by_id and (not types or node_by_id[nid]["type"] in types)}
                 led = fit({*hits, *whole}, said=True)[0]
-                offered |= {*hits, *whole}
-                keep |= set(led)
-                # The scores of the two indexes do not compare; how much of the question a row holds does.
-                most = max((*strong.values(), *led.values()), default=0.0) or 1.0
-                scored = {nid: score * strong.get(nid, most) / most for nid, score in scored.items()}
                 for nid, score in rank(hits, {}, whole, alike=alike(store.search_said)).items():
-                    if nid in led and nid not in strong:  # they neither raise nor mark a row that is an answer without them
-                        scored[nid] = SAID * min(score, TYPED + ALIKE) * led[nid] / most
-                        found_by[nid] = said_words(subject, words_of_row(nid)) or words.said.get(nid, [])
-            by_itself.update(strong)
-            strong = {**led, **strong}
+                    if nid in led and nid not in strong and score * led[nid] > leads.get(nid, (0.0, []))[0]:
+                        leads[nid] = score * led[nid], said_words(subject, words_of_row(nid)) or words.said.get(nid, [])
             answers.update(strong)
             weak.update(faint)
             for key in answers:  # one search of the plan is enough
                 weak.pop(key, None)
-            for key in by_itself:
-                found_by.pop(key, None)
             order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in strong, -scored[nid], nid))
             shown = [nid for nid in order if nid in strong]
             shown += [nid for nid in order if nid not in strong][: max(0, WEAK_ROWS - len(shown))]
@@ -559,11 +556,6 @@ def execute_query(
                 sound = [i for i in seed_ids if i not in faint]
                 apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=depth)[0]} if sound else set()
                 weak.update({n["id"]: [] for n in nodes if n["id"] not in apart})
-            if led := [f"beside {i}" for i in seed_ids if i in found_by][:3]:
-                # What is only beside such a row came the same way.
-                sound = [i for i in seed_ids if i not in found_by]
-                apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=depth)[0]} if sound else set()
-                found_by.update({n["id"]: led for n in nodes if n["id"] not in apart and n["id"] not in found_by})
             out_graph: dict[str, Any] = {
                 "kind": "graph",
                 "items": in_order(nodes[:row_budget]),
@@ -797,12 +789,18 @@ def execute_query(
     for data in env.values():
         if data.get("kind") in ("nodes", "graph"):
             data["items"] = [
-                dict(n, found_by=found_by.get(n["id"], []), weak=n["id"] in weak)
+                dict(n, found_by=[], weak=n["id"] in weak, decision=decision_of(n["id"]))
                 for n in data["items"]
             ]
-
+            if "edges" in data:
+                data["edges"] = [to_undecided(e) for e in data["edges"]]
+        elif data.get("kind") == "edges":
+            data["items"] = [to_undecided(e) for e in data["items"]]
         elif data.get("kind") == "chunks":
-            data["items"] = [dict(c, weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys()) for c in data["items"]]
+            data["items"] = [dict(c, weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
+                                  undecided=sorted(undecided & linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
+        elif data.get("kind") == "sources":
+            data["items"] = [dict(s, weak=s["id"] in weak, decision=decision_of(s["id"])) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.
     for vdata in env.values():
@@ -839,7 +837,7 @@ def execute_query(
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
-    result, near, only_led = FOUND, [], False
+    result, near = FOUND, []
     if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
         result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question")
@@ -851,9 +849,6 @@ def execute_query(
     elif any(is_open(known.get(one)) and one not in weak for one in best):
         result = UNDECIDED
         lines.append("RESULT undecided: this is recorded, and what it asks is not decided yet")
-    if result != NOTHING and seeds and not any(d["chunk_hits"] or any(n["id"] not in found_by for n in d["items"]) for d in seeds):
-        only_led = True
-        lines.append("NOTE only unreviewed everyday words lead to these rows: check that they are about the question")
     if left_out:
         lines.append(f"left out: {len(left_out)} weaker match(es) that hold too little of the question")
     widened = _widened(named_words, rows)
@@ -861,11 +856,20 @@ def execute_query(
     marks = dict(item_labels or {})
     for one, item in known.items():
         key = format_row_key("node", (one,))
-        marks[key] = f"{' [undecided]' if is_open(item) else ''}{describe_decision(item)}{marks.get(key, '')}"
+        marks[key] = f"{describe_decision(item)}{marks.get(key, '')}"
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
     bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
+    # Behind the answer, which is complete by now: where unreviewed everyday words lead. A plan that filters asked for other rows.
+    shown_ids = {n["id"] for d in seeds for n in d["items"]}
+    behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
+        (nid for nid in leads if nid in node_by_id and nid not in shown_ids and format_row_key("node", (nid,)) not in refuted),
+        key=lambda nid: (-leads[nid][0], nid),
+    )
+    led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
+        dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid)) for nid in behind[:LEADS]
+    ]}}), refuted, by_person, addresses)["leads"]["items"]
     dates: dict[Cited, SourceDate] = {}
     written: dict[str, RecordDate] = {}
     if with_dates:
@@ -880,7 +884,9 @@ def execute_query(
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
+        shown += [ev for n in led_rows for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
         listed = [format_row_key("node", (n["id"],)) for v in bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
+        listed += [format_row_key("node", (n["id"],)) for n in led_rows]
         written = date_records(listed, codec, records, clock.now(), kept_records)
 
     def written_at(key: str) -> str:
@@ -888,6 +894,11 @@ def execute_query(
 
     def when(key: str, seq: int) -> str:
         return f" · {describe(dates[key, seq], clock.now())}" if (key, seq) in dates else ""
+
+    def node_line(n: dict[str, Any]) -> str:
+        rk = format_row_key("node", (n["id"],))
+        cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
+        return f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {', '.join(cites) or '미확인'}{written_at(rk)}{_marks(n)}{marks.get(rk, '')}"
 
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
@@ -903,18 +914,12 @@ def execute_query(
                 if part[1] and part != before:
                     lines.append(f"  not decided yet: {parts[part]}, no basis for a statement of fact")
                 before = part
-                rk = format_row_key("node", (n["id"],))
-                ev_cites = [
-                    _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"]))
-                    for ev in ev_by_key.get(rk, [])
-                ]
-                cite_str = ", ".join(ev_cites) if ev_cites else "미확인"
-                lines.append(f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {cite_str}{written_at(rk)}{marks.get(rk, '')}{_led_by(n)}")
+                lines.append(node_line(n))
         elif kind == "sources":
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
-                led = _led_by({"found_by": found_by.get(s["id"]), "weak": s["id"] in weak})
-                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(s.get('row_key') or s['id'], s.get('seq', 0))} ({s['label']}){marks.get(s.get('row_key') or s['id'], '')}{led}")
+                key = s.get("row_key") or s["id"]
+                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(key, s.get('seq', 0))} ({s['label']}){_marks(s)}{marks.get(key, '')}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {s['read_error']}>")
                 else:
@@ -934,7 +939,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_led_by(ch)}: {first_line[:100]}")
+                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch)}: {first_line[:100]}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
@@ -944,12 +949,16 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}")
+                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {items}")
 
     if any(d.meaning == CHANGED and d.at for d in dates.values()):
         lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
+
+    if led_rows:
+        lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer, check what they are about")
+        lines.extend(node_line(n) for n in led_rows)
 
     return QueryOutcome(
         ok=True,
@@ -963,5 +972,6 @@ def execute_query(
         widened=widened,
         near=near,
         left_out=len(left_out),
-        only_led=only_led,
+        leads=led_rows,
+        leads_left_out=len(behind) - len(led_rows),
     )
