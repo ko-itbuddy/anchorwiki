@@ -72,6 +72,20 @@ class MapLink:
 
 
 @dataclass(frozen=True)
+class MapUse:
+    """A place that certainly uses a named thing (a queue); the thing is drawn with it."""
+
+    rel: str
+    src: CodePlace
+    line: int
+    line_end: int
+    type: str
+    owner: str  # the source in the id of the thing
+    name: str
+    attrs: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class MapGap:
     """One statement the tool could not join. `at` is the enclosing function.
 
@@ -116,3 +130,4 @@ class CodeMap:
     links: tuple[MapLink, ...] = ()
     gaps: tuple[MapGap, ...] = ()
     calls: tuple[MapCall, ...] = ()
+    uses: tuple[MapUse, ...] = ()

@@ -77,6 +77,40 @@ PYTHON = {
 }
 
 
+HANDLERS = {
+    "web/api.ts": "export function load() {}\nexport function other() {}\n",
+    "web/A.jsx":
+        "import { load } from './api';\nfunction save() {}\nclass Old {\n  go() {}\n  render() {\n"
+        "    return <b onClick={this.go.bind(this)} onBlur={this.go} />;\n  }\n}\n"
+        "export function A({ close, save: given }) {\n  const local = () => {};\n  return <div>\n"
+        "    <b onClick={save} />\n    <b onClick={load} />\n    <b onClick={close} />\n"
+        "    <Button onClick={save} />\n    <b title={save} />\n    <b onClick={given ? local : undefined} />\n"
+        "  </div>;\n}\n",
+    "web/Setup.vue":
+        "<script setup lang=\"ts\">\nimport { load, other as also } from './api';\nfunction save() {}\n"
+        "const pick = (x: number) => x;\nconst count = 0;\n</script>\n<template>\n  <b @click=\"save\">{{ pick(1) }}</b>\n"
+        "  <b v-on:click=\"load()\" :title=\"save\" />\n  <!-- <b @click=\"save\" /> -->\n"
+        "  <b v-for=\"pick2 in also()\" @click=\"pick2()\" />\n  <b @click=\"gone\" />\n  <b @click=\"count\" />\n"
+        "  <b @click=\"$emit('save()')\" />\n</template>\n",
+    "web/Shadow.vue":
+        "<script setup>\nfunction save() {}\n</script>\n<template>\n  <x-list v-slot=\"{ save }\">\n"
+        "    <b @click=\"save\" />\n  </x-list>\n</template>\n",
+    "web/Options.vue":
+        "<template>\n  <b @click=\"go\" />\n  <b @click=\"load\" />\n  <b @click=\"mapped\" />\n"
+        "  <b @click=\"data.go()\" />\n  <b @click=\"ready\" />\n</template>\n<script>\nimport { load } from './api';\n"
+        "const helper = { methods: { mapped() {} } };\nexport default {\n"
+        "  setup() {\n    function ready() {}\n    return { ready };\n  },\n"
+        "  methods: { ...mapActions(['mapped']), go() {} },\n};\n</script>\n",
+}
+HANDLED = {
+    ("web/A.jsx", 6): ("web/A.jsx", "Old.go"), ("web/A.jsx", 12): ("web/A.jsx", "save"),
+    ("web/A.jsx", 13): ("web/api.ts", "load"), ("web/A.jsx", 17): ("web/A.jsx", "A.local"),
+    ("web/Setup.vue", 8): ("web/Setup.vue", "pick"), ("web/Setup.vue", 9): ("web/api.ts", "load"),
+    ("web/Setup.vue", 11): ("web/api.ts", "other"),
+    ("web/Options.vue", 2): ("web/Options.vue", "methods.go"), ("web/Options.vue", 6): ("web/Options.vue", "setup.ready"),
+}
+
+
 def calls(facts, rel: str = "calls") -> dict[tuple[str, int], object]:
     """(file, line) -> target of the calls there; a call without one is left out."""
     return {(f.path, r.line): r.target for f in facts for r in f.refs if r.rel == rel and r.target is not None}
@@ -127,6 +161,29 @@ class TestParsingOnly(unittest.TestCase):
             "class A {\n  go() {}\n  run() {\n    list.each(function () { this.go(); });\n"
             "    list.each(() => this.go());\n  }\n}\n")})
         self.assertEqual(calls(facts), {("a.js", 5): ("a.js", "A.go")})
+
+    def test_a_function_given_to_a_field_once(self) -> None:
+        facts = TsFunctionCallReader().read("s", {"a.jsx": (
+            "class A {\n  constructor() {\n    this.one = () => { this.go(); };\n    this.two = () => {};\n"
+            "    this.two = other;\n"
+            "    this.go = () => {};\n  }\n  go() {}\n"
+            "  render() {\n    this.two();\n    return <b onClick={this.one} />;\n  }\n}\n")})
+        self.assertEqual(calls(facts), {("a.jsx", 3): ("a.jsx", "A.go"), ("a.jsx", 11): ("a.jsx", "A.one")})
+        self.assertEqual({r.from_qualname for f in facts for r in f.refs if r.line == 3}, {"A.one"})
+
+    def handlers(self, facts) -> None:
+        self.assertEqual({f.path: f.error for f in facts if f.error}, {})
+        self.assertEqual(calls(facts), HANDLED)
+        left = {(f.path, r.line, r.reason) for f in facts for r in f.refs if r.target is None}
+        self.assertIn(("web/A.jsx", 15, "handed to a component"), left)
+        self.assertLessEqual({("web/A.jsx", 14), ("web/Setup.vue", 12), ("web/Setup.vue", 13), ("web/Shadow.vue", 6),
+                              ("web/Options.vue", 3), ("web/Options.vue", 4), ("web/Options.vue", 5)},
+                             {x[:2] for x in left})
+        self.assertNotIn(("web/A.jsx", 16), {x[:2] for x in left})  # not a handler
+        self.assertNotIn(("web/Setup.vue", 10), {x[:2] for x in left})  # a comment
+
+    def test_functions_named_as_event_handlers(self) -> None:
+        self.handlers(TsFunctionCallReader().read("s", HANDLERS))
 
     def test_nothing_of_a_server_that_stops_is_kept(self) -> None:
         servers = Failing()
@@ -190,6 +247,11 @@ class TestTypeScriptCalls(RealServers):
             ("app.ts", 6): ("lib/api.ts", "start"), ("app.ts", 7): ("lib/api.ts", "main"),
             ("app.ts", 8): ("lib/api.ts", "Api.load"), ("app.ts", 12): ("app.ts", "App.stop")})
         self.assertEqual(set(reasons(facts)), {9, 10, 11})
+
+    def test_functions_named_as_event_handlers(self) -> None:
+        facts = TsFunctionCallReader(self.servers).read("s", HANDLERS)
+        self.used()
+        TestParsingOnly.handlers(self, facts)
 
     def test_the_same_files_share_one_server(self) -> None:
         for _ in range(2):

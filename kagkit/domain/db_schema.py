@@ -87,7 +87,7 @@ class Table:
 
     @property
     def id(self) -> str:
-        return new_id("table", self.group, f"{self.schema}/{self.name}")
+        return table_id(self.key)
 
     def column_id(self, column: str) -> str:
         return new_id("column", self.group, f"{self.schema}/{self.name}", column)
@@ -558,7 +558,11 @@ class Catalog:
 
 
 def database_id(group: str) -> str:
-    return new_id("database", group, "").removesuffix("/")
+    return new_id("database", group, "")
+
+
+def table_id(key: TableKey) -> str:
+    return new_id("table", key[0], f"{key[1]}/{key[2]}")
 
 
 def schema_id(group: str, schema: str) -> str:

@@ -1,15 +1,32 @@
-"""CLI: uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>] [--json]
+"""Read MySQL definition files, and which code reads or writes their tables.
 
-Previews the databases, schemas, tables, columns and foreign keys found in MySQL definition
+With a knowledge base (stores databases, schemas, tables, columns, foreign keys, and the tables
+each function reads or writes; what is not certain is stored as a gap):
+  uv run --extra map --extra ddl scripts/ddl.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
+  uv run scripts/ddl.py --kb <dir> --touched-by <function> [--json]
+Definitions are MySQL files (`.sql`) and Laravel migrations (PHP files in a `migrations` folder).
+A source holds definitions when its settings say so; group, schema and paths are optional:
+  add_source.py --settings '{"ddl": {"group": "main", "schema": "shop", "paths": ["db/migration"]}}'
+The code of a source is tied to its database by a `binding` row with the base `db:default`, or
+`db:<connection>`; an open gap asks for it (scripts/record.py node --gap <id>). A table is never
+linked by its name alone. A class that names no table gets the default name of Spring Boot or
+Laravel, unless the source sets another rule. What did not change since the last run is not read again.
+`--touched-by` follows requests, routes and calls from a function (a name or a node id) to the
+tables, and prints the file and line behind every step.
+
+Without one (a preview; writes nothing):
+  uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>] [--json]
+
+The preview shows the databases, schemas, tables, columns and foreign keys found in MySQL definition
 files (`.sql`), and lists every statement that could not be read. Reads files only: it opens no
-database connection and writes nothing into any knowledge base.
+database connection.
 
   group   database server the files belong to; sources with the same group share tables
           (default: the source name)
   schema  schema of the statements that name none and follow no USE
 
-Exit codes: 0 = printed (gaps included), 1 = the parser is missing or has another version,
-2 = bad arguments.
+Exit codes: 0 = done (gaps included), 1 = a parser is missing or has another version, a source
+was not read, or the function is not in the KB, 2 = bad arguments.
 """
 
 from __future__ import annotations
@@ -27,7 +44,17 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
+from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
+from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
 from kagkit.domain.db_schema import Gap, database_id, schema_id  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    closes_snapshots,
+    load_kb_context,
+    make_evidence_adapters,
+    make_vcs_by_kind,
+    report_refused,
+)
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -86,11 +113,127 @@ def as_text(found: DbSchema) -> str:
     return "\n".join(lines)
 
 
+def _make_readers():
+    """The parsers are imported only when there is something to read."""
+    from kagkit.adapters.ddl.by_file import DefinitionReader
+    from kagkit.adapters.table_access.java import JavaTableReader
+    from kagkit.adapters.table_access.php import PhpTableReader
+
+    return DefinitionReader(), (JavaTableReader(), PhpTableReader())
+
+
+def draw_tables_into_kb(ctx: KBContext, only: list[str], dry_run: bool, full: bool) -> int:
+    """Store tables and their use; silent when no source holds definitions. Also run by map.py."""
+    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+    from kagkit.adapters.route_map.syntax import MissingParsers
+
+    vcs = make_vcs_by_kind()["code"]
+    try:
+        run = draw_tables(
+            ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
+            lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run,
+        )
+    except (ImportError, MissingParsers) as error:
+        print(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ...", file=sys.stderr)
+        return 1
+    if not run.configured:
+        return 0
+    for name, why in run.failed.items():
+        print(f"FAIL tables {name}: {why}; its stored rows were left as they are", file=sys.stderr)
+    for name, sites in run.low.items():
+        print(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read", file=sys.stderr)
+    for error in run.written.errors:
+        print(f"FAIL tables {error}", file=sys.stderr)
+    if not run.written.ok:
+        return 1
+    print(
+        f"{'FAIL' if run.failed else 'ok'} tables{' (dry run, nothing written)' if dry_run else ''}"
+        f"{' (unchanged, nothing was read)' if run.unchanged else ''} "
+        + " ".join(f"{k.replace(' ', '_')}={v}" for k, v in run.written.counts.items())
+        + f" deleted={len(run.written.deleted)} lowered={len(run.written.lowered)} contradicted={len(run.written.contradicted)}"
+    )
+    for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted)):
+        for item in items:
+            print(f"  {label} {item}")
+    return max(report_refused(run.written.refused), 1 if run.failed else 0)
+
+
+def _hint_unset(ctx: KBContext) -> None:
+    """Name the sources that hold CREATE TABLE and are not set up as definitions."""
+    vcs = make_vcs_by_kind()["code"]
+    for name, src in sorted(code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir)).items()):
+        if ddl_setting(src) is not None:
+            continue
+        try:
+            sha = vcs.head(src)
+            files = [f for f in vcs.list_files(src, sha) if f.lower().endswith(".sql")]
+            count = sum(b"create table" in text.lower() for text in vcs.read_files(src, sha, files).values())
+        except (RuntimeError, OSError):
+            continue  # the run itself reports a source that cannot be read
+        if count:
+            print(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read")
+
+
+def _as_path_text(found: TouchReport) -> str:
+    lines = []
+    for touch in found.touches:
+        lines.append(f"{touch.rel} {touch.table}")
+        for step in touch.steps:
+            mark = "" if step.current else "  CHANGED since it was read: not verified"
+            lines.append(f"  {step.src} -{step.rel}-> {step.dst}  [{step.confidence}] {step.at}{mark}")
+            if step.named_at:
+                rule = f" (the framework's default name for {step.default_name_of})" if step.default_name_of else ""
+                lines.append(f"    table named at {step.named_at}{rule}")
+    if not found.touches:
+        lines.append("no table was found")
+    if found.gaps:
+        lines.append(f"open gaps on the way ({len(found.gaps)}): more tables may be involved")
+        lines += [f"  [{g.reason}] {g.what} at {g.at}\n    --gap '{g.id}'" for g in found.gaps]
+    return "\n".join(lines)
+
+
+def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if any("=" in name for name in args.source):
+        parser.error("with --kb, --source takes the name of a registered source")
+    if args.json and not args.touched_by:
+        parser.error("with --kb, --json goes with --touched-by")
+    if args.touched_by and (args.source or args.dry_run or args.full):
+        parser.error("--touched-by only reads; it takes no --source, --dry-run or --full")
+    try:
+        ctx = load_kb_context(args.kb)
+        if not args.touched_by:
+            code = draw_tables_into_kb(ctx, args.source, args.dry_run, args.full)
+            _hint_unset(ctx)
+            return code
+    except (OSError, ValueError, KeyError) as error:
+        print(f"FAIL ddl {error}", file=sys.stderr)
+        return 1
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    found = touched_by(rows, args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+    if found.error:
+        print(f"FAIL ddl {found.error}", file=sys.stderr)
+        return 1
+    print(json.dumps(asdict(found), ensure_ascii=False, indent=2) if args.json else _as_path_text(found))
+    return 0
+
+
+@closes_snapshots("ddl")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Preview the tables in MySQL definition files.")
-    parser.add_argument("--source", action="append", required=True, metavar="NAME=DIR[,group=G][,schema=S]")
+    parser = argparse.ArgumentParser(description="Tables in MySQL definition files, and the code that uses them.")
+    parser.add_argument("--kb", help="KB directory; without it the tables are only printed")
+    parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR[,group=G][,schema=S]]")
+    parser.add_argument("--dry-run", action="store_true", help="with --kb: show the counts, write nothing")
+    parser.add_argument("--full", action="store_true", help="with --kb: read again what did not change")
+    parser.add_argument("--touched-by", metavar="FUNCTION", help="with --kb: the tables a function reaches, step by step")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
+    if args.kb:
+        return kb_main(parser, args)
+    if args.dry_run or args.full or args.touched_by:
+        parser.error("--dry-run, --full and --touched-by need --kb")
+    if not args.source:
+        parser.error("--source is required without --kb")
 
     wanted: list[tuple[str, str, dict[str, str]]] = []
     for item in args.source:

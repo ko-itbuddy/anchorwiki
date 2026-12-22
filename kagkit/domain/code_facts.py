@@ -31,6 +31,8 @@ class RefFact:
     line: int
     line_end: int
     reason: str = ""  # why `target` is None
+    name: str = ""  # a call: the name as it is written
+    among: tuple[tuple[str, str], ...] = ()  # the only targets possible, when the analyzer knows them
 
 
 @dataclass(frozen=True)

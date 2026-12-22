@@ -28,9 +28,13 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - KB에서는 바인딩을 `binding` 행으로 적습니다(`record.py node --gap <id>`). 검토를 통과하지 않은 바인딩으로 이은 연결은 미확인입니다.
 - `map.py`는 언어 서버에 먼저 묻고, 서버가 답하지 못한 것만 파싱으로 읽습니다. 서버마다 몇 번 묻고 몇 번 답을 받았는지 한 줄씩 보여 줍니다. 필요한 서버가 없거나 실패하거나 고정한 버전이 아니면 그 소스는 저장하지 않고 종료코드 1로 끝납니다.
 - Laravel 라우트는 PHP 언어 서버(`anc install php`)로 컨트롤러 메서드를 찾습니다. 부모 클래스와 트레이트에 있는 메서드, `'KiteController@index'`처럼 글자로 적은 컨트롤러도 찾습니다.
-- 한 소스 안의 함수 호출을 읽는 도구(Java·TypeScript·Vue 스크립트·Angular 템플릿·PHP·Python)를 더했습니다. 아직 `map.py`에는 연결하지 않았습니다. 정의한 곳을 언어 서버가 알려 준 호출만 잇고, 모르면 이유와 함께 비워 둡니다.
+- 한 소스 안의 함수 호출을 읽는 도구(Java·TypeScript·Vue 스크립트·Angular 템플릿·PHP·Python)를 더했습니다. 정의한 곳을 언어 서버가 알려 준 호출만 잇고, 모르면 이유와 함께 비워 둡니다.
 - 서버 없이 파싱만으로 저장하려면 `kb.toml`의 `[fallback_ok]`에 이유를 적습니다. `--servers off`는 서버에 묻지 않습니다.
 - `map.py --kb`가 소스 안에서 어느 함수가 어느 함수를 부르는지(`calls`)와 어느 메서드가 인터페이스 메서드를 구현하는지(`overrides`)를 저장합니다. Java·TypeScript·JavaScript·Vue·Angular 템플릿·PHP·Python을 읽습니다. 확실한 것만 저장하고, 못 정한 호출은 소스마다 개수로 알려 줍니다.
+- `map.py`가 서버끼리의 HTTP 호출도 읽습니다. Spring(`RestTemplate`·`RestClient`·`WebClient`·`@FeignClient`·`@HttpExchange`), Laravel `Http`와 Guzzle, Python `requests`·`httpx`를 읽습니다. 화면 쪽 호출과 똑같이 기준 주소의 바인딩이 있을 때만 잇고, 경로가 같다는 이유만으로는 잇지 않습니다.
+- 메시지를 보내는 곳(`publishes`)과 받는 곳(`consumes`)을 저장합니다. Spring의 RabbitMQ·Kafka와 Laravel 작업 큐를 읽습니다. 큐 이름이 설정에 있으면 소스 안의 설정 파일에서 찾고, 값을 하나로 정할 수 없으면 비워 둡니다. 다른 소스와는 `mq:rabbitmq`·`mq:kafka` 바인딩이 있을 때만 이어집니다.
+- React의 `onClick={save}`와 Vue 템플릿의 `@click="save"`처럼 이름만 적은 이벤트 처리 함수도 호출로 잇습니다. 직접 만든 React 컴포넌트에 넘긴 함수는 실제로 불리는지 알 수 없어 잇지 않습니다.
+- 한 번 실패한 언어 서버는 같은 실행에서 같은 소스에 다시 띄우지 않습니다.
 - 이제 Python 소스도 `map.py`에 언어 서버가 필요합니다. `anc install python`으로 깔거나 `[fallback_ok]`에 이유를 적으세요.
 - 바뀐 것이 없으면 `map.py`는 아무것도 다시 읽지 않습니다. 모두 다시 읽으려면 `--full`을 붙입니다.
 - `query.py`·`answer.py`·`check.py`가 근거로 쓰인 파일을 한꺼번에 읽어 빨라졌습니다.
@@ -42,7 +46,9 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - 등급 `tool-checked`를 더했습니다. 분석 도구가 코드에서 찾았고 같은 커밋에서 다시 돌리면 같은 결과가 나온다는 뜻입니다. `confirmed`의 뜻은 그대로입니다.
 - 도구가 그리는 관계(`calls`·`imports`·`requests`·`routes`)는 손으로 바로 쓸 수 없습니다. 도구가 잇지 못한 곳(`gap`)을 `record.py --gap <id>`로 채우거나, 사람의 말이 담긴 문서를 근거로 붙여야 합니다. 문서와 결정 기록은 전과 같습니다.
 - 코드 소스마다 어느 커밋을 읽었는지 남깁니다. 색인이 없으면 `check.py`의 C15가 실패합니다. 색인한 뒤 파일이 바뀐 것은 경고이고, `check.py --gate merge`에서만 실패합니다. 올린 뒤 `fetch.py`와 `extract.py`를 한 번 실행하세요.
-- `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다. 아직 이 행을 쓰는 명령은 없습니다.
+- `code-repo` 팩에 DB 구조를 담을 종류(`database`·`schema`·`table`·`column`)와 관계(`has`·`references`)를 더했습니다.
+- `scripts/ddl.py --kb <dir>`이 MySQL 정의 파일(`.sql`)과 Laravel 마이그레이션의 스키마·테이블·열·외래 키와, 코드의 어느 함수가 어느 테이블을 읽고 쓰는지를 저장합니다. MyBatis, JPA, Eloquent, 코드 속 SQL을 읽습니다. DB에는 접속하지 않습니다. 소스 설정에 `ddl`이 있어야 읽고, 그때는 `map.py`도 끝에 함께 실행하므로 `--extra map --extra ddl`이 필요합니다. 이름만 같다고 잇지 않습니다. 코드에 테이블 이름이 없으면 Spring Boot와 Laravel이 정한 기본 이름을 쓰되, 소스에 다른 이름 규칙이 있거나 그런 테이블이 없으면 잇지 않습니다. 어느 DB를 쓰는지 바인딩으로 알려 주기 전까지, 그리고 테이블 이름이 변수일 때는 빈 곳(`gap`)으로 남깁니다.
+- `scripts/ddl.py --kb <dir> --touched-by <함수>`는 화면 함수에서 라우트와 서버 함수를 지나 테이블까지 가는 길을 단계마다 파일과 줄 번호를 붙여 보여 줍니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.

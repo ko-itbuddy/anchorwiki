@@ -39,6 +39,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -52,7 +53,10 @@ from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
+from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
@@ -73,14 +77,21 @@ from scripts._wiring import (  # noqa: E402
     read_at_origin,
     report_refused,
 )
+from scripts.ddl import draw_tables_into_kb  # noqa: E402
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
-    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers)
+    return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers), \
+        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
 
 
 def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
     return tuple(reader(servers) for reader in CALL_READERS)
+
+
+# Commands that store relations of their own after the map did, each `(ctx, sources, dry_run, full)
+# -> exit code`. One is called on every run, also when the map had nothing to read.
+AFTER_DRAW: tuple[Callable[[KBContext, list[str], bool, bool], int], ...] = (draw_tables_into_kb,)
 
 
 def make_servers(choice: str) -> Servers | None:
@@ -287,6 +298,8 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
         for item in items:
             print(f"  {label} {item}")
     code = report_refused(written.refused)
+    for step in AFTER_DRAW:
+        code = max(code, step(ctx, only, dry_run, full))
     if dry_run:
         return 1 if done.failed else code
     print_status(ctx)
