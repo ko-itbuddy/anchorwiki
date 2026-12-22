@@ -34,6 +34,8 @@ KAG (Knowledge Augmented Generation, Liang et al., arXiv 2409.13731) combines a 
 
 The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§12) so each user can measure alignment on their own data.
 
+Measured on the two examples with new questions (`eval.blind.json`) that a model wrote without seeing the search or the everyday words, run once after the code was final. Of 45 questions with an answer the right row came first for 27 and among the first 5 for 38; without everyday words 13 and 19, which is what a KB without them should expect. Of 32 questions without an answer, most of them close to a recorded row, 7 got an empty result, 15 rows with a warning (weak, or found only through unreviewed words) and 10 rows without one: a row that is found is not yet an answer. `eval.dev.json` holds the earlier questions; rules and weights were chosen with them, so they only show that nothing got worse.
+
 ## 2. Architecture — hexagonal (ports and adapters)
 
 ```
