@@ -1,0 +1,45 @@
+"""Git facts read once per command, held in memory only.
+
+Outside `command_scope()` nothing is remembered. The scope ends with the command, and
+every fetch drops what was read before it, so no answer outlives the refs it was read from.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Hashable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, TypeVar
+
+T = TypeVar("T")
+
+_FACTS: ContextVar[dict[Hashable, Any] | None] = ContextVar("kag_git_facts", default=None)
+
+
+@contextmanager
+def command_scope() -> Iterator[None]:
+    if _FACTS.get() is not None:
+        yield
+        return
+    token = _FACTS.set({})
+    try:
+        yield
+    finally:
+        _FACTS.reset(token)
+
+
+def once(key: Hashable, read: Callable[[], T]) -> T:
+    """Return `read()`, calling it only the first time `key` is asked for in this command."""
+    facts = _FACTS.get()
+    if facts is None:
+        return read()
+    if key not in facts:
+        facts[key] = read()
+    return facts[key]
+
+
+def forget() -> None:
+    """Drop everything read so far; call after anything that moves refs."""
+    facts = _FACTS.get()
+    if facts is not None:
+        facts.clear()

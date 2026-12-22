@@ -114,6 +114,14 @@ class FreshReadTest(GitKBCase):
         self.assertNotIn("kag-snapshot-", self.dumps())
         self.assert_no_leftovers()
 
+    def test_no_branch_and_its_explicit_name_share_one_snapshot(self) -> None:
+        self.register()
+        self.ok("add_source", "app_default", str(self.user / "code"), "--kind", "code")
+        for script in ("fetch", "ingest", "build"):
+            self.ok(script)
+        self.assertIn("apply_refund", self.ok("answer", "apply_refund"))
+        self.assert_no_leftovers()
+
     def test_changed_original_shows_new_value_and_is_not_verified(self) -> None:
         commit_push(self.author, {"code/app.py": "def apply_refund(amount):\n    return 30\n"}, "thirty")
         git(self.user, "pull", "-q")

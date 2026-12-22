@@ -6,6 +6,7 @@ import hashlib
 import re
 from datetime import date
 
+from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.chunking import chunk_code_symbols
 from kagkit.domain.cache_policy import (
@@ -66,7 +67,10 @@ def _scope(lines: list[str], start: int) -> tuple[str, ...]:
 
 
 def _symbols(rel_path: str, text: str) -> set[object]:
-    return {c.locator.get("symbol") for c in chunk_code_symbols("", rel_path, text)}
+    return git_facts.once(
+        ("symbols", rel_path, text),
+        lambda: {c.locator.get("symbol") for c in chunk_code_symbols("", rel_path, text)},
+    )
 
 
 class CodeEvidenceAdapter:

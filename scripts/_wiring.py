@@ -23,6 +23,7 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
@@ -85,7 +86,8 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             if threading.current_thread() is threading.main_thread():
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
             try:
-                return main(*args, **kwargs)
+                with command_scope():
+                    return main(*args, **kwargs)
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
                 return 4

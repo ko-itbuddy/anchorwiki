@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
 from kagkit.domain.model import Source, unsafe_relpath
 
@@ -36,6 +37,13 @@ class GitVersionControl:
         return ref or src.main_branch or "HEAD"
 
     def _run(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+        if args[0] == "fetch":
+            git_facts.forget()
+            return self._spawn(cwd, args)
+        # Every other call here only reads, and the arguments name exactly what is read.
+        return git_facts.once(("git", str(cwd), *args), lambda: self._spawn(cwd, args))
+
+    def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["git", *SAFE_CONFIG, *args],
             cwd=str(cwd),
@@ -47,6 +55,9 @@ class GitVersionControl:
         )
 
     def _repo_and_prefix(self, src: Source) -> tuple[Path, str]:
+        return git_facts.once(("repo", src.location), lambda: self._locate(src))
+
+    def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
         search_dir = loc if loc.is_dir() else loc.parent
         cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])

@@ -91,7 +91,22 @@ def _validate_pk_chars(table: str, row: dict[str, Any]) -> list[str]:
     return errors
 
 
-def validate_single_row(table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> list[str]:
+class _Lookup:
+    """Referenced rows by key, built once for a whole validation pass."""
+
+    def __init__(self, rows: Rows) -> None:
+        self.node_by_id = {n["id"]: n for n in rows.table("node")}
+        self.source_by_name = {s["name"]: s for s in rows.table("source")}
+        self.chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
+        self.concept_by_key = {c["key"]: c for c in rows.table("concept")}
+        self.reviewable = {
+            (table, row_pk_tuple(table, r)): r for table in REVIEWABLE_TABLES for r in rows.table(table)
+        }
+
+
+def validate_single_row(
+    table: str, row: dict[str, Any], pack: Pack, rows: Rows, lookup: _Lookup | None = None
+) -> list[str]:
     """Validate one row in the context of `rows` and `pack`."""
     errors: list[str] = []
     if table not in TABLE_SPECS:
@@ -103,10 +118,11 @@ def validate_single_row(table: str, row: dict[str, Any], pack: Pack, rows: Rows)
             errors.append(f"source {row['name']!r}: unknown kind {row['kind']!r}")
         return errors
 
-    node_by_id = {n["id"]: n for n in rows.table("node")}
-    source_by_name = {s["name"]: s for s in rows.table("source")}
-    chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
-    concept_by_key = {c["key"]: c for c in rows.table("concept")}
+    lookup = lookup or _Lookup(rows)
+    node_by_id = lookup.node_by_id
+    source_by_name = lookup.source_by_name
+    chunk_by_id = lookup.chunk_by_id
+    concept_by_key = lookup.concept_by_key
 
     if table == "node":
         ntype = pack.node_types.get(row["type"])
@@ -158,7 +174,7 @@ def validate_single_row(table: str, row: dict[str, Any], pack: Pack, rows: Rows)
             if target_table not in REVIEWABLE_TABLES:
                 errors.append(f"evidence row_key table {target_table!r} is not reviewable")
             else:
-                target_row = rows.get(target_table, pk_parts)
+                target_row = lookup.reviewable.get((target_table, tuple(pk_parts)))
                 if target_row is None:
                     errors.append(f"evidence row_key {row['row_key']!r} does not exist")
                 elif target_table == "node" and ev_spec is not None and ev_spec.node_types:
@@ -231,7 +247,7 @@ def validate_single_row(table: str, row: dict[str, Any], pack: Pack, rows: Rows)
             target_table, pk_parts = parse_row_key(row["row_key"])
             if target_table not in REVIEWABLE_TABLES:
                 errors.append(f"review row_key table {target_table!r} is not reviewable")
-            elif rows.get(target_table, pk_parts) is None:
+            elif (target_table, tuple(pk_parts)) not in lookup.reviewable:
                 errors.append(f"review row_key {row['row_key']!r} does not exist")
         except ValueError as exc:
             errors.append(f"review row_key invalid: {exc}")
@@ -242,6 +258,7 @@ def validate_single_row(table: str, row: dict[str, Any], pack: Pack, rows: Rows)
 def validate_rows(rows: Rows, pack: Pack) -> list[str]:
     """Validate every row against `pack` and referential integrity rules."""
     errors: list[str] = []
+    lookup = _Lookup(rows)
     for table in (
         "source",
         "node",
@@ -256,7 +273,7 @@ def validate_rows(rows: Rows, pack: Pack) -> list[str]:
         "review",
     ):
         for row in rows.table(table):
-            errors.extend(validate_single_row(table, row, pack, rows))
+            errors.extend(validate_single_row(table, row, pack, rows, lookup))
     return errors
 
 

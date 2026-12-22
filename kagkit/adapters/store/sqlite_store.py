@@ -140,11 +140,12 @@ class SqliteStore:
             new_rows = _core_rows(new)
         finally:
             new.close()
+        built_rows = {table: set(new_rows[table]) for table in TABLE_ORDER}
         missing = [
             f"{table}{list(row[: len(TABLE_SPECS[table][1])])}"
             for table in TABLE_ORDER
             for row in old_rows[table]
-            if row not in set(new_rows[table])
+            if row not in built_rows[table]
         ]
         listed = ", ".join(missing[:10]) or "none (rows were deleted from the database)"
         raise StoreDivergedError(

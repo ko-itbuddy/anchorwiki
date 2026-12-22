@@ -14,6 +14,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import SAFE_CONFIG, git_env
 from kagkit.domain.model import SourceUnreachableError
 
@@ -31,7 +32,8 @@ _GIT_SAFE_CONFIG = (
 class GitWorktreeSnapshotter:
     def __init__(self, warn: Callable[[str], None]) -> None:
         self._warn = warn
-        self._trees: dict[tuple[Path, str | None], tuple[Path, str, str]] = {}
+        self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
+        self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
         self._pinned: dict[Path, str] = {}
         self._kb_repo: Path | None = None
@@ -136,13 +138,15 @@ class GitWorktreeSnapshotter:
         return match.group(1)
 
     def _tree(self, name: str, repo: Path, branch: str | None) -> tuple[Path, str, str]:
-        if (repo, branch) in self._trees:
-            return self._trees[(repo, branch)]
-        remote_branch = (
-            self._default_branch(name, repo)
-            if branch in (None, "", "HEAD")
-            else branch.removeprefix("origin/")
-        )
+        if branch in (None, "", "HEAD"):
+            if repo not in self._default_branches:
+                self._default_branches[repo] = self._default_branch(name, repo)
+            remote_branch = self._default_branches[repo]
+        else:
+            remote_branch = branch.removeprefix("origin/")
+        # Keyed by the remote branch, so "no branch" and its explicit name share one tree.
+        if (repo, remote_branch) in self._trees:
+            return self._trees[(repo, remote_branch)]
         tracking = f"refs/remotes/origin/{remote_branch}"
         self._require(
             name, repo, f"git fetch of branch {remote_branch!r} failed",
@@ -158,7 +162,8 @@ class GitWorktreeSnapshotter:
             name, repo, "git worktree add failed", "worktree", "add", "--quiet", "--detach", str(tree), commit
         )
         self._pinned[tree] = commit
-        self._trees[(repo, branch)] = (tree, commit, remote_branch)
+        self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
+        git_facts.forget()
         return tree, commit, remote_branch
 
     def _warn_unread(self, name: str, repo: Path, rel: str, commit: str, branch: str) -> None:
@@ -186,4 +191,5 @@ class GitWorktreeSnapshotter:
             if tree.exists():
                 self._warn(f"temporary worktree could not be removed: {tree}")
         self._trees.clear()
+        self._default_branches.clear()
         self._pinned.clear()
