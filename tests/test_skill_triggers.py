@@ -1,4 +1,4 @@
-"""The trigger table, the skill descriptions and the proposed prompt hook agree."""
+"""The trigger table, the skill descriptions and the prompt hook agree."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from kagkit.application.skill_budget_uc import PROFILES  # noqa: E402
 
 HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
 SENTENCES = ROOT / "tests" / "fixtures" / "trigger_sentences.tsv"
@@ -73,9 +74,22 @@ class TestSkillTriggers(unittest.TestCase):
                 output = json.loads(out)["hookSpecificOutput"]
                 self.assertEqual(output["hookEventName"], event)
                 self.assertIn("`map`", output["additionalContext"])
-        code, out = _run("agy", raw)
-        self.assertEqual(code, 0)
-        self.assertIn("`map`", json.loads(out)["additional_context"])
+
+    def test_projections_register_the_hook(self) -> None:
+        for path, event, agent in (
+            (".claude/settings.json", "UserPromptSubmit", "claude"),
+            (".codex/hooks.json", "UserPromptSubmit", "codex"),
+            (".gemini/settings.json", "BeforeAgent", "gemini"),
+        ):
+            with self.subTest(path=path):
+                hooks = json.loads((ROOT / path).read_text(encoding="utf-8"))["hooks"]
+                commands = [h["command"] for group in hooks[event] for h in group["hooks"]]
+                self.assertEqual(commands, [f"uv run agent-src/hooks/skill_hint.py --agent {agent}"])
+                self.assertEqual(skill_hint.EVENTS[agent], event)
+
+    def test_profiles_with_the_basic_skills_include_map(self) -> None:
+        for name in ("core", "connectors"):
+            self.assertIn("map", PROFILES[name] or set())
 
     def test_hook_never_blocks(self) -> None:
         for raw in (b"", b"not json", b"[]", b"\xff", b'{"prompt": null}', b'{"prompt": "hello"}'):

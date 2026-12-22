@@ -9,7 +9,7 @@ Separate spaces/tabs keep each context window small.
 
 1. If the task needs code read for the KB, run the static map before opening a space and put only its gap rows in the brief (see the `map` skill):
    ```bash
-   uv run scripts/map.py --source <name>=<dir> [--source ...]
+   uv run --extra map scripts/map.py --kb <dir>
    ```
 2. Detect available collaboration runtimes (`herdr-core` -> `herdr-cli` -> `orca`):
    ```bash

@@ -7,9 +7,10 @@ from typing import Any
 
 PROFILES: dict[str, set[str] | None] = {
     "minimal": {"ask"},
-    "core": {"ask", "record", "review", "refresh"},
+    "core": {"ask", "map", "record", "review", "refresh"},
     "connectors": {
         "ask",
+        "map",
         "record",
         "review",
         "refresh",

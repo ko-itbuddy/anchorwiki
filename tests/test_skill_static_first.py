@@ -59,7 +59,7 @@ class TestSkillStaticFirst(unittest.TestCase):
 
     def test_map_skill_starts_with_the_map_command(self) -> None:
         _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
-        commands = re.findall(r"uv run (\S+)", body)
+        commands = re.findall(r"uv run (?:--extra \w+ )?(\S+)", body)
         self.assertEqual(commands[0], MAP_STEP)
 
     def test_wrong_order_is_reported(self) -> None:

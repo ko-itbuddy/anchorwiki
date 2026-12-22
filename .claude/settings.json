@@ -11,6 +11,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run agent-src/hooks/skill_hint.py --agent claude",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

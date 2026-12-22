@@ -336,18 +336,21 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 `agent-src/` is the only editable copy: `skills/<name>/SKILL.md`, `agents/<role>.md`, `hooks/guard.py`, `instructions.md`. `project.py` renders the per-agent files; `project.py --check` (run by `check.py` and the tests) fails when a committed projection differs.
 
-### 10.1 Skills (same six everywhere)
+### 10.1 Skills
 
 | Skill | When | Steps |
 |---|---|---|
 | `ask` | Any question about the sources | `answer.py` (remote sources are re-read every time; others if older than 30 min) → `build.py` if dumps changed → `query.py` (default plan, then written plans, ≤ 3 rounds) → answer citing evidence; anything without evidence is "미확인" |
+| `map` | "지도 채워", "다 연결됐어?" | `map.py` first → counts and gaps to the user → bindings close gaps → an agent reads code only at the gap rows left; what it fills stays "미확인" until reviewed |
 | `record` | A fact worth keeping was learned | `record.py` as `heuristic` with an evidence record → `check.py`. Never edit `kb/` dumps by hand |
 | `add-source` | "이 폴더/규정/논문도 넣어줘" | `add_source.py` → `fetch.py` → `ingest.py` / `extract.py` → `build.py` → `check.py` |
 | `build-terms` | After new sources, or when answers miss everyday words | Read chunks and labels → propose terms and concept relations → `record.py` → hand to `review` |
 | `review` | Before trusting agent-written rows | Reviewer role per `heuristic` row with the pack's `reviewer.md` → `review.py add` → `promote.py` on passes |
 | `refresh` | "최신으로 맞춰줘" | `fetch.py` → `extract.py` / `ingest.py` → `check.py`; `moved` evidence re-anchored, `changed`/`gone` sent to `review` → `cache.py prune` |
 
-A seventh, `new-pack`, guides a person through writing a domain pack (§13.3).
+`new-pack` guides a person through writing a domain pack (§13.3). `figma-read`, `confluence-read` and `jira-read` read those services; `collab-space` hands work to a separate agent space.
+
+`agent-src/triggers.toml` holds the everyday phrases for every skill, in Korean and English. The descriptions quote the same phrases (`tests/test_skill_triggers.py`). `tests/test_skill_static_first.py` fails when a skill starts an agent or has code read before `map.py` (`review`: before `review.py next`).
 
 ### 10.2 Sub-agent roles
 
@@ -365,6 +368,8 @@ One script; stdin is the tool call as JSON.
 - **Blocks writes** to `kb/**/dumps`, the store file, `packs/*/migrations/*` already applied, by file-editing tools and by shell commands that write (`>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`). The gateway scripts are the only writers.
 - **Blocks reading secret files**, for read and search tools and shell readers (`cat`, `head`, `tail`, `less`, `grep`, `rg`, `sed -n`, `awk`). This list is **narrower** than the §8 cache deny list, so the agent can still read `kb.toml`, pack `.toml` files, `pyproject.toml` and the generated agent files: `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, and any file whose name contains `secret` or `credential`. The broad list in §8 governs caching only.
 - Fails closed: unparsable input → block with a reason.
+
+**Prompt hook (`agent-src/hooks/skill_hint.py`)**: looks the user's message up in `triggers.toml` and adds one line naming at most one skill. It never blocks, stores nothing and calls no model; any failure means no hint. Registered as `UserPromptSubmit` (Claude Code [3], Codex CLI [6]) and `BeforeAgent` (Gemini CLI [13]). Not registered for Antigravity: its native hooks have no prompt event [10], and portable plugin hooks, documented for App 2.39.0 and later only, need another plugin manifest format [14]. There the skill descriptions do the work.
 
 Where an agent has no blocking hook, the projection puts the same rules into that agent's instructions file, and the gateway plus `check.py` remain the hard floor.
 
@@ -409,6 +414,8 @@ Sources:
 [10] https://antigravity.google/docs/hooks.md
 [11] https://learn.chatgpt.com/docs/agent-configuration/agents-md
 [12] https://antigravity.google/docs/rules.md
+[13] https://geminicli.com/docs/hooks/reference/
+[14] https://antigravity.google/docs/build-plugins.md
 
 ## 11. Checks (`check.py`) — each fails on empty input
 

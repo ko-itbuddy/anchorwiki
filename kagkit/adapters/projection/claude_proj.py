@@ -73,7 +73,18 @@ class ClaudeProjection:
                             }
                         ],
                     }
-                ]
+                ],
+                "UserPromptSubmit": [
+                    {
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": "uv run agent-src/hooks/skill_hint.py --agent claude",
+                                "timeout": 10,
+                            }
+                        ],
+                    }
+                ],
             },
         }
         out[".claude/settings.json"] = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"

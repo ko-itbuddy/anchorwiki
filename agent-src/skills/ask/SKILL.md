@@ -13,7 +13,7 @@ description: Answer questions from the KB with citations. "어디서 처리해?"
    (`answer.py` automatically runs static sync first so Git commit hashes and document revisions are fresh before querying SQLite.)
 2. For custom multi-hop graph queries, pass `--plan <plan.json>` using `Seed`, `Expand`, `Path`, `Chunks`, `Filter`, `Sort`, `Count`, `Source`, `Drift`, `Output` (literal node IDs allowed in `Path.a`/`Path.b`).
 3. Explain the Python output to the user in plain Korean, keeping the provenance table intact:
-   - Confidence badge (`[confirmed]` vs `[heuristic:미확인]`)
+   - Confidence badge (`[confirmed]`: reviewed; `[tool-checked]`: found by a tool in the code, not reviewed; `[heuristic:미확인]`)
    - Source repo/space + exact locator (`file:line`, article, `figma:<file_key>/<node_id>`, `confluence:<page_id>`)
    - Commit hash / document version (`git:<sha>`, `rev:<n>`, `effective:<date>`)
 4. Never invent citations; mark unsupported claims as `미확인`. When the packet has no evidence, say so and offer the next step: `map` for how screens and APIs connect, `refresh` for content that looks outdated, `add-source` for something not registered.

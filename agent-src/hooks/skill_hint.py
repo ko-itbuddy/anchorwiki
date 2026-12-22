@@ -1,8 +1,8 @@
-"""Prompt hook (proposal, not registered in any CLI): name the skill that fits the user's words.
+"""Prompt hook for Claude Code, Codex CLI and Gemini CLI: name the skill that fits the user's words.
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
 line of context naming at most one skill. It never blocks: any failure ends in exit 0 and no output.
-See skill_hint.md for the per-CLI registration.
+`scripts/project.py` registers it for each of them.
 """
 
 from __future__ import annotations
@@ -57,15 +57,13 @@ def pick_skill(prompt: str, table: dict[str, dict[str, list[str]]], disabled: li
 
 def render(agent: str, skill: str) -> str:
     hint = f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill."
-    if agent == "agy":  # portable plugin hooks
-        return json.dumps({"additional_context": hint}, ensure_ascii=False)
     output = {"hookEventName": EVENTS[agent], "additionalContext": hint}
     return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Name the skill that fits a prompt.")
-    parser.add_argument("--agent", choices=[*EVENTS, "agy"], default="claude")
+    parser.add_argument("--agent", choices=list(EVENTS), default="claude")
     args = parser.parse_args(argv)
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))

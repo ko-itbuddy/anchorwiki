@@ -78,7 +78,18 @@ class CodexProjection:
                             }
                         ],
                     }
-                ]
+                ],
+                "UserPromptSubmit": [
+                    {
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": "uv run agent-src/hooks/skill_hint.py --agent codex",
+                                "timeout": 10,
+                            }
+                        ],
+                    }
+                ],
             }
         }
         out[".codex/hooks.json"] = json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"

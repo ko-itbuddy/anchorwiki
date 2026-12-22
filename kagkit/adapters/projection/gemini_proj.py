@@ -44,7 +44,19 @@ class GeminiProjection:
                             }
                         ],
                     }
-                ]
+                ],
+                "BeforeAgent": [
+                    {
+                        "hooks": [
+                            {
+                                "name": "kag-skill-hint",
+                                "type": "command",
+                                "command": "uv run agent-src/hooks/skill_hint.py --agent gemini",
+                                "timeout": 10000,
+                            }
+                        ],
+                    }
+                ],
             },
         }
         out[".gemini/settings.json"] = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
