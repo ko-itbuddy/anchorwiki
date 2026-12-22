@@ -99,9 +99,11 @@ class RowWordsTest(unittest.TestCase):
         self.assertEqual(before, SqlDumpCodec().fingerprint(self.dumps))
 
     def packet(self, question: str) -> dict:
-        code, shown = run(answer, question, "--kb", self.kb, "--format", "json")
-        self.assertEqual(code, 0, shown)
-        return json.loads(shown)
+        out, err = io.StringIO(), io.StringIO()  # a first contact is told on stderr
+        with redirect_stdout(out), redirect_stderr(err):
+            code = answer.main([question, "--kb", self.kb, "--format", "json"])
+        self.assertEqual(code, 0, err.getvalue())
+        return json.loads(out.getvalue())
 
     def judge(self, verdict: str, *, code: int = 0, **change: str) -> str:
         item = json.loads(self.words("--review"))
