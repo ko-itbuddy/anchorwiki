@@ -9,10 +9,13 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from kagkit.domain.addresses import address_note
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
+from kagkit.domain.record_date import RecordDate, describe_record_korean
+from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -29,9 +32,12 @@ class EvidencePin:
     drift_status: str = "same"
     superseded_by: str = ""
     read_error: str = ""
+    when: SourceDate = SourceDate()
+    kb: str = ""  # the KB that has the row
 
     def to_dict(self) -> dict[str, str]:
         return {
+            "kb": self.kb,
             "source": self.source,
             "kind": self.kind,
             "locator": self.locator,
@@ -41,6 +47,7 @@ class EvidencePin:
             "drift_status": self.drift_status,
             "superseded_by": self.superseded_by,
             "read_error": self.read_error,
+            **self.when.to_dict(),
         }
 
 
@@ -53,19 +60,23 @@ class CitedFact:
     confidence: str
     evidence: tuple[EvidencePin, ...] = ()
     confirmed_by: str = ""  # model | person, for a confirmed row
+    written: RecordDate = RecordDate()
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it, or `beside <such a row>`
     weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # {"state": "open"} for one that is not decided yet
+    kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "kb": self.kb,
             "id": self.id,
             "type": self.node_type,
             "label": self.label,
             "summary": self.summary,
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
+            **self.written.to_dict(),
             "found_by": list(self.found_by),
             "weak": self.weak,
             "decision": dict(self.decision) if self.decision else None,
@@ -90,18 +101,22 @@ class AnswerPacket:
     drifts: tuple[dict[str, Any], ...] = ()
     stale: tuple[dict[str, str], ...] = ()
     gone: int = 0
+    answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
     result: str = "found"  # or "weak", "nothing", "undecided"
     near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
+    kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "question": self.question,
+            "answered_at": self.answered_at,
             "kb": self.kb,
+            "kbs": [dict(k) for k in self.kbs],
             "sync": {
                 "mode": self.sync_mode,
                 "synced_at": self.synced_at,
@@ -272,13 +287,20 @@ def build_answer_packet(
     unverified_badge: str = "미확인",
     stale: list[dict[str, str]] | None = None,
     gone: int = 0,
+    date_by_ev: Mapping[tuple[str, int], SourceDate] | None = None,
+    record_by_key: Mapping[str, RecordDate] | None = None,
+    answered_at: str = "",
     leads: Sequence[dict[str, Any]] = (),
+    kbs: Sequence[Mapping[str, str]] = (),
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
     excerpts = excerpt_by_ev or {}
     errors = error_by_ev or {}
     drifts_map = drift_by_ev or {}
+    dates = date_by_ev or {}
+    records = record_by_key or {}
+    home = str(kbs[0].get("name") or "") if kbs else ""
 
     seen_ids: set[str] = set()
     facts: list[CitedFact] = []
@@ -292,6 +314,7 @@ def build_answer_packet(
         erow = edges_lookup.get(ekey) or {}
         rk = f"edge:{src}|{rel}|{dst}"
         info: dict[str, Any] = {
+            "kb": home,
             "src": src,
             "rel": rel,
             "dst": dst,
@@ -302,6 +325,7 @@ def build_answer_packet(
             info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
         if erow.get("rests_on"):
             info["rests_on"] = list(erow["rests_on"])
+        info |= records.get(rk, RecordDate()).to_dict()
         if undecided:
             info["undecided"] = list(undecided)
         evs = ev_by_key.get(rk, [])
@@ -314,6 +338,7 @@ def build_answer_packet(
             info["source"] = str(ev0["source"])
             info["locator"] = loc_s
             info["version"] = ver_s
+            info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
             if status in _NOT_CURRENT:
                 info["drift_status"] = status
@@ -343,6 +368,8 @@ def build_answer_packet(
                     drift_status=d_status,
                     superseded_by=sup_by if d_status == "superseded" else "",
                     read_error=errors.get(ev_id, ""),
+                    when=dates.get(ev_id, SourceDate()),
+                    kb=home,
                 )
             )
         return CitedFact(
@@ -357,6 +384,8 @@ def build_answer_packet(
             weak=bool(n.get("weak")),
             decision=n.get("decision"),
             in_answer=bool(n.get("in_answer")),
+            written=records.get(rk, RecordDate()),
+            kb=home,
         )
 
     for vdata in bundle.values():
@@ -400,6 +429,7 @@ def build_answer_packet(
                     CitedFact(
                         id=cid,
                         node_type="chunk",
+                        kb=home,
                         weak=bool(ch.get("weak")),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
@@ -413,6 +443,8 @@ def build_answer_packet(
                                 origin_url=origin_u,
                                 excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
                                 drift_status=ch_status,
+                                when=dates.get((cid, 0), SourceDate()),
+                                kb=home,
                             ),
                         ),
                     )
@@ -429,11 +461,13 @@ def build_answer_packet(
         edges=tuple(edges),
         warnings=tuple(warnings or []),
         unverified_badge=unverified_badge,
-        counts=tuple(counts),
-        drifts=tuple(drifts_out),
-        stale=tuple(stale or []),
+        counts=tuple({"kb": home, **c} for c in counts),
+        drifts=tuple({"kb": home, **d} for d in drifts_out),
+        stale=tuple({"kb": home, **s} for s in stale or []),
         gone=gone,
+        answered_at=answered_at,
         leads=tuple(_fact(n) for n in leads),
+        kbs=tuple(kbs),
     )
 
 
@@ -466,7 +500,8 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
     lines: list[str] = []
     for s in entries:
         status = "could not check" if s["status"] == "unchecked" else s["status"]
-        lines.append(f"- `{s['id']}` **`{s['locator']}`** (`{s['source']}`, {status})")
+        since = f" since {day}" if (day := day_of(s.get("outdated_since", ""))) else ""
+        lines.append(f"- `{s['id']}` **`{s['locator']}`** (`{s['source']}`, {status}{since})")
         lines.append("  - 기록 당시 (recorded):")
         lines.extend(f"    > {ln}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
         version = f" {s['current_version']}" if s["current_version"] else ""
@@ -476,6 +511,11 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
 
 
 def render_answer_markdown(packet: AnswerPacket) -> str:
+    now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
+
+    def dated(when: SourceDate) -> str:
+        return f" · {describe_korean(when, now)}" if now else ""
+
     has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
     lines: list[str] = [
         f"# AnchorWiki 응답: {packet.question}",
@@ -507,6 +547,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     else:
         for f in packet.facts:
             badge = grade_badge(f.to_dict(), packet.unverified_badge)
+            written = f" · {describe_record_korean(f.written)}" if now and f.node_type != "chunk" else ""
             if f.evidence:
                 for ev in f.evidence:
                     origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
@@ -517,12 +558,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                         ver_cell = f"{ver_cell} [{ev.drift_status}]"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}` | {_cell(f.summary or f.label)}{_notes(f)} |"
+                        f"`{_cell(ev.locator)}` | {origin_cell} | `{ver_cell}`{dated(ev.when)} | {_cell(f.summary or f.label)}{written}{_notes(f)} |"
                     )
             else:
                 lines.append(
                     f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
-                    f"{_cell(f.summary or f.label)}{_notes(f)} |"
+                    f"{_cell(f.summary or f.label)}{written}{_notes(f)} |"
                 )
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
@@ -531,10 +572,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     else:
         for e in packet.edges[:20]:
             ebadge = grade_badge(e, packet.unverified_badge)
-            extra = f" ({e['locator']} @ {e['version']})" if e.get("locator") else ""
+            when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
+            extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
+            written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
             undecided = f" **[undecided: {', '.join(e['undecided'])}]**" if e.get("undecided") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{address_note(e)}{mark}{undecided}")
+            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{mark}{undecided}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
@@ -570,6 +613,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         if packet.gone:
             lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
 
+    dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
+    if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
+        lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
+
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:
         for w in packet.warnings:
@@ -600,8 +647,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
                       "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
         for f in packet.leads:
-            pins = ", ".join(f"`{_cell(ev.locator)}` (`{_cell(ev.version)}`)" for ev in f.evidence) or packet.unverified_badge
-            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pins}{_notes(f)}")
+            pins = ", ".join(f"`{_cell(ev.locator)}` (`{_cell(ev.version)}`{dated(ev.when)})" for ev in f.evidence) or packet.unverified_badge
+            written = f" · {describe_record_korean(f.written)}" if now else ""
+            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pins}{written}{_notes(f)}")
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 

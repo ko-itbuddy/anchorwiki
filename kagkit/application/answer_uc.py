@@ -8,7 +8,9 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, CitedEvidence
-from kagkit.application.view_uc import open_view, query_view, refresh_stamp
+from kagkit.application.record_dates_uc import date_records
+from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
+from kagkit.application.view_uc import drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import UNDECIDED, WEAK
@@ -29,6 +31,8 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.route_map import Readings
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,8 @@ def produce_answer(
     unverified_badge: str = "미확인",
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
+    records: RecordHistory | None = None,
+    kept_records: Readings | None = None,
     notes: tuple[str, ...] = (),
     about: tuple[str, ...] = (),
     include_stale: bool = False,
@@ -159,7 +165,24 @@ def produce_answer(
     else:
         synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
 
+    cited: list[dict[str, Any]] = []
+    said: list[str] = []
+    for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
+        items = vdata.get("items", [])
+        if vdata.get("kind") in ("nodes", "graph"):
+            cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+            said += [format_row_key("node", (n["id"],)) for n in items]
+        elif vdata.get("kind") == "chunks":
+            cited += [chunk_as_cited(ch, src_map) for ch in items]
+        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
+        cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
+        said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
+    now = clock.now()
+
     packet = build_answer_packet(
+        record_by_key=date_records(said, codec, records, now, kept_records),
+        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
+        answered_at=now.isoformat(),
         question=qres.question,
         kb=kb_label,
         bundle=qres.bundle,

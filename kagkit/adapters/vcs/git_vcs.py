@@ -10,9 +10,45 @@ from pathlib import Path
 from typing import IO
 
 from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, unsafe_relpath
+from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
+
+
+_BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
+
+
+def _blamed_lines(out: bytes) -> dict[int, tuple[int, bool, str]]:
+    """Line number -> (commit time, whether the history starts there, the date with its time zone).
+
+    git marks a commit without a readable parent as `boundary`: the first commit of a
+    repository, and the last one that a shallow clone has. The lines may be older than it.
+    """
+    commits: dict[bytes, dict[bytes, bytes]] = {}
+    lines: dict[int, bytes] = {}
+    current = b""
+    for raw in out.split(b"\n"):
+        if raw.startswith(b"\t"):
+            current = b""
+        elif current:
+            name, _, value = raw.partition(b" ")
+            commits[current][name] = value
+        elif match := _BLAMED.fullmatch(raw):
+            current = match[1]
+            commits.setdefault(current, {})
+            lines[int(match[2])] = current
+    dated: dict[bytes, tuple[int, bool, str]] = {}
+    for commit, facts in commits.items():
+        seconds = int(facts[b"committer-time"])
+        dated[commit] = (seconds, b"boundary" in facts, from_seconds(seconds, facts[b"committer-tz"].decode("ascii")))
+    return {line: dated[commit] for line, commit in lines.items()}
+
+
+def _newest(lines: list[tuple[int, bool, str]]) -> SourceDate:
+    _, starts_there, at = max(lines)
+    return SourceDate(at, OR_EARLIER if starts_there else EXACT)
 
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # A branch, tag or remote branch as `git check-ref-format` allows it, and nothing else: no range,
@@ -194,6 +230,10 @@ class GitVersionControl:
             return False, f"branch/commit {branch!r} not found in {repo_root}"
         return True, rev.stdout.strip()
 
+    def prefix(self, src: Source) -> str:
+        """The path of the source from the root of its repository, "" for the root itself."""
+        return self._repo_and_prefix(src)[1]
+
     def tracked(self, folder: str) -> bool:
         """Whether git keeps any file of this folder. False outside a repository."""
         place = Path(folder)
@@ -305,6 +345,24 @@ class GitVersionControl:
                     break
         return found
 
+    def dated_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[tuple[str, str | None]]:
+        """(commit date, text) of each version of a file on the way to `sha`, the newest first.
+
+        The text is None where the file was gone. They are read some at a time: most callers stop early.
+        """
+        repo_root, _ = self._repo_and_prefix(src)
+        full = self._path_at(src, sha, rel_path)
+        args = ["log", "--first-parent", "-m", "--no-renames", "--format=%H %cI"]
+        commits = [line.split(" ", 1) for line in self._read(repo_root, [*args, self._at(src, sha), "--", full]).splitlines() if line]
+        for start in range(0, len(commits), 50):
+            part = commits[start : start + 50]
+            self.prefetch_all(src, {commit: [rel_path] for commit, _ in part})
+            for commit, at in part:
+                try:
+                    yield from_printed(at), self.show(src, commit, rel_path)
+                except FileNotFoundError:
+                    yield from_printed(at), None
+
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
         cp = self._run(repo_root, ["ls-tree", "--name-only", self._at(src, sha), "--", self._path_at(src, sha, rel_path)])
@@ -387,6 +445,34 @@ class GitVersionControl:
             for sha in log.stdout.split()
         )
         return [cp.stdout for cp in shown if cp.returncode == 0]
+
+    def line_dates(
+        self, src: Source, sha: str, rel_path: str, ranges: list[tuple[int, int]]
+    ) -> dict[tuple[int, int], SourceDate]:
+        """`git blame` of all ranges in one process: the newest commit date in each range."""
+        wanted = sorted(set(ranges))
+        try:
+            repo_root, _ = self._repo_and_prefix(src)
+        except RuntimeError:
+            return dict.fromkeys(wanted, unknown(NO_GIT))
+        if not wanted:
+            return {}
+        args = ["blame", *(f"-L{start},{end}" for start, end in wanted)]
+        try:
+            out = self._bytes(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)])
+        except (RuntimeError, OSError) as exc:
+            if "object name list" in str(exc):  # missing, or outside: then nothing can be blamed
+                return dict.fromkeys(wanted, unknown(IGNORE_LIST))
+            if len(wanted) > 1:  # one range outside the file must not hide the others
+                return {r: self.line_dates(src, sha, rel_path, [r])[r] for r in wanted}
+            shallow = self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "true"
+            return {wanted[0]: unknown(SHALLOW if shallow else UNREADABLE)}
+        by_line = _blamed_lines(out)
+        found = {}
+        for start, end in wanted:
+            lines = [by_line[n] for n in range(start, end + 1) if n in by_line]
+            found[start, end] = _newest(lines) if lines else unknown(UNREADABLE)
+        return found
 
     def read_files(self, src: Source, sha: str, paths: list[str]) -> dict[str, bytes]:
         """Contents of many files of one commit from two git processes; symlinks are left out."""
