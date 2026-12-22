@@ -73,6 +73,26 @@ def _symbols(rel_path: str, text: str) -> set[object]:
     )
 
 
+def _qualnames(text: str) -> set[str]:
+    """Dotted names (`Outer.method`) of every definition in `text`."""
+
+    def collect() -> set[str]:
+        lines = text.split("\n")
+        return {".".join(_scope(lines, idx)) for idx, line in enumerate(lines) if _DEF_RE.match(line)}
+
+    return git_facts.once(("qualnames", text), collect)
+
+
+def _defined(symbol: str, rel_path: str, text: str) -> bool:
+    return symbol in (_qualnames(text) if "." in symbol else _symbols(rel_path, text))
+
+
+def _encloses(symbol: str, scope: tuple[str, ...]) -> bool:
+    if "." not in symbol:
+        return symbol in scope
+    return f"{'.'.join(scope)}.".startswith(f"{symbol}.")
+
+
 class CodeEvidenceAdapter:
     kind = "code"
 
@@ -152,8 +172,8 @@ class CodeEvidenceAdapter:
                 old = self.vcs.show(src, commit, rel_path).replace("\r\n", "\n") if commit else None
             except FileNotFoundError:
                 old = None
-            if symbol and old is not None and symbol in _symbols(rel_path, old):
-                if symbol not in _symbols(rel_path, full_tip):
+            if symbol and old is not None and _defined(symbol, rel_path, old):
+                if not _defined(symbol, rel_path, full_tip):
                     return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
             if commit and self.vcs.ancestry(src, commit, src.main_branch) is False:
                 return Drift(
@@ -167,7 +187,7 @@ class CodeEvidenceAdapter:
             def same_scope(idx: int) -> bool:
                 if old_scope is not None:
                     return _scope(tip_lines, idx) == old_scope
-                return bool(symbol) and symbol in _scope(tip_lines, idx)
+                return bool(symbol) and _encloses(str(symbol), _scope(tip_lines, idx))
 
             def matches_at(text: str) -> bool:
                 return expected_sha in (_sha256_text(text), _sha256_text(text.strip("\n")))
@@ -175,19 +195,20 @@ class CodeEvidenceAdapter:
             if matches_at(_slice_lines(full_tip, line, line_end)) and (old_scope is None or same_scope(line - 1)):
                 return Drift(status=DriftStatus.SAME, detail="unchanged")
 
-            # Search for the identical block at other line numbers (moved within its scope).
+            # Search for the identical block at other line numbers; only copies inside the
+            # recorded function/class count, so the same line elsewhere is not ambiguous.
             span = max(1, line_end - line + 1)
             found = [
                 idx
                 for idx in range(0, max(0, len(tip_lines) - span + 1))
-                if _sha256_text("\n".join(tip_lines[idx : idx + span])) == expected_sha
+                if _sha256_text("\n".join(tip_lines[idx : idx + span])) == expected_sha and same_scope(idx)
             ]
             if len(found) > 1:
                 return Drift(
                     status=DriftStatus.CHANGED,
                     detail=f"{len(found)} identical blocks in {rel_path}; cannot tell which one moved",
                 )
-            if found and same_scope(found[0]):
+            if found:
                 idx = found[0]
                 return Drift(
                     status=DriftStatus.MOVED,

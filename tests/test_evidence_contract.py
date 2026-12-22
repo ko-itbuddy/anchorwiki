@@ -89,6 +89,44 @@ class TestEvidenceContract(unittest.TestCase):
             git("reset", "--hard", c1)
             self.assertFalse(ad.is_servable(src, Anchor(kind="code", data={"commit": c2})))
 
+    def test_code_adapter_dotted_symbol_and_same_line_in_other_functions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(["git", *args], cwd=str(repo), text=True).strip()
+
+            def commit(text: str) -> None:
+                (repo / "m.py").write_text(text, encoding="utf-8")
+                git("add", "m.py")
+                git("commit", "-m", "c")
+
+            git("init", "-b", "main")
+            git("config", "user.name", "tester")
+            git("config", "user.email", "tester@example.invalid")
+            cat = "class Cat:\n    def save(self):\n        write()\n"
+            dog = "class Dog:\n    def save(self):\n        write()\n"
+            commit(cat + dog)
+
+            ad = CodeEvidenceAdapter(GitVersionControl())
+            src = Source(name="c", kind="code", location=str(repo), main_branch="main")
+            loc = ad.parse("m.py:6#Dog.save")
+            anc = ad.anchor(src, loc)
+
+            commit("# header\n" + cat + dog)
+            moved = ad.is_current(src, loc, anc)
+            self.assertEqual(moved.status, DriftStatus.MOVED, moved.detail)
+            self.assertEqual(moved.new_locator.data["line"], 7)
+
+            # Twice in the same function: which one moved cannot be told.
+            commit("# header\n" + cat + dog + "        write()\n")
+            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+
+            commit(cat + dog.replace("def save", "def store"))
+            gone = ad.is_current(src, loc, anc)
+            self.assertEqual(gone.status, DriftStatus.GONE, gone.detail)
+
     def test_doc_adapter_same_moved_changed_gone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "guide.md"
