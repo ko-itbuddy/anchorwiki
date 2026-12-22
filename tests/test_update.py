@@ -19,6 +19,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from scripts import add_source, build, extract, fetch, ingest, refresh, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
+from hosted import HOST  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run_git  # noqa: E402
 from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import CLOCK, PACK, commit  # noqa: E402
@@ -336,7 +337,7 @@ class TestOrigin(GitKBCase):
         self.assertIn("to read again: app", self.run_update())
         self.assertIn("amount - 1", self.dumps())
         self.assertIn("to read again: none", self.run_update())
-        run_git(self.user, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        run_git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
         (self.user / "code" / "app.py").write_text("def only_local():\n    return 0\n", encoding="utf-8")
         (notes / "a.md").write_text("# A\n\nSecond.\n", encoding="utf-8")
         cp = self.cli("update")
