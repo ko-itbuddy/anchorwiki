@@ -18,6 +18,6 @@ description: Sync Jira tickets. "지라 티켓 가져와", "jira ticket".
    uv run scripts/connect.py jira sync "https://<host>/browse/<KEY>" --kb <dir> --source <src>
    ```
 4. Manual entry (no API token needed): pass `--connector jira --origin-url https://<host>/browse/<KEY> --ticket-key <KEY> --ticket-status "<status>"` to `uv run scripts/design_unit.py save`.
-5. Run `fetch.py -> ingest.py -> extract.py -> build.py -> check.py`, and always cite `jira:<KEY>` with its `origin_url`.
+5. Run `uv run scripts/update.py --kb <dir>`, and always cite `jira:<KEY>` with its `origin_url`.
 
 A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `connect.py sync`, `design_unit.py save` and every step above.
