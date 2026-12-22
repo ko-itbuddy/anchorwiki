@@ -1,3 +1,4 @@
+# macOS runs in macos.yml. The steps are in .github/actions/verify.
 name: CI
 
 on:
@@ -18,7 +19,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Require Signed-off-by on every PR commit
@@ -37,37 +38,39 @@ jobs:
           exit "$missing"
 
   verify:
-    name: verify (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: verify (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/verify
+        with:
+          shard: 1/1
+          checks: "true"
+
+  windows-tests:
+    name: tests (windows-latest, ${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - uses: ./.github/actions/verify
         with:
-          python-version: "3.11"
-      - name: Run unit & contract tests
-        run: uv run --extra map --extra ddl python -m unittest discover -s tests
-      - name: Lint domain packs
-        run: |
-          uv run scripts/pack.py lint packs/code-repo
-          uv run scripts/pack.py lint packs/policy-docs
-          uv run scripts/pack.py lint packs/ui-design
-          uv run scripts/pack.py lint packs/confluence-wiki
-          uv run scripts/pack.py lint packs/jira-tickets
-      - name: Check example KBs & projections
-        run: |
-          uv run scripts/fetch.py --kb examples/shop/kb
-          uv run scripts/fetch.py --kb examples/town-library/kb
-          uv run scripts/build.py --kb examples/shop/kb
-          uv run scripts/build.py --kb examples/town-library/kb
-          uv run scripts/check.py --kb examples/shop/kb
-          uv run scripts/check.py --kb examples/town-library/kb
-          uv run scripts/project.py --check
-          uv run scripts/skill_share.py budget
-          uv run scripts/install.py --verify
-          uv run scripts/security_audit.py --include-git-history
+          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  windows-checks:
+    name: checks (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/verify
+        with:
+          checks: "true"
