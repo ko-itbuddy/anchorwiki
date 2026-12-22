@@ -162,7 +162,7 @@ class TestSkillStaticFirst(unittest.TestCase):
                 self.assertIn(mark, printed)
                 self.assertNotIn(mark, rules)
         for page in ("docs/guide/badges.md", "docs/guide/en/badges.md"):
-            for mark in (listed[0], listed[2], listed[6]):
+            for mark in (listed[0], listed[2], listed[6], listed[8]):
                 with self.subTest(page=page, mark=mark):
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 

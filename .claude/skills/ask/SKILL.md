@@ -15,7 +15,7 @@ description: Answer questions from the KB with citations. "어디서 처리해?"
 3. Before you answer, read the excerpt or source line of every row you want to use, and ask: does this text state what was asked? A row that is found is not yet an answer, also when it carries no mark. A rule about late returns does not say whether a fee can be paid by card. What the marks look like is listed under "Marks" below.
    - An unmarked row states it: answer from it and cite it.
    - A row marked as fitting only **in part** is never given as the answer; the mark does not go away because the text sounds right.
-   - **Leads** are listed behind the answer and are no part of it: only words that nobody has reviewed led to them. When the question is already answered, leave them out. Otherwise read the source line of the lead. If it is about what was asked, say after "the KB does not answer this question" what it states, cite it with its badge, and say that it was found only through an unreviewed word. If it is about something else, leave it out.
+   - **Leads** are listed behind the answer and are no part of it: only words that nobody has reviewed led to them. When the question is already answered, leave them out. Otherwise read the source line of the lead. If it is about what was asked, say after "the KB does not answer this question" what it states, cite it with its badge, and say that it was found only through an unreviewed word. If it is about something else, leave it out. A lead marked as standing in the answer too counts as the row in the table.
    - A row marked as **open**: it is recorded that this is not decided yet. Say so; do not turn it into a rule.
    - No unmarked row states it: say first that the KB does not answer this question. Then say what is recorded nearby, with its citation and mark. Do not conclude yes or no from it, and do not fill the gap from general knowledge.
    - The output says **nothing** was found: ask once more with the similar words it lists, if they mean what the user meant. Still nothing: say that it is not recorded, and add a lead that fits.
@@ -32,6 +32,7 @@ As printed by `answer.py`, then by `query.py`:
 
 - in part: `[weak: 질문의 일부만 맞음]`, `[weak: holds only a part of the question]`
 - lead: `답이 아닌 단서`, `[leads]`; the words that led there: `검토 안 된 일상어로만 찾음`, `found only through unreviewed everyday words`
+- lead that stands in the answer too: `위의 표에도 있음`, `also in the answer`
 - open: `[undecided: 아직 정해지지 않음]`, `[undecided: `
 - nothing: `맞는 기록이 없습니다`, `RESULT nothing`
 - widened: `넓혀 찾은 말`, `searched` (at the start of a line)
