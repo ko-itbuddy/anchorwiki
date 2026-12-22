@@ -7,6 +7,8 @@ import json
 import sqlite3
 import time
 from collections import deque
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,28 @@ class SqliteStore:
 
     def __init__(self, db_path: str) -> None:
         self.db_path = Path(db_path)
+        self._shared: sqlite3.Connection | None = None
+
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Every read in this block uses one connection, and so sees one state of the file."""
+        if self._shared is not None or not self.db_path.is_file():
+            yield
+            return
+        with closing(self._connect()) as conn:
+            self._shared = conn
+            try:
+                yield
+            finally:
+                self._shared = None
+
+    @contextmanager
+    def _read(self) -> Iterator[sqlite3.Connection]:
+        if self._shared is not None:
+            yield self._shared
+            return
+        with closing(self._connect()) as conn:
+            yield conn
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path))
@@ -234,18 +258,14 @@ class SqliteStore:
         if not self.db_path.is_file():
             return []
         cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["evidence"][0])
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             cur = conn.execute(f"SELECT {cols} FROM evidence WHERE row_key = ? ORDER BY seq", (row_key,))
             return [dict(r) for r in cur.fetchall()]
-        finally:
-            conn.close()
 
     def load_all(self, without: tuple[str, ...] = ()) -> Rows:
         if not self.db_path.is_file():
             return Rows.empty()
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             tables: dict[str, list[dict[str, Any]]] = {}
             for table in (t for t in TABLE_ORDER if t not in without):
                 cols, _ = TABLE_SPECS[table]
@@ -253,8 +273,6 @@ class SqliteStore:
                 cur = conn.execute(f'SELECT {col_sql} FROM "{table}"')
                 tables[table] = [dict(r) for r in cur.fetchall()]
             return Rows(tables)
-        finally:
-            conn.close()
 
     def search_nodes(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
@@ -272,8 +290,7 @@ class SqliteStore:
         expr = match_expr(query_terms)
         if not expr:
             return []
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             sql = (
                 "SELECT n.id, n.type, n.label, n.summary, n.attrs_json, n.origin, n.confidence, "
                 f"bm25({index}) AS rank "
@@ -296,8 +313,6 @@ class SqliteStore:
                 d["score"] = round(-float(d.pop("rank")), 6)
                 out.append(d)
             return out
-        finally:
-            conn.close()
 
     def search_chunks(self, query_terms: list[str], limit: int = 20) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
@@ -305,8 +320,7 @@ class SqliteStore:
         expr = match_expr(query_terms)
         if not expr:
             return []
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             rows = conn.execute(
                 "SELECT c.chunk_id, c.source, c.locator_json, c.anchor_json, c.parent_id, c.text, "
                 f"bm25(chunk_fts, {TITLE_WEIGHT}, 1.0) AS rank "
@@ -323,16 +337,13 @@ class SqliteStore:
                 d["score"] = round(-float(d.pop("rank")), 6)
                 out.append(d)
             return out
-        finally:
-            conn.close()
 
     def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         out: dict[str, tuple[int, set[str]]] = {}
         if not self.db_path.is_file():
             return 0, out
         wanted = json.dumps(ids)
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             total = 0
             for name, key, also in (("node_fts", "id", " UNION SELECT rowid FROM said_fts WHERE said_fts MATCH ?" if said else ""), ("chunk_fts", "chunk_id", "")):
                 total += conn.execute(f"SELECT count(*) FROM {name}_key").fetchone()[0]
@@ -347,8 +358,6 @@ class SqliteStore:
                     count, holding = out.get(word, (0, set()))
                     out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out
-        finally:
-            conn.close()
 
     def neighbours(
         self,
@@ -360,8 +369,7 @@ class SqliteStore:
         if not self.db_path.is_file() or not ids:
             return [], []
         max_depth = min(max(depth, 0), 2)
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             visited: set[str] = set(ids)
             queue: deque[tuple[str, int]] = deque((nid, 0) for nid in ids)
             edges_seen: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -405,57 +413,42 @@ class SqliteStore:
             nodes = [dict(r) for r in node_rows]
             edges = [edges_seen[k] for k in sorted(edges_seen)]
             return nodes, edges
-        finally:
-            conn.close()
 
     def term_rules(self) -> list[dict[str, str]]:
         if not self.db_path.is_file():
             return []
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             return [
                 dict(r)
                 for r in conn.execute(
                     "SELECT term, node_id, rule_kind FROM term_rule ORDER BY term, node_id, rule_kind"
                 ).fetchall()
             ]
-        finally:
-            conn.close()
 
     def chunk_node_rules(self) -> list[dict[str, str]]:
         if not self.db_path.is_file():
             return []
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             return [
                 dict(r)
                 for r in conn.execute(
                     "SELECT chunk_id, node_id, matched_literal FROM chunk_node_rule ORDER BY chunk_id, node_id"
                 ).fetchall()
             ]
-        finally:
-            conn.close()
 
     def fingerprint(self) -> str | None:
         if not self.db_path.is_file():
             return None
-        conn = self._connect()
         try:
-            row = conn.execute(
-                "SELECT value FROM build_info WHERE key = 'fingerprint'"
-            ).fetchone()
-            return str(row["value"]) if row else None
+            with self._read() as conn:
+                row = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
+                return str(row["value"]) if row else None
         except sqlite3.Error:
             return None
-        finally:
-            conn.close()
 
     def integrity_check(self) -> list[str]:
         if not self.db_path.is_file():
             return ["store db missing"]
-        conn = self._connect()
-        try:
+        with self._read() as conn:
             fk = conn.execute("PRAGMA foreign_key_check").fetchall()
             return [f"fk violation in {r[0]} rowid={r[1]} target={r[2]}" for r in fk]
-        finally:
-            conn.close()

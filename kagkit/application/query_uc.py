@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -261,6 +263,16 @@ class CitedEvidence(dict[str, list[dict[str, Any]]]):
         return self[key]
 
 
+def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., QueryOutcome]:
+    @functools.wraps(search)
+    def run(*, store: KnowledgeStore, **given: Any) -> QueryOutcome:
+        with getattr(store, "reading", nullcontext)():
+            return search(store=store, **given)
+
+    return run
+
+
+@_reads_in_one_go
 def execute_query(
     *,
     fs: WorkspaceFS,

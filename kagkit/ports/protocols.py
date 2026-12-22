@@ -81,6 +81,12 @@ class KnowledgeStore(Protocol):
     def integrity_check(self) -> list[str]: ...
 
 
+class OpenOnce(Protocol):
+    """Optional for a store that is slow to open: a search makes all its reads inside `reading`."""
+
+    def reading(self) -> AbstractContextManager[None]: ...
+
+
 class WordHolders(Protocol):
     """Optional for a store that can tell how common a word is; without it no minimum applies."""
 
