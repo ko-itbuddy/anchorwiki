@@ -19,6 +19,8 @@ sound (its dumps cannot be read or written, or the database cannot be built) sto
 It never confirms, reviews or deletes what a person wrote, asks no model, and does not download
 pages, tickets or designs from other services (scripts/connect.py does). What only a person or a
 model can do is counted at the end.
+When the KB needs something that you have not accepted on this machine, it says so before it fetches
+anything, and scripts/trust.py asks you about all of it.
 Exit codes: 0 = done and every check passes, 1 = something failed, 4 = a source cannot be fetched.
 """
 
