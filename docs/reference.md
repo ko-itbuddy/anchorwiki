@@ -1,0 +1,143 @@
+# 자세한 설정과 규격
+
+처음 쓰는 분은 [README](../README.md)와 [안내](guide/start-a-team-kb.md)부터 보세요. 이 문서에는 설정을 바꾸거나 다른 도구를 연결할 때 필요한 내용을 모았습니다.
+
+## 에이전트별로 읽는 파일
+
+| 에이전트 | 설치: 저장소를 clone 해 열면 읽는 파일 · 플러그인 파일 |
+|---|---|
+| Claude Code | clone: `CLAUDE.md` · `.claude/` · 플러그인 `.claude-plugin/marketplace.json` |
+| Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 플러그인 `.claude-plugin/marketplace.json` |
+| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `plugins/anchorwiki/` |
+| Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
+
+## 다른 도구 연결하기
+
+이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `kagkit/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
+
+1. **만들기**: `kagkit/adapters/connectors/<name>.py`에 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)를 구현합니다.
+2. **등록하기**: `scripts/_wiring.py`의 `make_connector`와 `scripts/connect.py`의 이름 목록에 추가합니다.
+3. **확인하기**: 아래 명령을 차례로 실행해, 마지막 답에 원본 링크가 나오는지 봅니다.
+
+```bash
+uv run scripts/connect.py <name> parse-url <주소>
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py <name> sync <주소> --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test "질문"
+```
+
+새 도구를 연결할 때 손대는 파일 (가짜 커넥터를 붙여 확인):
+
+- `kagkit/adapters/connectors/<name>.py` (새 파일)
+- `scripts/_wiring.py`
+- `scripts/connect.py`
+
+문서를 새로운 근거 종류로 다루려면 `EvidenceAdapter`도 구현합니다. 이때 손대는 파일:
+
+- `kagkit/adapters/evidence/<name>_adapter.py` (새 파일)
+- `kagkit/domain/pack_schema.py`
+- `scripts/_wiring.py`
+- `packs/<pack>/evidence.toml`
+- `packs/<pack>/extract.toml`
+
+위 파일만 고치면 수집·빌드·답변까지 동작합니다. 다만 항목 자동 추출은 새 근거 종류에는 되지 않습니다. 그 도구 전용의 원본 링크 강제, 문서 양식, 위치 표기, 같은 원본인지 대조까지 원하면 `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`도 고칩니다.
+
+## 다섯 가지 사용 방식
+
+| 방식 | 설명 | 명령 / 진입점 |
+|---|---|---|
+| **① 플러그인 설치형** | 플러그인 번들로 설치 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
+| **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
+| **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
+| **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
+| **⑤ 무료 로컬 Ollama 모드** | Haiku 대신 로컬 Ollama(`qwen2.5:3b` / `llava:7b`)로 문서·이미지 읽기 | `KAG_READER_BACKEND=ollama uv run scripts/reader.py status` |
+
+## 답을 만드는 순서와 동기화
+
+AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 다시 확인합니다. `answer.py`·`query.py` 같은 읽기 명령은 **덤프를 고치지 않고** 지금 원문으로 만든 임시 화면에서 답합니다. 바뀌었거나 사라진 항목은 결과 표에서 빼고 「바뀐 원본」 칸에만 보여 주며, `--include-stale` 을 주면 표시를 달아 표에 넣습니다. KB 와 **다른** Git 저장소(`origin` 원격 있음)의 소스는 코드든 문서든 **읽고 쓸 때마다** fetch 해서 임시 worktree 에 만든 원격 최신 상태를 읽습니다(건너뛸 수 없고, 원격에 닿지 않으면 종료코드 4). 커밋·푸시하지 않은 내용은 읽지 않고 경고만 냅니다. KB 와 같은 저장소의 소스는 네트워크 없이 로컬 checkout 을 읽고, KB 브랜치가 upstream 보다 뒤처지면 경고합니다. 바뀐 원문은 검증된 발췌에 넣지 않고 기록 당시와 현재 원문을 함께 보여 줍니다. 같은 저장소이거나 `origin` 이 없는 소스는 기본 30분 주기를 따릅니다([`kag.yaml`](../kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
+
+```bash
+# 읽기 전 원문 확인(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
+uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+uv run scripts/answer.py --kb examples/shop/kb --format json "환불 가능 기간은 어디서 검사해?"
+
+# AI가 작성한 답변이 근거 배지와 커밋/버전 핀 규격을 지켰는지 검증
+uv run scripts/answer.py --validate-file ./reply.md
+```
+
+
+### 동기화 옵션 (`scripts/sync.py` & `kag.yaml`)
+아래 옵션은 `origin` 이 없는 소스에만 적용됩니다. KB 와 다른 저장소의 `origin` 있는 Git 소스는 항상 `always` 로 동작하고 `manual` 지정은 거절됩니다.
+
+- `auto_before_io` (기본): 읽기/쓰기 전 TTL 초과 시 자동 동기화
+- `always`: 매 실행마다 강제 동기화
+- `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
+- `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
+
+## 테이블 구조와 바꿔 쓰기
+
+```mermaid
+erDiagram
+  SOURCE ||--o{ CHUNK : ingests
+  SOURCE ||--o{ EVIDENCE : anchors
+  NODE ||--o{ EDGE : src_dst
+  NODE ||--o{ CHUNK_NODE : links
+  CHUNK ||--o{ CHUNK_NODE : links
+  NODE ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ NODE_CONCEPT : tags
+  CONCEPT ||--o{ TERM : aliases
+  CONCEPT ||--o{ CONCEPT_REL : relates
+  NODE ||--o{ EVIDENCE : verified_by
+  NODE ||--o{ REVIEW : audited_by
+```
+
+- 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](diagrams/kag-schema-erd.html)
+- 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
+- 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
+
+## Figma·Confluence·Jira 규격
+
+모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.
+
+- **Figma 그룹 단위 규격**: `SECTION` / `FRAME` / `COMPONENT` / `COMPONENT_SET`만 허용, **`node-id=` 포함 `origin_url` 필수**, `<= 4096px`.
+- **Confluence 페이지 규격**: 표준 섹션(`개요` · `결정 및 규칙` · `연관 코드·화면`), **`origin_url` 및 라벨 필수**, 리비전은 `connect.py confluence status`로 확인.
+- **Jira 티켓 규격**: 표준 섹션(`배경 및 목적` · `요구사항 및 완료 조건` · `연관 코드·문서·화면`), **`/browse/<KEY>` `origin_url` 필수**, 상태/라벨 키워드 자동 추출.
+- **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/kag-harness/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
+- 상세 규격: [docs/conventions.md](conventions.md)
+
+```bash
+uv run scripts/design_unit.py save --kb kb --source ui-src --unit-id refund-modal \
+  --title "환불 확인 모달" --unit-kind component --keywords "환불,모달" \
+  --url "https://www.figma.com/design/<fileKey>/App?node-id=12-34" --image /tmp/modal.png --text "사유 선택 후 확인 활성화"
+uv run scripts/connect.py confluence sync "https://docs.example.com/wiki/spaces/ENG/pages/1001" --kb kb --source wiki-src
+uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" --kb kb --source jira-src
+```
+
+## 에이전트별 기본 모델
+
+설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
+
+| 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
+|---|---|---|---|---|---|
+| 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
+| 읽기 (`kb-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
+| 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
+| 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
+
+## KAG에서 가져온 것
+
+출처는 [KAG 논문](https://arxiv.org/abs/2409.13731)입니다.
+
+- **세 겹의 지식:** 검토를 통과한 사실, 아직 미확인인 사실, 원문 조각을 나눠 둡니다.
+- **지식과 원문 잇기:** 사실에서 원문으로, 원문에서 사실로 바로 갑니다.
+- **말 맞추기:** 뜻이 같은 다른 말을 등록해 두면 함께 찾습니다.
+- **단계로 나눠 찾기:** 검색 순서를 정하면 프로그램이 그대로 실행하고, 부족하면 AI가 최대 3번 다시 계획합니다.
+
+벡터 검색, 계획 전용 모델, 페이지랭크 방식의 순위 매기기는 가져오지 않았습니다.

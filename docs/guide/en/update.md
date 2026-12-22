@@ -1,0 +1,53 @@
+# Catch up after changes
+
+When code or documents change, bring the knowledge base up to date again. Only what changed is read again.
+
+## If you ask before it is updated
+
+If you only ask questions, you do not have to run the commands under "Update" below. Before answering, `answer.py` compares the latest content of the remote repository with the records.
+
+- **If lines have only shifted,** it answers with the new line numbers.
+- **If the content has changed,** it takes that evidence out of the table and shows both the content at the time of recording and the content now under "4b. 바뀐 원본" (changed originals).
+
+Newly added functions and links appear only after the person who maintains the knowledge base updates it as below. If a recently built feature does not show up, ask that person to update it.
+
+## Update
+
+Only one person should do this at a time. If two people update at once, you can get a Git conflict in `kb/dumps`.
+
+Tell the agent "Bring the KB up to date. The KB folder is ../team-wiki/kb.", or run the commands yourself.
+
+```bash
+uv run scripts/fetch.py --kb ../team-wiki/kb
+uv run scripts/ingest.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+```
+
+- `fetch.py` checks for new commits on the remote.
+- `ingest.py` reads the documents again. If you have not registered any document, it ends with exit code 1, so leave this line out.
+- `map.py` draws the map again. If nothing changed, it does not read again.
+- `check.py` checks whether the evidence matches the current originals.
+
+When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
+
+## Share with the team
+
+```bash
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update the team wiki"
+git -C ../team-wiki push
+```
+
+Now team members only need to get it with `git -C ../team-wiki pull` and can ask right away.
+
+## Common messages
+
+| Message | Meaning |
+|---|---|
+| `uncommitted or unpushed changes ... were not read` | Code not yet pushed to the remote was not read. Push it, then update again. |
+| Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
+| `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. |
+
+Next: [Read the marks on an answer](badges.md)

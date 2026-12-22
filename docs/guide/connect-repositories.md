@@ -1,0 +1,89 @@
+# 저장소를 연결하고 지도 그리기
+
+화면 저장소와 서버 저장소를 지식 베이스에 등록하고, 화면의 요청이 서버를 지나 테이블까지 가는 길을 그립니다. 이 길을 "지도"라고 부릅니다.
+
+[팀 지식 베이스 시작하기](start-a-team-kb.md)에서 만든 `team-wiki`를 이어서 씁니다. 예제는 지어낸 서점(`examples/bookshop`)이고, 화면은 TypeScript, 서버는 Spring입니다.
+
+## 1. 언어 서버 준비하기
+
+지도는 언어 서버가 그립니다. 편집기가 "정의로 이동"에 쓰는 것과 같은 프로그램입니다. 무엇이 깔려 있는지 먼저 보세요.
+
+```bash
+uv run scripts/anc.py list
+```
+
+서점 예제에는 `typescript`, `java`, `spring`이 필요합니다. 아래 명령은 출처와 크기만 보여 주고 내려받지 않습니다.
+
+```bash
+uv run scripts/anc.py install typescript java spring
+```
+
+괜찮으면 `--yes`를 붙여 내려받습니다. 모두 합쳐 약 165 MB이고, Node 20 이상과 Java 21 이상이 있어야 합니다. Spring은 `java`와 `spring`이 둘 다 필요합니다.
+
+```bash
+uv run scripts/anc.py install typescript java spring --yes
+```
+
+내 폴더 아래 `~/.local/share/anchorwiki/`에만 깔립니다. 지울 때는 `uv run scripts/anc.py uninstall <이름>`을 씁니다.
+
+## 2. 저장소 등록하기
+
+```bash
+uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
+uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
+uv run scripts/fetch.py --kb ../team-wiki/kb
+```
+
+- `web`과 `api`는 저장소에 붙인 이름입니다. 답에 이 이름이 나옵니다.
+- 위치는 지식 베이스 폴더에서 본 경로로 적습니다. 예제처럼 저장소의 하위 폴더를 등록해도 됩니다.
+- `ddl`은 테이블 정의도 읽으라는 설정입니다. 테이블이 없는 저장소에는 `--settings`를 빼세요.
+
+### 내 저장소를 등록할 때
+
+이름(`web`, `api`), 위치, 브랜치 이름을 바꿉니다. `team-wiki` 옆에 `my-api`를 내려받았다면 위치는 `../../my-api`입니다.
+
+- **위치는 내 컴퓨터에 내려받은 폴더입니다.** 웹 주소는 쓸 수 없습니다. 그 폴더에서 `git fetch`가 되면 비공개 저장소도 읽습니다. 팀원도 같은 저장소를 같은 위치 관계로 내려받아야 합니다.
+- **원격에 올린 내용만 읽습니다.** 커밋하지 않았거나 올리지 않은 코드는 읽지 않고 경고합니다.
+- **빌드는 필요 없습니다.** 공개 Spring 예제도 내려받은 그대로, 빌드하지 않고 읽었습니다.
+
+`ddl`에는 아래 항목을 적습니다. 모두 생략할 수 있습니다.
+
+| 항목 | 뜻 |
+|---|---|
+| `dialect` | `mysql` 또는 `postgres` |
+| `schema` | SQL에 스키마 이름이 없을 때 쓸 이름 |
+| `paths` | 읽을 폴더. 예: `["db/migration"]` |
+
+`.sql` 파일(Flyway 포함)과 Laravel 마이그레이션을 읽습니다. Liquibase의 XML·YAML은 읽지 않습니다. DB에는 접속하지 않습니다. JPA 코드만 있고 테이블 정의가 없으면 함수와 테이블이 이어지지 않습니다. 정의가 다른 저장소에 있으면 그 저장소도 등록하세요.
+
+## 3. 지도 그리기
+
+```bash
+uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+```
+
+서점 예제는 처음 그릴 때 20초쯤 걸립니다. 결과에서 이 두 줄을 보세요.
+
+```text
+ok map calls=2 routes=2 links=0 open_gaps=1 ...
+ok tables table=2 column=4 references=1 reads=0 writes=0 open_gaps=1 ...
+```
+
+화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(`links`)은 0개입니다. 화면 코드에는 `/api`라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. `reads`와 `writes`는 함수가 테이블을 읽고 쓰는 연결의 수입니다. 어느 DB인지 아직 정해지지 않아 0입니다.
+
+## 4. 못 이은 곳 보기
+
+```bash
+uv run scripts/map.py --kb ../team-wiki/kb --gaps
+```
+
+```text
+open gaps (2)
+  [base-unbound] api:src/main/java/bookshop/BookStore.java:14 db:default (needs binding, closed by model, waits 2) candidates: schema.api/bookshop
+  [base-unbound] web:src/api.ts:6 /api (needs binding, closed by model, waits 2) candidates: api:src/main/java/bookshop/BookController.java:19, ...
+```
+
+두 곳이 비어 있습니다. 첫 줄은 서버가 쓰는 DB가 어느 스키마인지, 둘째 줄은 화면의 `/api`가 어느 서버인지 모른다는 뜻입니다. `closed by model`은 AI에게 맡길 수 있다는 뜻이지 이미 채워졌다는 뜻이 아닙니다. `candidates`는 후보이고, `waits 2`는 이것이 정해지면 풀리는 곳이 2개라는 뜻입니다.
+
+다음: [빈 곳 채우기](fill-gaps.md)
