@@ -478,7 +478,8 @@ def run_checks(
     if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
         detail += (
             ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
-            " then review.py add --verdict pass and promote.py. Is it wrong: review.py add --verdict refuted")
+            " then review.py add --verdict pass and promote.py; for a relation of a person (origin owner) cite the document that says so"
+            " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     if lost := unaccounted_calls(rows):

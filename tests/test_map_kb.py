@@ -499,6 +499,9 @@ class TestFillingUncertainCalls(KbCase):
         before = self.bytes()
         self.assertIn(f"FAIL C16_hand_relations {key}: no gap was filled by it", self.c16())
         self.assertIn("review.py add --verdict refuted", self.c16())
+        self.assertIn("(origin owner) cite the document", self.c16())  # its line alone is refused below
+        self.assertIn("from a registered document", self.record(
+            "edge", {**old, "origin": "owner"}, "", "--evidence", json.dumps(self.cite(5)))[2])
 
         self.judge(key, "refuted")
         self.assertIn("ok C16", self.c16())
