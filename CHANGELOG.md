@@ -67,7 +67,7 @@ C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 �
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
 - **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
-- **큰 저장소:** 회사 규모의 큰 저장소에서 걸리는 시간은 재지 않았습니다.
+- **큰 저장소:** 지어낸 KB로만 쟀습니다. 내용이 바뀐 뒤 첫 검색은 4만 4천 행에서 26초, 12만 9천 행에서 79초 걸렸고, 바뀐 것이 없으면 8~9초였습니다. `check.py`는 4만 4천 행에서 23초였습니다. 다른 일도 하던 Mac에서 한 번씩만 잰 값입니다. 회사 규모의 실제 코드로는 재지 않았습니다.
 
 ### 0.2.0 in English
 
@@ -136,7 +136,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
 - **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
-- **Large repositories:** the time needed for a company-sized repository has not been measured.
+- **Large repositories:** measured only on made-up KBs. The first search after a change took 26 s at 44,000 rows and 79 s at 129,000, and 8 to 9 s when nothing had changed; `check.py` took 23 s at 44,000 rows. Each was measured once, on a Mac that was busy with other work. Real code of a company-sized repository has not been measured.
 
 ### 자세한 변경
 
