@@ -19,12 +19,38 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    KBContext,
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
     make_projections,
     make_vcs_by_kind,
 )
+
+
+def check_kb(ctx: KBContext, gate: str | None = None) -> tuple[int, int]:
+    """Print the checks of a loaded KB: (exit code, pieces of evidence that are out of date)."""
+    results = run_checks(
+        fs=ctx.fs,
+        codec=ctx.codec,
+        store=ctx.store,
+        pack=ctx.pack,
+        kb_dir=str(ctx.kb_dir),
+        dump_dir=str(ctx.dump_dir),
+        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+        projections=make_projections(),
+        enable_evidence_checks=True,
+        enable_review_checks=True,
+        enable_projection_check=True,
+        enable_index_check=True,
+        code_vcs=make_vcs_by_kind()["code"],
+        merge_gate=gate == "merge",
+        fallback_ok=ctx.cfg.fallback_ok,
+        server_versions=pinned_versions(),
+    )
+    for r in results:
+        print(r.format())
+    return (0 if all(r.ok for r in results) else 1), sum(r.stale for r in results)
 
 
 @closes_snapshots("check")
@@ -54,30 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    results = run_checks(
-        fs=ctx.fs,
-        codec=ctx.codec,
-        store=ctx.store,
-        pack=ctx.pack,
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-        projections=make_projections(),
-        enable_evidence_checks=True,
-        enable_review_checks=True,
-        enable_projection_check=True,
-        enable_index_check=True,
-        code_vcs=make_vcs_by_kind()["code"],
-        merge_gate=args.gate == "merge",
-        fallback_ok=ctx.cfg.fallback_ok,
-        server_versions=pinned_versions(),
-    )
-    ok = True
-    for r in results:
-        print(r.format())
-        if not r.ok:
-            ok = False
-    return 0 if ok else 1
+    return check_kb(ctx, args.gate)[0]
 
 
 if __name__ == "__main__":

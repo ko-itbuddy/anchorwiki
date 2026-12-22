@@ -42,6 +42,7 @@ uv run scripts/migrate.py --ids --apply --kb <dir>
 - `https://api.example.org`처럼 호스트가 적힌 주소는, 서버 쪽 설정에서 그 호스트(`localhost`면 포트)를 적은 줄을 근거로 붙여야 모델의 검토로 확정됩니다. 그 줄이 없으면 사람이 확인해야 합니다.
 - 모델이 호출을 채울 때는 부르는 대상이 무엇인지 정하는 줄(선언·대입·import·설정)을 `--evidence`로 함께 적어야 합니다. 없으면 `record.py`가 거절하고 무엇이 빠졌는지 알려 줍니다. 같은 파일의 함수를 대상 없이 바로 부르는 호출은 예외입니다. 이미 저장된 행은 그대로 두고 `check.py`가 C16에서 경고합니다.
 - 같은 줄을 근거로 다시 붙여도 새 근거로 세지 않습니다. 전에는 이렇게 하면 검토에서 반박된 행을 다시 쓸 수 있었습니다.
+- `anc update --kb <dir>`(또는 `uv run scripts/update.py --kb <dir>`) 하나로 KB를 최신으로 맞춥니다. 가져오기·근거 확인·문서 조각·지도·추출·DB 만들기·검사를 필요한 것만 순서대로 하고, 바뀐 소스만 다시 읽습니다. 단계마다 한 일과 걸린 시간을 알려 줍니다. 한 단계가 실패하면 거기서 멈추고, 같은 명령을 다시 실행하면 이어서 합니다. 확정·검토나 외부 서비스 동기화는 하지 않고, 사람이나 모델이 할 일은 마지막에 개수로 알려 줍니다.
 - 도구가 이은 관계라도 사람이 확인하지 않은 서버 주소를 거쳤으면 `query.py`·`answer.py`가 그 옆에 `[address reviewed by a model only: ...]`처럼 표시합니다.
 - 서버 설정에 적힌 앞부분 경로(Spring `server.servlet.context-path`·`spring.mvc.servlet.path`, Laravel 라우트 `prefix`)를 읽어 `map.py --gaps --fillable`에 후보로 보여 줍니다. 그 경로로 바인딩을 적으면 설정 줄이 근거로 함께 남습니다.
 - 확정된 행에 누가 확인했는지 표시합니다. 모델이 검토한 행은 `[confirmed:model]`, 사람이 확인한 행은 `[confirmed:person]`입니다. 사람의 확인은 터미널에서 `review.py add --by-person`으로 남기며, 기록이 없으면 모델이 검토한 것으로 봅니다.
