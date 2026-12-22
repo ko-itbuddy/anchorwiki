@@ -39,12 +39,17 @@ STATE_LIMIT = 64_000_000
 def content_state(*places: Path) -> str | None:
     """Hash of every file at or below `places`. Always read from disk, never remembered.
 
-    None when a file cannot be read, or when reading them all would cost more than it saves.
+    None when something cannot be read, when there is a link (what is behind it may lie outside,
+    or change without a change here), or when reading it all would cost more than it saves.
     """
     try:
         return _content_state(places)
     except OSError:
         return None
+
+
+def _unreadable(error: OSError) -> None:
+    raise error
 
 
 def _content_state(places: tuple[Path, ...]) -> str | None:
@@ -53,7 +58,10 @@ def _content_state(places: tuple[Path, ...]) -> str | None:
     for place in places:
         h.update(b"place\0")
         found = [place] if place.is_file() else []
-        for folder, below, names in os.walk(place):
+        # A place that does not exist is a state of its own; one that cannot be listed is not.
+        for folder, below, names in os.walk(place, onerror=_unreadable) if place.is_dir() else ():
+            if any(Path(folder, name).is_symlink() for name in (*below, *names)):
+                return None
             below[:] = [d for d in below if d != ".git"]
             found += [Path(folder, name) for name in names if name != ".git"]
         for path in sorted(found):

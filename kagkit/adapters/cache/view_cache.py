@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -25,11 +26,19 @@ _ABANDONED_SECONDS = 3600
 
 def program_id() -> str:
     """Hash of the installed program: another version may check or index differently."""
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     h = hashlib.sha256(sys.version.encode("utf-8") + b"\0")
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(p for part in ("kagkit", "scripts") for p in (root / part).rglob("*.py")):
         h.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
     return h.hexdigest()
+
+
+def _private(folder: Path) -> bool:
+    """Whether only this user can have put something into `folder`."""
+    if not hasattr(os, "getuid"):  # Windows: the profile folder carries the access rules
+        return True
+    info = folder.lstat()
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
 
 
 class FolderViewCache:
@@ -46,6 +55,8 @@ class FolderViewCache:
         """Copy the kept files of `key` to the work folder; None when they do not fit or are damaged."""
         folder = self.kept / key
         try:
+            if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
+                return None
             note = json.loads((folder / _META).read_text(encoding="utf-8"))
             meta = dict(note["meta"])
             if not fits(meta):
@@ -64,9 +75,11 @@ class FolderViewCache:
         """Replace what is kept. A failure only means that the next search checks everything again."""
         fresh: Path | None = None
         try:
-            self.kept.mkdir(parents=True, exist_ok=True)
-            for folder in (self.base, self.kept):
-                os.chmod(folder, 0o700)
+            self.base.parent.parent.mkdir(parents=True, exist_ok=True)
+            for folder in (self.base.parent, self.base, self.kept):
+                folder.mkdir(mode=0o700, exist_ok=True)
+                if not _private(folder):  # not repaired: something may already have been planted
+                    return
             (self.kept / _KB).write_text(str(self.kb_dir), encoding="utf-8")
             fresh = Path(tempfile.mkdtemp(prefix="new-", dir=self.kept))
             files: dict[str, str] = {}

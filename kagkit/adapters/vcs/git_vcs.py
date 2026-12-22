@@ -118,8 +118,11 @@ class GitVersionControl:
         return cp.stdout.strip()
 
     def settled_head(self, src: Source) -> str | None:
-        """The commit `head` names, or None in a shallow clone: its history may still grow."""
-        repo_root, _ = self._repo_and_prefix(src)
+        """The commit `head` names and the subfolder read from it (`<commit>[:<folder>]`).
+
+        None in a shallow clone: its history may still grow.
+        """
+        repo_root, prefix = self._repo_and_prefix(src)
         name = f"{self._ref(repo_root, src)}^{{commit}}"
         cp = self._run(repo_root, ["rev-parse", "--is-shallow-repository", name])
         shallow, _, commit = cp.stdout.strip().partition("\n")
@@ -128,7 +131,9 @@ class GitVersionControl:
         # The rest of the command must read this commit, even if the branch moves meanwhile.
         args = ["rev-parse", "--verify", name]
         git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
-        return commit if self.head(src) == commit else None
+        if self.head(src) != commit:
+            return None
+        return f"{commit}:{prefix}" if prefix else commit
 
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
         try:

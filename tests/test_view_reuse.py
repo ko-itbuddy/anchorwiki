@@ -17,13 +17,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs import source_files  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
 
@@ -199,6 +200,109 @@ class StateTest(unittest.TestCase):
 
         self.assertEqual(state(full), git(full, "rev-parse", "HEAD"))
         self.assertIsNone(state(shallow))
+
+    def repo(self) -> Path:
+        repo = self.tmp / "repo"
+        git(self.tmp, "init", "-q", "-b", "main", str(repo))
+        for version in ("v1", "v2"):
+            (repo / "svc" / version).mkdir(parents=True)
+            (repo / "svc" / version / "app.py").write_text(CODE_V1 if version == "v1" else CODE_V2, encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "one")
+        return repo
+
+    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    def test_a_folder_with_a_link_has_no_state(self) -> None:
+        base, outside = self.tmp / "docs", self.tmp / "outside"
+        for folder in (base, outside):
+            folder.mkdir()
+            (folder / "a.md").write_text(DOC_V1, encoding="utf-8")
+        self.assertIsNotNone(source_files.content_state(base))
+        for target in (outside, outside / "a.md", self.tmp / "missing"):
+            (base / "current").symlink_to(target)
+            self.assertIsNone(source_files.content_state(base), target)
+            (base / "current").unlink()
+        self.assertIsNotNone(source_files.content_state(base))
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "getuid") or os.getuid() == 0, "needs POSIX rights")
+    def test_a_folder_that_cannot_be_listed_has_no_state(self) -> None:
+        closed = self.tmp / "docs" / "closed"
+        closed.mkdir(parents=True)
+        (closed / "a.md").write_text(DOC_V1, encoding="utf-8")
+        closed.chmod(0o311)
+        self.addCleanup(closed.chmod, 0o755)
+        self.assertIsNone(source_files.content_state(self.tmp / "docs"))
+
+    def test_the_state_of_code_names_the_folder_that_is_read(self) -> None:
+        repo = self.repo()
+        adapter = CodeEvidenceAdapter(GitVersionControl())
+        states = {adapter.state(Source("app", "code", str(repo / f), "main", "{}")) for f in ("", "svc/v1", "svc/v2")}
+        self.assertEqual(len(states - {None}), 3)
+
+    def test_the_program_includes_the_command_line_scripts(self) -> None:
+        module = self.tmp / "kagkit" / "adapters" / "cache" / "view_cache.py"
+        script = self.tmp / "scripts" / "_wiring.py"
+        for path in (module, script):
+            path.parent.mkdir(parents=True)
+            path.write_text("one = 1\n", encoding="utf-8")
+        with mock.patch.object(view_cache, "__file__", str(module)):
+            before = view_cache.program_id()
+            script.write_text("one = 2\n", encoding="utf-8")
+            self.assertNotEqual(view_cache.program_id(), before)
+
+    def test_replaced_objects_and_grafts_do_not_change_what_a_commit_means(self) -> None:
+        repo = self.repo()
+        first = git(repo, "rev-parse", "HEAD")
+        (repo / "b.py").write_text("b = 1\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "two")
+        tip = git(repo, "rev-parse", "HEAD")
+        vcs, src = GitVersionControl(), Source("app", "code", str(repo), "main", "{}")
+        git(repo, "replace", git(repo, "rev-parse", "HEAD:svc/v1/app.py"), git(repo, "rev-parse", "HEAD:svc/v2/app.py"))
+        self.assertEqual(vcs.show(src, tip, "svc/v1/app.py"), CODE_V1)
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "grafts").write_text(f"{tip}\n", encoding="utf-8")
+        self.assertTrue(vcs.is_ancestor(src, first, "main"))
+
+    def test_history_is_judged_at_the_commit_of_the_state(self) -> None:
+        repo = self.repo()
+        first = git(repo, "rev-parse", "HEAD")
+        (repo / "b.py").write_text("b = 1\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "two")
+        later = git(repo, "rev-parse", "HEAD")
+        adapter, src = CodeEvidenceAdapter(GitVersionControl()), Source("app", "code", str(repo), "main", "{}")
+        loc = Locator("code", {"path": "svc/v1/app.py", "line": 1, "line_end": 2})
+        anchor = adapter.anchor(src, loc)
+        git(repo, "update-ref", "refs/heads/main", first)
+        with command_scope():
+            self.assertEqual(adapter.state(src), first)
+            git(repo, "update-ref", "refs/heads/main", later)  # another command moves the branch meanwhile
+            self.assertEqual(adapter.is_current(src, loc, anchor).status, DriftStatus.CHANGED)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owner and mode")
+    def test_a_folder_others_can_write_is_neither_read_nor_written(self) -> None:
+        base, work, kb = self.tmp / "machine" / "views", self.tmp / "work", self.tmp / "kb"
+        for folder in (work, kb):
+            folder.mkdir()
+        cache = FolderViewCache(base, kb, work)
+        cache.keep("k", {"a": 1})
+
+        def restored() -> object:
+            return cache.restore("k", lambda meta: True)
+
+        self.assertEqual(restored(), {"a": 1})
+        for folder in (base.parent, base, cache.kept, cache.kept / "k"):
+            folder.chmod(0o770)
+            self.assertIsNone(restored(), folder)
+            if folder.name != "k":
+                cache.keep("other", {})
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o770)
+                self.assertFalse((cache.kept / "other").exists())
+            folder.chmod(0o700)
+        self.assertEqual(restored(), {"a": 1})
+        with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
+            self.assertIsNone(restored())
 
     def test_copies_of_deleted_kbs_are_dropped(self) -> None:
         base, work = self.tmp / "views", self.tmp / "work"

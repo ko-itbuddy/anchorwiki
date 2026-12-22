@@ -176,7 +176,7 @@ class CodeEvidenceAdapter:
             if symbol and old is not None and not untouched and _defined(symbol, rel_path, old):
                 if not _defined(symbol, rel_path, full_tip):
                     return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
-            if commit and self.vcs.ancestry(src, commit, src.main_branch) is False:
+            if commit and self.vcs.ancestry(src, commit, tip) is False:
                 return Drift(
                     status=DriftStatus.CHANGED,
                     detail=f"recorded commit {commit[:7]} is not in the history of the source branch",
@@ -254,7 +254,7 @@ class CodeEvidenceAdapter:
         return CachePolicy(allowed=True, key=f"{src.name}:code:{rel_path}", reason="ok")
 
     def state(self, src: Source) -> str | None:
-        """The commit that is read: it fixes every file and which commits are in its history."""
+        """The commit and folder that are read: they fix every file and which commits came before."""
         try:
             return self.vcs.settled_head(src)
         except (RuntimeError, OSError):
