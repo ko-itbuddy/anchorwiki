@@ -42,7 +42,7 @@ import argparse
 import json
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 
@@ -97,7 +97,7 @@ def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
 
 # Commands that store relations of their own after the map did, each `(ctx, sources, dry_run, full)
 # -> exit code`. One is called on every run, also when the map had nothing to read.
-AFTER_DRAW: tuple[Callable[[KBContext, list[str], bool, bool], int], ...] = (draw_tables_into_kb,)
+AFTER_DRAW: tuple[Callable[..., int], ...] = (draw_tables_into_kb,)
 
 
 def make_servers(choice: str) -> Servers | None:
@@ -300,8 +300,13 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     return 0
 
 
-def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool, last: bool = True) -> int:
-    """`last`: no other step follows, so the state and the next command are printed."""
+def draw_into_kb(
+    ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool, last: bool = True,
+    leave: Mapping[str, str] | None = None, failed: list[tuple[str, str]] | None = None,
+) -> int:
+    """`last`: no other step follows, so the state and the next command are printed. `leave`: sources not to
+    open, with the reason. `failed` receives (source or "", why) of what went wrong."""
+    failed = [] if failed is None else failed
     vcs = make_vcs_by_kind()["code"]
     servers = make_servers(choice)
     try:
@@ -311,7 +316,7 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
-            readings=make_readings(ctx.cfg, ctx.kb_dir),
+            readings=make_readings(ctx.cfg, ctx.kb_dir), leave=leave,
         )
     finally:
         if servers is not None:
@@ -320,6 +325,9 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
         if (use.source, use.language) in done.found.not_started:
             continue  # it was not started: its earlier answers still hold
         print(f"language server {server_line(use)}")
+    failed += done.failed.items()
+    failed += [("", error) for error in done.written.errors]
+    failed += [(r.source, r.format()) for r in done.written.refused]
     for name, why in done.failed.items():
         print(f"FAIL map {name}: {why}; its stored rows were left as they are", file=sys.stderr)
     for h in done.found.health:
@@ -351,7 +359,7 @@ def draw_into_kb(ctx: KBContext, only: list[str], dry_run: bool, choice: str, fu
             print(f"  {label} {item}")
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
-        code = max(code, step(ctx, only, dry_run, full))
+        code = max(code, step(ctx, only, dry_run, full, leave, failed))
     if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)

@@ -4,7 +4,7 @@ base address is confirmed, and by `check.py` of the rows that are stored already
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from kagkit.application.code_rows import resolve_source
@@ -57,13 +57,17 @@ def host_problem(row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], 
     return f"{base!r} names {host.said}, and no cited line of {server!r} says that this is {server!r}; cite the setting of {server!r} that names it"
 
 
-def rows_without_proof(rows: Rows, code: CitedCode) -> list[str]:
-    """Stored rows of a model that would be refused now. A row that a person checked is not among them."""
+def rows_without_proof(rows: Rows, code: CitedCode, leave: Collection[str] = ()) -> list[str]:
+    """Stored rows of a model that would be refused now. A row that a person checked is not among them,
+    nor one that cites a source in `leave`: that one cannot be read."""
     rows = without_refuted(rows)
     proofs, by_person = evidence_by_key(rows), checked_by_person(rows)
+    unread = {key for key, cited in proofs.items() if any(item["source"] in leave for item in cited)}
     found = []
     for node in rows.table("node"):
         key = format_row_key("node", (node["id"],))
+        if key in unread or node["type"] == GAP and str(attrs_of(node).get("filled_by")) in unread:
+            continue
         if node["type"] == "binding" and node["origin"] == "agent" and node["confidence"] == "confirmed" and key not in by_person:
             if problem := host_problem(node, proofs.get(key, []), code):
                 found.append(f"{key}: {problem}")

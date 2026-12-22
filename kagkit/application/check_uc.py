@@ -19,6 +19,7 @@ from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Anchor,
+    Drift,
     DriftStatus,
     Locator,
     Source,
@@ -115,8 +116,10 @@ def run_checks(
     merge_gate: bool = False,
     fallback_ok: Mapping[str, str] | None = None,
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
+    unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
+    unreached = unreached or {}
 
     # C1: Pack valid
     if pack is None:
@@ -267,13 +270,18 @@ def run_checks(
             }
             if code_vcs is not None and pack is not None:
                 code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
-                prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds}, ev_rows)
+                prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}, ev_rows)
             c7_fails: list[str] = []
             c7_warns: int = 0
             stale = 0
             c8_fails: list[str] = []
+            for name, why in unreached.items():
+                count = sum(ev["source"] == name for ev in ev_rows)
+                c7_fails.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
 
             for ev in ev_rows:
+                if ev["source"] in unreached:
+                    continue
                 kind_spec = pack.evidence_kinds.get(ev["kind"])
                 adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
                 adapter = adapters.get(adapter_name)
@@ -297,7 +305,11 @@ def run_checks(
                         conf = trow.get("confidence", "heuristic")
                 except ValueError:
                     pass
-                drift = adapter.is_current(src, loc, anc)
+                try:
+                    drift = adapter.is_current(src, loc, anc)
+                    servable = adapter.is_servable(src, anc, as_of=None)
+                except (RuntimeError, OSError, ValueError) as exc:
+                    drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
                 if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
                     stale += 1
                     if conf == "confirmed":
@@ -306,11 +318,11 @@ def run_checks(
                         )
                     else:
                         c7_warns += 1
-                if not adapter.is_servable(src, anc, as_of=None):
+                if not servable:
                     c8_fails.append(f"{ev['row_key']}#{ev['seq']}: not servable")
 
             if code_vcs is not None and pack is not None:
-                wrong = misread_rows(without_refuted(rows), code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds})
+                wrong = misread_rows(without_refuted(rows), code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached})
                 if wrong:
                     c7_fails.insert(
                         0,
@@ -424,7 +436,7 @@ def run_checks(
         if code_vcs is None:
             results.append(CheckResult("C15_sources_indexed", False, "empty input (no version control)"))
         else:
-            statuses = source_status(rows, pack, code_vcs, fs, kb_dir)
+            statuses = source_status(rows, pack, code_vcs, fs, kb_dir, unreached)
             allowed = fallback_ok or {}
             parsed = [s.source for s in statuses if s.parsed]
             missing = [s.problem for s in statuses if s.problem]
@@ -451,7 +463,7 @@ def run_checks(
     # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
     unpaired, n_hand = unpaired_hand_rows(rows, pack)
     adapter = (evidence_adapters or {}).get("code")
-    unproven = [] if adapter is None else rows_without_proof(rows, CitedCode(fs, rows, pack, adapter, kb_dir))
+    unproven = [] if adapter is None else rows_without_proof(rows, CitedCode(fs, rows, pack, adapter, kb_dir), unreached)
     detail = "; ".join(unpaired[:5]) or str(n_hand)
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])

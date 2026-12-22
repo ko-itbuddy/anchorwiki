@@ -86,6 +86,12 @@ def index_row(
     }
 
 
+def indexed_tree(rows: Rows, source: str) -> str:
+    """The content of the source when it was last read, "" when it never was."""
+    current = rows.get("node", (new_id(INDEX, source, ""),))
+    return str(attrs_of(current).get("tree", "")) if current else ""
+
+
 def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) -> bool:
     """The map has read the calls of exactly this content; extraction knows no better."""
     current = rows.get("node", (new_id(INDEX, src.name, ""),))
@@ -174,8 +180,11 @@ class SourceStatus:
         return ""
 
 
-def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
-    """One entry for each registered code source, computed now; only the index itself is stored."""
+def source_status(
+    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, unreached: Mapping[str, str] | None = None
+) -> list[SourceStatus]:
+    """One entry for each registered code source, computed now; only the index itself is stored.
+    `unreached` are sources that must not be opened, with the reason."""
     first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
     sound = without_refuted(rows).table("edge")
     links, calls = (
@@ -217,11 +226,13 @@ def source_status(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
             continue
         src = resolve_source(raw, kb_dir, fs)
         index = indexes.get(src.name, {})
-        tip = tree = error = ""
+        tip = tree = ""
+        error = (unreached or {}).get(src.name, "")
         mixed: list[str] = []
         try:
-            tip = vcs.head(src)
-            tree = vcs.blob_sha(src, tip, "")
+            if not error:
+                tip = vcs.head(src)
+                tree = vcs.blob_sha(src, tip, "")
         except (RuntimeError, OSError) as exc:
             error = str(exc)
         if index and not error and (kinds := mixed_up(index)):

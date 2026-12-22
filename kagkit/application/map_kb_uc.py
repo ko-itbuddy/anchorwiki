@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
-from kagkit.application.index_uc import SERVER, up_to_date
+from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
@@ -24,6 +24,7 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import attrs_of
@@ -105,11 +106,13 @@ def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
 
 
 def plan_map(
-    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, only: Sequence[str] = ()
+    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, only: Sequence[str] = (),
+    leave: Mapping[str, str] | None = None,
 ) -> MapPlan:
     """The code sources to read, each at one commit, and the bindings stored in the KB.
 
-    `only` limits the run to these sources and the servers their bindings name.
+    `only` limits the run to these sources and the servers their bindings name; those in `leave` fail
+    with the reason given there.
     """
     registered: dict[str, Source] = {}
     for raw in rows.table("source"):
@@ -146,6 +149,9 @@ def plan_map(
         if only and name not in wanted:
             continue
         configs[name] = _source_config(src, bindings.get(name, {}))
+        if name in (leave or {}):
+            failed[name] = (leave or {})[name]
+            continue
         try:
             sources[name] = (src, vcs.head(src))
         except (RuntimeError, OSError) as exc:
@@ -163,6 +169,7 @@ class _Translator:
         pinned: Mapping[str, str],
         callers: Sequence[CallReader] = (),
         inputs: Mapping[str, Mapping[str, str]] | None = None,
+        leads_to: Mapping[str, set[str]] | None = None,
     ) -> None:
         self.found, self.plan, self.readers = found, plan, readers
         self.callers, self.inputs = callers, inputs or {}
@@ -198,6 +205,7 @@ class _Translator:
                     f"{why or 'no language server reads its framework, only parsing'}; to accept parsing instead, "
                     f'give a reason in kb.toml: [fallback_ok] {name} = "<why>"',
                 )
+        self._hold(leads_to or {})
 
     def _sides(self, file: str) -> set[str]:
         return {r.side for r in self.readers if r.language(file) is not None}
@@ -325,6 +333,17 @@ class _Translator:
     def _stored(self, candidates: Iterable[str]) -> tuple[str, ...]:
         """Without the routes of failed sources (`source:file:line`): nothing found there is stored."""
         return tuple(c for c in candidates if c.partition(":")[0] not in self.failed)[:_MAX_CANDIDATES]
+
+    def _hold(self, leads_to: Mapping[str, set[str]]) -> None:
+        """Links into a source that was not read would be lost: their own source stays as it is too."""
+        held = True
+        while held:
+            held = False
+            for name in self.plan.sources:
+                lost = sorted(leads_to.get(name, set()) & set(self.failed))
+                if lost and name not in self.failed:
+                    self.failed[name] = f"its stored calls lead to {', '.join(lost)}, which could not be read"
+                    held = True
 
     def _call_gap(self, gap: Gap, reason: str, raw: str = "") -> MapGap:
         return MapGap(
@@ -525,9 +544,22 @@ def translate(
     pinned: Mapping[str, str] | None = None,
     callers: Sequence[CallReader] = (),
     inputs: Mapping[str, Mapping[str, str]] | None = None,
+    leads_to: Mapping[str, set[str]] | None = None,
 ) -> Translated:
-    """Turn what the readers found into the rows' input; nothing of a failed source is in it."""
-    return _Translator(found, plan, readers, fallback_ok, pinned or {}, callers, inputs).translate()
+    """Turn what the readers found into the rows' input; nothing of a failed source is in it.
+    `leads_to`: source -> the others that its stored links lead to."""
+    return _Translator(found, plan, readers, fallback_ok, pinned or {}, callers, inputs, leads_to).translate()
+
+
+def stored_targets(rows: Rows) -> dict[str, set[str]]:
+    """source -> the other sources that its stored requests lead to."""
+    first = {str(e["row_key"]): str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
+    found: dict[str, set[str]] = {}
+    for edge in rows.table("edge"):
+        ends = first.get(row_key_for_row("edge", edge)), first.get(f"node:{edge['dst']}")
+        if edge["rel"] == "requests" and all(ends) and ends[0] != ends[1]:
+            found.setdefault(str(ends[0]), set()).add(str(ends[1]))
+    return found
 
 
 def _inputs(
@@ -574,27 +606,32 @@ def draw_map(
     full: bool = False,
     dry_run: bool = False,
     readings: Readings | None = None,
+    leave: Mapping[str, str] | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
-    not read again: a source's calls, and everything when no source of the run changed (`full` reads all)."""
+    not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
+    `leave`: sources not to open, with the reason."""
     rows = codec.read(dump_dir)
     try:
-        plan = plan_map(rows, pack, vcs, fs, kb_dir, only)
+        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
     inputs = _inputs(plan, trees, readers, callers, pinned or {})
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
-    same = {n for n in trees if not full and up_to_date(rows, n, trees[n], inputs[n], nested[n])}
-    if trees and not plan.failed and same == set(trees):
-        return DrawOutcome(stored_counts(rows), unchanged=tuple(sorted(same)))
+    # A source that cannot be read now is no change for the others: they were joined to what it held last.
+    last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}) if last else inputs
+    same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
+    if trees and same == set(trees):
+        return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
     kept = {n for n in trees if not full and callers and up_to_date(rows, n, trees[n], {_CALLS: inputs[n][_CALLS]}, nested[n])}
     found = build_route_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
     )
-    drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs)
+    drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:
         error = f"{drawn.calls} calls were read, but {drawn.accounted} are linked or listed as gaps; nothing was written"
         return DrawOutcome(MapOutcome(ok=False, errors=(error,)), drawn.failed, found, drawn.calls)

@@ -6,7 +6,9 @@ import atexit
 import functools
 import signal
 import sys
+import tempfile
 import threading
+import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -301,12 +303,13 @@ def resolve_pack_path(pack_ref: str) -> Path:
     return p.resolve()
 
 
-def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
+def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
     `sources`: "read" reads git/origin sources from their latest remote state;
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source.
+    With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
@@ -332,6 +335,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
             kb_dir=str(kb_dir),
             dump_dir=str(kb_dir / "dumps"),
             require_path=sources == "read",
+            unreached=unreached,
+            nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
         )
         notes, read = plan.notes, plan.read
         for note in notes:
