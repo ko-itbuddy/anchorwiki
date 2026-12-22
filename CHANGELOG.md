@@ -41,15 +41,18 @@
 4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
-   uv run scripts/migrate.py --ids --kb <dir>
-   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --apply --kb <dir>
    uv run scripts/update.py --kb <dir>
    ```
 
-   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 두 저장소에 이름이 같은 함수가 있을 때 주로 생기고, 고를 수 있는 id가 괄호 안에 나옵니다. 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 `held` 줄마다 하나씩 붙이세요. 그대로 두면 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있고, 나중에 같은 명령으로 고를 수 있습니다.
+   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 저장소 두 곳에 이름이 같은 함수가 있거나, 손으로 적은 행의 줄 번호가 함수의 위치와 다를 때 주로 생깁니다. 고를 수 있는 id가 괄호 안에 나옵니다. 고를 id가 없으면 `fn.api/src/order/OrderService.java::OrderService.place`처럼 새 id의 형식이 나오니, `<full name of ...>` 자리에 클래스 이름까지 붙인 이름을 넣으세요.
+   - 고르려면 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 함수마다 하나씩 붙이세요. 함수 사이의 호출 관계는 함수에서 고른 대로 따라가므로 따로 고르지 않습니다. 관계 줄에 `held itself, choose there`가 아니라 id가 나올 때만 그 관계에도 붙입니다.
+   - 나중에 같은 명령으로 골라도 되고, 이미 고른 함수는 다시 묻지 않습니다. 고르지 않은 행은 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있습니다. 남은 수는 `check.py`의 C2에 `held=`로 나옵니다.
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
    - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
-5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. `id-migration-*.json` 파일도 함께 커밋하세요. 어떤 id가 무엇으로 바뀌었는지 적혀 있어, 다른 브랜치의 옛 행을 옮기고 나중에 `held` 행을 고를 때 씁니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+   - 0.1.0에서 `kb.db`나 `.state` 폴더를 커밋했다면 이때 git에서만 뺍니다. 각자의 컴퓨터에서 다시 만드는 파일입니다. KB 폴더의 `.gitignore`에 `.state/`, `kb.db`, `kb.db-*`를 한 줄씩 적고, KB 폴더에서 `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'`를 실행한 뒤 함께 커밋하세요. 다른 사람의 `git pull`이 이 파일들 때문에 멈추면, 그 사람은 KB 폴더에서 멈춘 파일마다 `git checkout -- <파일>`을 실행하고 다시 받습니다.
 
 확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
 
@@ -107,15 +110,18 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
 4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash
-   uv run scripts/migrate.py --ids --kb <dir>
-   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --apply --kb <dir>
    uv run scripts/update.py --kb <dir>
    ```
 
-   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name; the ids to choose from are shown in brackets. Add one `--resolve '<row name>=<new id>'` to the second command for each `held` line. Left alone, the row keeps its old name, so the same function can appear twice in an answer; you can still choose later with the same command.
+   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name, or when the line of a hand-written row is not where the function is. The ids to choose from are shown in brackets. When there are none, the form of the new id is shown, such as `fn.api/src/order/OrderService.java::OrderService.place`: put the name with its class in the place of `<full name of ...>`.
+   - To choose, add one `--resolve '<row name>=<new id>'` for each function to the second command. The calls between functions follow what you chose for the functions. A relation needs a choice of its own only when its line shows ids instead of `held itself, choose there`.
+   - You can also choose later with the same command; functions you already chose are not asked about again. Left alone, a row keeps its old name, so the same function can appear twice in an answer. C2 of `check.py` shows how many are left as `held=`.
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
    - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
-5. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+5. The same person commits and pushes the changed KB, together with the `id-migration-*.json` files. They say which id became which, and are needed to move old rows from other branches and to choose for `held` rows later. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+   - If `kb.db` or the `.state` folder was committed under 0.1.0, take it out of git now; every computer makes these files itself. Write `.state/`, `kb.db` and `kb.db-*` on a line each into `.gitignore` of the KB folder, run `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'` in the KB folder and commit that too. If someone's `git pull` stops because of these files, they run `git checkout -- <file>` in the KB folder for each file it names and pull again.
 
 Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
 

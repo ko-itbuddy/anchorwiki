@@ -11,9 +11,10 @@ from typing import Any
 from kagkit.application.code_rows import analyze_source, extract_code_rows, resolve_source
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import glob_matches
+from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
-from kagkit.domain.node_id import evidence_by_key, old_form_nodes, old_ids, pending_old_ids
-from kagkit.domain.old_refs import id_mapping, translate
+from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids
+from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
@@ -21,6 +22,7 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
+    DefinitionReader,
     DumpCodec,
     EvidenceAdapter,
     SourceArchive,
@@ -268,6 +270,11 @@ def listed_held(fs: WorkspaceFS, kb_dir: str) -> frozenset[str]:
     return frozenset(key for table in _tables(fs, kb_dir) for key in table.get("held", {}))
 
 
+def still_held(fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack) -> list[str]:
+    """Row keys that wait for a choice: as many as the last `--ids` run printed as `held:`."""
+    return held_rows(rows, pack, listed_held(fs, kb_dir), frozenset(left_copies(_tables(fs, kb_dir))))
+
+
 def listed_reviews(fs: WorkspaceFS, kb_dir: str) -> frozenset[tuple[str, int]]:
     """(row key, round) of every review a migration table has accounted for."""
     found: set[tuple[str, int]] = set()
@@ -293,8 +300,12 @@ class _SourceHistory:
         sources: dict[str, Source],
         current_sources: set[tuple[str, str]],
         kb_dir: str,
+        old: dict[str, dict[str, Any]],
+        definitions: DefinitionReader | None,
     ) -> None:
+        """`old`: old node id -> its first evidence. `definitions` reads what the pack's rules do not."""
         self.pack, self.codec, self.vcs, self.archive = pack, codec, vcs, archive
+        self.old, self.definitions = old, definitions
         self.analyzers, self.sources = analyzers, sources
         self.current_sources, self.kb_dir = current_sources, kb_dir
         self.rules = [r for r in pack.extractors if r.source_kind == "code"]
@@ -312,6 +323,12 @@ class _SourceHistory:
         if src is None or not commit:
             return None
         name = json.loads(node["attrs_json"])["symbol"]
+        if not self._by_rules(path):
+            # A person wrote this row: the line may be any line of the definition.
+            around = {
+                s.qualname for s in self._drawn(src, commit, path, str(node["type"]), name) if s.line <= line <= s.line_end
+            }
+            return around.pop() if len(around) == 1 else None
         facts = analyze_source(src, commit, [path], self.analyzers)[0]
         hits = {
             s.qualname
@@ -319,6 +336,36 @@ class _SourceHistory:
             if s.kind == node["type"] and s.line == line and s.qualname.rsplit(".", 1)[-1] == name
         }
         return hits.pop() if len(hits) == 1 else None
+
+    def _by_rules(self, path: str) -> bool:
+        """Does `extract.py` make the ids of this file? Otherwise only the map does."""
+        return path.endswith(".py") or any(r.kind == "symbol" and glob_matches(path, g) for r in self.rules for g in r.globs)
+
+    def _drawn(self, src: Source, commit: str, path: str, node_type: str, name: str) -> list[SymbolFact]:
+        """The definitions of `name` the map would draw from this file."""
+        reader = self.definitions
+        if reader is None or not reader.reads(path) or reader.missing() or self.archive.blob_at(src, commit, path) is None:
+            return []
+        return [
+            s
+            for s in reader.definitions(src, commit, path)
+            if s.kind == node_type and s.qualname.rsplit(".", 1)[-1] == name
+        ]
+
+    def not_found(self, node: dict[str, Any], evidence: dict[str, Any]) -> str:
+        """Why the row stays, with the ids to choose from or at least the form of one."""
+        node_type, source = str(node["type"]), str(evidence["source"])
+        path, name = self._recorded(evidence)[1], str(json.loads(node["attrs_json"])["symbol"])
+        form = f"the new id looks like {new_id(node_type, source, path)}::<full name of {name}>"
+        if source not in self.sources:
+            return f"definition-not-found: {source} is not a code source of this KB; {form}"
+        by_rules = self._by_rules(path)
+        if not by_rules and self.definitions is not None and self.definitions.reads(path):
+            if missing := self.definitions.missing():
+                return f"definition-not-looked-up: start this command with `{missing}` to see the ids; {form}"
+        if ids := sorted(new_id(node_type, *p) for p in self.producers(node) if p[2] != "?"):
+            return f"definition-not-found at the recorded line: choose from {', '.join(ids)}"
+        return f"definition-not-found: {form}"
 
     def unparsed(self, evidence: dict[str, Any]) -> bool:
         """Can the file not be parsed, as recorded or as it is now?"""
@@ -345,19 +392,31 @@ class _SourceHistory:
         node_id, node_type = str(node["id"]), str(node["type"])
         name = str(json.loads(node["attrs_json"] or "{}").get("symbol", ""))
         globs = [g for r in self.rules for g in r.globs]
+        recorded = self._recorded(self.old[node_id])[1] if node_id in self.old else ""
+        # Only a person could write a row about a file the rules do not read, and give it such an id.
+        by_hand = bool(recorded) and not self._by_rules(recorded)
+        ending = recorded.rsplit("/", 1)[-1].rpartition(".")[2]
+
+        def possible(path: str) -> bool:
+            if any(glob_matches(path, g) for g in globs):
+                return True
+            drawn = self.definitions is not None and self.definitions.reads(path)
+            return by_hand and (drawn or path.endswith(f".{ending}"))
+
         found: set[tuple[str, str, str]] = set()
         for source, src in self.sources.items():
             if source not in self._paths:
-                self._paths[source] = [
-                    p for p in self.archive.paths_ever(src) if any(glob_matches(p, g) for g in globs)
-                ]
+                self._paths[source] = list(self.archive.paths_ever(src))
             for path in self._paths[source]:
-                if node_id not in old_ids(node_type, source, path, name):
+                if node_id not in old_ids(node_type, source, path, name) or not possible(path):
                     continue
                 if node_type == "module":
                     found.add((source, path, ""))
                     continue
                 for commit in self.archive.commits_of(src, path):
+                    if not self._by_rules(path):
+                        found.update((source, path, s.qualname) for s in self._drawn(src, commit, path, node_type, name))
+                        continue
                     if not self._defines(self.vcs.show(src, commit, path), path, node_type, name):
                         continue
                     facts = analyze_source(src, commit, [path], self.analyzers)[0]
@@ -487,6 +546,7 @@ def migrate_ids(
     resolve: dict[str, list[str]] | None = None,
     resolve_paths: tuple[tuple[str, str, str], ...] = (),
     hold_unreadable: frozenset[str] = frozenset(),
+    definitions: DefinitionReader | None = None,
 ) -> IdMigration:
     """Re-key old code node ids. `fs` reads the sources, `kb_fs` reads and writes the KB folder.
 
@@ -519,7 +579,9 @@ def migrate_ids(
         try:
             old = old_form_nodes(rows, pack)
             unreadable = _unreadable_nodes(rows, old, sources, archive, hold_unreadable) if old else frozenset()
-            history = _SourceHistory(pack, codec, vcs, archive, analyzers, sources, current, kb_dir)
+            history = _SourceHistory(
+                pack, codec, vcs, archive, analyzers, sources, current, kb_dir, old, definitions
+            )
             rekey = Rekey(
                 rows,
                 pack,
@@ -530,9 +592,11 @@ def migrate_ids(
                     history.unchanged,
                     history.missing_sources,
                     history.unparsed,
+                    history.not_found,
                 ),
                 unreadable=unreadable,
                 resolve=resolve,
+                copies=left_copies(_tables(kb_fs, kb_dir)),
             )
             working = rekey.carry()
             made: set[str] = set()
@@ -582,6 +646,7 @@ def migrate_ids(
                             for (table, pk), (what, to) in rekey.fate.items()
                         ],
                         "held": rekey.held,
+                        "copies": rekey.left,
                         "lowered": list(lowered),
                         "reviews_restamped": rekey.restamped,
                         "moved_paths": moved,

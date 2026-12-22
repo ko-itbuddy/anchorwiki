@@ -43,6 +43,22 @@ def id_mapping(tables: Iterable[dict[str, Any]]) -> dict[str, str]:
     return {old: moves.get(new, new) for old, new in mapping.items()}
 
 
+def left_copies(tables: Iterable[dict[str, Any]]) -> dict[str, tuple[str, frozenset[str]]]:
+    """Old node id -> (where the node went, hashes of the copy that stayed for held relations)."""
+    found: dict[str, dict[str, set[str]]] = {}
+    moves: dict[str, str] = {}
+    for table in tables:
+        moves.update(table.get("moved_paths", {}))
+        for old, copy in table.get("copies", {}).items():
+            found.setdefault(old, {}).setdefault(str(copy["to"]), set()).add(str(copy["sha256"]))
+    return {
+        old: (moves.get(to, to), frozenset(hashes))
+        for old, places in found.items()
+        if len(places) == 1
+        for to, hashes in places.items()
+    }
+
+
 def _identity(evidence: Row) -> tuple[str, str, Any]:
     return evidence["source"], evidence["locator_json"], json.loads(evidence["anchor_json"]).get("sha256")
 
