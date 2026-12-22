@@ -10,8 +10,9 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.store.bigram import index_text, match_expr
 from kagkit.domain.derived import (
-    build_fts_match_expr,
+    chunk_title,
     derive_chunk_node_rules,
     derive_term_rules,
     is_searchable,
@@ -28,6 +29,9 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.validator import generate_sqlite_ddl
+
+
+TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body
 
 
 def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
@@ -173,17 +177,18 @@ class SqliteStore:
                     self._insert_row(conn, table, row)
 
             # Derived tables
-            for node in rows.table("node"):
-                if not is_searchable(node, pack):
-                    continue
+            searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
+            for docid, node in enumerate(searchable, start=1):
+                conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
                 conn.execute(
-                    "INSERT INTO node_fts (id, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
-                    (node["id"], node_id_tokens(node["id"]), node["label"], node["summary"]),
+                    "INSERT INTO node_fts (rowid, id_tokens, label, summary) VALUES (?, ?, ?, ?)",
+                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"]))),
                 )
-            for chunk in rows.table("chunk"):
+            for docid, chunk in enumerate(rows.table("chunk"), start=1):
+                conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))
                 conn.execute(
-                    "INSERT INTO chunk_fts (chunk_id, text) VALUES (?, ?)",
-                    (chunk["chunk_id"], chunk["text"]),
+                    "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",
+                    (docid, index_text(chunk_title(chunk)), index_text(chunk["text"])),
                 )
             for tr in derive_term_rules(rows, pack):
                 conn.execute(
@@ -242,7 +247,7 @@ class SqliteStore:
     ) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
-        expr = build_fts_match_expr(query_terms)
+        expr = match_expr(query_terms)
         if not expr:
             return []
         conn = self._connect()
@@ -251,7 +256,8 @@ class SqliteStore:
                 "SELECT n.id, n.type, n.label, n.summary, n.attrs_json, n.origin, n.confidence, "
                 "bm25(node_fts) AS rank "
                 "FROM node_fts "
-                "JOIN node n ON n.id = node_fts.id "
+                "JOIN node_fts_key k ON k.docid = node_fts.rowid "
+                "JOIN node n ON n.id = k.id "
                 "WHERE node_fts MATCH ? "
             )
             params: list[Any] = [expr]
@@ -274,16 +280,17 @@ class SqliteStore:
     def search_chunks(self, query_terms: list[str], limit: int = 20) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
-        expr = build_fts_match_expr(query_terms)
+        expr = match_expr(query_terms)
         if not expr:
             return []
         conn = self._connect()
         try:
             rows = conn.execute(
                 "SELECT c.chunk_id, c.source, c.locator_json, c.anchor_json, c.parent_id, c.text, "
-                "bm25(chunk_fts) AS rank "
+                f"bm25(chunk_fts, {TITLE_WEIGHT}, 1.0) AS rank "
                 "FROM chunk_fts "
-                "JOIN chunk c ON c.chunk_id = chunk_fts.chunk_id "
+                "JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid "
+                "JOIN chunk c ON c.chunk_id = k.chunk_id "
                 "WHERE chunk_fts MATCH ? "
                 "ORDER BY rank ASC, c.chunk_id ASC LIMIT ?",
                 (expr, limit),

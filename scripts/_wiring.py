@@ -25,12 +25,12 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.vcs.git_facts import command_scope
+from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.application.snapshot_uc import snapshot_sources
-from kagkit.domain.model import KBConfig, SourceUnreachableError
+from kagkit.domain.model import KBConfig, Source, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +64,20 @@ def _pinned_commit(repo_root: str) -> str | None:
 
 def _is_kb_repo(repo_root: str) -> bool:
     return any(s.is_kb_repo(repo_root) for s in _SNAPSHOTTERS)
+
+
+def read_at_origin(name: str, folder: str, branch: str | None) -> tuple[str, str]:
+    """(folder to read, commit): the pushed state of a source with an origin, else the folder.
+
+    The temporary worktree is removed by `closes_snapshots`. Exits 4 when origin fails.
+    """
+    snapshotter = GitWorktreeSnapshotter(_warn)
+    _SNAPSHOTTERS.append(snapshotter)
+    path = snapshotter.snapshot(name, folder, branch, kb_dir="", require_path=True)
+    if path is None:
+        return folder, ""
+    head = GitVersionControl().head(Source(name, "code", path))
+    return path, head
 
 
 def make_history() -> GitVersionControl:
@@ -252,6 +266,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read") -> KBContext:
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source.
     """
+    forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
     fs = LocalFS(REPO_ROOT)
     clock = SystemClock()

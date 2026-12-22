@@ -1,7 +1,8 @@
 """Client calls, server routes and the rule that joins them. Nothing is guessed.
 
-A path is a tuple of segments; `PARAM` stands for one whole path parameter. A link needs
-the same verb and exactly one route; everything else becomes a gap with a reason code.
+A path is a tuple of segments; `PARAM` stands for one whole path parameter. A call is
+linked only when a configured binding ties its base URL to a server source and that
+server has exactly one route for it; everything else becomes a gap with a reason code.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from dataclasses import dataclass, field
 
 PARAM = "{}"
 ANY_VERB = "ANY"
+SAME_ORIGIN = "/"  # base of a call written as a bare absolute path
 Path = tuple[str, ...]
 
 
@@ -23,28 +25,33 @@ def show_path(path: Path) -> str:
 
 
 @dataclass(frozen=True)
-class BaseUrl:
-    prefix: str = ""
-    source: str = ""  # only routes of this source may be linked; empty means any
+class Binding:
+    server: str  # source name that serves this base URL
+    prefix: str = ""  # server path the base URL stands for
 
 
 @dataclass(frozen=True)
 class SourceConfig:
-    base_urls: Mapping[str, BaseUrl] = field(default_factory=dict)
-    prefix: str = ""  # put in front of every route of the source (context path)
+    bindings: Mapping[str, Binding] = field(default_factory=dict)
+    prefix: str | None = None  # context path; None means read it from the source
     file_prefixes: Mapping[str, str] = field(default_factory=dict)
+    branch: str = ""
 
 
 @dataclass(frozen=True)
 class MapConfig:
-    base_urls: Mapping[str, BaseUrl] = field(default_factory=dict)
+    bindings: Mapping[str, Binding] = field(default_factory=dict)
     sources: Mapping[str, SourceConfig] = field(default_factory=dict)
 
     def source(self, name: str) -> SourceConfig:
         return self.sources.get(name, SourceConfig())
 
-    def base_url(self, source: str, key: str) -> BaseUrl | None:
-        return self.source(source).base_urls.get(key, self.base_urls.get(key))
+    def binding(self, source: str, base: str) -> Binding | None:
+        return self.source(source).bindings.get(base, self.bindings.get(base))
+
+    def servers(self) -> set[str]:
+        tables = [self.bindings, *(s.bindings for s in self.sources.values())]
+        return {b.server for table in tables for b in table.values()}
 
 
 @dataclass(frozen=True)
@@ -53,8 +60,10 @@ class Call:
     file: str
     line: int
     verb: str
-    path: Path
-    only_source: str = ""
+    path: Path  # what follows the base URL
+    base: str = SAME_ORIGIN
+    function: str = ""  # enclosing function, dotted
+    via: str = ""  # file:line of the request inside a wrapper
 
 
 @dataclass(frozen=True)
@@ -65,6 +74,8 @@ class Route:
     verb: str
     path: Path
     handler: str
+    handler_at: str = ""  # file:line when the handler is not where the route is declared
+    ordered: bool = False  # the framework takes the first declared match
 
 
 @dataclass(frozen=True)
@@ -76,7 +87,9 @@ class Gap:
     line: int
     verb: str = ""
     path: str = ""
-    detail: str = ""  # a name (variable, handler, candidates); never a source line
+    detail: str = ""  # a name (variable, handler, binding); never a source line
+    base: str = ""
+    candidates: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,29 +110,62 @@ def _path_matches(call: Path, route: Path) -> bool:
     return len(call) == len(route) and all(r == PARAM or r == c for c, r in zip(call, route))
 
 
-def join(calls: Sequence[Call], routes: Sequence[Route]) -> tuple[list[Link], list[Gap], list[Route]]:
+def _at(route: Route) -> str:
+    return f"{route.repo}:{route.file}:{route.line}"
+
+
+def _matching(path: Path, routes: Sequence[Route]) -> list[Route]:
+    """Routes for `path`; a route written exactly like it wins over parameter routes."""
+    found = [r for r in routes if _path_matches(path, r.path)]
+    exact = [r for r in found if r.path == path]
+    if not exact:
+        return found
+    shadowing = [
+        r for r in found
+        if r.ordered and r.path != path
+        and any(r.file == e.file and r.line < e.line and r.verb == e.verb for e in exact)
+    ]
+    return exact + shadowing
+
+
+def _could_serve(call: Call, route: Route) -> bool:
+    size = len(call.path)
+    return (
+        size > 0
+        and route.verb in (call.verb, ANY_VERB)
+        and len(route.path) >= size
+        and _path_matches(call.path, route.path[len(route.path) - size:])
+    )
+
+
+def join(
+    calls: Sequence[Call], routes: Sequence[Route], config: MapConfig
+) -> tuple[list[Link], list[Gap], list[Route]]:
     """Return the links, the calls that could not be joined and the routes nobody calls."""
     links: list[Link] = []
     gaps: list[Gap] = []
     reached: set[Route] = set()
+
+    def gap(call: Call, reason: str, path: Path, detail: str, candidates: Sequence[Route]) -> None:
+        gaps.append(Gap(
+            "call", reason, call.repo, call.file, call.line, call.verb, show_path(path), detail,
+            call.base, tuple(_at(r) for r in candidates),
+        ))
+
     for call in calls:
-        same_path = [
-            route
-            for route in routes
-            if (not call.only_source or route.repo == call.only_source)
-            and _path_matches(call.path, route.path)
-        ]
+        binding = config.binding(call.repo, call.base)
+        if binding is None:
+            needed = f'[sources.{call.repo}.bindings] "{call.base}" = {{ server = "?" }}'
+            gap(call, "unbound_base", call.path, needed, [r for r in routes if _could_serve(call, r)])
+            continue
+        path = split_path(binding.prefix) + call.path
+        same_path = _matching(path, [r for r in routes if r.repo == binding.server])
         matches = [r for r in same_path if r.verb in (call.verb, ANY_VERB)]
         reached.update(matches)
         if len(matches) == 1:
             links.append(Link(call, matches[0]))
-            continue
-        if matches:
-            reason, candidates = "ambiguous_route", matches
+        elif matches:
+            gap(call, "ambiguous_route", path, binding.server, matches)
         else:
-            reason, candidates = ("verb_mismatch" if same_path else "no_route"), same_path
-        detail = ", ".join(f"{r.repo}:{r.file}:{r.line}" for r in candidates)
-        gaps.append(
-            Gap("call", reason, call.repo, call.file, call.line, call.verb, show_path(call.path), detail)
-        )
+            gap(call, "verb_mismatch" if same_path else "no_route", path, binding.server, same_path)
     return links, gaps, [route for route in routes if route not in reached]

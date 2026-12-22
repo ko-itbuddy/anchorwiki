@@ -23,6 +23,7 @@ from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, forma
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 
 Row = dict[str, Any]
+UNPARSED = "file cannot be parsed by this Python; left as it was"
 
 
 class UnaccountedError(Exception):
@@ -42,6 +43,15 @@ class History:
     newer: Callable[[Row, Row], bool]  # is evidence a's commit a descendant of b's
     unchanged: Callable[[Row], bool]  # is the file as it was when the evidence was recorded
     missing_sources: Callable[[], list[str]]  # sources the KB once had whose history cannot be read
+    unparsed: Callable[[Row], bool] = lambda _: False  # can the evidence's file not be parsed
+
+
+@dataclass(frozen=True)
+class Move:
+    rows: Rows
+    mapping: dict[str, str]  # old id -> new id
+    lowered: list[str]
+    deleted: list[str]
 
 
 @dataclass(frozen=True)
@@ -79,6 +89,7 @@ class Rekey:
         self.lowered: list[str] = []
         self.restamped: list[str] = []
         self.reviewed: set[str] = set()  # new keys whose surviving wording a reviewer passed
+        self.frozen: set[str] = set()  # old nodes of files that cannot be parsed
         self.replaced: dict[str, Row] = {}  # hand edits a passed row took the place of
         self.target: dict[str, str] = {}  # old node id -> the id its recorded definition has now
         self._qualname: dict[str, str] = {}
@@ -96,6 +107,9 @@ class Rekey:
             source = str(evidence["source"])
             if node_id in self.unreadable:
                 self._why[node_id] = "commit-unreadable"
+            elif self.history.unparsed(evidence):
+                self.frozen.add(node_id)
+                self._why[node_id] = UNPARSED
             elif node["type"] == "module":
                 self.target[node_id] = new_id("module", source, path)
             else:
@@ -155,6 +169,14 @@ class Rekey:
         self.fate[(table, pk)] = ("held", reason)
         self._keep_history(key, "held")
 
+    def _leave(self, table: str, row: Row) -> None:
+        """A row of an unparsed file stays exactly as it is."""
+        key, pk = row_key_for_row(table, row), row_pk_tuple(table, row)
+        self.held[key] = UNPARSED
+        self._out[table][pk] = row
+        self.fate[(table, pk)] = ("held", UNPARSED)
+        self._keep_history(key, "held")
+
     def _keep_history(self, key: str, outcome: str) -> None:
         for table, items in (("evidence", self.evidence), ("review", self.reviews)):
             for item in items.get(key, []):
@@ -211,6 +233,9 @@ class Rekey:
             if node_id not in self.old:
                 add(key, _Contributor("node", node, self.evidence.get(key, []), key, True))
                 continue
+            if node_id in self.frozen:
+                self._leave("node", node)
+                continue
             protected = self._is_protected("node", node)
             choice = self._choices(key, [node_id]) if key in self.resolve else {}
             if choice:
@@ -234,6 +259,10 @@ class Rekey:
                 ends = [str(row[c]) for c in columns]
                 if not self.old.intersection(ends):
                     add(key, _Contributor(table, row, self.evidence.get(key, []), key, True))
+                    continue
+                if self.frozen.intersection(ends):
+                    self._leave(table, row)
+                    stubs.update(e for e in ends if e in self.old and e not in self.frozen)
                     continue
                 if not self._is_protected(table, row):
                     self._machine.append((table, row, key))
@@ -549,8 +578,8 @@ class Rekey:
         return errors
 
 
-def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str) -> tuple[Rows, dict[str, str]]:
-    """`--resolve-path`: a person says a file moved. Returns the rows and old id -> new id.
+def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str) -> Move:
+    """`--resolve-path`: a person says a file moved.
 
     Only ids whose counterpart already exists under the new path move. Moved hand-written rows
     become heuristic and their reviews stay as history.
@@ -576,10 +605,29 @@ def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str)
     for review in rows.table("review"):
         reviews.setdefault(str(review["row_key"]), []).append(review)
 
+    lowered: list[str] = []
+    deleted: list[str] = []
+
     def drop(table: str, key: str, pk: tuple[Any, ...]) -> None:
         out[table].pop(pk, None)
         for item in evidence.get(key, []):
             out["evidence"].pop(row_pk_tuple("evidence", item), None)
+
+    def carry_evidence(old_key: str, new_key: str, machine: bool) -> None:
+        """Everything a person added goes along; a fresh seq 1 replaces the extractor's old one."""
+        have = [e for (key, _), e in out["evidence"].items() if key == new_key]
+        seq = max((int(e["seq"]) for e in have), default=0)
+        for item in evidence.get(old_key, []):
+            if machine and int(item["seq"]) == 1 and have:
+                continue
+            seq += 1
+            out["evidence"][(new_key, seq)] = dict(item, row_key=new_key, seq=seq)
+
+    def demote(table: str, new_pk: tuple[Any, ...], new_key: str, was: Row) -> None:
+        row = out[table][new_pk]
+        if "confirmed" in (was["confidence"], row["confidence"]):
+            out[table][new_pk] = dict(row, confidence="heuristic")
+            lowered.append(new_key)
 
     def carry_history(old_key: str, new_key: str) -> None:
         last = max((int(r["round"]) for r in rows.table("review") if r["row_key"] == new_key), default=0)
@@ -601,28 +649,57 @@ def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str)
         if is_hand("node", nodes[old], old_key):
             if nodes[old]["origin"] != "extract":
                 attrs = dict(json.loads(nodes[old]["attrs_json"] or "{}"), path=new_path)
-                out["node"][(target,)] = dict(nodes[old], id=target, attrs_json=canonical_json(attrs), confidence="heuristic")
+                out["node"][(target,)] = dict(nodes[old], id=target, attrs_json=canonical_json(attrs))
+            carry_evidence(old_key, new_key, nodes[old]["origin"] == "extract")
             carry_history(old_key, new_key)
+            demote("node", (target,), new_key, nodes[old])
         drop("node", old_key, (old,))
     for table, columns in NODE_REFERENCES.items():
         for row in rows.table(table):
             if not any(str(row[c]) in mapping for c in columns):
                 continue
             old_key, pk = row_key_for_row(table, row), row_pk_tuple(table, row)
-            drop(table, old_key, pk)
-            if not is_hand(table, row, old_key):
-                continue  # extraction already made the machine rows of the new path
             renamed = dict(row, **{c: mapping.get(str(row[c]), row[c]) for c in columns})
+            if not is_hand(table, row, old_key):
+                drop(table, old_key, pk)
+                if row_pk_tuple(table, renamed) not in out[table]:  # extraction did not make it again
+                    deleted.append(old_key)
+                continue
+            out[table].pop(pk, None)
             renamed["confidence"] = "heuristic"
             new_key, new_pk = row_key_for_row(table, renamed), row_pk_tuple(table, renamed)
             existing = out[table].get(new_pk)
             if existing is None or renamed.get("origin", "agent") != "extract":
                 out[table][new_pk] = renamed
-            seq = max((int(e["seq"]) for e in evidence.get(new_key, [])), default=0)
+            carry_evidence(old_key, new_key, row.get("origin") == "extract")
             for item in evidence.get(old_key, []):
-                if seq and int(item["seq"]) == 1:
-                    continue
-                seq += 1
-                out["evidence"][(new_key, seq)] = dict(item, row_key=new_key, seq=seq)
+                out["evidence"].pop(row_pk_tuple("evidence", item), None)
             carry_history(old_key, new_key)
-    return Rows({table: [items[pk] for pk in sorted(items)] for table, items in out.items()}), mapping
+            demote(table, new_pk, new_key, row)
+    result = Rows({table: [items[pk] for pk in sorted(items)] for table, items in out.items()})
+    _check_moved(rows, result)
+    return Move(result, mapping, lowered, deleted)
+
+
+def _check_moved(before: Rows, after: Rows) -> None:
+    """Only the extractor's own seq 1 may disappear in a move; every verdict stays."""
+
+    def evidence_of(item: Row) -> tuple[Any, ...]:
+        return item["source"], item["locator_json"], item["anchor_json"]
+
+    def review_of(item: Row) -> tuple[Any, ...]:
+        return item["reviewed_at"], item["verdict"], item["reason"], item["row_sha256"]
+
+    kept = {evidence_of(e) for e in after.table("evidence")}
+    machine = {
+        row_key_for_row(t, r) for t in ("node", "edge") for r in before.table(t) if r.get("origin") == "extract"
+    }
+    lost = [
+        e["row_key"]
+        for e in before.table("evidence")
+        if evidence_of(e) not in kept and not (int(e["seq"]) == 1 and e["row_key"] in machine)
+    ]
+    verdicts = {review_of(r) for r in after.table("review")}
+    lost += [r["row_key"] for r in before.table("review") if review_of(r) not in verdicts]
+    if lost:
+        raise UnaccountedError(f"the move would lose evidence or reviews of: {', '.join(sorted(set(lost)))}")

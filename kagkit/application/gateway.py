@@ -117,7 +117,14 @@ def init_kb(
     store_name: str = "sqlite",
     codec_name: str = "sqldump-2",
     cache_name: str = "sqlite-cache",
+    overwrite: bool = False,
 ) -> None:
+    """Create an empty KB. An existing one is emptied only with `overwrite`."""
+    existing = fs.join_path(kb_dir, "dumps")
+    if not overwrite and (
+        fs.exists(fs.join_path(kb_dir, "kb.toml")) or (fs.exists(existing) and fs.list_files(existing, "*.sql"))
+    ):
+        raise ValueError(f"a knowledge base already exists at {kb_dir}")
     pack = pack_loader.load(pack_abs)
     fs.mkdir(kb_dir)
     dump_dir = fs.join_path(kb_dir, "dumps")

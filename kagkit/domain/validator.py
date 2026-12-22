@@ -578,16 +578,28 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             matched_literal TEXT NOT NULL,
             PRIMARY KEY (chunk_id, node_id)
         ) WITHOUT ROWID, STRICT""",
+        # The primary key serves lookups by `src`; this one serves lookups by `dst`.
+        "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        # The search indexes hold no text (`content = ''`): `*_fts_key` maps their row numbers to ids.
+        """CREATE TABLE node_fts_key (
+            docid INTEGER PRIMARY KEY,
+            id TEXT NOT NULL
+        ) STRICT""",
+        """CREATE TABLE chunk_fts_key (
+            docid INTEGER PRIMARY KEY,
+            chunk_id TEXT NOT NULL
+        ) STRICT""",
         """CREATE VIRTUAL TABLE node_fts USING fts5(
-            id UNINDEXED,
             id_tokens,
             label,
             summary,
+            content = '',
             tokenize = 'unicode61'
         )""",
         """CREATE VIRTUAL TABLE chunk_fts USING fts5(
-            chunk_id UNINDEXED,
-            text,
+            title,
+            body,
+            content = '',
             tokenize = 'unicode61'
         )""",
         """CREATE TRIGGER trg_review_no_update

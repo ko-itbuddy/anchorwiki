@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 from kagkit.application.index_uc import INDEX, source_status
-from kagkit.application.migrate_uc import check_migrations, listed_held
+from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
 from kagkit.application.project_uc import project_agents
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
@@ -124,14 +124,15 @@ def run_checks(
     else:
         results.append(CheckResult("C1_pack_valid", True, f"{len(pack.node_types)}"))
 
-    rows = codec.read(dump_dir)
+    dumps = codec.load(dump_dir)
+    rows = dumps.rows
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
-    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir))
+    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
     if stray:
         mig_errs.append(
-            f"{len(stray)} node id(s) in the pre-0.2.0 form, e.g. {', '.join(stray[:3])}; "
+            f"{len(stray)} pre-0.2.0 id(s) to migrate, e.g. {', '.join(stray[:3])}; "
             "run: uv run scripts/migrate.py --ids --apply --kb <dir>"
         )
     if mig_errs:
@@ -173,7 +174,7 @@ def run_checks(
         )
 
     # C4: Store fresh
-    expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
+    expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     actual_fp = store.fingerprint() if store is not None else None
     if actual_fp is None:
         results.append(
@@ -356,7 +357,7 @@ def run_checks(
                 results.append(CheckResult("C11_projection_current", True, str(pres.files)))
 
     # C12: Dump format
-    fmt_errs = codec.check_format(dump_dir)
+    fmt_errs = dumps.format_errors
     if fmt_errs:
         results.append(CheckResult("C12_dump_format", False, "; ".join(fmt_errs[:5])))
     else:

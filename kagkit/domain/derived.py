@@ -87,28 +87,28 @@ def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
 
 def derive_chunk_node_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     """Derive literal-mention links between chunks and nodes."""
-    candidates: list[tuple[str, str]] = []
+    candidates: list[tuple[str, str, str]] = []
     for node in rows.table("node"):
         if not is_searchable(node, pack):
             continue
         label = node["label"].strip()
         if len(label) >= 3:
-            candidates.append((label, node["id"]))
+            candidates.append((label, label.lower(), node["id"]))
         try:
             attrs = json.loads(node["attrs_json"] or "{}")
         except ValueError:
             attrs = {}
         symbol = attrs.get("symbol")
         if isinstance(symbol, str) and len(symbol.strip()) >= 3 and symbol.strip() != label:
-            candidates.append((symbol.strip(), node["id"]))
+            candidates.append((symbol.strip(), symbol.strip().lower(), node["id"]))
 
     seen: dict[tuple[str, str], dict[str, str]] = {}
     for chunk in rows.table("chunk"):
         text = chunk["text"]
         text_low = text.lower()
         cid = chunk["chunk_id"]
-        for literal, nid in candidates:
-            if literal.lower() in text_low:
+        for literal, literal_low, nid in candidates:
+            if literal_low in text_low:
                 key = (cid, nid)
                 if key not in seen:
                     seen[key] = {
@@ -119,28 +119,33 @@ def derive_chunk_node_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     return [seen[k] for k in sorted(seen)]
 
 
+def chunk_title(chunk: dict[str, Any]) -> str:
+    """The heading, symbol, article or unit title a chunk stands under; "" when it has none."""
+    locator = json.loads(chunk["locator_json"])
+    if locator.get("symbol"):
+        symbol = str(locator["symbol"])
+        return " ".join([symbol, *split_identifier(symbol)])
+    if locator.get("article"):
+        return " ".join(str(locator.get(k) or "") for k in ("act", "article", "title")).strip()
+    if locator.get("section"):
+        return "" if locator["section"] == "root" else str(locator["section"])
+    first = chunk["text"].split("\n", 1)[0]
+    return first[2:].strip() if first.startswith("# ") else ""
+
+
+# Raise when the derived tables change: a database built by other code then reads as stale.
+INDEX_VERSION = 2
+
+
 def compute_fingerprint(pack_fingerprint: str, dump_fingerprint: str) -> str:
     h = hashlib.sha256()
+    h.update(f"index:{INDEX_VERSION}\n".encode("utf-8"))
     h.update(b"pack:")
     h.update(pack_fingerprint.encode("utf-8"))
     h.update(b"\ndump:")
     h.update(dump_fingerprint.encode("utf-8"))
     h.update(b"\n")
     return h.hexdigest()
-
-
-def build_fts_match_expr(query_terms: list[str]) -> str:
-    """Build safe FTS5 MATCH expression with prefix matching (`word*`)."""
-    clean: list[str] = []
-    seen: set[str] = set()
-    for raw in query_terms:
-        for tok in re.findall(r"[A-Za-z0-9가-힣_]+", raw.lower()):
-            if not tok or tok in seen:
-                continue
-            seen.add(tok)
-            escaped = tok.replace('"', "")
-            clean.append(f'"{escaped}"*')
-    return " OR ".join(clean)
 
 
 def bm25_rank(
