@@ -1,0 +1,216 @@
+"""A search may start from the last checked view, but only while nothing behind it has changed."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "tests")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.vcs import source_files  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.application import view_uc  # noqa: E402
+from kagkit.domain.model import Source  # noqa: E402
+from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
+from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
+
+
+def timeless(answer: str) -> str:
+    """An answer prints when it looked at the sources; everything else must be equal."""
+    return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", "<time>", answer)
+
+
+class _KeptCase(GitKBCase):
+    """`app` is read from its remote, `notes` is a plain folder without git."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.machine = self.tmp / "machine"
+        env = mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.machine))
+        env.start()
+        self.addCleanup(env.stop)
+        self.set_cache("sqlite-cache")
+        self.notes = self.tmp / "notes"
+        self.notes.mkdir()
+        (self.notes / "guide.md").write_text(DOC_V1, encoding="utf-8")
+        self.ok("add_source", "app", str(self.user / "code"), "--kind", "code", "--branch", "main")
+        self.ok("add_source", "notes", str(self.notes), "--kind", "doc")
+        for script in ("fetch", "ingest", "extract", "build"):
+            self.ok(script)
+
+    def set_cache(self, name: str) -> None:
+        self._write_kb_toml(ROOT / "packs" / "code-repo")
+        toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"null"', f'"{name}"'), encoding="utf-8")
+
+    def kept(self) -> dict[str, int]:
+        """The kept views and when each was written: a search that reuses one leaves this as it is."""
+        return {str(p): p.stat().st_mtime_ns for p in self.machine.glob("views/*/*/view.json")}
+
+    def unkept(self, *args: str) -> str:
+        """What the same search says when it checks everything."""
+        self.set_cache("null")
+        try:
+            return self.ok(*args)
+        finally:
+            self.set_cache("sqlite-cache")
+
+
+class ReuseTest(_KeptCase):
+    def test_the_second_search_reuses_the_view_and_says_the_same(self) -> None:
+        for args in (("query", "refund"), ("query", "refund", "--include-stale"), ("answer", "refund window")):
+            full = timeless(self.unkept(*args))
+            self.assertEqual(timeless(self.ok(*args)), full)
+            before = self.kept()
+            self.assertEqual(len(before), 1)
+            self.assertEqual(timeless(self.ok(*args)), full)
+            self.assertEqual(self.kept(), before)
+
+    def test_a_new_remote_commit_is_seen_at_once_and_so_is_its_revert(self) -> None:
+        first = self.ok("query", "apply_refund")
+        self.assertNotIn("[Changed originals]", first)
+        commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
+        for _ in range(2):  # checked, then reused
+            changed = self.ok("query", "apply_refund")
+            self.assertIn("[Changed originals]", changed)
+            self.assertIn("return amount - 1", changed)
+        self.assertEqual(changed, self.unkept("query", "apply_refund"))
+        commit_push(self.author, {"code/app.py": CODE_V1}, "back")
+        self.assertNotIn("[Changed originals]", self.ok("query", "apply_refund"))
+
+    def test_an_edit_that_keeps_size_and_time_is_seen_at_once(self) -> None:
+        guide = self.notes / "guide.md"
+        self.assertNotIn("[Changed originals]", self.ok("query", "window"))
+        old = guide.stat()
+        guide.write_text(DOC_V1.replace("thirty", "twenty"), encoding="utf-8")
+        os.utime(guide, ns=(old.st_atime_ns, old.st_mtime_ns))
+        self.assertEqual(guide.stat().st_size, old.st_size)
+        for _ in range(2):
+            changed = self.ok("query", "window")
+            self.assertIn("[Changed originals]", changed)
+            self.assertIn("twenty", changed)
+        guide.unlink()
+        self.assertIn("gone: 1 item(s)", self.ok("query", "window"))
+
+    def test_changed_dumps_make_a_new_view(self) -> None:
+        self.ok("query", "refund")
+        before = self.kept()
+        self.ok("record", "concept", "--json", '{"key":"moneyback","phrase":"money back","confidence":"heuristic"}')
+        self.ok("query", "refund")
+        self.assertEqual(len(self.kept()), 1)
+        self.assertNotEqual(self.kept(), before)
+
+    def test_a_damaged_copy_is_not_used(self) -> None:
+        full = self.ok("query", "refund")
+        for db in self.machine.glob("views/*/*/full/*"):
+            db.write_bytes(db.read_bytes()[:-1] + b"x")
+        self.assertEqual(self.ok("query", "refund"), full)
+
+    def test_a_kb_without_a_cache_keeps_nothing(self) -> None:
+        self.unkept("query", "refund")
+        self.assertEqual(self.kept(), {})
+
+    def test_an_edit_during_the_check_is_not_kept(self) -> None:
+        build = view_uc.build_view
+
+        def edited_meanwhile(*args, **kwargs):
+            result = build(*args, **kwargs)
+            (self.notes / "guide.md").write_text(DOC_V2, encoding="utf-8")
+            return result
+
+        with command_scope(), tempfile.TemporaryDirectory() as work:
+            ctx = load_kb_context(str(self.kb), sources="skip")
+            stores, cache = make_view(ctx.cfg, ctx.kb_dir, Path(work))
+            with mock.patch.object(view_uc, "build_view", edited_meanwhile):
+                view, errors = view_uc.open_view(
+                    ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+                    kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=cache,
+                )
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(view)
+        self.assertEqual(self.kept(), {})
+        self.assertIn("fourteen", self.ok("query", "window"))
+
+
+class SupersededTest(unittest.TestCase):
+    def test_replaced_regulations_are_marked_the_same_from_a_kept_view(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "town-library"
+            shutil.copytree(ROOT / "examples" / "town-library", library)
+            env = dict(os.environ, KAG_CACHE_DIR=str(Path(tmp) / "machine"))
+            toml = library / "kb" / "kb.toml"
+            text = toml.read_text(encoding="utf-8")
+
+            def run(script: str, *args: str) -> str:
+                cmd = [sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(library / "kb")]
+                cp = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                return cp.stdout
+
+            toml.write_text(text.replace("sqlite-cache", "null"), encoding="utf-8")
+            run("fetch")
+            full = run("query", "대출 기간")
+            self.assertIn("superseded ->", full)
+            toml.write_text(text, encoding="utf-8")
+            self.assertEqual([run("query", "대출 기간") for _ in range(2)], [full, full])
+            self.assertEqual(len(list(Path(tmp).glob("machine/views/*/*/view.json"))), 1)
+
+
+class StateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+
+    def test_folder_state_follows_names_and_contents_and_gives_up_on_large_folders(self) -> None:
+        (self.tmp / "a.md").write_text("one", encoding="utf-8")
+        first = source_files.content_state(self.tmp)
+        (self.tmp / "a.md").rename(self.tmp / "b.md")
+        renamed = source_files.content_state(self.tmp)
+        self.assertEqual(len({first, renamed, None}), 3)
+        with mock.patch.object(source_files, "STATE_LIMIT", 2):
+            self.assertIsNone(source_files.content_state(self.tmp))
+
+    def test_a_shallow_clone_has_no_state(self) -> None:
+        full, shallow = self.tmp / "full", self.tmp / "shallow"
+        git(self.tmp, "init", "-q", "-b", "main", str(full))
+        for text in ("one", "two"):
+            (full / "a.py").write_text(text, encoding="utf-8")
+            git(full, "add", "-A")
+            git(full, "commit", "-qm", text)
+        git(self.tmp, "clone", "-q", "--depth", "1", full.as_uri(), str(shallow))
+        adapter = CodeEvidenceAdapter(GitVersionControl())
+
+        def state(folder: Path) -> str | None:
+            return adapter.state(Source("app", "code", str(folder), "main", "{}"))
+
+        self.assertEqual(state(full), git(full, "rev-parse", "HEAD"))
+        self.assertIsNone(state(shallow))
+
+    def test_copies_of_deleted_kbs_are_dropped(self) -> None:
+        base, work = self.tmp / "views", self.tmp / "work"
+        work.mkdir()
+        for name in ("one", "two"):
+            (self.tmp / name).mkdir()
+            FolderViewCache(base, self.tmp / name, work).keep("k", {})
+        self.assertEqual(len(list(base.iterdir())), 2)
+        (self.tmp / "one").rmdir()
+        FolderViewCache(base, self.tmp / "two", work).keep("k2", {})
+        self.assertEqual([p.name for p in base.glob("*/k*") if p.is_dir()], ["k2"])
+
+
+if __name__ == "__main__":
+    unittest.main()

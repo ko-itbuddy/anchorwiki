@@ -18,6 +18,8 @@ for _stream in (sys.stdout, sys.stderr):
 
 from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
+from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
@@ -136,6 +138,19 @@ def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
+
+
+def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], Any], FolderViewCache | None]:
+    """Stores for a checked view inside `work`, and the place where the last one is kept.
+
+    A KB that sets `cache = "null"` keeps nothing on the machine, so not this either.
+    """
+
+    def stores(part: str) -> Any:
+        (work / part).mkdir(exist_ok=True)
+        return make_store(cfg.store, work / part)
+
+    return stores, None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
 
 
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:

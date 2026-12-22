@@ -38,8 +38,7 @@ def fetch_sources(
     kb_dir: str,
     dump_dir: str,
 ) -> FetchOutcome:
-    rows = codec.read(dump_dir)
-    sources = rows.table("source")
+    sources = codec.read_table(dump_dir, "source")
     if not sources:
         return FetchOutcome(ok=False, fetched={}, errors=["empty input: zero sources registered"])
 

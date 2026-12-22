@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
@@ -19,7 +20,7 @@ from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import mask_values
+from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
@@ -30,6 +31,7 @@ from kagkit.ports.protocols import (
     SourceCache,
     SourceHistory,
     VersionControl,
+    ViewCache,
     WorkspaceFS,
 )
 
@@ -46,8 +48,20 @@ class View:
 
 
 @dataclass(frozen=True)
+class CheckedView:
+    """A view loaded into stores: `full` holds every row, `current` leaves the stale ones out."""
+
+    full: KnowledgeStore
+    current: KnowledgeStore
+    stale: dict[str, list[dict[str, str]]]
+    superseded: dict[tuple[str, int], str]
+    downgraded: list[str]
+
+
+@dataclass(frozen=True)
 class ViewQuery:
     outcome: QueryOutcome
+    store: KnowledgeStore
     changed: list[dict[str, str]]
     gone: list[dict[str, str]]
 
@@ -64,7 +78,7 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    names = [str(s["name"]) for s in codec.read(dump_dir).table("source")]
+    names = [str(s["name"]) for s in codec.read_table(dump_dir, "source")]
     if not needs_fetch(names, load_fetch_stamp(fs, kb_dir), clock.now(), mode, ttl_seconds):
         return [], []
     outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
@@ -118,7 +132,30 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str)
         return "", ""
 
 
-def build_view(
+def _source_of(raw: dict, kb_dir: str, fs: WorkspaceFS) -> Source:
+    location = str(raw["location"])
+    if not location.startswith(("http://", "https://")):
+        location = fs.resolve_path(kb_dir, location)
+    return Source(
+        name=str(raw["name"]),
+        kind=str(raw["kind"]),
+        location=location,
+        main_branch=str(raw["main_branch"]) if raw.get("main_branch") is not None else None,
+        settings_json=str(raw.get("settings_json") or "{}"),
+    )
+
+
+def _adapter_name(pack: Pack, kind: str) -> str:
+    spec = pack.evidence_kinds.get(kind)
+    return spec.adapter if spec else kind
+
+
+def _state(adapters: dict[str, EvidenceAdapter], name: str, src: Source) -> str | None:
+    tell = getattr(adapters.get(name), "state", None)
+    return tell(src) if tell else None
+
+
+def open_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
     clock: Clock,
@@ -128,10 +165,99 @@ def build_view(
     *,
     kb_dir: str,
     dump_dir: str,
+    stores: Callable[[str], KnowledgeStore],
+    cache: ViewCache | None = None,
+    latest_sources: frozenset[str] = frozenset(),
+    history: SourceHistory | None = None,
+) -> tuple[CheckedView | None, list[str]]:
+    """The checked view: the kept one while nothing it was made from has changed, else a new one.
+
+    The key covers the dumps, the pack, the program and which sources were just fetched. The
+    inputs are the states of the sources that evidence was read from. Both are compared in full:
+    there is no age limit and no guess, so a kept view says what checking everything again would.
+    """
+
+    def key_of(fingerprint: str, program: str) -> str:
+        parts = json.dumps([fingerprint, program, sorted(latest_sources)])
+        return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
+
+    if cache is not None:
+        named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")}
+        kept = cache.restore(
+            key_of(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program),
+            lambda meta: all(
+                n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]
+            ),
+        )
+        if kept is not None:
+            return CheckedView(
+                stores("full"),
+                stores("current" if kept["stale"] else "full"),
+                kept["stale"],
+                {(item, seq): cite for item, seq, cite in kept["superseded"]},
+                kept["downgraded"],
+            ), []
+
+    # One read gives the rows and their fingerprint, and the states are taken before and after
+    # the check: a file edited meanwhile must not pass for the state that was checked.
+    dump = codec.load(dump_dir)
+    fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
+    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in dump.rows.table("source")}
+    used = {(str(e["source"]), _adapter_name(pack, str(e["kind"]))) for e in dump.rows.table("evidence")}
+    used |= {(n, _adapter_name(pack, sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
+
+    def states() -> list[list[str | None]]:
+        # Evidence without a registered source or a reader is never checked: nothing to compare.
+        return [
+            [n, a, _state(evidence_adapters, a, sources[n])]
+            for n, a in sorted(used) if n in sources and a in evidence_adapters
+        ]
+
+    before = states() if cache is not None else []
+    view, errors = build_view(
+        fs, dump.rows, clock, pack, vcs_by_kind, evidence_adapters,
+        kb_dir=kb_dir, latest_sources=latest_sources, history=history,
+    )
+    if errors:
+        return None, errors
+    full = current = stores("full")
+    full.rebuild(view.rows, pack, fingerprint)
+    if view.stale:
+        current = stores("current")
+        current.rebuild(without_stale(view), pack, fingerprint)
+    unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
+    if (
+        cache is not None
+        and not unsure
+        and all(state is not None for _, _, state in before)
+        and states() == before
+        and not refuse_rows(view.rows, dump.rows)[1]  # text that may not enter the dumps is not kept either
+    ):
+        cache.keep(
+            key_of(fingerprint, cache.program),
+            {
+                "inputs": before,
+                "stale": view.stale,
+                "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
+                "downgraded": view.downgraded,
+            },
+        )
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded), []
+
+
+def build_view(
+    fs: WorkspaceFS,
+    stored: Rows,
+    clock: Clock,
+    pack: Pack,
+    vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter],
+    *,
+    kb_dir: str,
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
 ) -> tuple[View, list[str]]:
-    rows, migration = migrate_rows(codec.read(dump_dir), pack, clock.now().isoformat())
+    rows, migration = migrate_rows(stored, pack, clock.now().isoformat())
     errors = list(migration.errors)
     rows = rows.copy()
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
@@ -141,24 +267,12 @@ def build_view(
         )
         errors.extend(outcome.errors)
 
-    sources = {
-        str(s["name"]): Source(
-            name=str(s["name"]),
-            kind=str(s["kind"]),
-            location=str(s["location"])
-            if str(s["location"]).startswith(("http://", "https://"))
-            else fs.resolve_path(kb_dir, str(s["location"])),
-            main_branch=str(s["main_branch"]) if s.get("main_branch") is not None else None,
-            settings_json=str(s.get("settings_json") or "{}"),
-        )
-        for s in rows.table("source")
-    }
+    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
     view = View(rows)
 
     def inspect(item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
-        spec = pack.evidence_kinds.get(kind)
-        adapter_name = spec.adapter if spec else kind
+        adapter_name = _adapter_name(pack, kind)
         adapter = evidence_adapters.get(adapter_name)
         src = sources.get(str(record["source"]))
         if adapter is None or src is None:
@@ -172,6 +286,9 @@ def build_view(
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
         if status == DriftStatus.MOVED and drift and drift.new_locator and drift.new_anchor:
+            again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
+            if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
+                view.superseded[(item, seq)] = adapter.format(drift.new_locator, again.new_anchor)
             return dict(record, locator_json=drift.new_locator.to_json(), anchor_json=drift.new_anchor.to_json())
         if status == DriftStatus.SUPERSEDED and drift:
             new = adapter.format(loc, drift.new_anchor) if drift.new_anchor else detail
@@ -199,8 +316,7 @@ def build_view(
         return record
 
     code = {
-        n: s for n, s in sources.items()
-        if ((k := pack.evidence_kinds.get(s.kind)) and k.adapter or s.kind) == "code"
+        n: s for n, s in sources.items() if _adapter_name(pack, s.kind) == "code"
     }
     if (code_vcs := vcs_by_kind.get("code")) is not None:
         prefetch_cited(code_vcs, code, [*rows.table("evidence"), *rows.table("chunk")])
@@ -271,11 +387,10 @@ def _cited_items(bundle: dict) -> list[str]:
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    store: KnowledgeStore,
     clock: Clock,
     pack: Pack,
     evidence_adapters: dict[str, EvidenceAdapter],
-    view: View,
+    view: CheckedView,
     *,
     kb_dir: str,
     dump_dir: str,
@@ -287,24 +402,23 @@ def query_view(
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
-    fingerprint = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     labels = {item: f" [{entries[0]['status']}]" for item, entries in view.stale.items()}
 
-    def run(rows: Rows) -> QueryOutcome:
-        store.rebuild(rows, pack, fingerprint)
+    def run(store: KnowledgeStore) -> QueryOutcome:
         return execute_query(
             fs=fs, codec=codec, store=store, clock=clock, pack=pack,
             evidence_adapters=evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir,
             question=question, plan=plan, use_alignment=use_alignment, cache=cache,
-            check_store_fresh=False, item_labels=labels,
+            check_store_fresh=False, item_labels=labels, superseded=view.superseded,
         )
 
-    full = run(view.rows)
+    full = run(view.full)
     if not full.ok:
-        return ViewQuery(full, [], [])
+        return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
     matched = [entry for item in cited for entry in view.stale.get(item, [])]
-    outcome = full if include_stale or not view.stale else run(without_stale(view))
+    store = view.full if include_stale else view.current
+    outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
     if matched:
@@ -317,4 +431,4 @@ def query_view(
             count = len({e["id"] for e in gone})
             lines.append(f"gone: {count} item(s) whose source no longer exists (--include-stale lists them)")
         outcome.rendered_text = "\n".join(lines)
-    return ViewQuery(outcome, changed, gone)
+    return ViewQuery(outcome, store, changed, gone)

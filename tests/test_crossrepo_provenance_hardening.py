@@ -253,7 +253,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             ans = produce_answer(
                 fs=fs,
                 codec=codec,
-                store=store,
+                stores=lambda part: SqliteStore(str(Path(tmp) / f"{part}.db")),
                 clock=FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)),
                 pack=pack,
                 vcs_by_kind=make_vcs_by_kind(),

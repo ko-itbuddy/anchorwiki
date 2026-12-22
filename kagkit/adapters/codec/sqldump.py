@@ -271,6 +271,14 @@ class SqlDumpCodec:
         tables, errors = _parse_files(files, strict=True)
         return DumpState(Rows(tables), _fingerprint(files), errors)
 
+    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
+        path = Path(dump_dir) / f"{table}.sql"
+        if not Path(dump_dir).is_dir():
+            return []
+        with self.locked(dump_dir):
+            files = {table: path.read_bytes()} if path.is_file() else {}
+        return Rows(_parse_files(files, strict=True)[0]).table(table)
+
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
         return [_parse_line(line, table) for line in _lines(text) if line]

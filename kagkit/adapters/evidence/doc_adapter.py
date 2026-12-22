@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
-from kagkit.adapters.vcs.source_files import files_under, read_json, read_text, sha256_text
+from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.model import (
@@ -307,3 +307,9 @@ class DocEvidenceAdapter:
         if not ok:
             return CachePolicy(allowed=False, reason=reason)
         return CachePolicy(allowed=True, key=f"{src.name}:doc:{doc_id}", reason="ok")
+
+    def state(self, src: Source) -> str | None:
+        if self.revision_port is not None:
+            return None  # the revisions live elsewhere
+        base = Path(src.location).resolve()
+        return content_state(base, *([base.parent / ".revisions.json"] if base.is_file() else []))

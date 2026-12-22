@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -115,6 +116,19 @@ class GitVersionControl:
         if cp.returncode != 0:
             raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}")
         return cp.stdout.strip()
+
+    def settled_head(self, src: Source) -> str | None:
+        """The commit `head` names, or None in a shallow clone: its history may still grow."""
+        repo_root, _ = self._repo_and_prefix(src)
+        name = f"{self._ref(repo_root, src)}^{{commit}}"
+        cp = self._run(repo_root, ["rev-parse", "--is-shallow-repository", name])
+        shallow, _, commit = cp.stdout.strip().partition("\n")
+        if cp.returncode != 0 or shallow != "false" or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+            return None
+        # The rest of the command must read this commit, even if the branch moves meanwhile.
+        args = ["rev-parse", "--verify", name]
+        git_facts.know(("git", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
+        return commit if self.head(src) == commit else None
 
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
         try:

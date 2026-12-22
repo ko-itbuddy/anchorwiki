@@ -63,7 +63,7 @@ The paper measured its gains with dense retrieval present; whether they carry ov
 
 | Port | Methods (sketch) | Default adapter | Second adapter (proves the swap) |
 |---|---|---|---|
-| `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all() -> Rows`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
+| `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all(without) -> Rows`, `evidence(row_key)`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
 | `DumpCodec` — canonical files | `read(dir) -> Rows`, `load(dir) -> DumpState` (rows, fingerprint and format errors from one read), `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
 | `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code` | `doc`, `law`, `paper`, `web` |
 | `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess) | `none` (plain folders, content hash as version) |
@@ -331,6 +331,13 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 **The KB's own repository** is not snapshotted and its sources need no fetch: they move with the KB and are read from the local checkout. If the current branch has an upstream, it is fetched and one warning (also an answer note) says how many commits the checkout is behind, or that the remote could not be checked. It never refuses, pulls or changes the checkout.
 
 **Reads never write.** `answer.py`, `query.py` and the other read commands never write dumps or `kb.db`. They build the current view in memory (re-chunked and re-anchored from what they read), load it into a temporary store and search that. Dumps change only through explicit write commands.
+
+**The checked view is reused while nothing behind it has changed.** Checking every piece of evidence and building the store takes longer the more evidence there is, so the last result is kept per KB in `~/.cache/kag-harness/views/` (`KAG_CACHE_DIR` overrides; directory 0700; a KB with `cache = "null"` keeps nothing; the folder may be deleted at any time).
+
+- It is used only when all of these are equal: the dumps, the pack, the program files and Python version, and the state of every source that evidence was read from. For git code that state is the commit just fetched; for a snapshot or plain folder it is the hash of all file contents. There is no age limit. Fetching still happens on every command.
+- `EvidenceAdapter.state` returns None when a source has no such state (shallow clone, folder over 64 MB, remote document tool, unreadable file). Then nothing is kept and every search checks everything. The same holds when some evidence could not be checked, a source changed during the check, or the view holds text that the dumps would refuse.
+- It is never read from the KB folder: a KB from someone else cannot bring its own "checked" answers.
+- The first search after a change checks everything again. Tests: `tests/test_view_reuse.py`.
 
 **Changed originals:** items whose evidence is `changed`, `gone` or "could not check" are left out of the facts table, relation paths and verified excerpts (`--include-stale` lists them, labelled). Changed items appear in a "changed originals" section with the item id, the full line range and recorded next to current text; gone items are one count line. `gone` means the file, or a symbol that existed in the recorded version, is missing.
 

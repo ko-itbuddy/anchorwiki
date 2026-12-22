@@ -252,3 +252,10 @@ class CodeEvidenceAdapter:
         if not ok:
             return CachePolicy(allowed=False, reason=reason)
         return CachePolicy(allowed=True, key=f"{src.name}:code:{rel_path}", reason="ok")
+
+    def state(self, src: Source) -> str | None:
+        """The commit that is read: it fixes every file and which commits are in its history."""
+        try:
+            return self.vcs.settled_head(src)
+        except (RuntimeError, OSError):
+            return None

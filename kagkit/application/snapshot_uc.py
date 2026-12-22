@@ -27,7 +27,7 @@ def snapshot_sources(
     redirects: dict[str, str] = {}
     names: set[str] = set()
     note = snapshotter.check_kb_repo(kb_dir)
-    for raw in codec.read(dump_dir).table("source"):
+    for raw in codec.read_table(dump_dir, "source"):
         name = str(raw["name"])
         location = str(raw["location"])
         if str(raw["kind"]) == "web" or location.startswith(("http://", "https://")):

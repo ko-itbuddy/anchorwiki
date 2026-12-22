@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,39 @@ def text_sha256(text: str) -> str:
 
 def read_json(path: Path) -> Any:
     return once(("file_json", str(path)), lambda: json.loads(read_text(path)))
+
+
+STATE_LIMIT = 64_000_000
+
+
+def content_state(*places: Path) -> str | None:
+    """Hash of every file at or below `places`. Always read from disk, never remembered.
+
+    None when a file cannot be read, or when reading them all would cost more than it saves.
+    """
+    try:
+        return _content_state(places)
+    except OSError:
+        return None
+
+
+def _content_state(places: tuple[Path, ...]) -> str | None:
+    h = hashlib.sha256()
+    size = 0
+    for place in places:
+        h.update(b"place\0")
+        found = [place] if place.is_file() else []
+        for folder, below, names in os.walk(place):
+            below[:] = [d for d in below if d != ".git"]
+            found += [Path(folder, name) for name in names if name != ".git"]
+        for path in sorted(found):
+            if path.is_file():
+                size += path.stat().st_size
+                if size > STATE_LIMIT:
+                    return None
+                h.update(path.relative_to(place).as_posix().encode("utf-8", "surrogateescape") + b"\0")
+                h.update(hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()
 
 
 def files_under(base: Path, *patterns: str) -> tuple[Path, ...]:

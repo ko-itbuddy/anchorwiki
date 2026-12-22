@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, ContextManager as AbstractContextManager, Protocol
+from typing import Any, Callable, ContextManager as AbstractContextManager, Protocol
 
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.redaction import Refusal
@@ -41,6 +41,10 @@ class DumpCodec(Protocol):
         """Rows, fingerprint and format errors from a single read of the files."""
         ...
 
+    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
+        """The rows of one table, without reading the others."""
+        ...
+
     def write(self, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]: ...
     def check_format(self, dump_dir: str) -> list[str]: ...
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]: ...
@@ -50,7 +54,11 @@ class DumpCodec(Protocol):
 class KnowledgeStore(Protocol):
     name: str
 
-    def load_all(self) -> Rows: ...
+    def load_all(self, without: tuple[str, ...] = ()) -> Rows: ...
+    def evidence(self, row_key: str) -> list[dict[str, Any]]:
+        """The evidence of one row, so that a search reads only what it cites."""
+        ...
+
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False
     ) -> str | None: ...
@@ -86,6 +94,19 @@ class EvidenceAdapter(Protocol):
         self, src: Source, anc: Anchor, as_of: date | None = None
     ) -> bool: ...
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy: ...
+    def state(self, src: Source) -> str | None:
+        """A value that differs whenever `is_current` could answer differently for any evidence
+        of `src`. None when that cannot be told: then nothing checked is kept for later."""
+        ...
+
+
+class ViewCache(Protocol):
+    """Keeps the files and findings of the last checked view between commands."""
+
+    program: str
+
+    def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None: ...
+    def keep(self, key: str, meta: dict[str, Any]) -> None: ...
 
 
 class SourceArchive(Protocol):

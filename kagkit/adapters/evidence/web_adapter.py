@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.vcs.source_files import read_text, text_sha256
+from kagkit.adapters.vcs.source_files import content_state, read_text, text_sha256
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
@@ -123,3 +123,7 @@ class WebEvidenceAdapter:
         if not ok:
             return CachePolicy(allowed=False, reason=reason)
         return CachePolicy(allowed=True, key=f"{src.name}:web:{snap}", reason="ok")
+
+    def state(self, src: Source) -> str | None:
+        places = [Path(src.location)] if Path(src.location).is_file() else []
+        return content_state(*places, *([self.snapshots_dir] if self.snapshots_dir else []))

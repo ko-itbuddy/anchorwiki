@@ -227,13 +227,24 @@ class SqliteStore:
             tmp_path.unlink(missing_ok=True)
         return warning
 
-    def load_all(self) -> Rows:
+    def evidence(self, row_key: str) -> list[dict[str, Any]]:
+        if not self.db_path.is_file():
+            return []
+        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["evidence"][0])
+        conn = self._connect()
+        try:
+            cur = conn.execute(f"SELECT {cols} FROM evidence WHERE row_key = ? ORDER BY seq", (row_key,))
+            return [dict(r) for r in cur.fetchall()]
+        finally:
+            conn.close()
+
+    def load_all(self, without: tuple[str, ...] = ()) -> Rows:
         if not self.db_path.is_file():
             return Rows.empty()
         conn = self._connect()
         try:
             tables: dict[str, list[dict[str, Any]]] = {}
-            for table in TABLE_ORDER:
+            for table in (t for t in TABLE_ORDER if t not in without):
                 cols, _ = TABLE_SPECS[table]
                 col_sql = ", ".join(f'"{c}"' for c in cols)
                 cur = conn.execute(f'SELECT {col_sql} FROM "{table}"')

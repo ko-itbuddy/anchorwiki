@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -123,7 +124,9 @@ def _format_evidence_entry(
     pack: Pack,
     src_map: dict[str, Source],
     adapters: dict[str, EvidenceAdapter],
+    superseded: Mapping[tuple[str, int], str] | None = None,
 ) -> tuple[str, str]:
+    """(adapter name, citation). `superseded` holds what a check of all evidence already found."""
     kind_spec = pack.evidence_kinds.get(ev["kind"])
     adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
     adapter = adapters.get(adapter_name)
@@ -133,7 +136,10 @@ def _format_evidence_entry(
         return ev["kind"], f"{ev['source']}:{ev['locator_json']}"
     cite = adapter.format(loc, anc)
     src = src_map.get(ev["source"])
-    if src is not None:
+    if superseded is not None:
+        if new_cite := superseded.get((str(ev["row_key"]), int(ev["seq"]))):
+            cite = f"{cite} [superseded -> {new_cite}]"
+    elif src is not None:
         drift = adapter.is_current(src, loc, anc)
         if drift.status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
             new_cite = adapter.format(loc, drift.new_anchor)
@@ -143,6 +149,19 @@ def _format_evidence_entry(
 
 def _badge(conf: str) -> str:
     return f"[{conf}]" if conf in ("confirmed", TOOL_CHECKED) else "[heuristic:미확인]"
+
+
+class CitedEvidence(dict[str, list[dict[str, Any]]]):
+    """Evidence rows by row key, read from the store when a row is cited."""
+
+    def __init__(self, store: KnowledgeStore) -> None:
+        super().__init__()
+        self._store = store
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if key not in self:
+            self[key] = self._store.evidence(key)
+        return self[key]
 
 
 def execute_query(
@@ -161,6 +180,7 @@ def execute_query(
     cache: SourceCache | None = None,
     check_store_fresh: bool = True,
     item_labels: dict[str, str] | None = None,
+    superseded: Mapping[tuple[str, int], str] | None = None,
 ) -> QueryOutcome:
     if check_store_fresh:
         expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
@@ -174,12 +194,10 @@ def execute_query(
             )
 
     active_plan = plan or default_plan(question or "")
-    rows = store.load_all()
+    rows = store.load_all(without=("evidence",))
     node_by_id = {n["id"]: n for n in rows.table("node")}
     chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
-    ev_by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for ev in rows.table("evidence"):
-        ev_by_key[ev["row_key"]].append(ev)
+    ev_by_key = CitedEvidence(store)
     src_map = {s["name"]: _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
     term_rules = store.term_rules()
     cn_rules = store.chunk_node_rules()
@@ -302,7 +320,11 @@ def execute_query(
                     an = ks.adapter if ks else ev["kind"]
                     ad = evidence_adapters.get(an)
                     sr = src_map.get(ev["source"])
-                    if ad is not None and sr is not None:
+                    if superseded is not None:
+                        if (rk, int(ev["seq"])) in superseded:
+                            is_sup = True
+                            break
+                    elif ad is not None and sr is not None:
                         lc = Locator(kind=an, data=json.loads(ev["locator_json"]))
                         ac = Anchor(kind=an, data=json.loads(ev["anchor_json"]))
                         if ad.is_current(sr, lc, ac).status == DriftStatus.SUPERSEDED:
@@ -470,7 +492,7 @@ def execute_query(
                             except Exception as exc:  # noqa: BLE001
                                 read_error = str(exc)
                                 cite_text = ""
-                        _, cite = _format_evidence_entry(ev, pack, src_map, evidence_adapters)
+                        _, cite = _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)
                         add_cite(cite)
                         snippets.append(
                             {
@@ -559,7 +581,7 @@ def execute_query(
                 if "id" in item:
                     rk = format_row_key("node", (item["id"],))
                     for ev in ev_by_key.get(rk, []):
-                        _, cite = _format_evidence_entry(ev, pack, src_map, evidence_adapters)
+                        _, cite = _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)
                         add_cite(cite)
         elif vdata.get("kind") == "chunks":
             for ch in vdata.get("items", []):
@@ -575,9 +597,13 @@ def execute_query(
                 loc = Locator(kind=ad_name, data=json.loads(ch["locator_json"]))
                 anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                 cite = ad.format(loc, anc)
-                drift = ad.is_current(src, loc, anc)
-                if drift.status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
-                    cite = f"{cite} [superseded -> {ad.format(loc, drift.new_anchor)}]"
+                if superseded is not None:
+                    if new_cite := superseded.get((str(ch["chunk_id"]), 0)):
+                        cite = f"{cite} [superseded -> {new_cite}]"
+                else:
+                    drift = ad.is_current(src, loc, anc)
+                    if drift.status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
+                        cite = f"{cite} [superseded -> {ad.format(loc, drift.new_anchor)}]"
                 add_cite(cite)
 
     # Render human-readable evidence output.
@@ -595,7 +621,7 @@ def execute_query(
             for n in items[:20]:
                 rk = format_row_key("node", (n["id"],))
                 ev_cites = [
-                    _format_evidence_entry(ev, pack, src_map, evidence_adapters)[1]
+                    _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1]
                     for ev in ev_by_key.get(rk, [])
                 ]
                 cite_str = ", ".join(ev_cites) if ev_cites else "미확인"

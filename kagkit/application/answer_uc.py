@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.view_uc import build_view, query_view, refresh_stamp
+from kagkit.application.query_uc import CitedEvidence
+from kagkit.application.view_uc import open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
@@ -23,6 +24,7 @@ from kagkit.ports.protocols import (
     SourceCache,
     SourceHistory,
     VersionControl,
+    ViewCache,
     WorkspaceFS,
 )
 
@@ -51,7 +53,7 @@ def produce_answer(
     *,
     fs: WorkspaceFS,
     codec: DumpCodec,
-    store: KnowledgeStore,
+    stores: Callable[[str], KnowledgeStore],
     clock: Clock,
     pack: Pack,
     vcs_by_kind: dict[str, VersionControl],
@@ -63,6 +65,7 @@ def produce_answer(
     plan: QueryPlan | None = None,
     use_alignment: bool = True,
     cache: SourceCache | None = None,
+    view_cache: ViewCache | None = None,
     sync_mode: str = "auto_before_io",
     ttl_seconds: int = 1800,
     unverified_badge: str = "미확인",
@@ -71,21 +74,22 @@ def produce_answer(
     notes: tuple[str, ...] = (),
     include_stale: bool = False,
 ) -> AnswerOutcome:
-    """Answer from an in-memory view of the KB. Dumps are never written; `store` holds the view."""
+    """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
         fs, codec, clock, vcs_by_kind,
         kb_dir=kb_dir, dump_dir=dump_dir, mode=sync_mode, ttl_seconds=ttl_seconds,
     )
     if fetch_errors:
         return AnswerOutcome(False, 1, errors=tuple(fetch_errors))
-    view, view_errors = build_view(
+    view, view_errors = open_view(
         fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
+        stores=stores, cache=view_cache,
     )
-    if view_errors:
+    if view is None:
         return AnswerOutcome(False, 1, errors=tuple(view_errors))
     result = query_view(
-        fs, codec, store, clock, pack, evidence_adapters, view,
+        fs, codec, clock, pack, evidence_adapters, view,
         kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
         question=question, plan=plan, use_alignment=use_alignment, cache=cache,
     )
@@ -93,12 +97,10 @@ def produce_answer(
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
-    rows = store.load_all()
+    rows = result.store.load_all(without=("evidence",))
     src_map = {str(s["name"]): _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
-    ev_by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for ev in rows.table("evidence"):
-        ev_by_key[str(ev["row_key"])].append(ev)
+    ev_by_key = CitedEvidence(result.store)
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
         (str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in rows.table("edge")
     }

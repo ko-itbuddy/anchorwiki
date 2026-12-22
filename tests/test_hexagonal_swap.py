@@ -24,8 +24,14 @@ class InMemoryKnowledgeStore:
         self._rows = Rows.empty()
         self._fp: str | None = None
 
-    def load_all(self) -> Rows:
-        return self._rows.copy()
+    def load_all(self, without: tuple[str, ...] = ()) -> Rows:
+        rows = self._rows.copy()
+        for table in without:
+            rows.set_table(table, [])
+        return rows
+
+    def evidence(self, row_key: str) -> list[dict[str, Any]]:
+        return [e for e in self._rows.table("evidence") if e["row_key"] == row_key]
 
     def rebuild(self, rows: Rows, pack: Any, fingerprint: str) -> None:
         self._rows = rows.copy()

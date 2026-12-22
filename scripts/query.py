@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application.view_uc import build_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
@@ -20,8 +20,8 @@ from scripts._wiring import (  # noqa: E402
     make_cache,
     make_evidence_adapters,
     make_history,
-    make_store,
     make_vcs_by_kind,
+    make_view,
 )
 
 
@@ -77,18 +77,19 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"FAIL query sync {err}", file=sys.stderr)
         return 1
-    view, errors = build_view(
-        ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
-        latest_sources=ctx.snapshotted, history=make_history(),
-    )
-    if errors:
-        for err in errors:
-            print(f"FAIL query {err}", file=sys.stderr)
-        return 1
     with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+        view, errors = open_view(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
+            latest_sources=ctx.snapshotted, history=make_history(),
+        )
+        if view is None:
+            for err in errors:
+                print(f"FAIL query {err}", file=sys.stderr)
+            return 1
         res = query_view(
-            ctx.fs, ctx.codec, make_store(ctx.cfg.store, Path(view_dir)), ctx.clock, ctx.pack, adapters, view,
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
             question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache,
         ).outcome

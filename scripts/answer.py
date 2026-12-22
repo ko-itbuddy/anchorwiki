@@ -21,7 +21,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_markdown,
 )
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_store, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 
 
 @closes_snapshots("answer")
@@ -123,6 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     if ctx.snapshotted:
         raw_mode = "always"
     with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
         res = produce_answer(
             include_stale=args.include_stale,
             latest_sources=ctx.snapshotted,
@@ -130,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
             notes=ctx.notes,
             fs=ctx.fs,
             codec=ctx.codec,
-            store=make_store(ctx.cfg.store, Path(view_dir)),
+            stores=stores,
+            view_cache=view_cache,
             clock=ctx.clock,
             pack=ctx.pack,
             vcs_by_kind=make_vcs_by_kind(),
