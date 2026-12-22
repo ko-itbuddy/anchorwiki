@@ -9,6 +9,7 @@ from contextvars import copy_context
 from datetime import date
 from typing import Any
 
+from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.chunking import chunk_code_symbols
@@ -104,6 +105,7 @@ class CodeEvidenceAdapter:
 
     def __init__(self, vcs: GitVersionControl | None = None) -> None:
         self.vcs = vcs or GitVersionControl()
+        self._code: dict[tuple[bytes, str, bool], str] = {}
 
     def parse(self, text: str) -> Locator:
         m = _PARSE_RE.match(text.strip())
@@ -141,6 +143,15 @@ class CodeEvidenceAdapter:
     def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
         _, snippet = self.read_full(src, loc, anc)
         return snippet
+
+    def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str:
+        """The lines without comments, and without what their strings say unless `strings` keeps it."""
+        full, _ = self.read_full(src, loc, anc)
+        key = hashlib.sha256(full.encode("utf-8", "surrogateescape")).digest(), str(loc.data["path"]), strings
+        if key not in self._code:
+            self._code[key] = without_comments(key[1], full, strings=strings)
+        line = int(loc.data.get("line", 1))
+        return _slice_lines(self._code[key], line, int(loc.data.get("line_end", line)))
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         requested = str(loc.data.get("commit") or "").strip()

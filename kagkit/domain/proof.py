@@ -70,6 +70,18 @@ def receivers_of(name: str, statement: str) -> list[str] | None:
     return found if seen else None
 
 
+def chain_of(name: str, statement: str) -> set[str]:
+    """Every name in what the called name hangs on: `a.b(x).c()` -> a and b for `c`. Not `this` and the like."""
+    found: set[str] = set()
+    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(?![\w$])", statement):
+        before, flat = statement[: match.start()], ""
+        while flat != before:  # what stands in brackets is an argument or an index
+            flat, before = before, re.sub(r"\([^()\[\]]*\)|\[[^()\[\]]*\]", "", before)
+        chain = re.search(rf"(?:{_IDENTIFIER}\s*(?:{_ACCESS})\s*)+$", flat)
+        found |= set(re.findall(_IDENTIFIER, chain[0])) if chain else set()
+    return {w for w in found if w.lstrip("$") not in _OWN}
+
+
 @dataclass(frozen=True)
 class Lines:
     source: str
@@ -100,6 +112,26 @@ def missing_receiver(
     called = f"{next((w for w in receivers or () if w), 'something')}.{name}" if receivers else name
     return (
         f"no cited line shows that {called!r} at {at.path}:{at.first} is {target_name!r} of {target.path}; add --evidence with the"
-        " line that decides it (the declaration, assignment, import or setting that names"
+        " line of code that decides it, no comment or string (the declaration, assignment, import or setting that names"
         f" {' or '.join(repr(w) for w in sorted(words))}), or leave the gap open"
+    )
+
+
+def missing_none_line(name: str, statement: str, at: Lines, cited: Iterable[tuple[Lines, str]], rest: str) -> str:
+    """Why the cited lines do not show that the call means none of the candidates; "" when one does.
+
+    `rest`: the other code lines of the file. When none of them names what the call hangs on, as for a
+    global of the language, the call itself says all there is and may be cited.
+    """
+    words = chain_of(name, statement) or {name, "extends", "use"}  # called alone or on the object itself: imported or inherited
+
+    def names_one(text: str) -> bool:
+        return any(re.search(rf"(?<![\w$]){re.escape(w)}(?![\w$])", text) for w in words)
+
+    if any(names_one(text) if not lines.within(at) else not names_one(rest) for lines, text in cited):
+        return ""
+    return (
+        f"no cited line shows what {name!r} at {at.path}:{at.first} belongs to; add --evidence with the line of code that decides it,"
+        f" no comment or string (the declaration, assignment, parameter or import that names {' or '.join(repr(w) for w in sorted(words))}),"
+        " or leave the gap open"
     )

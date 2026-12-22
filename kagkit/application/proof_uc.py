@@ -11,10 +11,10 @@ from kagkit.application.code_rows import resolve_source
 from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.proof import Lines, host_of, missing_receiver, names_host, receivers_of
+from kagkit.domain.proof import Lines, host_of, missing_none_line, missing_receiver, names_host, receivers_of
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
-from kagkit.domain.writer_rules import FILLED, GAP, attrs_of, fills_no_gap
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
 
@@ -29,8 +29,11 @@ class CitedCode:
             if (kind := pack.evidence_kinds.get(str(raw["kind"]))) is not None and kind.adapter == "code"
         }
 
-    def read(self, evidence: Iterable[Mapping[str, Any]]) -> list[tuple[Lines, str]]:
-        """What cannot be read shows nothing and is left out."""
+    def read(self, evidence: Iterable[Mapping[str, Any]], part: str = "") -> list[tuple[Lines, str]]:
+        """What cannot be read shows nothing and is left out.
+
+        `part`: "code" without comments and strings, "settings" without comments, "" the lines as they are.
+        """
         found = []
         for item in evidence:
             src = self.sources.get(str(item["source"]))
@@ -40,7 +43,8 @@ class CitedCode:
                 where, anchor = (v if isinstance(v, dict) else json.loads(v) for v in (item["locator_json"], item["anchor_json"]))
                 first = int(where["line"])
                 lines = Lines(src.name, str(where["path"]), first, int(where.get("line_end", first)))
-                found.append((lines, self.adapter.read(src, Locator("code", where), Anchor("code", anchor))))
+                at = src, Locator("code", where), Anchor("code", anchor)
+                found.append((lines, self.adapter.read_code(*at, strings=part == "settings") if part else self.adapter.read(*at)))
             except (RuntimeError, OSError, ValueError, KeyError, TypeError):
                 continue
         return found
@@ -53,7 +57,7 @@ def host_problem(row: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], 
     host = host_of(base)
     if host is None:
         return ""
-    if any(names_host(host, text) for lines, text in code.read(evidence) if lines.source == server):
+    if any(names_host(host, text) for lines, text in code.read(evidence, "settings") if lines.source == server):
         return ""
     return f"{base!r} names {host.said}, and no cited line of {server!r} says that this is {server!r}; cite the setting of {server!r} that names it"
 
@@ -71,6 +75,9 @@ def rows_without_proof(rows: Rows, code: CitedCode, leave: Collection[str] = ())
             continue
         if node["type"] == "binding" and node["origin"] == "agent" and node["confidence"] == "confirmed" and key not in by_person:
             if problem := host_problem(node, proofs.get(key, []), code):
+                found.append(f"{key}: {problem}")
+        if node["type"] == GAP and node["origin"] == "agent" and (gap := attrs_of(node))["state"] == NONE and key not in by_person:
+            if proofs.get(key) and (problem := none_problem(str(gap.get("raw") or ""), proofs[key][0], proofs[key][1:], code)):
                 found.append(f"{key}: {problem}")
         if node["type"] != GAP or (gap := attrs_of(node))["state"] != FILLED or gap["rel"] != "calls":
             continue
@@ -104,10 +111,22 @@ def kept_call_problem(
     path, name = path.partition("::")[0], str(row["dst"]).rpartition("::")[2].rpartition(".")[2]
     if any(
         (lines.source, lines.path) == (source, path) and receivers_of(name, text) is not None and not any(map(lines.within, defined))
-        for lines, text in code.read(evidence)
+        for lines, text in code.read(evidence, "code")
     ):
         return ""
-    return f"no cited line of {source}/{path} calls {name!r}; cite the line of the call"
+    return f"no cited line of {source}/{path} calls {name!r} (comments and strings do not count); cite the line of the call"
+
+
+def none_problem(name: str, at: Mapping[str, Any], evidence: Iterable[Mapping[str, Any]], code: CitedCode) -> str:
+    """`at`: the evidence of the statement that is said to call none of its candidates."""
+    statement = code.read([at])
+    if not statement:
+        return ""  # stale: reported as such
+    where, text = statement[0]
+    whole = {**at, "locator_json": {"path": where.path, "line": 1, "line_end": 10**9}}
+    lines = next((t for _, t in code.read([whole], "code")), "").split("\n")
+    rest = "\n".join(lines[: where.first - 1] + lines[where.last:])
+    return missing_none_line(name, text, where, code.read(evidence, "code"), rest)
 
 
 def call_problem(
@@ -117,4 +136,4 @@ def call_problem(
     statement, defined = code.read([at]), code.read([target])
     if not statement or not defined:
         return ""  # stale: reported as such
-    return missing_receiver(name, statement[0][1], statement[0][0], defined[0][0], dst.partition("::")[2], code.read(evidence))
+    return missing_receiver(name, statement[0][1], statement[0][0], defined[0][0], dst.partition("::")[2], code.read(evidence, "code"))

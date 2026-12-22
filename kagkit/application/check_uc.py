@@ -474,7 +474,7 @@ def run_checks(
     detail = "; ".join(unpaired[:5]) or str(n_hand)
     if any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
         detail += (
-            ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence ...),"
+            ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
             " then review.py add --verdict pass and promote.py. Is it wrong: review.py add --verdict refuted")
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])

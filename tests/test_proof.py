@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.proof import Host, Lines, host_of, missing_receiver, names_host, receivers_of  # noqa: E402
+from kagkit.domain.proof import Host, Lines, chain_of, host_of, missing_receiver, names_host, receivers_of  # noqa: E402
 
 
 class TestHost(unittest.TestCase):
@@ -79,6 +79,18 @@ class TestReceiver(unittest.TestCase):
             self.assertTrue(self.problem(call, cited), cited)
         self.assertEqual(self.problem("save(x)", ("a.ts", 1, "import { save } from '~/m'"), name="save"), "")
         self.assertTrue(self.problem("this.save(x)", ("a.ts", 1, "this.x = 1")))
+
+
+class TestChain(unittest.TestCase):
+    def test_every_name_a_call_hangs_on(self) -> None:
+        for statement, name, words in (
+            ("const x = response.headers.get('a');", "get", {"response", "headers"}),
+            ("fixture.nativeElement.querySelector('form').dispatchEvent(new Event('s'));", "dispatchEvent", {"fixture", "nativeElement", "querySelector"}),
+            ("$this->app->register(X::class);", "register", {"app"}), ("$user->update($request->get('user'));", "update", {"$user"}),
+            ("tabs[i].on(a.b);", "on", {"tabs"}), ("this.go(mail.x);", "go", set()), ("go(mail);", "go", set()),
+        ):
+            with self.subTest(statement):
+                self.assertEqual(chain_of(name, statement), words)
 
 
 if __name__ == "__main__":

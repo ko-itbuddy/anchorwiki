@@ -623,9 +623,56 @@ class TestFillingUncertainCalls(KbCase):
         self.assertEqual(self.bytes(), before)
 
     def none(self, gap: dict, code: int = 0) -> tuple:
-        done = run(record.main, "none", "--gap", gap["id"], "--kb", str(self.kb))
+        done = run(record.main, "none", "--gap", gap["id"], "--kb", str(self.kb), "--evidence", "api:src/Jobs.java:4")
         self.assertEqual(done[0], code, done)
         return done
+
+    def test_none_of_these_needs_the_line_that_says_so(self) -> None:
+        gap, before = self.send_gap(), self.bytes()
+        jobs = ("record.py", "none", "--gap", gap["id"], "--kb", str(self.kb))[1:]
+        for places, why in (((), "'mail'"), (("5",), "'mail'"), (("2",), "'mail'"), (("99",), "nothing in these lines"), (("5-4",), "go from 5 to 4")):
+            with self.subTest(places):
+                cite = [x for p in places for x in ("--evidence", f"api:src/Jobs.java:{p}")]
+                code, _, err = run(record.main, *jobs, *cite)
+                self.assertEqual((code, why in err), (1, True), err)
+        self.assertEqual(self.bytes(), before)
+        self.none(gap)
+        proof = [e for e in self.rows().table("evidence") if e["row_key"] == f"node:{gap['id']}"]
+        self.assertEqual([json.loads(e["locator_json"])["line"] for e in proof], [5, 4])
+        self.assertIn("ok C16", self.c16())
+        rows = self.rows()
+        rows.delete("evidence", (f"node:{gap['id']}", 2))
+        SqlDumpCodec().write(self.dumps, rows)
+        self.assertRegex(self.c16(), "WARN C16.*add --evidence")  # stored by an earlier version
+
+    def test_a_comment_or_a_string_decides_nothing(self) -> None:
+        text = GAPS.replace("class Job<", "// the mail of the Job\n/* mail\n mail */ class Job<").replace(
+            "  void more()", "  String s = \"mail\"; T other;\n  void more()")
+        commit(self.root / "api", {"src/Jobs.java": text})
+        self.map()
+        gap = self.send_gap()
+        for line in (4, 5, 8, 6):
+            with self.subTest(text.splitlines()[line - 1]):
+                code, _, err = self.fill(gap, self.MAIL, cited=line)
+                self.assertEqual(code, 1 if line != 6 else 0, err)
+                if line != 6:
+                    self.assertIn("no comment or string", err)
+
+    def test_evidence_is_a_place_and_the_program_works_out_the_rest(self) -> None:
+        gap = self.send_gap()
+        row = json.dumps({**gap["fill"]["row"], "dst": self.MAIL})
+        (self.root / "api/src/Jobs.java").write_text("// local, not committed\n" + GAPS, encoding="utf-8")
+        done = run(record.main, "edge", "--kb", str(self.kb), "--gap", gap["id"], "--json", row, "--evidence", "api:src/Jobs.java:4")
+        self.assertEqual(done[0], 0, done)
+        git(self.root / "api", "checkout", "-q", "--", ".")
+        stored = [e for e in self.rows().table("evidence") if e["row_key"] == f"edge:{self.RUN}|calls|{self.MAIL}"]
+        cited = next(e for e in stored if json.loads(e["locator_json"])["line"] == 4)
+        self.assertEqual(json.loads(cited["anchor_json"])["sha256"], json.loads(self.cite(4)[0]["anchor_json"])["sha256"])
+        for wrong, why in (("nowhere:a.java:4", "no source 'nowhere' is registered; there are: "), ("api:src/Jobs.java", "names no place"),
+                           ("api:src/Gone.java:4", "cannot cite api:src/Gone.java"), ("api:src/Jobs.java:x", "names no place")):
+            with self.subTest(wrong):
+                code, _, err = run(record.main, "edge", "--kb", str(self.kb), "--json", row, "--evidence", wrong)
+                self.assertEqual((code, why in err), (2, True), err)
 
     def test_none_of_these_is_kept_until_there_is_another_candidate(self) -> None:
         gap = self.send_gap()

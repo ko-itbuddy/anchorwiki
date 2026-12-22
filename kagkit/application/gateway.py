@@ -343,6 +343,10 @@ def record_row(
         answered = next((n for n in rows.table("node") if row_key_for_row("node", n) == norm_row["row_key"]), None)
         if answered is not None and answered["type"] == GAP and attrs_of(answered)["state"] == NONE:
             reopened.append(Change(op="upsert", table="node", row=open_again(answered)))
+            # The lines that were to show it are no part of the open gap.
+            reopened += [
+                Change(op="delete", table="evidence", row=e) for e in rows.table("evidence")
+                if e["row_key"] == norm_row["row_key"] and int(e["seq"]) > 1]
         updated, done = apply_gateway_changes(updated, reopened, pack, by_tool=True)
         if not done.ok:
             return done
