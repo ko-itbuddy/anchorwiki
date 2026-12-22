@@ -77,7 +77,7 @@ class RuleTest(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         self.commits = []
         for n in range(3):
-            (self.repo / "f.py").write_text("x = 1\n", encoding="utf-8")
+            (self.repo / "f.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
             (self.repo / f"n{n}").write_text("", encoding="utf-8")
             git(self.repo, "add", "-A")
             git(self.repo, "commit", "-qm", str(n))
@@ -137,12 +137,12 @@ class RuleTest(unittest.TestCase):
 
     def test_a_path_that_named_another_file_then_is_not_kept(self) -> None:
         (self.repo / "app").mkdir()
-        (self.repo / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        (self.repo / "app" / "a.py").write_text("same\n", encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "outer only")
         before = git(self.repo, "rev-parse", "HEAD")
         (self.repo / "app" / "app").mkdir()
-        (self.repo / "app" / "app" / "a.py").write_text("same\n", encoding="utf-8")
+        (self.repo / "app" / "app" / "a.py").write_text("same\n", encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "the same path in the source")
         now = git(self.repo, "rev-parse", "HEAD")
@@ -167,7 +167,7 @@ class LastChangeTest(unittest.TestCase):
     def commit(self, message: str, **files: str) -> str:
         for name, text in files.items():
             (self.repo / name).parent.mkdir(exist_ok=True)
-            (self.repo / name).write_text(text, encoding="utf-8")
+            (self.repo / name).write_text(text, encoding="utf-8", newline="\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", message)
         return git(self.repo, "rev-parse", "HEAD")

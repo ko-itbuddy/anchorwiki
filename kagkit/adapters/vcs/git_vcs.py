@@ -296,8 +296,8 @@ class GitVersionControl:
         args = ["log", "--first-parent", "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=%x01%H"]
         args += [self._at(src, sha), "--", *([prefix] if prefix else [])]
         found: dict[str, str] = {}
-        with stream_git(repo_root, args) as out:
-            for commit, blob, full in _raw_changes(out):
+        with stream_git(repo_root, args) as log:
+            for commit, blob, full in _raw_changes(log.out):
                 for path in waiting.pop(full, ()):
                     if blob == blobs[path]:
                         found[path] = commit
