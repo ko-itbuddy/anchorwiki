@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.missed_uc import note_missed  # noqa: E402
+from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -99,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL query {err}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    if res.result == NOTHING:
+        try:
+            note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question)
+        except OSError as exc:  # a KB folder that cannot be written still answers
+            print(f"WARN query the question was not kept in the missed list: {exc}", file=sys.stderr)
     return 0
 
 

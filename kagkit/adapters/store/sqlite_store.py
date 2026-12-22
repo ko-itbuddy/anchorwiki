@@ -316,6 +316,30 @@ class SqliteStore:
         finally:
             conn.close()
 
+    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        out: dict[str, tuple[int, set[str]]] = {}
+        if not self.db_path.is_file():
+            return 0, out
+        wanted = json.dumps(ids)
+        conn = self._connect()
+        try:
+            total = 0
+            for name, key in (("node_fts", "id"), ("chunk_fts", "chunk_id")):
+                total += conn.execute(f"SELECT count(*) FROM {name}_key").fetchone()[0]
+                docs = {
+                    r[0]: r[1] for r in conn.execute(
+                        f"SELECT docid, {key} FROM {name}_key WHERE {key} IN (SELECT value FROM json_each(?))", (wanted,))
+                }
+                for word in words:
+                    if not (expr := match_expr([word])):
+                        continue
+                    found = [r[0] for r in conn.execute(f"SELECT rowid FROM {name} WHERE {name} MATCH ?", (expr,))]
+                    count, holding = out.get(word, (0, set()))
+                    out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
+            return total, out
+        finally:
+            conn.close()
+
     def neighbours(
         self,
         ids: list[str],

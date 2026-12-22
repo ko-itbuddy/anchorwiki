@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
+from kagkit.application.missed_uc import note_missed  # noqa: E402
+from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
     validate_ai_response_against_packet,
@@ -161,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res.packet.to_dict(), ensure_ascii=False, indent=2))
     else:
         print(render_answer_markdown(res.packet), end="")
+    if res.result == NOTHING:
+        try:
+            note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.packet.question)
+        except OSError as exc:  # a KB folder that cannot be written still answers
+            print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
     return 0
 
 

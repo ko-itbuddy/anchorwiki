@@ -81,6 +81,14 @@ class KnowledgeStore(Protocol):
     def integrity_check(self) -> list[str]: ...
 
 
+class WordHolders(Protocol):
+    """Optional for a store that can tell how common a word is; without it no minimum applies."""
+
+    def holders(self, words: list[str], ids: list[str]) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do))."""
+        ...
+
+
 class EvidenceAdapter(Protocol):
     kind: str
 

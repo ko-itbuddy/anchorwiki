@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections import defaultdict
 from collections.abc import Collection, Iterator
@@ -65,6 +66,15 @@ def tokenize_question(question: str) -> list[str]:
 
 # How much a concept counts that the question does not name itself, for each step away from a named one.
 _STEP = {"synonym": 0.6, "isA": 0.5}
+# Words of asking: they say nothing about the subject, so they never make a row an answer.
+_ASKING = frozenset(
+    "어디 어디서 어디예요 어디야 어디인가요 어떻게 어떤 어느 얼마 얼마나 얼마예요 언제 누가 누구 무엇 무슨 뭐 뭐야 뭐예요 뭘 왜 몇 "
+    "있어 있어요 있나요 있을 있는 있는지 없어요 없나요 해 해요 하나요 하면 할 하는 한 되나요 돼요 되는 되는지 된 될까요 인가요 예요 이야 "
+    "수 것 거 게 데 때 좀 저 제 이 그 이거 그거 이번 그런 이런 다 더 또 안 못 알려줘 알려주세요 알고 싶어요 싶은데 궁금해요 보통 대체 혹시 "
+    "the a an is are do does how what where when who why which can to of in for".split()
+)
+ENOUGH = 1.5  # what a row must hold of the question, see `fitting`
+UNDECIDED = "undecided"  # the concept that marks a row as recorded, with the decision still open
 OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
 RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
@@ -145,6 +155,45 @@ def find_named(question: str, phrases: dict[str, set[str]]) -> list[Named]:
                     taken.update(range(start, end))
                     found.append((start, Named(question[start:end], phrase, frozenset(concepts))))
     return [named for _, named in sorted(found, key=lambda item: (item[0], item[1].phrase))]
+
+
+def content_words(question: str) -> list[str]:
+    """The words that say what a question is about, without particles, endings of asking and such."""
+    return list(dict.fromkeys(t.stem for t in _tokens(question) if t.raw not in _ASKING and t.stem not in _ASKING))
+
+
+def fitting(words: list[str], total: int, holders: dict[str, tuple[int, set[str]]], ids: Collection[str]) -> set[str]:
+    """Those of `ids` that hold enough of the question to be an answer.
+
+    Enough is about one word that few rows hold, or two common ones, or every word there is. In a
+    KB of a few rows no word is rare, so less is asked there.
+    """
+    if not total:
+        return set()
+    enough = min(ENOUGH, 0.8 * math.log(1 + total / 1.5))
+    held: dict[str, list[float]] = {}
+    for word in words:
+        count, holding = holders.get(word, (0, set()))
+        for key in holding:
+            held.setdefault(key, []).append(math.log(1 + total / (count + 0.5)))
+    return {key for key in ids if key in held and (sum(held[key]) >= enough or len(held[key]) == len(words))}
+
+
+def nearest(question: str, known: Collection[str], limit: int = 5) -> list[str]:
+    """Known words that look most like the words of the question, by the letter pairs they share."""
+
+    def pairs(text: str) -> set[str]:
+        text = "".join(_TOKEN_RE.findall(text.lower()))
+        return {text[i : i + 2] for i in range(len(text) - 1)}
+
+    asked = [p for p in map(pairs, content_words(question)) if p]
+    scored: dict[str, float] = {}
+    for word in known:
+        if mine := pairs(word):
+            score = max((2 * len(mine & p) / (len(mine) + len(p)) for p in asked), default=0.0)
+            if score >= 0.3:
+                scored[word] = score
+    return sorted(scored, key=lambda w: (-scored[w], len(w), w))[:limit]
 
 
 def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = None) -> Expansion:
