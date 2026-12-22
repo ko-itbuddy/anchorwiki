@@ -1,5 +1,7 @@
-[base_urls]
-CATALOG_URL = { prefix = "/api", source = "catalog" }
+[sources.web.bindings]
+"/shop" = { server = "orders", prefix = "/shop" }
+"CATALOG_URL" = { server = "catalog", prefix = "/api" }
+"/" = { server = "orders" }
 
 [sources.catalog]
 file_prefixes = { "routes/api.php" = "/api" }
