@@ -74,7 +74,10 @@ class GitVersionControl:
             rel = ""
         return repo_root, rel
 
-    def _full_repo_path(self, prefix: str, rel_path: str) -> str:
+    @staticmethod
+    def _readings(prefix: str, rel_path: str) -> tuple[str, str]:
+        """The repository path of a source path, and the one it has if it was written from the
+        root of the repository, as old KBs did ("" when it cannot be read that way)."""
         if unsafe_relpath(rel_path):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         clean = rel_path.replace("\\", "/")
@@ -82,10 +85,58 @@ class GitVersionControl:
             clean = clean[2:]
         clean = clean.lstrip("/")
         if not prefix:
-            return clean
-        if clean == prefix or clean.startswith(prefix + "/"):
-            return clean
-        return f"{prefix}/{clean}" if clean else prefix
+            return clean, ""
+        from_root = clean if clean == prefix or clean.startswith(prefix + "/") else ""
+        return (f"{prefix}/{clean}" if clean else prefix), from_root
+
+    def _tree_files(self, repo_root: Path, sha: str, folder: str) -> dict[str, str]:
+        """Path -> mode, type and id of every file below `folder` (or of the file of that name)."""
+
+        def read() -> dict[str, str]:
+            entries = (e.partition("\t") for e in self._read(repo_root, ["ls-tree", "-r", "-z", sha, "--", folder]).split("\0"))
+            return {path: meta for meta, tab, path in entries if tab}
+
+        return git_facts.once(("tree", str(repo_root), sha, folder), read)
+
+    def _nested(self, repo_root: Path, prefix: str, sha: str) -> dict[str, str]:
+        """Files whose source path starts with the name of the source folder: only they can be
+        taken for another file (`code/app.py` of the source `code`, next to its `app.py`)."""
+        return self._tree_files(repo_root, sha, f"{prefix}/{prefix}") if prefix else {}
+
+    def resolve(self, src: Source, sha: str, rel_path: str) -> str:
+        """The one rule for what a recorded path names. The file of the source wins; the path from
+        the root of the repository counts only at a commit where the source has no such file."""
+        repo_root, prefix = self._repo_and_prefix(src)
+        own, from_root = self._readings(prefix, rel_path)
+        if not from_root or own in self._nested(repo_root, prefix, self._ref(repo_root, src, sha)):
+            return own
+        return from_root
+
+    def _path_at(self, src: Source, sha: str, rel_path: str) -> str:
+        """`resolve` for reading: at an unknown commit the read itself fails and says so."""
+        try:
+            return self.resolve(src, sha, rel_path)
+        except RuntimeError:
+            return self._readings(self._repo_and_prefix(src)[1], rel_path)[0]
+
+    def has_nested(self, src: Source, sha: str) -> bool:
+        repo_root, prefix = self._repo_and_prefix(src)
+        nested = self._nested(repo_root, prefix, self._ref(repo_root, src, sha))
+        if not nested:
+            return False
+        files = self._tree_files(repo_root, self._ref(repo_root, src, sha), prefix)
+        return any(files.get(path[len(prefix) + 1 :]) != entry for path, entry in nested.items())
+
+    def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
+        repo_root, prefix = self._repo_and_prefix(src)
+        own, from_root = self._readings(prefix, rel_path)
+        if not from_root or not blob:
+            return False
+        try:
+            entry = self._nested(repo_root, prefix, self._ref(repo_root, src, sha)).get(own)
+        except RuntimeError:
+            return False
+        return entry is not None and entry.split()[2] != blob
 
     def fetch(self, src: Source) -> tuple[bool, str]:
         try:
@@ -160,23 +211,23 @@ class GitVersionControl:
         return False if cp.returncode == 1 or unknown_commit else None
 
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
-        repo_root, prefix = self._repo_and_prefix(src)
-        cp = self._run(repo_root, ["ls-tree", "--name-only", sha, "--", self._full_repo_path(prefix, rel_path)])
+        repo_root, _ = self._repo_and_prefix(src)
+        cp = self._run(repo_root, ["ls-tree", "--name-only", sha, "--", self._path_at(src, sha, rel_path)])
         if cp.returncode != 0:
             raise RuntimeError(f"git ls-tree failed: {cp.stderr.strip()}")
         return bool(cp.stdout.strip())
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
-        repo_root, prefix = self._repo_and_prefix(src)
-        full_rel = self._full_repo_path(prefix, rel_path)
+        repo_root, _ = self._repo_and_prefix(src)
+        full_rel = self._path_at(src, sha, rel_path)
         cp = self._run(repo_root, ["show", f"{sha}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"git show {sha}:{full_rel} failed: {cp.stderr.strip()}")
         return cp.stdout
 
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
-        repo_root, prefix = self._repo_and_prefix(src)
-        full_rel = self._full_repo_path(prefix, rel_path)
+        repo_root, _ = self._repo_and_prefix(src)
+        full_rel = self._path_at(src, sha, rel_path)
         cp = self._run(repo_root, ["rev-parse", f"{sha}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"blob not found: {sha}:{full_rel}")
@@ -205,18 +256,20 @@ class GitVersionControl:
 
     def commits_of(self, src: Source, rel_path: str) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
-        full_rel = self._full_repo_path(prefix, rel_path)
         args = ["log", "--full-history", "-m", "--no-renames", "--format=%H", self._ref(repo_root, src)]
-        commits = dict.fromkeys(self._read(repo_root, [*args, "--", full_rel]).split())
         by_content: dict[str, str] = {}
-        for commit in commits:
-            if blob := self.blob_at(src, commit, rel_path):
-                by_content.setdefault(blob, commit)
+        for full_rel in self._readings(prefix, rel_path):
+            if not full_rel or by_content:
+                break  # the file of the source has a history of its own; the other one is not part of it
+            for commit in dict.fromkeys(self._read(repo_root, [*args, "--", full_rel]).split()):
+                cp = self._run(repo_root, ["rev-parse", "--verify", "--quiet", f"{commit}:{full_rel}"])
+                if cp.returncode == 0:
+                    by_content.setdefault(cp.stdout.strip(), commit)
         return list(by_content.values())
 
     def blob_at(self, src: Source, sha: str, rel_path: str) -> str | None:
-        repo_root, prefix = self._repo_and_prefix(src)
-        spec = f"{sha}:{self._full_repo_path(prefix, rel_path)}"
+        repo_root, _ = self._repo_and_prefix(src)
+        spec = f"{sha}:{self._path_at(src, sha, rel_path)}"
         cp = self._run(repo_root, ["rev-parse", "--verify", "--quiet", spec])
         return cp.stdout.strip() if cp.returncode == 0 else None
 
@@ -225,9 +278,12 @@ class GitVersionControl:
             repo_root, prefix = self._repo_and_prefix(src)
         except RuntimeError:
             return []
-        full_rel = prefix if Path(src.location).is_file() else self._full_repo_path(prefix, rel_path)
-        log = self._run(repo_root, ["log", "-n", "30", "--format=%H", "--", full_rel])
-        shown = (self._run(repo_root, ["show", f"{sha}:{full_rel}"]) for sha in log.stdout.split())
+        paths = (prefix,) if Path(src.location).is_file() else self._readings(prefix, rel_path)
+        log = self._run(repo_root, ["log", "-n", "30", "--format=%H", "--", *filter(None, paths)])
+        shown = (
+            self._run(repo_root, ["show", f"{sha}:{paths[0] if len(paths) == 1 else self._path_at(src, sha, rel_path)}"])
+            for sha in log.stdout.split()
+        )
         return [cp.stdout for cp in shown if cp.returncode == 0]
 
     def read_files(self, src: Source, sha: str, paths: list[str]) -> dict[str, bytes]:
@@ -240,12 +296,12 @@ class GitVersionControl:
         if not git_facts.active():
             return
         try:
-            repo_root, prefix = self._repo_and_prefix(src)
+            repo_root, _ = self._repo_and_prefix(src)
             found = self._read_blobs(src, sha, sorted(set(paths)))
         except (RuntimeError, ValueError, OSError):
             return
         for path, (blob, content) in found.items():
-            full = self._full_repo_path(prefix, path)
+            full = self._path_at(src, sha, path)
             # As `_spawn` decodes it: UTF-8, every line end as "\n".
             text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace").read()
             for args, out in (
@@ -266,7 +322,7 @@ class GitVersionControl:
             meta, tab, path = entry.partition(b"\t")
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
-        wanted = [(p, blobs[full]) for p in paths if (full := self._full_repo_path(prefix, p)) in blobs]
+        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs]
         out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for _, blob in wanted))
         found: dict[str, tuple[str, bytes]] = {}
         at = 0

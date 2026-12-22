@@ -11,6 +11,7 @@ from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
+from kagkit.application.misread import drop_misread
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
@@ -42,6 +43,7 @@ class ExtractOutcome:
     unparsed: tuple[str, ...] = ()
     downgraded: tuple[str, ...] = ()
     stranded: tuple[str, ...] = ()
+    dropped: tuple[str, ...] = ()  # rows an earlier version drew from the wrong file
 
 
 @locks_dumps
@@ -430,6 +432,7 @@ def extract_sources(
             all_code_sources.append(src)
 
     code = CodeRows()
+    dropped: list[str] = []
     vcs, adapter = vcs_by_kind.get("code"), evidence_adapters.get("code")
     if all_code_sources and vcs is not None and adapter is not None:
         mapped = frozenset(s.name for s in all_code_sources if calls_are_mapped(working, vcs, s, vcs.head(s)))
@@ -439,6 +442,7 @@ def extract_sources(
                 working.upsert(
                     "node", index_row(working, vcs, read.source, read.commit, read.analyzers, read.coverage)
                 )
+        dropped = drop_misread(working, vcs, all_code_sources, code.made)
         matches += code.parsed
         nodes_added += code.nodes
         edges_added += code.edges
@@ -496,4 +500,5 @@ def extract_sources(
         unparsed=tuple(code.unparsed),
         downgraded=tuple(code.downgraded),
         stranded=tuple(code.stranded),
+        dropped=tuple(dropped),
     )

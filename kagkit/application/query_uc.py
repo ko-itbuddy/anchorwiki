@@ -499,7 +499,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ev["anchor_json"]))
                         cite_text = ""
                         read_error = ""
-                        cache_key = f"{src.name}|{ad_name}|{anc.anchor_id()}|{loc.key()}"
+                        cache_key = f"{src.name}|{ad_name}|{anc.anchor_id()}|{anc.data.get('blob_sha', '')}|{loc.key()}"
                         pol = ad.cache_policy(src, loc)
                         loc_path = str(
                             loc.data.get("path")

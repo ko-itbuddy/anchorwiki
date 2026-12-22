@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
-from kagkit.application.index_uc import INDEX, STALE
+from kagkit.application.index_uc import INDEX, STALE, mixed_up
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
@@ -95,12 +95,14 @@ def _digest(*parts: object) -> str:
     return hashlib.sha256(canonical_json(parts).encode("utf-8")).hexdigest()[:12]
 
 
-def _is_read(rows: Rows, source: str, tree: str, inputs: Mapping[str, str]) -> bool:
+def _is_read(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], nested: bool) -> bool:
     """These kinds were read from exactly this content, with the same tools and settings."""
     row = rows.get("node", (new_id(INDEX, source, ""),))
     old = attrs_of(row) if row else {}
     known = dict(p.split("=", 1) for p in old.get("inputs", "").split())
     cover = dict(p.split("=", 1) for p in old.get("coverage", "").split())
+    if nested and mixed_up(old, inputs):
+        return False
     return old.get("tree") == tree and inputs.items() <= known.items() and all(cover.get(k) not in (None, STALE) for k in inputs)
 
 
@@ -166,7 +168,7 @@ def draw_tables(
     inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}))} for n in pinned}
     for name in settings:
         inputs[name][DDL_KIND] = ddl_input
-    same = {n for n in pinned if not full and _is_read(rows, n, trees[n], inputs[n])}
+    same = {n for n in pinned if not full and _is_read(rows, n, trees[n], inputs[n], vcs.has_nested(*pinned[n]))}
     wanted = [n for n in pinned if n not in same and (not only or n in only or n in settings)]
     if settings and not wanted:
         return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
