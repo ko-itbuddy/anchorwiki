@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -188,10 +189,10 @@ class KbCase(unittest.TestCase):
     def gaps(self, reason: str) -> list[dict]:
         return json.loads(self.map("--gaps", "--reason", reason, "--json")[0])
 
-    def record(self, table: str, row: dict, gap: str = "") -> tuple[int, str, str]:
+    def record(self, table: str, row: dict, gap: str = "", *more: str) -> tuple[int, str, str]:
         row = {"origin": "agent", "confidence": "heuristic", **row}
         named = ["--gap", gap] if gap else []
-        return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named)
+        return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named, *more)
 
     def bind(self, prefix: str = "/v1", server: str = "api") -> str:
         attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
@@ -344,7 +345,7 @@ class TestCallsInsideASource(KbCase):
 GAPS = """package p;
 class Mail { void send() {} void stop() {} }
 class Post { void send() {} }
-class Job {
+class Job<T extends Mail> { T mail;
   void run() { mail.send(); }
   void more() { next(mail.stop());
     mail.stop(); }
@@ -402,8 +403,16 @@ class TestFillingUncertainCalls(KbCase):
     def send_gap(self) -> dict:
         return next(g for g in self.calls() if g["raw"] == "send")
 
-    def fill(self, gap: dict, dst: str, *more: str) -> tuple[int, str, str]:
+    def cite(self, line: int, last: int = 0) -> list[dict]:
+        where = {"path": "src/Jobs.java", "line": line, "line_end": last or line}
+        text = "\n".join((self.root / "api/src/Jobs.java").read_text(encoding="utf-8").splitlines()[line - 1:last or line])
+        anchor = {"commit": git(self.root / "api", "rev-parse", "HEAD"), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+        return [{"kind": "code", "source": "api", "locator_json": json.dumps(where), "anchor_json": json.dumps(anchor)}]
+
+    def fill(self, gap: dict, dst: str, *more: str, cited: int = 4) -> tuple[int, str, str]:
         row = {**gap["fill"]["row"], "dst": dst}
+        if cited:
+            more = (*more, "--evidence", json.dumps(self.cite(cited)))
         return run(record.main, gap["fill"]["table"], "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row), *more)
 
     def review(self, verdict: str) -> None:
@@ -453,10 +462,10 @@ class TestFillingUncertainCalls(KbCase):
 
     def test_filled_reviewed_and_kept_by_the_next_run(self) -> None:
         gap = self.send_gap()
-        self.assertEqual(self.fill(gap, self.MAIL), (0, "ok record edge applied=3\n", ""))
+        self.assertEqual(self.fill(gap, self.MAIL), (0, "ok record edge applied=4\n", ""))
         self.assertEqual(self.edges("calls")[(self.RUN, self.MAIL)], "heuristic")
         proof = [e for e in self.rows().table("evidence") if e["row_key"] == f"edge:{self.RUN}|calls|{self.MAIL}"]
-        self.assertEqual([json.loads(e["locator_json"])["line"] for e in proof], [5, 2])
+        self.assertEqual([json.loads(e["locator_json"])["line"] for e in proof], [5, 2, 4])
         self.assertNotIn(gap["id"], [g["id"] for g in self.calls()])
         status = self.map("--status")[0]
         self.assertRegex(status, r"api: .* drawn by tool=\d+ model=1 person=0 \| open gaps .*call-unresolved=5")
@@ -483,12 +492,47 @@ class TestFillingUncertainCalls(KbCase):
             ({**edge, "dst": self.MAIL}, "", "--gap"),
         ):
             with self.subTest(why):
-                self.assertIn(why, self.record("edge", row, name)[2])
+                self.assertIn(why, self.record("edge", row, name, "--evidence", json.dumps(self.cite(4)))[2])
         commit(self.root / "api", {"src/Jobs.java": GAPS + "// changed\n"})
         self.assertIn("changed since it was mapped", self.fill(gap, self.MAIL)[2])
         self.assertIn("run the map first", self.fillable()["not_listed"]["api"])
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.bytes(), before)
+
+    def test_the_line_that_decides_the_receiver_has_to_be_cited(self) -> None:
+        gap, before = self.send_gap(), self.bytes()
+        for line, what in ((0, "none"), (5, "the call itself"), (2, "the target itself"), (8, "a line about something else")):
+            with self.subTest(what):
+                code, _, err = self.fill(gap, self.MAIL, cited=line)
+                self.assertEqual(code, 1)
+                self.assertIn("no cited line shows that 'mail.send' at src/Jobs.java:5 is 'Mail.send' of src/Jobs.java", err)
+                self.assertIn("that names 'Jobs' or 'Mail' or 'mail')", err)
+        self.assertEqual(self.bytes(), before)
+        self.assertEqual(self.fill(gap, self.MAIL)[0], 0)
+        self.assertNotIn("WARN", self.c16())
+        self.assertEqual(self.fill(gap, self.MAIL, cited=0)[0], 0)  # the row cites it already
+
+    def c16(self) -> str:
+        return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
+
+    def test_check_warns_about_a_stored_row_without_that_line(self) -> None:
+        gap = self.send_gap()
+        with mock.patch("kagkit.application.gap_uc.call_problem", lambda *_: ""):  # as an earlier version did
+            self.assertEqual(self.fill(gap, self.MAIL, cited=0)[0], 0)
+        said = self.c16()
+        self.assertTrue(said.startswith("WARN C16_hand_relations 1; 1 row(s) do not cite the line they rest on"), said)
+        self.assertIn("no cited line shows that 'mail.send'", said)
+        self.assertEqual(self.fill(gap, self.MAIL)[0], 0)
+        self.assertTrue(self.c16().startswith("ok"), self.c16())
+
+    def test_the_row_goes_stale_with_that_line(self) -> None:
+        self.fill(self.send_gap(), self.MAIL)
+        self.review("pass")
+        key = f"edge:{self.RUN}|calls|{self.MAIL}"
+        self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, key).ok)
+        commit(self.root / "api", {"src/Jobs.java": GAPS.replace("{ T mail;", "{ Post mail;")})
+        said = next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C7" in x)
+        self.assertTrue(said.startswith("FAIL") and key in said, said)
 
     def test_without_the_list_of_this_machine(self) -> None:
         gap = self.send_gap()
@@ -760,6 +804,49 @@ class TestMapIntoKb(KbCase):
         code, _, err = self.confirm()
         self.assertEqual((code, "the prefix '/v1/old' fits as well (1 of 1), and that needs a person" in err), (1, True), err)
         self.assertEqual(self.by_a_person()[0], 0)
+
+    def test_a_foreign_host_needs_a_setting_of_the_server_or_a_person(self) -> None:
+        config = "src/main/resources/application.properties"
+        web = "export function list() {\n  return fetch('https://api.example.org/v1/orders');\n}\n"
+        commit(self.root / "web", {"src/orders.ts": web})
+        commit(self.root / "api", {config: "# api.example.org\nweb.origin=https://my-api.example.org\npublic.url=https://api.example.org\n"})
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        gap = next(g for g in json.loads(self.map("--gaps", "--fillable")[0])["gaps"] if "example.org" in g.get("base", ""))
+        row, node = gap["fill"]["row"], gap["fill"]["row"]["id"]
+        attrs = {**json.loads(row["attrs_json"]), "server": "api", "prefix": gap["prefixes"][0]["prefix"]}
+        row = {**row, "attrs_json": json.dumps(attrs)}
+
+        def record_it(*cited: tuple[str, str, int]) -> str:
+            proofs = []
+            for source, path, line in cited:
+                text = (self.root / source / path).read_text(encoding="utf-8").splitlines()[line - 1]
+                proofs.append({"kind": "code", "source": source, "locator_json": json.dumps({"path": path, "line": line, "line_end": line}),
+                               "anchor_json": json.dumps({"commit": git(self.root / source, "rev-parse", "HEAD"),
+                                                          "sha256": hashlib.sha256(text.encode()).hexdigest()})})
+            done = run(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row),
+                       *(("--evidence", json.dumps(proofs)) if proofs else ()))
+            self.assertEqual(done[0], 0, done)
+            return done[1]
+
+        def promoted(*who: str) -> tuple[int, str]:
+            passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{node}", "--verdict", "pass", "--reason", "x", *who)
+            self.assertEqual(passed[0], 0, passed)
+            code, _, err = run(promote.main, f"node:{node}", "--kb", str(self.kb))
+            return code, err
+
+        said = "names the host 'api.example.org', and no cited line of 'api' says that this is 'api'"
+        # the client's own line, a comment, another host that ends the same
+        self.assertIn(said, record_it())
+        self.assertIn(said, record_it(("web", "src/orders.ts", 2), ("api", config, 1), ("api", config, 2)))
+        code, err = promoted()
+        self.assertEqual((code, said in err, "or it needs a person" in err), (1, True, True), err)
+        with mock.patch("scripts.review._typed_by_person", lambda *_: True):
+            self.assertEqual(promoted("--by-person")[0], 0)
+        self.assertNotIn("note record", record_it(("api", config, 3)))
+        self.assertEqual(self.rows().get("node", (node,))["confidence"], "heuristic")
+        self.assertEqual(promoted()[0], 0)
+        self.assertNotIn(said, run(check.main, "--kb", str(self.kb))[1])
 
     def test_not_even_a_person_confirms_what_another_prefix_fits_better(self) -> None:
         commit(self.root / "api", {"src/main/java/Old.java": API.replace("Orders", "Old").replace('"/orders"', '"/old/orders"')
