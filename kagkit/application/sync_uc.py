@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -67,8 +68,13 @@ def plan_sync_kb(
     dump_dir: str,
     mode: str = "auto_before_io",
     ttl_seconds: int = 1800,
+    refused: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
-    """Read-only sync planner: report per-source freshness and needed actions (0 writes, 0 AI calls)."""
+    """Read-only sync planner: report per-source freshness and needed actions (0 writes, 0 AI calls).
+
+    It knows only what the last fetch left behind and says so: no source is compared with its
+    origin here. `refused` are sources that may not be opened, with the reason.
+    """
     now = clock.now()
     rows = codec.read(dump_dir)
     sources = list(rows.table("source"))
@@ -86,6 +92,7 @@ def plan_sync_kb(
     for raw in sources:
         name = str(raw["name"])
         kind = str(raw["kind"])
+        why = (refused or {}).get(name, "")
         ts = stamp.get(name)
         fresh = require_fresh_fetch([name], stamp, now, max_age_seconds=effective_ttl)
         actions: list[str] = []
@@ -105,7 +112,11 @@ def plan_sync_kb(
                 "kind": kind,
                 "last_fetched": ts or "missing",
                 "fresh": fresh.ok,
-                "action": " + ".join(actions) if actions else "current",
+                "checked": False,
+                "refused": why,
+                "action": "REFUSED, not read" if why else " + ".join(actions) or (
+                    "nothing to do as of the last fetch, not checked now" if ts else "never fetched"
+                ),
             }
         )
 

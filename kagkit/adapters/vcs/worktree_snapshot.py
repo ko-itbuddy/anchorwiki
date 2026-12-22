@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import not_accepted, run_git
+from kagkit.adapters.vcs.git_env import is_address, not_accepted, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
@@ -106,10 +106,12 @@ class GitWorktreeSnapshotter:
         if not (branch and remote and merge):
             return None
         try:
-            for name in (branch, remote, merge):
+            for name in (branch, merge) if is_address(remote) else (branch, remote, merge):
                 plain_ref(name)  # they are what the folder says, not what the user typed
         except RuntimeError:
             return unchecked
+        if is_address(remote):
+            return self._behind_address(repo, remote, merge, unchecked)
         tracking = self._git(repo, "rev-parse", "--symbolic-full-name", f"{branch}@{{upstream}}").stdout.strip()
         if not tracking:
             return unchecked
@@ -124,6 +126,16 @@ class GitWorktreeSnapshotter:
         if behind in ("", "0"):
             return None
         return f"KB repository is {behind} commit(s) behind its upstream; the answer uses the local checkout"
+
+    def _behind_address(self, repo: Path, address: str, merge: str, unchecked: str) -> str | None:
+        """`gh pr checkout` gives a branch the address of a fork, and no remote branch to compare with."""
+        listed = self._git(repo, "ls-remote", address, merge)
+        there = [sha for sha, _, ref in (line.partition("\t") for line in listed.stdout.splitlines()) if ref == merge]
+        if listed.returncode != 0 or len(there) != 1 or not re.fullmatch(r"[0-9a-f]{40,64}", there[0]):
+            return unchecked
+        if self._git(repo, "merge-base", "--is-ancestor", there[0], "HEAD").returncode == 0:
+            return None
+        return "KB repository is behind the branch it was checked out from; the answer uses the local checkout"
 
     def is_kb_repo(self, repo_root: str) -> bool:
         return self._kb_repo == Path(repo_root).resolve()

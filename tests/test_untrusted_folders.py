@@ -176,6 +176,20 @@ class TestSettingsOfTheFolder(Case):
             "url.ext::sh .insteadOf": "https://",
             "url.https://other.example.invalid/.insteadOf": "https://git.example.invalid/",
             "some.new": "setting",
+            # Next to settings that need no question:
+            "blame.ignoreRevsFile": "/opt/x",
+            "BLAME.ignoreRevsFile": "../author/code/app.py",
+            "blame.ignorerevsfile": "~/x",
+            "gitflow.path.hooks": "/opt/x",
+            "gitflow.feature.finish.command": run,
+            "gpg.ssh.program": run,
+            "gpg.ssh.allowedSignersFile": "/opt/x",
+            "gui.x.cmd": run,
+            "guitool.x.cmd": run,
+            "remote.pushDefault": "--upload-pack=x",
+            "core.excludesFile": "/opt/x",
+            "credential.https://git.example.invalid.useHttpPath": "true",
+            "lfs.https://git.example.invalid/x.locksverify": run,
         }.items():
             with self.subTest(key):
                 git(self.user, "config", key, value)
@@ -190,6 +204,87 @@ class TestSettingsOfTheFolder(Case):
                     for left in self.marks.iterdir():
                         left.unlink()
         self.assertEqual(self.use(), "")
+
+    def test_the_message_says_what_it_is_and_what_to_do(self) -> None:
+        git(self.user, "config", "core.sshCommand", "ssh -i mine")
+        said = self.use()
+        self.assertIn("you, or a tool you use, wrote them", said)
+        self.assertRegex(said, r"\nTo accept it, add this line to ")
+        for address in (self.author.as_uri(), str(self.author), "../author"):
+            folder = self.tmp / "copy"
+            git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(folder))
+            git(folder, "remote", "set-url", "origin", address)
+            with self.subTest(address):
+                said = self.use(folder)
+                self.assertIn("is a folder on this computer", said)
+                self.assertIn("git remote set-url <remote> <address on the server>", said)
+                self.assertNotIn("a plain clone does not have", said)
+                git(folder, "config", "core.sshCommand", "ssh -i mine")
+                both = self.use(folder)
+                self.assertIn("is a folder on this computer", both)
+                self.assertIn("a plain clone does not have (core.sshcommand)", both)
+            shutil.rmtree(folder)
+
+    def test_an_address_may_only_use_known_ways_to_a_server(self) -> None:
+        """`GIT_ALLOW_PROTOCOL` reaches git: an address that names a helper program is not followed."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GIT_ALLOW_PROTOCOL", None)
+            self.assertEqual(git_env._prepared(self.user, ["fetch", "origin"])[1]["GIT_ALLOW_PROTOCOL"], "file:git:http:https:ssh")
+            cp = git_env.run_git(self.user, ["ls-remote", f"ext::sh -c {self.mark('RAN')}"], text=True)
+            self.assertIn("not allowed", cp.stderr)
+            self.assertEqual(self.ran(), [])
+            os.environ["GIT_ALLOW_PROTOCOL"] = "https"  # the user's own rule stays
+            self.assertEqual(git_env._prepared(self.user, ["fetch", "origin"])[1]["GIT_ALLOW_PROTOCOL"], "https")
+            del os.environ["GIT_ALLOW_PROTOCOL"]
+            self.own_setting("protocol.allow", "never")
+            self.assertNotIn("GIT_ALLOW_PROTOCOL", git_env._prepared(self.user, ["fetch", "origin"])[1])
+
+    def test_the_audit_says_it_and_ends_with_4(self) -> None:
+        from scripts import security_audit
+
+        git(self.user, "config", "core.sshCommand", self.mark("RAN"))
+        out = io.StringIO()
+        with mock.patch.object(security_audit, "ROOT", self.user), redirect_stderr(out):
+            self.assertEqual(security_audit.main([]), 4)
+        self.assertIn("nothing was checked", out.getvalue())
+        self.assertEqual(len(LINE.findall(out.getvalue())), 1)
+
+    def test_a_plan_never_calls_a_source_current(self) -> None:
+        self.register()
+        shown = self.ok("sync", "plan")
+        self.assertRegex(shown, r"(?m)^app .* nothing to do as of the last fetch, not checked now$")
+        self.assertNotIn("current", shown)
+        git(self.user, "config", "core.sshCommand", self.mark("RAN"))
+        for options in ((), ("--json",), ("--mode", "manual")):
+            done = self.cli("sync", "plan", *options)
+            self.assertEqual(done.returncode, 4, done.stderr)
+            self.assertEqual(done.stdout.count("REFUSED, not read"), 2)  # both sources lie in that checkout
+            self.assertIn("core.sshcommand", done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
+        self.accept(done.stderr)
+        self.ok("sync", "plan")
+        self.assertEqual(self.ran(), [])
+
+    def test_a_kb_branch_that_follows_an_address(self) -> None:
+        """`gh pr checkout` writes the address of a fork where the name of a remote stands."""
+        def note() -> tuple[str | None, str]:
+            out = io.StringIO()
+            with redirect_stderr(out):
+                return GitWorktreeSnapshotter(lambda message: None).check_kb_repo(str(self.user)), out.getvalue()
+
+        git(self.user, "config", "branch.main.remote", f"{HOST}remote.git")
+        self.assertEqual(note()[0], None)
+        commit_push(self.author, {"code/app.py": "x = 2\n"}, "newer")
+        self.assertIn("is behind", note()[0])
+        git(self.user, "pull", "-q", "origin", "main")
+        commit_push(self.user, {"code/app.py": "x = 3\n"}, "ahead")
+        git(self.author, "push", "-qf", "origin", "HEAD:main")
+        self.assertEqual(note()[0], None)
+        git(self.user, "config", "branch.main.remote", "https://other.example.invalid/gone.git")
+        with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}):  # no network in a test
+            text, said = note()
+        self.assertIn("could not be checked", text)
+        self.assertIn("first contact with other.example.invalid", said)
 
     def test_a_checkout_that_lies_elsewhere(self) -> None:
         git(self.user, "config", "core.worktree", str(self.author))
@@ -457,6 +552,33 @@ class TestValues(Case):
                 git_env.run_git(self.user, args)
 
     def test_git_is_started_in_one_place(self) -> None:
+        """The name of the program, in whatever form it reaches a call, stands in `git_env.py` only,
+        and a file that begins to start programs has to be added here by someone who looked at it."""
+        named, starting = [], set()
+        for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
+            where = path.relative_to(ROOT).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"(?:.*[\\/])?git(?:\.exe)?", node.value):
+                    named.append(where)
+                called = ast.unparse(node) if isinstance(node, ast.Attribute) else ""
+                if re.fullmatch(r"subprocess\.(run|Popen|call|check_call|check_output|getoutput|getstatusoutput)"
+                                r"|os\.(system|popen|startfile|exec\w+|spawn\w+|posix_spawnp?)|asyncio\.create_subprocess_\w+", called):
+                    starting.add(where)
+                if isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "os", "asyncio.subprocess"):
+                    self.assertFalse([a.name for a in node.names if a.name != "PathLike"], f"{where}:{node.lineno}")
+                if isinstance(node, ast.Import):
+                    self.assertFalse([a.name for a in node.names if a.name in ("subprocess", "os") and a.asname], where)
+        self.assertEqual(sorted(p for p in named if p != "kagkit/adapters/vcs/git_env.py"), [
+            "kagkit/adapters/vcs/git_vcs.py",  # the name of the adapter
+            *["scripts/install.py"] * 3,  # whether it is installed
+        ])
+        self.assertEqual(starting, {
+            "kagkit/adapters/collab/herdr_cli.py", "kagkit/adapters/collab/herdr_core.py", "kagkit/adapters/collab/orca_cli.py",
+            "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
+            "kagkit/adapters/lsp/patience.py", "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
+            "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
+        })
         for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
             if path.name == "git_env.py":
                 continue
@@ -510,12 +632,28 @@ class TestOrdinaryClones(Case):
             git(lfs, "config", f"filter.lfs.{key}", value)
         git(lfs, "config", "lfs.repositoryformatversion", "0")
         git(lfs, "config", "lfs.https://git.example.invalid/remote.git/info/lfs.access", "basic")
+        git(lfs, "config", "lfs.https://git.example.invalid/remote.git/info/lfs.locksverify", "true")
         tools = self.clone("tools")
         for key, value in {
             "core.hooksPath": ".husky/_", "branch.main.vscode-merge-base": "origin/main", "submodule.active": ".",
             "remote.origin.gh-resolved": "base", "user.email": "t@example.invalid", "pull.rebase": "true",
             "branch.main.rebase": "true", "push.autoSetupRemote": "true", "core.autocrlf": "input", "commit.gpgsign": "true",
             "branch.pr.remote": "https://github.example.invalid/a/b.git", "branch.pr.merge": "refs/pull/7/head",
+            # git-flow, git-gui, scalar and habits of people
+            "gitflow.branch.master": "main", "gitflow.prefix.feature": "feature/", "gitflow.prefix.versiontag": "",
+            "gitflow.path.hooks": str(tools / ".git" / "hooks"), "gui.geometry": "887x427+156+156 171 192",
+            "gui.encoding": "utf-8", "color.ui": "always", "color.diff": "always", "color.diff.old": "red bold",
+            "diff.algorithm": "histogram", "branch.sort": "-committerdate", "remote.pushDefault": "origin",
+            "gpg.format": "ssh", "windows.appendAtomically": "false", "commit.template": "~/.gitmessage",
+            "blame.ignoreRevsFile": ".git-blame-ignore-revs",
+            "am.keepCR": "true", "commitGraph.changedPaths": "true", "commitGraph.generationVersion": "1",
+            "credential.https://dev.azure.com.useHttpPath": "true", "feature.experimental": "false",
+            "feature.manyFiles": "false", "fetch.showForcedUpdates": "false", "fetch.unpackLimit": "1",
+            "fetch.writeCommitGraph": "false", "gui.GCWarning": "false", "index.skipHash": "true",
+            "index.threads": "true", "index.version": "4", "merge.renames": "true", "merge.stat": "false",
+            "pack.useBitmaps": "false", "pack.usePathWalk": "true", "receive.autoGC": "false",
+            "status.aheadBehind": "false", "log.excludeDecoration": "refs/prefetch/*",
+            "core.untrackedCache": "true", "core.fsmonitor": "true",
             "branch.기능/환불(1).merge": "refs/heads/기능/환불(1)", "branch.기능/환불(1).remote": "origin",
         }.items():
             git(tools, "config", key, value)
@@ -567,6 +705,10 @@ class TestOrdinaryClones(Case):
         self.assertEqual((self.marks / "env").read_text(encoding="utf-8").split()[-1], "skip=1")
         self.accept(said)
         self.assertEqual(self.use(), "")
+
+
+def _png() -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (64).to_bytes(4, "big") * 2 + b"\x08\x02" + bytes(7)
 
 
 def _source(name: str = "s1") -> dict[str, object]:
@@ -738,6 +880,75 @@ class TestLinksOutOfAFolder(Folder):
                 write_unit(folder, name, "x")
         self.assertEqual((self.own / "note.md").read_text(encoding="utf-8"), "my own words")
         self.assertEqual([p.name for p in self.own.iterdir()], ["note.md"])
+
+    def test_no_connector_writes_through_a_link(self) -> None:
+        from kagkit.adapters.cache.image_cache import DesignImageCache
+        from kagkit.adapters.connectors.confluence import ConfluenceConnector
+        from kagkit.adapters.connectors.figma import FigmaConnector
+        from kagkit.adapters.connectors.jira import JiraConnector
+
+        def figma(url: str, headers: dict[str, str]) -> dict:
+            if "/images/" in url:
+                return {"images": {"12:34": "https://img.example.invalid/x.png"}}
+            return {"version": "1", "nodes": {"12:34": {"document": {"name": "X", "type": "COMPONENT", "children": []}}}}
+
+        def confluence(url: str, headers: dict[str, str]) -> dict:
+            return {"title": "X", "version": {"number": 7}, "body": {"storage": {"value": "<p>x</p>"}}, "metadata": {}}
+
+        def jira(url: str, headers: dict[str, str]) -> dict:
+            return {"fields": {"summary": "X", "status": {"name": "Open"}, "updated": "2026-12-21T10:00:00Z"}}
+
+        cache = DesignImageCache(self.tmp / "cache")
+        common = {"token": "fake-for-test", "http_get_bytes": lambda url, headers: _png(), "image_cache": cache}
+        connectors = {
+            "https://www.figma.com/design/K/App?node-id=12-34": FigmaConnector(http_get_json=figma, **common),
+            "https://docs.example.invalid/wiki/spaces/E/pages/5/X": ConfluenceConnector(
+                base_url="https://docs.example.invalid/wiki", email="t@example.invalid", http_get_json=confluence, **common),
+            "TEAM-1": JiraConnector(
+                base_url="https://jira.example.invalid", email="t@example.invalid", http_get_json=jira, **common),
+        }
+        for address, connector in connectors.items():
+            with self.subTest(connector.kind):
+                folder = self.tmp / connector.kind
+                target = connector.parse_target(address)
+                connector.sync_unit(target, source_name="s", source_dir=str(folder))
+                (unit,) = folder.iterdir()
+                unit.unlink()
+                self.link(unit, self.own / "note.md")
+                with self.assertRaisesRegex(ValueError, "link"):
+                    connector.sync_unit(target, source_name="s", source_dir=str(folder))
+                self.assertEqual((self.own / "note.md").read_text(encoding="utf-8"), "my own words")
+
+    def test_an_export_does_not_write_through_a_link(self) -> None:
+        from kagkit.adapters.cache.image_cache import DesignImageCache
+        from scripts import design_unit
+
+        text = "---\nunit_id: x\ntitle: X\nunit_kind: component\nversion: 1\n---\n\nbody\n"
+        (self.docs / "x.unit.md").write_text(text, encoding="utf-8")
+        ready = mock.Mock(kb_dir=self.kb, dump_dir=self.dumps)
+        out = self.tmp / "out"
+
+        def export() -> int:
+            with mock.patch.object(design_unit, "load_kb_context", return_value=ready), \
+                    mock.patch.object(design_unit, "resolve_source_dir", return_value=str(self.docs)), \
+                    mock.patch.object(design_unit, "make_asset_cache", return_value=DesignImageCache(self.tmp / "cache")), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return design_unit.main(["export-bundle", "--source", "s", "--out", str(out)])
+
+        self.assertEqual(export(), 0)
+        (unit,) = out.iterdir()
+        for name in ("doc.md", "meta.json"):
+            (unit / name).unlink()
+            self.link(unit / name, self.own / "note.md")
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "link"):
+                export()
+            (unit / name).unlink()
+            self.assertEqual(export(), 0)
+        shutil.rmtree(unit)
+        self.link(unit, self.own)
+        with self.assertRaisesRegex(ValueError, "link"):
+            export()
+        self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in self.own.iterdir()}, {"note.md": "my own words"})
 
     def test_nothing_is_written_through_a_link(self) -> None:
         stamp = self.kb / ".state" / "fetch-stamp.json"

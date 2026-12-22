@@ -100,7 +100,7 @@ There are also things it cannot read. The map reads TypeScript, JavaScript, Vue,
 
 ## When You Are Stuck
 
-- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again.
+- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again. If it says `git was not started` or `names places outside its own repository`, see [Folders opened for the first time](../reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - **`check.py` fails with `empty input`:** this is normal for a new knowledge base. It is telling you which items are still empty.
 - **`UnknownIssuer` error:** your environment has company security software that inspects traffic. Put `UV_SYSTEM_CERTS=1` in front of the command. In Windows PowerShell, run `$env:UV_SYSTEM_CERTS = "1"` first.
 - **`map.py` stops saying there is no language server:** run the `anc install ...` in the message as `uv run scripts/anc.py install ...` instead. [Draw the map](../guide/en/connect-repositories.md) shows how.
