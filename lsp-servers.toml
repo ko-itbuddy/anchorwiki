@@ -5,7 +5,7 @@
 #                lock file's, and the lock holds a sha512 for each package. Install scripts never run.
 #         file = one file; zip / tar = one archive. `sha256` is the download's.
 # size    bytes on disk for npm, bytes to download otherwise (measured 2026-12-22)
-# command {home} = install folder, {data} = a private folder of one run
+# command {python} = the Python that runs AnchorWiki, {home} = install folder, {data} = a private folder of one run
 # on_path a program already on this machine that is used when nothing is installed here
 
 [servers.typescript]
@@ -32,8 +32,8 @@ source = "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-serv
 kind = "tar"
 sha256 = "338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64"
 size = 51037522
-needs = ["java", "python3"]
-command = ["python3", "{home}/bin/jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
+needs = ["java"]
+command = ["{python}", "{home}/bin/jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
 on_path = ["jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
 
 [servers.spring]

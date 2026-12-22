@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -112,7 +113,7 @@ def find(server: Pinned, installed: Path | None) -> Ready:
     if installed is not None and (lacking := missing_programs(server)):
         raise ServerFailed(f"needs {', '.join(lacking)} on PATH")
     if installed is not None:
-        parts = [part.replace("{home}", str(installed)) for part in server.command]
+        parts = [part.replace("{home}", str(installed)).replace("{python}", sys.executable) for part in server.command]
         parts[0] = shutil.which(parts[0]) or parts[0]
         return Ready(server, tuple(parts), server.version, str(installed))
     if server.on_path and (program := shutil.which(server.on_path[0])):
