@@ -1,0 +1,48 @@
+지도 채워줘	map
+빈 곳 있으면 지도 좀 채워 봐	map
+이제 다 연결된 거야?	map
+프런트랑 백엔드가 전부 연결돼 있어?	map
+이 API는 어느 화면에서 호출해?	map
+Can you fill in the map?	map
+Is everything connected now?	map
+which screens call this endpoint?	map
+이거 좀 낡은 것 같은데	refresh
+위키 내용이 옛날 내용이야	refresh
+최신으로 맞춰 줘	refresh
+This page looks outdated	refresh
+is this answer stale?	refresh
+이 사실 위키에 남겨 줘	record
+please note this fact	record
+이 저장소도 넣어 줘	add-source
+사내 규정 폴더도 추가해 줘	add-source
+add this repo too	add-source
+미확인 항목 검토해 줘	review
+이 내용 믿어도 되는 거야?	review
+verify these facts please	review
+반납이라고 치면 검색에 안 나와	build-terms
+the search misses this word	build-terms
+피그마 시안 읽어 줘	figma-read
+read this figma frame	figma-read
+컨플루언스 문서 가져와	confluence-read
+sync the confluence pages	confluence-read
+지라 티켓 좀 가져와	jira-read
+pull the jira ticket	jira-read
+이건 다른 탭에 맡겨 줘	collab-space
+run it in another space	collab-space
+우리 분야에 맞게 만들고 싶어	new-pack
+make a new domain pack	new-pack
+연체료는 어디서 처리해?	ask
+그 말의 근거가 뭐야?	ask
+where is the late fee handled?	ask
+안녕	-
+커밋해 줘	-
+테스트 돌려 봐	-
+이 함수 리팩터링해 줘	-
+코드 리뷰해 줘	-
+버튼 색을 파란색으로 바꿔 줘	-
+DB에 연결이 안 돼	-
+map the list to strings	-
+use array.map here	-
+write a unit test for the parser	-
+install the dependencies	-
+rename this variable	-

@@ -1,0 +1,87 @@
+"""The trigger table, the skill descriptions and the proposed prompt hook agree."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+
+HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
+SENTENCES = ROOT / "tests" / "fixtures" / "trigger_sentences.tsv"
+_spec = importlib.util.spec_from_file_location("skill_hint", HOOK)
+assert _spec and _spec.loader
+skill_hint = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(skill_hint)
+
+
+def _run(agent: str, raw: bytes) -> tuple[int, str]:
+    done = subprocess.run([sys.executable, str(HOOK), "--agent", agent], input=raw, capture_output=True)
+    return done.returncode, done.stdout.decode("utf-8")
+
+
+class TestSkillTriggers(unittest.TestCase):
+    def setUp(self) -> None:
+        self.table = skill_hint.load_table()
+
+    def test_table_and_descriptions_hold_the_same_phrases(self) -> None:
+        skills = {p.parent.name: p for p in (ROOT / "agent-src/skills").glob("*/SKILL.md")}
+        self.assertEqual(set(self.table), set(skills))
+        for name, path in skills.items():
+            with self.subTest(skill=name):
+                meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
+                self.assertEqual(re.findall(r'"([^"]+)"', meta["description"]), self.table[name]["say"])
+                said = " ".join(self.table[name]["say"])
+                self.assertRegex(said, r"[가-힣]")
+                self.assertRegex(said, r"[a-z]")
+
+    def test_said_phrases_pick_their_own_skill(self) -> None:
+        for name, row in self.table.items():
+            for phrase in row["say"]:
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(skill_hint.pick_skill(phrase, self.table), name)
+
+    def test_sentences_pick_the_expected_skill(self) -> None:
+        rows = [line.split("\t") for line in SENTENCES.read_text(encoding="utf-8").splitlines() if line]
+        self.assertGreater(len(rows), 30)
+        self.assertIn("-", {expected for _, expected in rows})
+        self.assertEqual({expected for _, expected in rows} - {"-"}, set(self.table))
+        for sentence, expected in rows:
+            with self.subTest(sentence=sentence):
+                self.assertEqual(skill_hint.pick_skill(sentence, self.table) or "-", expected)
+
+    def test_commands_long_messages_and_disabled_skills_give_no_hint(self) -> None:
+        self.assertIsNone(skill_hint.pick_skill("/map 지도 채워", self.table))
+        self.assertIsNone(skill_hint.pick_skill("지도 채워 " + "가" * 2000, self.table))
+        self.assertIsNone(skill_hint.pick_skill("지도 채워", self.table, ["ma*"]))
+
+    def test_output_shape_per_cli(self) -> None:
+        raw = json.dumps({"prompt": "지도 채워 줘"}, ensure_ascii=False).encode("utf-8")
+        for agent, event in {"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini": "BeforeAgent"}.items():
+            with self.subTest(agent=agent):
+                code, out = _run(agent, raw)
+                self.assertEqual(code, 0)
+                output = json.loads(out)["hookSpecificOutput"]
+                self.assertEqual(output["hookEventName"], event)
+                self.assertIn("`map`", output["additionalContext"])
+        code, out = _run("agy", raw)
+        self.assertEqual(code, 0)
+        self.assertIn("`map`", json.loads(out)["additional_context"])
+
+    def test_hook_never_blocks(self) -> None:
+        for raw in (b"", b"not json", b"[]", b"\xff", b'{"prompt": null}', b'{"prompt": "hello"}'):
+            with self.subTest(raw=raw):
+                self.assertEqual(_run("claude", raw), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
