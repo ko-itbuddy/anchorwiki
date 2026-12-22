@@ -33,6 +33,12 @@ CASES: list[tuple[str, dict, list[str] | None]] = [
         [""],
     ),
     ("gap id cut short", claude("kb-writer", "Read the code at gap.api/src/Store.java#call:1a2b3c."), [NO_GAP]),
+    (
+        "reviewer with row keys",
+        claude("kb-reviewer", "Review edge:fn.api/src/A.java::A.run|calls|fn.api/src/B.java::B.save and node:bind.web/API."),
+        [""],
+    ),
+    ("reviewer with a bare word", claude("kb-reviewer", "Review the edge: is the node: right?"), ["reviewer started without a row to review"]),
     ("writer without code", claude("kb-writer", "Record this paragraph of the policy document."), [""]),
     ("reader asks the KB", claude("kb-reader", 'Run scripts/query.py --kb kb "late fee".'), [""]),
     ("told not to read code", claude("kb-reader", "Use query.py only. Do not read the source files."), [""]),

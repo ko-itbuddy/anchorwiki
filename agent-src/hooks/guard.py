@@ -204,7 +204,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
 # --- Report-only rule: a knowledge-base agent reads code only for named gaps -----------------
 
 # Claude Code: Agent (older: Task); Codex CLI: spawn_agent; Antigravity: invoke_subagent; Gemini CLI: invoke_agent.
-# Whether each CLI sends these calls through its tool hook was confirmed for none but Claude Code.
+# Seen reaching this hook in a real run: Claude Code's Agent. The other CLIs are not confirmed.
 _AGENT_TOOLS = frozenset({"Agent", "Task", "spawn_agent", "invoke_subagent", "invoke_agent"})
 _ROLE_KEYS = ("subagent_type", "agent_type", "agent_name", "TypeName", "Role")
 _PROMPT_KEYS = ("prompt", "message", "Prompt")
@@ -213,7 +213,7 @@ _KB_WORK_RE = re.compile(r"\bscripts/(?:record|map|review)\.py\b|\bknowledge bas
 _OPEN_SPACE_RE = re.compile(r"\bscripts/collab\.py\b.*\bopen-space\b", re.DOTALL)
 # gap.<source>/<path>(::<function>)#<kind>:<8 hex>(~<8 hex>); path and function may hold spaces.
 GAP_ID_RE = re.compile(r"\bgap\.[^/|\n]+/[^|\n]*?#[\w.-]+:[0-9a-f]{8}(?:~[0-9a-f]{8})?(?![0-9A-Za-z])")
-_ROW_RE = re.compile(r"\brow_key\b")
+_ROW_RE = re.compile(r"\brow_key\b|\bedge:[^|\n]+\|[^|\n]+\|\S|\bnode:\w[^\s|]*[./]\S")
 READS_CODE_RE = re.compile(
     r"\b(?:read|open|inspect|inspecting|reading|browse|scan|grep|search|explore|look (?:at|through|into))\b[^.\n]{0,40}"
     r"\b(?:code|codebase|source files?|sources|source tree|repository|repositories|repos?|controllers?)\b"
