@@ -153,7 +153,7 @@ class TestCommands(_KB):
         self.delete(X)
         before = self.files()
         for rows, by_hand in ((rows_of("a g m x z"), ("node", ("x",))), (rows_of("a g m x z", "a>x"), ("edge", ("a", "imports", "x")))):
-            with self.assertRaisesRegex(ValueError, r"node:x was deleted on 2026-01-02; .*scripts/restore.py 'node:x'"):
+            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-01-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py 'node:x'"):
                 self.put(rows, (by_hand,))
         self.assertEqual(self.files(), before)
         self.purge(X)
@@ -225,6 +225,7 @@ class TestCommands(_KB):
         code, out, err = run(delete.main, "--list", *kb)
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
+        self.assertRegex(lines[0], r"^2026-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d  node:z")
         self.assertEqual([line.split("  ")[1].split(" ")[0] for line in lines[:-1:2]], ["node:z", "node:m", "node:x"])
         self.assertIn("restorable | by unknown or not committed yet | why", lines[1])
         self.assertIn("purged | by Invented Name | no reason is kept", lines[3])
@@ -321,7 +322,7 @@ class TestCommands(_KB):
             self.put(rows_of("a g m x z", "a>x a>m", **{by_hand[0]: [verdict(key_of(of), 1) if by_hand[0] == "review" else proof(key_of(of))]}), (by_hand,))
         self.delete(X)
         rows = rows_of("a g m z", "a>m", review=[verdict(X, 1)])
-        with self.assertRaisesRegex(ValueError, "node:x was deleted on"):
+        with self.assertRaisesRegex(ValueError, "node:x was deleted at"):
             self.put(rows, (("review", (X, 1)),))
 
     def test_the_commands_as_a_person_types_them(self) -> None:

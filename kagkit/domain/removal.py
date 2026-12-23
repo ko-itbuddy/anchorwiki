@@ -16,6 +16,7 @@ from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.row_time import shown
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
@@ -357,8 +358,8 @@ class Deletions:
                 told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge '{key}' takes them out")
         elif len(texts) > 1:
             last = next(e for e in reversed(self.holding(key)) if e.content.holds(key))
-            when = str(last.line["moved_at"] or last.line["deleted_at"] or "")[:10]
-            told.append(f"the lines hold {len(texts)} texts of it; the last one is taken, of {when or 'an unknown day'}")
+            when = str(last.line["moved_at"] or last.line["deleted_at"] or "")
+            told.append(f"the lines hold {len(texts)} texts of it; the last one is taken, of {shown(when)}")
         for n in sorted({e.n for e in kept}):
             same = [e for e in kept if e.n == n and (n % 2 == 0 or e.line["moved_at"] is None) and not e.went]
             if len(same) > 1:
