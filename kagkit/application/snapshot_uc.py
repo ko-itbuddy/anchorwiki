@@ -33,18 +33,30 @@ def _ago(then: str, now: datetime) -> str:
 
 
 def age_of_read(
-    read: Sequence[tuple[str, str, str]], stamp: Mapping[str, str] | None, names: Collection[str], now: datetime
+    read: Sequence[tuple[str, str, str]], stamp: Mapping[str, str] | None, names: Collection[str], now: datetime,
+    unread: Collection[str] = (),
 ) -> str:
     """One line: which commit of each source was read and how old it is, "" without sources.
 
     Sources of the KB's own repository and plain folders are read as they are on this machine.
+    `unread` could not be read and are left to `age_of_unread`.
     """
     parts = [f"{name}@{commit[:7]} committed {_ago(when, now)}" for name, commit, when in read]
     known = {name for name, _, _ in read}
     parts += [
         f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
-        for name in sorted(set(names) - known)
+        for name in sorted(set(names) - known - set(unread))
     ]
+    return one_line("; ".join(parts))
+
+
+def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime) -> str:
+    """One line: when each source that cannot be read now was last read, "" without such a source."""
+    parts = []
+    for name in sorted(unread):
+        at = (stamp or {}).get(name)
+        ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
+        parts.append(f"{name}, last read {ago}" if ago else f"{name}, not known when it was last read")
     return one_line("; ".join(parts))
 
 

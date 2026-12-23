@@ -6,7 +6,6 @@ this object are ever removed.
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import is_address, not_accepted, run_git
+from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
@@ -36,6 +35,17 @@ _AT_ONCE = 6  # repositories asked at the same time; more could be refused by a 
 def _short(branch: str | None) -> str:
     """The remote branch a source names, "" for the default one."""
     return "" if branch in (None, "", "HEAD") else branch.removeprefix("origin/")
+
+
+def _there(path: Path) -> bool:
+    """As `exists`, which hides a missing permission in newer versions of Python and raises it in older ones."""
+    try:
+        path.stat()
+    except PermissionError:
+        raise
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 class GitWorktreeSnapshotter:
@@ -73,13 +83,25 @@ class GitWorktreeSnapshotter:
         )
 
     def _repo_root(self, name: str, location: Path) -> Path | None:
+        try:
+            return self._repo_of(name, location)
+        except PermissionError:  # it may be a repository with an origin: nobody can say, so it is not read as a plain folder
+            raise SourceUnreachableError(f"source {name!r}: this computer does not allow opening its folder {str(location)!r}. Check the permissions of the folder") from None
+
+    def _repo_of(self, name: str, location: Path) -> Path | None:
+        _there(location)
         probe = location if location.is_dir() else location.parent
         while not probe.exists():
             probe = probe.parent
+        try:
+            if repo := repository_at(probe):
+                return repo.top.resolve()
+        except OSError:
+            pass  # git is asked below, and what it says is told
         cp = self._git(probe, "rev-parse", "--show-toplevel")
         if cp.returncode == 0:
             return Path(cp.stdout.strip()).resolve()
-        in_checkout = any((d / ".git").exists() for d in (probe, *probe.parents))
+        in_checkout = any(_there(d / ".git") for d in (probe, *probe.parents))
         if in_checkout:
             self._fail(name, f"git cannot open the repository: {cp.stderr.strip()}")
         return None
@@ -158,12 +180,28 @@ class GitWorktreeSnapshotter:
             except SourceUnreachableError:
                 pass  # the same
 
+    def _known(self, repo: Path) -> _Repository | None:
+        """None too when the disk does not let it be looked at: closing goes on then. A refusal is no OSError and stands."""
+        try:
+            return repository_at(repo)
+        except OSError:
+            return None
+
     def _common_dir(self, repo: Path) -> str:
+        if known := self._known(repo):
+            return str(known.common)
         out = self._git(repo, "rev-parse", "--git-common-dir").stdout.strip()
         return str((repo / out).resolve())
 
+    def _setting(self, repo: Path, key: str) -> str | None:
+        """What `git config --get` says, from the look at the repository."""
+        if known := self._known(repo):
+            return known.settings.get(key)
+        cp = self._git(repo, "config", "--get", key)  # it looks for itself, and does not start when that fails
+        return cp.stdout.removesuffix("\n") if cp.returncode == 0 else None
+
     def _has_origin(self, repo: Path) -> bool:
-        return self._git(repo, "config", "--get", "remote.origin.url").returncode == 0
+        return self._setting(repo, "remote.origin.url") is not None
 
     def _ask(self, repo: Path, branches: Sequence[str]) -> str:
         """Ask origin once for its default branch and the tips of `branches`; the error text, if any."""
@@ -215,8 +253,8 @@ class GitWorktreeSnapshotter:
         if repo is None:
             return None
         branch = self._git(repo, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
-        remote = self._git(repo, "config", "--get", f"branch.{branch}.remote").stdout.strip()
-        merge = self._git(repo, "config", "--get", f"branch.{branch}.merge").stdout.strip()
+        remote = (self._setting(repo, f"branch.{branch}.remote") or "").strip()
+        merge = (self._setting(repo, f"branch.{branch}.merge") or "").strip()
         if not (branch and remote and merge):
             return None
         try:
