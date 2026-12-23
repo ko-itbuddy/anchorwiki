@@ -32,6 +32,7 @@ from kagkit.domain.answer_schema import validate_ai_response_against_packet  # n
 from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
 from kagkit.domain.model import Change, canonical_json  # noqa: E402
 from kagkit.domain.node_id import place_of  # noqa: E402
+from kagkit.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import check as check_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
@@ -122,6 +123,15 @@ class TestTheRun(GroupCase):
         before = self.files()
         done = self.group()
         self.assertEqual((done.ok, done.written, self.files()), (True, False, before))
+
+    def test_a_refused_row_refuses_the_whole_result(self) -> None:
+        before = self.files()
+        refusal = Refusal("node", ORDERS, "dumps", "label", "token")
+        with mock.patch.object(self.codec, "screen", side_effect=lambda rows, stored, by_hand=(): (rows, (refusal,))):
+            done = self.group()
+        self.assertFalse(done.ok)
+        self.assertIn(ORDERS, done.error)
+        self.assertEqual(self.files(), before)
 
     def test_dry_run_writes_nothing(self) -> None:
         before = self.files()
@@ -294,7 +304,6 @@ class TestItIsNoFact(GroupCase):
         self.assertIsNone(self.rows().get("edge", (ORDERS, "groups", B)))
         self.assertEqual((self.look().current, self.look().broken), (False, ()))
 
-
     def test_a_row_read_from_the_wrong_file_goes_although_it_is_grouped(self) -> None:
         place = {"locator_json": '{"path":"orders.py"}', "anchor_json": '{"commit":"c","blob_sha":"b"}'}
         rows = self.rows()
@@ -322,6 +331,15 @@ class TestTheMapBesideGroups(MapCase):
         self.assertIsNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_FN)))
         found = look(self.rows(), PACK, "one")
         self.assertEqual((found.broken, bool(found.old)), ((), True))
+
+
+    def test_a_reviewed_row_that_is_gone_is_lowered_although_it_is_grouped(self) -> None:
+        self.draw()
+        self.approve(f"node:{CART_ID}")
+        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, "one", all_in_one).ok)
+        self.assertIsNotNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_ID)))
+        self.assertIn(f"node:{CART_ID}", self.draw(routes=(ONE,), gaps=()).lowered)
+        self.assertEqual(self.rows().get("node", (CART_ID,))["confidence"], "heuristic")
 
 
 class TestTheMerge(GroupCase):
