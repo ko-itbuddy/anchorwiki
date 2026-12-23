@@ -238,5 +238,87 @@ class TestHookCommands(unittest.TestCase):
                         self.assertEqual((done.returncode, done.stdout), (0, b""), done.stderr)
 
 
+class TestPluginCommands(unittest.TestCase):
+    """The commands of the plugin, in every shell in which a program starts them on this system; on Windows PowerShell, Git Bash and cmd.exe."""
+
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.plugin = self.top / "a plugin" / "0.3.0"  # below the home folder, and people have a space in their name
+        shutil.copytree(ROOT / "agent-src", self.plugin / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
+        self.kb = self.top / "팀 위키"
+        (self.kb / "dumps").mkdir(parents=True)
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        self.work = _planted(self.top)
+
+    def lines(self, kind: int, root: Path) -> Iterator[tuple[str, Line, Path]]:
+        """What each program makes of the files: agent, command line, current folder."""
+        hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        for agent, spec in SETTINGS.items():
+            handler = dict(hooks[spec[kind]][0]["hooks"][0])
+            if agent == "gemini":
+                handler["command"] = handler["command"].replace("${extensionPath}", str(root))
+            for line in _lines(agent, handler):
+                if WINDOWS and agent == "claude" and "bash" not in line[0]:  # what Claude Code writes there for PowerShell
+                    line = [part.replace("${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}") for part in line]
+                yield agent, line, self.work
+        if kind == GUARD:
+            groups = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["anchorwiki-guard"]["PreToolUse"]
+            command = groups[0]["hooks"][0]["command"]
+            yield "agy", f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{command}"' if WINDOWS else ["sh", "-c", command], root
+
+    def start(self, line: Line, folder: Path, root: Path, payload: dict[str, object]) -> subprocess.CompletedProcess[bytes]:
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "KAG_CONFIG_DIR": str(self.top / "settings")}
+        return _run(line, folder, {"cwd": str(self.work), **payload}, env)
+
+    @staticmethod
+    def call(agent: str, command: str) -> dict[str, object]:
+        if agent == "agy":
+            return {"toolCall": {"name": "run_command", "args": {"CommandLine": command}}}
+        return {"tool_name": "run_shell_command" if agent == "gemini" else "Bash", "tool_input": {"command": command}}
+
+    def test_the_guard_refuses_in_its_answer_and_ends_with_0(self) -> None:
+        store = (self.kb / "kb.db").as_posix()
+        for agent, line, folder in self.lines(GUARD, self.plugin):
+            with self.subTest(agent=agent, line=line):
+                done = self.start(line, folder, self.plugin, self.call(agent, f'rm "{store}"'))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(b'"deny"', done.stdout, done.stderr)
+                json.loads(done.stdout)
+                done = self.start(line, folder, self.plugin, self.call(agent, "git status"))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn(b"deny", done.stdout)
+                self.assertNotIn(b"PLANTED", done.stdout)
+
+    def test_a_file_tool_with_a_path_of_this_system(self) -> None:
+        asked = {"tool_input": {"file_path": str(self.kb / "dumps" / "node.sql"), "content": "x"}}
+        for agent, line, folder in self.lines(GUARD, self.plugin):
+            if agent != "agy":
+                with self.subTest(agent=agent, line=line):
+                    done = self.start(line, folder, self.plugin, {"tool_name": "write_file" if agent == "gemini" else "Write", **asked})
+                    self.assertEqual((done.returncode, b'"deny"' in done.stdout), (0, True), done.stderr)
+
+    def test_a_plugin_that_is_gone_blocks_nothing(self) -> None:
+        gone = self.top / "gone"
+        gone.mkdir()
+        for kind in (GUARD, HINT):
+            for agent, line, folder in self.lines(kind, gone):
+                with self.subTest(agent=agent, line=line, kind=kind):
+                    done = self.start(line, folder, gone, self.call(agent, "git status"))
+                    self.assertEqual(done.stdout.strip(), b"")
+                    if agent != "agy":  # Antigravity goes on after any other ending
+                        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_hint_reads_korean_and_names_the_skill_of_the_plugin(self) -> None:
+        plain = self.top / "notes"
+        plain.mkdir()
+        for agent, line, clone in self.lines(HINT, self.plugin):
+            with self.subTest(agent=agent, line=line):
+                done = self.start(line, clone, self.plugin, PROMPT)  # it has a hint hook of its own
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, b""), done.stderr)
+                done = self.start(line, plain, self.plugin, {**PROMPT, "cwd": str(plain)})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("`map` skill of the plugin anchorwiki", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
+
+
 if __name__ == "__main__":
     unittest.main()
