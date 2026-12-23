@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
 _RUN_RE = re.compile(r"[가-힣]+")
 _WORD_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
@@ -25,14 +25,19 @@ def index_text(text: str) -> str:
     return _RUN_RE.sub(lambda m: f" {' '.join(_pieces(m.group()))} ", unicodedata.normalize("NFC", text))
 
 
-def _phrase(word: str) -> str:
-    parts = _PART_RE.findall(word)
+def _phrase(*words: str) -> str:
+    parts = [part for word in words for part in _PART_RE.findall(word)]
     tokens: list[str] = []
     for part in parts:
         tokens += _pieces(part) if _RUN_RE.match(part) else [part]
     if len(parts[-1]) > 1 and _RUN_RE.match(parts[-1]):
         return f'"{" ".join(tokens[:-1])}"'  # the word may go on after its last syllable
     return f'"{" ".join(tokens)}"*'
+
+
+def side_by_side(parts: Sequence[str]) -> str:
+    """Finds these parts one right behind the other, whatever sign or none stands between them."""
+    return f"{_phrase(*parts)} OR {_phrase(''.join(parts))}"
 
 
 def match_expr(query_terms: list[str]) -> str:
