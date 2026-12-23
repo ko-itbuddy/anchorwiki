@@ -35,6 +35,8 @@ class PackLoader(Protocol):
 
 class DumpCodec(Protocol):
     name: str
+    tables: tuple[str, ...]
+    """The tables of the format of this KB. Rows of another one cannot be written to it."""
 
     def locked(self, dump_dir: str) -> AbstractContextManager[None]: ...
     def read(self, dump_dir: str) -> Rows: ...

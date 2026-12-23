@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.source_date import moment_of
+
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
 VALID_UNIT_KINDS: frozenset[str] = frozenset({"screen", "component", "section", "page", "ticket"})
@@ -284,6 +286,7 @@ class DesignUnitSpec:
     title: str
     unit_kind: str = "screen"
     version: str = "v1"
+    changed_at: str = ""  # the service's date of this version of the page or file
     connector: str = ""
     origin_url: str = ""
     file_key: str = ""
@@ -501,6 +504,8 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         f"unit_kind: {spec.unit_kind}",
         f"version: {(spec.version or 'v1').strip()}",
     ]
+    if changed_at := moment_of(spec.changed_at):
+        lines.append(f"changed_at: {changed_at}")
     if spec.connector.strip():
         lines.append(f"connector: {spec.connector.strip()}")
     if norm_origin:
@@ -589,6 +594,7 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         title=title or unit_id,
         unit_kind=unit_kind,
         version=meta.get("version") or "v1",
+        changed_at=moment_of(meta.get("changed_at")),
         connector=meta.get("connector", ""),
         origin_url=meta.get("origin_url", ""),
         file_key=meta.get("file_key", ""),
