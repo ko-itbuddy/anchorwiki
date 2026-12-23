@@ -11,7 +11,7 @@ from typing import IO
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
-from kagkit.adapters.vcs.git_env import run_git, stream_git
+from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, unsafe_relpath
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
@@ -129,10 +129,13 @@ class GitVersionControl:
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
         search_dir = loc if loc.is_dir() else loc.parent
-        cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
-        if cp.returncode != 0:
-            raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
-        repo_root = Path(cp.stdout.strip()).resolve()
+        if known := repository_at(search_dir):
+            repo_root = known.top.resolve()
+        else:
+            cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
+            if cp.returncode != 0:
+                raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
+            repo_root = Path(cp.stdout.strip()).resolve()
         try:
             rel = loc.relative_to(repo_root).as_posix()
         except ValueError:
@@ -215,8 +218,8 @@ class GitVersionControl:
             return True, pinned  # already fetched when the snapshot was made
         # The KB's own repository is read from its working tree and needs no network.
         local = self._is_kb_repo is not None and self._is_kb_repo(str(repo_root))
-        remotes = self._run(repo_root, ["remote"])
-        if not local and remotes.returncode == 0 and remotes.stdout.strip():
+        remotes = None if local else self._run(repo_root, ["remote"])
+        if remotes and remotes.returncode == 0 and remotes.stdout.strip():
             # Best-effort fetch from origin if configured.
             cp = self._run(repo_root, ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/*:refs/remotes/origin/*"])
             if cp.returncode != 0:
@@ -225,6 +228,7 @@ class GitVersionControl:
             branch = plain_ref(src.main_branch or "HEAD")
         except RuntimeError as exc:
             return False, str(exc)
+        self._commit(repo_root, f"{branch}^{{commit}}")  # `settled_head` asks for it next, and whether the clone is shallow
         rev = self._run(repo_root, ["rev-parse", f"{branch}^{{commit}}"])
         if rev.returncode != 0:
             return False, f"branch/commit {branch!r} not found in {repo_root}"
@@ -254,16 +258,21 @@ class GitVersionControl:
         """
         repo_root, prefix = self._repo_and_prefix(src)
         name = f"{self._ref(repo_root, src)}^{{commit}}"
-        cp = self._run(repo_root, ["rev-parse", "--is-shallow-repository", name])
-        shallow, _, commit = cp.stdout.strip().partition("\n")
-        if cp.returncode != 0 or shallow != "false" or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
-            return None
-        # The rest of the command must read this commit, even if the branch moves meanwhile.
-        args = ["rev-parse", name]
-        git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, commit + "\n", ""))
-        if self.head(src) != commit:
+        shallow, commit = self._commit(repo_root, name)
+        if shallow != "false" or not commit or self.head(src) != commit:
             return None
         return f"{commit}:{prefix}" if prefix else commit
+
+    def _commit(self, repo_root: Path, name: str) -> tuple[str, str]:
+        """(whether the clone is shallow, the commit), from one start of git; ("", "") when the name says no commit."""
+        cp = self._run(repo_root, ["rev-parse", "--is-shallow-repository", name])
+        shallow, _, commit = cp.stdout.strip().partition("\n")
+        if cp.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+            return "", ""
+        # The rest of the command must read this commit, even if the branch moves meanwhile.
+        for args, out in (["rev-parse", name], commit), (["rev-parse", f"{commit}^{{commit}}"], commit), (["rev-parse", "--is-shallow-repository"], shallow):
+            git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out + "\n", ""))
+        return shallow, commit
 
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
         try:

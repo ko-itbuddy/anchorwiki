@@ -6,6 +6,10 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 새로워진 점
+
+- **더 빠른 답:** 질문에 더 빨리 답합니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인하고, git을 덜 실행합니다. 예제 상점에서는 질문 하나에 git을 54번 실행하던 것이 25번으로 줄었습니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+
 ### 고친 점
 
 - **없는 폴더를 확인했다고 하지 않기:** 소스의 폴더가 없으면 답이 이제 그 소스를 방금 확인했다고 하지 않습니다. 읽지 못했다는 것과 마지막으로 읽은 때를 알려 줍니다.
@@ -14,6 +18,10 @@
 ### 0.4.0 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### New
+
+- **Faster answers:** questions are answered faster. When several folders of one repository are read, its settings are examined once for all of them, and git is started less often: 25 times instead of 54 for one question to the example shop. No safety check was left out, and the answers are the same.
 
 #### Fixed
 

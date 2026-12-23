@@ -199,6 +199,9 @@ class _Repository:
     trusted: bool
     lazy: bool  # a partial clone: reading may fetch
     own_protocols: bool  # the user has rules for protocols
+    top: Path  # of the checkout, as git names it
+    common: Path  # the git folder that all worktrees share
+    settings: dict[str, str]  # the last value of each, whoever gave it: what `git config --get` says
 
 
 def git_env() -> dict[str, str]:
@@ -285,7 +288,7 @@ def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None)
 
 def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, str]]:
     command = _command(_checked(args))
-    repo = git_facts.once(("git-trust", str(cwd)), lambda: _examine(Path(cwd)))
+    repo = repository_at(Path(cwd))
     given = git_env()
     if repo is not None:
         if not (repo.trusted or repo.own_protocols):
@@ -293,7 +296,8 @@ def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, st
         if repo.lazy or args[0] in ("fetch", "ls-remote"):
             _tell_first_contact(repo)
     if args[0] == "blame":
-        _refuse_skip_list_elsewhere(Path(cwd))
+        if repo is None or "blame.ignorerevsfile" in repo.settings:
+            _refuse_skip_list_elsewhere(Path(cwd))
     return command, given
 
 
@@ -303,7 +307,7 @@ def _refuse_skip_list_elsewhere(cwd: Path) -> None:
     named = _ask(cwd, "config", "--get-all", "--type=path", "-z", "blame.ignoreRevsFile").stdout.split("\0")
     names = [name for name in named if name and not os.path.isabs(name)]
     if names:
-        top = Path(_ask(cwd, "rev-parse", "--show-toplevel").stdout.removesuffix("\n")).resolve()
+        top = Path(_where(cwd).stdout.split("\n")[0]).resolve()
         if not all((top / name).resolve().is_relative_to(top) for name in names):
             raise RuntimeError("the object name list of blame.ignoreRevsFile leads out of the checkout; git blame was not started")
 
@@ -322,7 +326,7 @@ class NotAccepted(UntrustedRepositoryError):
 def question_about(cwd: Path) -> Question | None:
     """What the user has to accept before git starts in `cwd`. Other obstacles are told when it starts."""
     try:
-        git_facts.once(("git-trust", str(cwd)), lambda: _examine(cwd))
+        repository_at(cwd)
     except NotAccepted as exc:
         return exc.question
     except (UntrustedRepositoryError, OSError):
@@ -330,8 +334,27 @@ def question_about(cwd: Path) -> Question | None:
     return None
 
 
+def repository_at(cwd: Path) -> _Repository | None:
+    """The accepted repository that `cwd` lies in, None outside of one. Raises when the user has not accepted it."""
+    return git_facts.once(("git-trust", str(cwd)), lambda: _examine(cwd))
+
+
+def _where(cwd: Path) -> subprocess.CompletedProcess[str]:
+    return git_facts.once(
+        ("git-where", str(cwd)), lambda: _ask(cwd, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"))
+
+
 def _examine(cwd: Path) -> _Repository | None:
-    """None outside a repository."""
+    """None outside a repository. Git says for every folder which repository it lies in, so a nested one is never
+    taken for the one around it; the folders of one repository share one look, until the next `git_facts.forget`."""
+    where = _where(cwd)
+    lines = where.stdout.removesuffix("\n").split("\n")
+    if where.returncode != 0 or len(lines) != 3:
+        return _look(cwd, where, lines)
+    return git_facts.once(("git-look", *lines[:2], str((cwd / lines[2]).resolve())), lambda: _look(cwd, where, lines))
+
+
+def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) -> _Repository | None:
     listed = _ask(cwd, "config", "--list", "--show-scope", "--show-origin", "-z")
     if listed.returncode != 0:
         said = [line for line in listed.stderr.splitlines() if line.strip()]
@@ -342,8 +365,6 @@ def _examine(cwd: Path) -> _Repository | None:
         )
     parts = listed.stdout.split("\0")
     entries = [(scope, origin, *entry.partition("\n")[::2]) for scope, origin, entry in zip(parts[::3], parts[1::3], parts[2::3])]
-    where = _ask(cwd, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
-    lines = where.stdout.removesuffix("\n").split("\n")
     repository = [cwd, *(cwd / line for line in lines if where.returncode == 0)]
     own = [
         (key, value) for scope, origin, key, value in entries
@@ -394,6 +415,9 @@ def _examine(cwd: Path) -> _Repository | None:
         trusted,
         lazy=any(m.group(2).lower() == "promisor" for m, _ in found),
         own_protocols=any(_PROTOCOL_KEY.fullmatch(key) for _, _, key, _ in entries),
+        top=Path(lines[0]),
+        common=common,
+        settings={key: value for _, _, key, value in entries},
     )
 
 
@@ -535,13 +559,12 @@ def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     found, waiting = [], [git_dir]
     while waiting:
         folder = waiting.pop()
-        for entry in _entries(folder):
-            path = Path(entry.path)
+        for entry in _entries(folder):  # a `Path` only for folders and links: there are thousands of files
             if entry.is_symlink():
-                if not (target := path.resolve()).is_relative_to(git_dir):
-                    found.append((path, target))
-            elif entry.is_dir(follow_symlinks=False) and not (folder == git_dir and entry.name == "modules"):
-                waiting.append(path)
+                if not (target := Path(entry.path).resolve()).is_relative_to(git_dir):
+                    found.append((Path(entry.path), target))
+            elif entry.is_dir(follow_symlinks=False) and not (entry.name == "modules" and folder == git_dir):
+                waiting.append(Path(entry.path))
     return sorted(found)
 
 
@@ -555,7 +578,7 @@ def _ask(cwd: Path, *args: str, env: dict[str, str] | None = None) -> subprocess
 
 def not_accepted(cwd: Path, facts: list[str]) -> str:
     """How the user can accept something else found in this repository; "" when they did."""
-    repo = git_facts.once(("git-trust", str(cwd)), lambda: _examine(cwd))
+    repo = repository_at(cwd)
     folder = repo.folder if repo is not None else cwd
     return "" if is_trusted(folder, facts) else how_to_trust(folder, facts)
 
