@@ -26,7 +26,7 @@
 - **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 사람들이 평소에 쓰는 말을 적어 두면 그 말로도 찾고, 검토를 통과한 말만 답에 씁니다. 맞는 내용이 없으면 관계없는 내용 대신 없다고 알려 줍니다. KB에 없는 것을 물어도 비슷한 내용이 나올 때가 많으니 인용된 원문이 질문에 답하는지는 읽어 봐야 합니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다.
 - **날짜:** 근거로 든 원본이 마지막으로 바뀐 날과 그 내용을 KB에 적은 날을 답에서 함께 보여 줍니다. 정확히 알 수 없으면 그렇다고 적습니다.
 - **결정:** 정해진 것, 아직 정하지 않은 것, 새 결정으로 바뀐 것을 구분해 적고 답에서도 따로 보여 줍니다. 옛 결정이 검색되면 그것을 바꾼 새 결정을 함께 보여 줍니다.
-- **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣고 아무것도 기록하지 않은 KB나 코드만 넣은 KB는 전처럼 종료코드 1로 끝납니다.
+- **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣은 KB와 코드만 넣은 KB도 같습니다. 등록한 소스에서 아무것도 읽지 못했으면 그 소스 이름과 함께 실패합니다.
 - **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
@@ -95,7 +95,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Search:** finds words inside Korean compounds written without spaces. You can record the everyday words people use, and it finds rows by them too; only words that passed a review count in an answer. When nothing fits, it says so instead of showing unrelated rows. Similar rows often appear even when the KB does not hold what you ask for, so read whether the cited original answers your question. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
 - **Dates:** answers show when the cited original last changed and when the row was written into the KB. What cannot be known exactly is marked so.
 - **Decisions:** what is decided, what is still open and what a newer decision replaced are recorded apart and shown apart. When an old decision is found, the one that replaced it is shown with it.
-- **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. A KB with documents only and nothing recorded, or with code only, still ends with exit code 1.
+- **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. This also holds for a KB with documents only or code only. When nothing could be read from a registered source, the check fails and names that source.
 - **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
