@@ -8,7 +8,7 @@
 |---|---|
 | Claude Code | clone: `CLAUDE.md` · `.claude/` · 플러그인 `.claude-plugin/marketplace.json` |
 | Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 플러그인 `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `plugins/anchorwiki/` |
+| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
 **0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.** 플러그인에는 스킬과 에이전트 설명만 있고, 스킬이 실행하는 `scripts/`와 `kagkit/`, 원본 파일을 지키는 훅은 없습니다. Gemini CLI 확장은 저장소를 통째로 받지만 스킬이 잡히지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요. 그 폴더에서는 플러그인 없이도 스킬이 모두 보입니다.
@@ -54,7 +54,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |

@@ -50,7 +50,7 @@ class TestProjection(unittest.TestCase):
         agent_src = LocalFS(ROOT).load_agent_src()
         skills = {p: t for proj in make_projections() for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
         said = {p for p, t in skills.items() if "needs a clone of" in t}
-        self.assertEqual(said, {p for p in skills if p.startswith("plugins/")})
+        self.assertEqual(said, {p for p in skills if p.startswith("skills/")})
         self.assertGreater(len(said), 10)
         for path in said:
             _, head, body = skills[path].split("---\n", 2)

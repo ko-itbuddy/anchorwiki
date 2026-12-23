@@ -6,8 +6,8 @@
   "plugins": [
     {
       "name": "anchorwiki",
-      "source": "./plugins/anchorwiki",
-      "description": "Zero-vector Cross-Git-Repo AnchorWiki (skills, rules, agents)."
+      "source": "./",
+      "description": "Zero-vector Cross-Git-Repo AnchorWiki (program, skills, agents, hooks)."
     }
   ]
 }

@@ -29,7 +29,7 @@ OLD, NEW = "0.2.0", "0.3.0"
 
 def program(folder: Path, version: str) -> Path:
     """A copy of this program that calls itself another version, everywhere."""
-    for name in ("kagkit", "scripts", "packs", ".claude-plugin", ".antigravity-plugin", "plugins", "agent-src/hooks"):
+    for name in ("kagkit", "scripts", "packs", ".claude-plugin", ".antigravity-plugin", "hooks", "agent-src/hooks"):
         shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("pyproject.toml", "gemini-extension.json", "kag.yaml", "lsp-servers.toml"):
         shutil.copy(ROOT / name, folder / name)

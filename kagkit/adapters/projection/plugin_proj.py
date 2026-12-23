@@ -1,4 +1,9 @@
-"""Installable plugin bundle projection for Claude Code, Codex CLI, and Antigravity (`agy`)."""
+"""The plugin for Claude Code, Codex CLI, Gemini CLI and Antigravity (`agy`): the repository itself.
+
+Each program copies only the folder of the plugin, and the skills need `scripts/`, `kagkit/` and `packs/`. So the
+plugin is the top of the repository, and what the programs look for there is generated here: `skills/`, `agents/`,
+`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `gemini-extension.json` comes from gemini_proj.py.
+"""
 
 from __future__ import annotations
 
@@ -78,9 +83,6 @@ class PluginProjection:
             "license": "SEE LICENSE IN LICENSE",
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
-        out["plugins/anchorwiki/.claude-plugin/plugin.json"] = (
-            json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
-        )
 
         marketplace = {
             "name": "anchorwiki-marketplace",
@@ -88,8 +90,8 @@ class PluginProjection:
             "plugins": [
                 {
                     "name": "anchorwiki",
-                    "source": "./plugins/anchorwiki",
-                    "description": "Zero-vector Cross-Git-Repo AnchorWiki (skills, rules, agents).",
+                    "source": "./",
+                    "description": "Zero-vector Cross-Git-Repo AnchorWiki (program, skills, agents, hooks).",
                 }
             ],
         }
@@ -106,10 +108,9 @@ class PluginProjection:
             "repository": REPO_URL,
         }
         out[".antigravity-plugin/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
-        out["plugins/anchorwiki/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
 
         if "instructions.md" in agent_src:
-            out["plugins/anchorwiki/rules/AGENTS.md"] = (
+            out["rules/AGENTS.md"] = (
                 agent_src["instructions.md"].replace("\r\n", "\n").rstrip() + "\n"
             )
 
@@ -118,12 +119,12 @@ class PluginProjection:
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f"plugins/anchorwiki/{rel}"] = _with_notice(normalize_skill_frontmatter(content))
+                out[rel] = _with_notice(normalize_skill_frontmatter(content))
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
-                out[f"plugins/anchorwiki/agents/{name}.md"] = (
+                out[f"agents/{name}.md"] = (
                     f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}\n"
                 )
 

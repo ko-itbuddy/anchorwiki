@@ -28,7 +28,7 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
    uv run scripts/project.py
    ```
 
-   `uv.lock`, `gemini-extension.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `plugins/anchorwiki/plugin.json`, `plugins/anchorwiki/.claude-plugin/plugin.json`이 바뀝니다.
+   `uv.lock`, `gemini-extension.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`이 바뀝니다.
 3. `CHANGELOG.md` 맨 위에 `## X.Y.Z` 항목을 씁니다. 이 항목이 그대로 릴리스 글이 됩니다. 사용자가 해야 할 일이 있으면 앞쪽에 적습니다.
 4. 빠진 곳이 없는지 확인합니다.
 

@@ -59,7 +59,7 @@ from scripts import lsp  # noqa: E402
 from scripts._wiring import _open, make_codec, plain_output, resolve_pack_path  # noqa: E402
 
 _MANIFESTS = (
-    ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json", "plugins/anchorwiki/.claude-plugin/plugin.json", "plugins/anchorwiki/plugin.json",
+    ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",
 )
 _HOOKS = {"Claude Code": ".claude/settings.json", "Codex": ".codex/hooks.json", "Gemini CLI": ".gemini/settings.json", "Antigravity": ".agents/hooks.json"}
 _PLUGIN_HOOKS = {"Claude Code, Codex and Gemini CLI": "hooks/hooks.json", "Antigravity": "hooks.json"}

@@ -35,11 +35,7 @@ def project_agents(
         return ProjectOutcome(ok=False, files=len(rendered_all), diffs=conflicts)
 
     if check_only:
-        active_skill_roots = {
-            k.split("/skills/", 1)[0] + "/skills/"
-            for k in rendered_all
-            if "/skills/" in k and k.endswith("/SKILL.md")
-        }
+        active_skill_roots = {k.rsplit("/", 2)[0] + "/" for k in rendered_all if k.endswith("/SKILL.md")}
         scoped_existing_skills = [
             p
             for p in fs.list_projected_skill_files()
