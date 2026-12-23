@@ -39,11 +39,9 @@ To have an AI do the installation, paste the sentence below as it is.
 Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
 ```
 
-`examples/shop` is a made-up online shop.
-
 ### The tool looks first and shows what it found
 
-The command `answer.py` above uses no AI. The program finds the records and the original text that fit the question and shows them in five parts. This is the real output of that command, shortened wherever you see `…`.
+`examples/shop` is a made-up online shop. The command `answer.py` above uses no AI. The program finds the records and the original text that fit the question and shows them in five parts. This is the real output of that command, shortened wherever you see `…`.
 
 ````text
 ## 1. 핵심 결과 (DB Query Summary)
