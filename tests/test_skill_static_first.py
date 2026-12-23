@@ -188,6 +188,15 @@ class TestSkillStaticFirst(unittest.TestCase):
                     self.assertIn(mark, printed)
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 
+    def test_ids_and_names_stand_in_single_quotes_and_odd_ones_stay_out_of_commands(self) -> None:
+        for path in sorted((ROOT / "agent-src").glob("skills/*/SKILL.md")) + sorted((ROOT / "agent-src" / "agents").glob("*.md")):
+            with self.subTest(text=path.relative_to(ROOT).as_posix()):
+                text = path.read_text(encoding="utf-8")
+                # A shell still runs what stands between double quotes.
+                self.assertNotRegex(text, r'(?:scripts/\w+\.py|--(?!json)[a-z-]+)(?: [\w<>.-]+)* "')
+                if "'<" in text and path.parent.name != "new-pack":
+                    self.assertIn("never goes into a command, whatever the quotes: show it to the user", text)
+
 
 if __name__ == "__main__":
     unittest.main()

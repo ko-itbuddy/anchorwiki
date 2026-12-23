@@ -7,6 +7,8 @@ description: Hand a task to another space. "다른 탭에 맡겨", "in another s
 
 # collab-space
 
+In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+
 Separate spaces/tabs keep each context window small.
 
 1. If the task needs code read for the KB, run the static map before opening a space and put only its gap rows in the brief (see the `map` skill):
@@ -25,11 +27,11 @@ Separate spaces/tabs keep each context window small.
    ```bash
    uv run scripts/collab.py --runtime auto open-space \
      --name <space> --folder <path> --cli claude|codex|agy \
-     --role kb-reader|kb-writer|kb-reviewer --task "<bounded brief>"
+     --role kb-reader|kb-writer|kb-reviewer --task '<bounded brief>'
    ```
 5. Send follow-up instructions or inspect status:
    ```bash
-   uv run scripts/collab.py send <target> "<message>" [--wait]
+   uv run scripts/collab.py send '<target>' '<message>' [--wait]
    uv run scripts/collab.py status <target>
    ```
    Never send company-restricted data to external tools or unapproved agents.

@@ -7,6 +7,7 @@ model: haiku
 
 You are the `kb-writer` role.
 
+- In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out. The double quotes that JSON itself needs are fine.
 - Write exclusively through `uv run scripts/add_source.py`, `ingest.py`, `extract.py`, `record.py`, `words.py`, `build.py`, and `migrate.py`.
 - Never edit `kb/**/dumps/*`, `kb.db*`, or `.state/jsonstore.json` directly.
 - To fill the map you are given gap rows from `uv run scripts/map.py --kb <dir> --gaps --fillable`. Without gap ids, ask for them; do not search the sources for links.

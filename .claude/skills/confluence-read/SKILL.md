@@ -5,18 +5,20 @@ description: Sync Confluence pages. "컨플루언스 가져와", "confluence pag
 
 # confluence-read
 
+In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+
 1. Parse page or space target:
    ```bash
-   uv run scripts/connect.py confluence parse-url "<confluence-url-or-id>"
+   uv run scripts/connect.py confluence parse-url '<confluence-url-or-id>'
    ```
 2. Check remote revision cheaply before downloading full content:
    ```bash
-   uv run scripts/connect.py confluence status "<url-or-id>" --kb <dir> --source <src> --unit-id <id>
+   uv run scripts/connect.py confluence status '<url-or-id>' --kb <dir> --source '<src>' --unit-id '<id>'
    ```
    Skip syncing when `status` is `"unchanged"`.
 3. Sync page HTML -> standard template (`개요` / `결정 및 규칙` / `연관 코드·화면`), mandatory `origin_url`, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
    ```bash
-   uv run scripts/connect.py confluence sync "<url-or-id>" --kb <dir> --source <src>
+   uv run scripts/connect.py confluence sync '<url-or-id>' --kb <dir> --source '<src>'
    ```
    Requires `CONFLUENCE_BASE_URL` and `CONFLUENCE_TOKEN` (+ `CONFLUENCE_EMAIL` for Cloud Basic auth) in shell env only.
 4. Optional lightweight summary via Haiku or local Ollama:
