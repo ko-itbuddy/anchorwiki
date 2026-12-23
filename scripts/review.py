@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, gap_fillers, next_review_item  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
 def _typed_by_person(row_key: str, verdict: str) -> bool:
@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_next = sub.add_parser("next", help="Print the next unreviewed heuristic row (evidence only)")
-    p_next.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_next)
 
     which = p_next.add_mutually_exclusive_group()
     which.add_argument("--filled", action="store_true", help="only rows that were written to fill a gap of the map")
@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--reason", required=True, help="Reviewer reason")
     p_add.add_argument("--sha256", default=None, help="Optional expected row_sha256")
     p_add.add_argument("--by-person", action="store_true", help="A person gives this verdict; asks for a typed answer in a terminal")
-    p_add.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_add)
 
     args = parser.parse_args(argv)
     if args.cmd == "add" and args.by_person and not _typed_by_person(args.row_key, args.verdict):

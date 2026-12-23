@@ -305,7 +305,9 @@ Rules:
 
 ## 5. Scripts
 
-All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad usage, 4 stale fetch.
+All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check, 2 bad usage, 4 stale fetch.
+
+**Which KB** (`adapters/which_kb.py`, `resolve_kb` and `add_kb_option` in `scripts/_wiring.py`). An argument that cannot be a name, or a folder with `kb.toml`, is a folder; anything else, and always `@name`, is looked up on the user's own list and nowhere else, since anyone can copy a name and an id. A folder and another listed KB of one name: exit 2 with both ways to write it. A listed KB that calls itself something else now is used with a note; one whose folder is gone or holds another id is not. Without `--kb`, `./kb` as in 0.2.0. Only `ask`, `answer` and `query` go on: the KB of the repository around the current folder (outside a repository only the folder itself, never above the home folder), then `[here]` and `default` in `defaults.toml` in the settings folder. That is a file of its own because 0.2.0 refuses `knowledge-bases.toml` with anything but KBs in it. `tests/test_which_kb.py` builds the parser of every script and fails for a `--kb` that does not come from `add_kb_option`, and for a script beside these three that takes the default.
 
 | Script | Does | Refuses / fails |
 |---|---|---|
@@ -324,6 +326,8 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 | `build.py` | Store rebuild from dumps + derived tables; stores the fingerprint | Missing pack or dumps → 1 |
 | `update.py` | The steps a KB needs, in one process: fetch, evidence (`refresh_uc`), ingest, map with tables, extract, build, check. Every step reads the dumps anew and the same commit of each source. For each source a hash of its content, registration, pack, program and stored rows is kept with the map's readings, in the user's cache folder and bound to the KB's path, never in the KB; a source where it is the same is not read again (with `cache = "null"` all are). The map runs when the KB has one, holds table definitions, or has web, Java or PHP code. A source, file or text piece that fails keeps its stored rows and gets no hash; the others go on. A source whose origin cannot be reached is not opened by any step, and C7 and C15 name it as not checked. It confirms, reviews and deletes nothing a person wrote | 4 when a source could not be fetched, 1 when something else failed, otherwise `check.py`'s. Dumps that cannot be read or written, or a failed build, stop it at once |
 | `check.py` | §11 | Any FAIL → 1 |
+| `ask.py [--json] "question"` | `answer.py`, with the KB and why it was taken in the first line and the version and kind of the program in the last; with `--json` both on stderr | No KB named, near or set as default → 2 |
+| `default.py [NAME \| --none] [--here]` | Shows or sets which KB answers when none is named | A name that is not on the list or cannot be used now → 2 |
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
 | `cache.py stats\|prune\|purge` | §8 | — |
 | `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB four ways: as it is, as if a review had passed every everyday word, without these words, and without word groups. Counted: expected row first, in the first 5 and 20 of the answer, only named as a lead (`leads`), right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words or the program on this machine) and have a `floor`. An index older than the dumps is reported; the scores are of the dumps | Below a floor, empty set, or an expected row that is gone → 1 |

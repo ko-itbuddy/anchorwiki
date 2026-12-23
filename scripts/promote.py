@@ -17,14 +17,14 @@ from kagkit.application.review_uc import promote_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import fills_no_gap  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
 @closes_snapshots("promote")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Promote a reviewed row to confirmed.")
     parser.add_argument("row_key", help="Canonical row key (e.g. node:fn.shop-code/refunds.py::check_refund_window)")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

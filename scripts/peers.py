@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown  # noqa: E402
 from kagkit.domain.peers import VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from scripts._wiring import add_kb_option  # noqa: E402
 
 
 def _name(args: argparse.Namespace) -> str:
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     name = commands.add_parser("name", help="give a KB its id, and state its name and visibility")
     name.add_argument("--name", default=None, help="a-z, 0-9 and -")
     name.add_argument("--visibility", default=None, choices=VISIBILITIES, help="who may read this KB")
-    name.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(name)
     add = commands.add_parser("add", help="put a KB on your list")
     add.add_argument("dir", help="KB directory")
     add.add_argument("--trust", action="store_true", help="you or your team write this KB")

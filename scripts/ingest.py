@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
@@ -24,7 +25,7 @@ from scripts._wiring import (  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Chunk registered KB sources into dumps/chunk.")
     parser.add_argument("--source", default=None, help="Limit ingestion to one source name")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

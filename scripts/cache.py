@@ -13,14 +13,14 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
 
 
 @closes_snapshots("cache")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect, prune, or purge the local source cache.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
-    parser.add_argument("--kb", default="kb", help="KB directory (used for prune and cache choice)")
+    add_kb_option(parser, required=False)
     parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")
     args = parser.parse_args(argv)
 

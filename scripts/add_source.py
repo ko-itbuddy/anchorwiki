@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kind", required=True, help="Evidence kind allowed by the pack")
     parser.add_argument("--branch", default=None, help="Main branch name for git sources")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

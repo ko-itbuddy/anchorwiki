@@ -5,6 +5,9 @@
   anc list | anc doctor [NAME]
   anc update --kb DIR            brings a KB up to date with its sources, all steps in one
   anc trust --kb DIR             asks you what a KB may read on this machine
+  anc ask "question"             asks the KB of this folder, else your default; --kb FOLDER|NAME another
+  anc default [NAME | --none]    your KBs, and which one answers when none is named
+  anc --version                  which AnchorWiki this is
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...
   anc setup [--remove]           puts the command `anc` into ~/.local/bin, or takes it out
 
@@ -24,6 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.program import program_line  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _EXTRAS = ("map", "ddl")  # scripts that need the parser packages of both; update.py asks for them itself
@@ -81,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)
         print("scripts: " + ", ".join(_scripts()))
+        return 0
+    if args[0] == "--version":
+        print(program_line(ROOT))
         return 0
     verb, rest = args[0], args[1:]
     if verb == "setup":

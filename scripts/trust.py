@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, spelled, take_back, trust_file  # noqa: E402
-from scripts._wiring import closes_snapshots, what_is_open  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, what_is_open  # noqa: E402
 
 
 def _says_yes(question: Question) -> bool:
@@ -66,7 +66,7 @@ def _ask(kb_dir: Path) -> int:
 @closes_snapshots("trust")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser, required=False)
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true", help="show the folders accepted on this machine")
     what.add_argument("--remove", metavar="FOLDER", help="take back everything accepted for this folder")

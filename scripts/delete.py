@@ -21,7 +21,7 @@ from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
-from scripts._wiring import KBContext, closes_snapshots, load_kb_context, make_records  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records  # noqa: E402
 
 OUT_OF_REACH = (
     "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and AnchorWiki "
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="Do it; without this only a preview")
     parser.add_argument("--list", action="store_true", help="Show what is deleted, when, by whom and why")
     parser.add_argument("--limit", type=int, default=20, metavar="N", help="With --list: at most N deletions (20)")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
     if args.list and (args.row_key or args.reason or args.reinstates or args.purge or args.apply):
         parser.error("--list takes only --limit and --kb")

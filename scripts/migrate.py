@@ -19,6 +19,7 @@ from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids 
 from kagkit.application.times_uc import WITH_TIMES, migrate_times  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_code_analyzers,
@@ -123,7 +124,7 @@ def _migrate_times(ctx: KBContext, args: argparse.Namespace) -> int:
 @closes_snapshots("migrate")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply pending pack migrations, or re-key old code node ids.")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument("--ids", action="store_true", help="Move pre-0.2.0 code node ids (preview by default)")
     parser.add_argument("--times", action="store_true", help="Move the KB to the format with a time for each row (preview by default)")
     parser.add_argument("--unknown", action="store_true", help="With --times: do not read the history; all dates stay unknown")
