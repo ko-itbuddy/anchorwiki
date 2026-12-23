@@ -91,7 +91,6 @@ class StrangerHoldsLinksTest(LinkCase):
                     if command in ("answer", "check"):
                         self.assertNotIn(OURS, said.splitlines())
 
-    @unittest.expectedFailure  # to be repaired: render_links prints a line end in the stored name, link.py list the stored name of the other KB raw
     def test_no_field_of_a_link_writes_a_line_of_its_own(self) -> None:
         wrong = [(name, command) for name, said in self.each_field() for command in ("query", "list")
                  if OURS in said[command][1].splitlines()[:-1] or "[confirmed:person]" in said[command][1]]
