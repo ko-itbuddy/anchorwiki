@@ -52,7 +52,11 @@ def migrate_times(
 ) -> TimesMigration:
     """`codec`: the one of the new format; `stored_as`: the format of the KB; `unknown`: do not read the history."""
     if stored_as not in ("sqldump-2", WITH_TIMES):
-        return TimesMigration(f"the KB has the format {stored_as}: run `migrate.py --ids --apply` and commit first")
+        return TimesMigration(
+            f"the KB has the format {stored_as}, in which functions have older names. In this order: "
+            "uv run --extra map scripts/migrate.py --ids --apply --kb <dir>, then commit the KB, "
+            "then uv run scripts/migrate.py --times --apply --kb <dir>, and commit again"
+        )
     with codec.locked(dump_dir):
         state = codec.load(dump_dir)
         if state.format_errors:

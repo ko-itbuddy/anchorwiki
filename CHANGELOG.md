@@ -31,6 +31,7 @@
 - **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣은 KB와 코드만 넣은 KB도 같습니다. 등록한 소스에서 아무것도 읽지 못했으면 그 소스 이름과 함께 실패합니다.
 - **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
+- **공개 저장소에 올라가지 않게 막기:** KB를 공개 저장소로 `git push` 하면 멈추고 할 일을 알려 줍니다. 공개라고 적어 둔 KB는 막지 않습니다. 공개 저장소인지 알아내지 못할 때도 멈추고, 비공개라고 터미널에서 한 번 답하면 그 주소는 다음부터 통과합니다. `init.py`와 `update.py`가 KB 저장소에 `pre-push` 훅을 넣고, 이미 쓰는 훅은 건드리지 않습니다. 기본으로 켜져 있고, `push_check.py --off`로 끌 수 있습니다. 끈 사람의 컴퓨터에서만 꺼집니다. 막지 못하는 경우도 있습니다: 훅이 없는 clone, 서비스의 웹 화면으로 올린 파일, 올린 뒤에 공개로 바꾼 저장소, 이력에만 남은 KB. 공개 여부를 `public`으로 적는 일은 이제 사람이 터미널에서 답해야 됩니다. [자세한 설명](docs/reference.md#공개-저장소에-올라가지-않게-막기)
 - **KB끼리 잇는 기능을 위한 준비:** 다른 KB로 이어지는 연결은 다음 버전에 들어갑니다. 그 버전에서 연결을 하나라도 적은 KB는 0.2.0으로 열 수 없고, AnchorWiki를 올리라고 알려 준 뒤 아무것도 바꾸지 않고 멈춥니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
@@ -115,6 +116,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. This also holds for a KB with documents only or code only. When nothing could be read from a registered source, the check fails and names that source.
 - **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
+- **Kept out of public repositories:** a `git push` that would bring a KB into a public repository stops and says what to do, unless the KB is declared public. It also stops when nobody can find out; answer once in a terminal that the repository is not public, and that address passes from then on. `init.py` and `update.py` put a `pre-push` hook into the KB's repository and leave a hook of your own alone. It is on by default; `push_check.py --off` switches it off, for you on this computer only. It cannot stop a push from a clone without the hook, files uploaded on the web page, a repository made public later, or a KB that is only in the history. Declaring a KB `public` now needs a person's answer in a terminal. [The reference](docs/reference.md#공개-저장소에-올라가지-않게-막기) (Korean)
 - **Room for links between KBs:** links from one KB to another come in the next version. A KB in which that version has stored even one link cannot be opened with 0.2.0: every command says that AnchorWiki has to be updated, and stops without changing anything.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 

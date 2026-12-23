@@ -18,8 +18,9 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
-from kagkit.domain.peers import VISIBILITIES, Identity, problem_with  # noqa: E402
+from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
 from scripts._wiring import make_codec, resolve_pack_path  # noqa: E402
+from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL init its id would be lost: {exc}; repair or delete kb.toml first; nothing changed", file=sys.stderr)
             return 1
     who = replace(who, name=args.name or who.name, visibility=args.visibility or who.visibility)
+    if who.visibility == PUBLIC != before.visibility and not (answer := may_declare_public(kb_dir)):
+        return refused_public("init", answer)
     if who != before:
         who = replace(who, id="")  # often a copy that becomes a KB of its own
     who = replace(who, id=who.id or uuid.uuid4().hex)
@@ -87,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             "To change them and keep the id, use scripts/peers.py name"
         )
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
+    keep_push_check(kb_dir, say_off=True)
     return 0
 
 

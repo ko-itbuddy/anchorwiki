@@ -28,6 +28,7 @@ from scripts._wiring import (  # noqa: E402
     make_projections,
     make_vcs_by_kind,
 )
+from scripts.push_check import missing_push_check  # noqa: E402
 
 
 def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
@@ -97,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    return check_kb(ctx, args.gate)
+    code = check_kb(ctx, args.gate)
+    if said := missing_push_check(ctx.kb_dir):
+        print(said)
+    return code
 
 
 if __name__ == "__main__":

@@ -82,12 +82,14 @@ git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Start the team wiki"
 ```
 
-팀이 쓰는 Git 서버에 빈 저장소를 만들고 그 주소로 올립니다.
+팀이 쓰는 Git 서버에 **비공개** 저장소를 비어 있는 채로 만들고 그 주소로 올립니다.
 
 ```bash
 git -C ../team-wiki remote add origin <팀 저장소 주소>
 git -C ../team-wiki push -u origin main
 ```
+
+저장소가 공개 저장소이면 AnchorWiki가 push를 멈추고 할 일을 알려 줍니다. 이 확인은 `init.py`가 넣어 두었고, 팀원의 컴퓨터에는 `update.py`를 처음 실행할 때 들어갑니다. 공개 저장소인지 알아내지 못할 때도 멈춥니다. 비공개 저장소가 맞다면 메시지에 나온 명령을 터미널에서 한 번 실행하고 답하세요. 이 확인은 기본으로 켜져 있고, 원하면 터미널에서 `uv run scripts/push_check.py --off --kb ../team-wiki/kb`로 끌 수 있습니다. 끈 사람의 컴퓨터에서만 꺼지고 다른 팀원에게는 그대로 켜져 있습니다. 막지 못하는 경우는 [공개 저장소에 올라가지 않게 막기](../reference.md#공개-저장소에-올라가지-않게-막기)에 있습니다.
 
 팀원이 준비할 것은 [기존 팀 지식 베이스에 합류하기](#기존-팀-지식-베이스에-합류하기)에 있습니다.
 
