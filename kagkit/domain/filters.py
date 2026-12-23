@@ -162,6 +162,7 @@ class Where:
     ids: tuple[frozenset[str], ...] = ()  # the parts that a store cannot work out, as the rows they leave
     calendar: Calendar | None = None  # for the dates of this search, also those in a plan
     group: str = ""  # the calculated group that the rows are in, as it was asked for; its members become `ids`
+    passages: bool = False  # `search_chunks` judges a passage by its own source, and not by the rows that it is linked to
 
     def __bool__(self) -> bool:
         return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids, self.group))
@@ -175,6 +176,21 @@ class Where:
     @property
     def times(self) -> bool:
         return any(c.field in TIMES.values() for c in self.conditions)
+
+    @property
+    def fits_passages(self) -> bool:
+        """Whether a passage has all that is asked for: a source and the date of its text. The rest only a row has."""
+        rows_only = self.types, self.confidences, self.reviewed, self.states, self.in_force, self.ids, self.group
+        return not any(rows_only) and all(c.field in TIMES.values() for c in self.conditions)
+
+    def by_date(self, changed: str | None) -> tuple[bool, list[str]]:
+        """(whether a passage whose text last changed then may be found, the dates asked for that nobody knows of it).
+
+        When a document was made is never known: its history tells when its lines last changed.
+        """
+        held = [(c.field, c.holds(changed if c.field == TIMES["updated"] else None)) for c in self.conditions if c.field in TIMES.values()]
+        blank = [name for name, yes in held if yes is None]
+        return all(yes or yes is None and self.include_unknown for _, yes in held), blank
 
 
 def settled(where: Where, nodes: Mapping[str, dict[str, Any]], states: Mapping[str, str], in_force: Collection[str], value: Value) -> Where:
@@ -216,11 +232,12 @@ class Filtered:
     unknown_shown: bool = False
     order: str = ""
     next: str = ""  # give it to --after for the next page
+    passages: int = 0  # passages that match the question and that the filter could not judge: left out
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "conditions": self.said, "matched": self.matched, ("unknown" if self.unknown_shown else "left_out_unknown"): dict(self.unknown),
-            "sort": self.order, "next": self.next,
+            "sort": self.order, "next": self.next, **({"passages": self.passages} if self.passages else {}),
         }
 
 

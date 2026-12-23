@@ -69,7 +69,8 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
-from kagkit.domain.source_date import CHANGED, SourceDate, describe
+from kagkit.domain.row_time import as_text
+from kagkit.domain.source_date import CHANGED, IN_FORCE, SourceDate, describe
 from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, option_in_text, quotation, told
 from kagkit.ports.protocols import (
     Clock,
@@ -81,6 +82,7 @@ from kagkit.ports.protocols import (
 )
 
 
+PASSAGES = 1000  # how many matching passages a filter judges, best first
 FOUND, NOTHING, UNDECIDED = "found", "nothing", "undecided"
 
 
@@ -523,6 +525,25 @@ def execute_query(
                     errors=[err],
                 )
 
+    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where) -> tuple[list[dict[str, Any]], set[str]]:
+        """(the passages that the filter leaves, best first, those whose date nobody knows).
+
+        `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
+        """
+        brought = [c for c in linked if not asked.sources or c["source"] in asked.sources]
+        known = {c["chunk_id"] for c in brought}
+        others = [c for c in own if c["chunk_id"] not in known]
+        when = date_citations((chunk_as_cited(c, src_map) for c in others), pack, src_map, evidence_adapters, clock.now(), drift or {}) if asked.times else {}
+        blank: set[str] = set()
+        for c in others:
+            found = when.get((c["chunk_id"], 0))
+            yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
+            if yes:
+                brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
+            elif unknown:
+                blank.add(c["chunk_id"])
+        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[:row_budget], blank
+
     for step in active_plan.steps:
         op = step.op
         args = step.args
@@ -537,9 +558,12 @@ def execute_query(
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
             only = replace(where, conditions=(*where.conditions, *(parse_condition(str(c), pack, types or where.types, where.calendar) for c in given)))
             allowed: set[str] | None = None
+            unjudged: set[str] = set()  # passages that match the question and that the filter cannot judge
             filters: dict[str, Any] = {}
+            free = bool(only) and only.fits_passages  # the filter says something about passages too
+            of_passages = Where(sources=only.sources, passages=True)
             if only:
-                asked = only.said()
+                asked, dated_by = only.said(), only
                 if not hasattr(store, "matching"):
                     raise FilterError("the store of this KB cannot filter")
                 holds = [i for i, item in known.items() if not not_in_force(item)]
@@ -559,7 +583,8 @@ def execute_query(
                 listed = store.list_nodes(filters["where"], page, start)
                 more = len(listed) > page.limit
                 listed = listed[: page.limit]
-                done[-1] = replace(done[-1], next=listed[-1] if more else "")
+                texts = sum(c["source"] in only.sources for c in chunk_by_id.values()) if free and not listed else 0
+                done[-1] = replace(done[-1], next=listed[-1] if more else "", passages=texts)
                 answers.update(listed)
                 env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
                 continue
@@ -572,6 +597,11 @@ def execute_query(
             chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
             if allowed is not None:
                 chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in chunk_to_nodes.get(c["chunk_id"], ()))]
+                own = store.search_chunks([*words.typed, *words.added], limit=PASSAGES, where=of_passages)
+                if free:
+                    chunk_hits, unjudged = by_themselves(chunk_hits, own, dated_by)
+                else:
+                    unjudged = {c["chunk_id"] for c in own} - {c["chunk_id"] for c in chunk_hits}
             named_words += words.named
             searched.append(text)
 
@@ -652,8 +682,12 @@ def execute_query(
 
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
+            if free and words.added:
+                by_added |= {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, where=of_passages)} & offered
             strong, faint = fit(offered, {*named, *added, *by_added})
             keep = {*strong, *faint}
+            if unjudged:
+                done[-1] = replace(done[-1], passages=sum(map(len, fit(unjudged))))
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
             scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike(store.search_nodes)).items() if nid in keep}
             if use_alignment:
@@ -682,7 +716,7 @@ def execute_query(
             if len(subject) >= LONGER:  # these are often the right ones in other words
                 firm += [i for i in by_id if i not in strong][: limit - len(firm)]
             chunk_hits = [by_id[i] for i in firm or all_sides(list(by_id), sides, WEAK_ROWS)]
-            if shown and not only:  # who filters asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
+            if shown and (free or not only):  # who filters by what only a row has asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
                 cited = {(str(ev["source"]), str(ev["locator_json"])) for nid in shown[:5] if nid in strong for ev in ev_by_key.get(format_row_key("node", (nid,)), [])}
                 documents = [by_id[i] for i in by_id if evidence_kind(by_id[i]["source"]) != "code"]
                 chunk_hits = beside_rows(documents, strong, cited)
@@ -1011,8 +1045,10 @@ def execute_query(
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
     for one in done:
-        lines.append(f"filter: {in_text(one.said)} (matched: {one.matched})")
+        lines.append(f"filter: {in_text(one.said)} (rows matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
+        if one.passages:
+            lines.append(f"  {one.passages} passage(s) of the originals match the question and cannot be judged by this filter: left out, ask without it to see them")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]

@@ -439,7 +439,9 @@ class SqliteStore:
         if not expr:
             return []
         also, given = _where_sql(where)
-        if also:  # a passage is found for the rows it is linked to
+        if where.passages:
+            also, given = (f"AND c.source IN ({', '.join('?' for _ in where.sources)}) " if where.sources else ""), [*where.sources]
+        elif also:  # a passage is found for the rows it is linked to
             # Worked out once and not for each passage: in a KB of 129,000 rows that is 0.1 s and not 10.
             one = f"c.chunk_id IN (SELECT l.chunk_id FROM %s l JOIN node n ON n.id = l.node_id WHERE 1 {also})"
             also, given = f"AND ({one % 'chunk_node'} OR {one % 'chunk_node_rule'}) ", [*given, *given]

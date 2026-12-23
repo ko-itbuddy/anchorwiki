@@ -158,7 +158,7 @@ class OpenOnce(Protocol):
 
 class Filters(Protocol):
     """Optional for a store that can filter. Its searches then take `where` too, and apply it before their limit;
-    `search_chunks` finds the passages that are linked to a matching row."""
+    `search_chunks` finds the passages that are linked to a matching row, or with `where.passages` those of its sources."""
 
     def matching(self, where: Where) -> set[str]:
         """The ids of the nodes that `where` leaves."""

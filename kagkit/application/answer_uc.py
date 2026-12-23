@@ -51,9 +51,11 @@ class AnswerOutcome:
 
 
 def _filter_lines(done: Filtered) -> list[str]:
-    lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
+    lines = [f"거른 조건: {done.said} (행 {done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
+    if done.passages:
+        lines.append(f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 

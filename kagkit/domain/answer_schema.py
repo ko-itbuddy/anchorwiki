@@ -494,6 +494,7 @@ def build_answer_packet(
                         holds=tuple(ch.get("holds") or ()),
                         lacks=tuple(ch.get("lacks") or ()),
                         same_heading=int(ch.get("same_heading") or 0),
+                        unknown=tuple(ch.get("unknown") or ()),
                         undecided=tuple(ch.get("undecided") or ()),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
