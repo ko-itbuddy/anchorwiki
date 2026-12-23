@@ -6,9 +6,25 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **빠짐없는 관계:** 질문에 테이블이나 함수의 정확한 이름이 있으면, 그 이름과 바로 이어진 관계를 하나도 빼지 않고 보여 줍니다. `누가 써`, `누가 읽어`, `누가 불러`처럼 물으면 그 종류만, 이름만 적으면 모든 종류를 보여 줍니다. 관계마다 이름과 위치를 한 줄에 적고 `30개 중 30개`처럼 수를 알려 줍니다. 원본이 바뀌었거나, 확인하지 못했거나, 검토에서 틀렸다고 한 관계는 목록에 넣지 않고 몇 개인지 적습니다. 전에는 `answer.py`가 200개, `query.py`가 20개쯤에서 잘랐습니다.
+- **낱말만 겹치는 행:** 정확한 이름으로 물으면, 질문의 낱말만 들어 있는 행은 아래에 따로 나옵니다. 그 행들의 관계는 적지 않아서 답이 짧아집니다.
+- **같은 이름이 여럿일 때:** 이름이 같은 항목을 모두 한 줄씩 보여 줍니다. 관계 목록은 앞의 10개만 펼치고, 하나만 골라 묻는 명령을 알려 줍니다.
+- **평소에 쓰는 낱말이 이름일 때:** `order 테이블에 누가 써?`처럼 이름 옆에 종류를 적으면 그 테이블부터 찾습니다.
+- **JSON의 새 항목 `relations`:** 위의 목록이 모두 들어 있습니다. `facts`와 `edges`는 전과 같습니다.
+
 ### 0.4.0 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **Relations without a gap:** When a question has the exact name of a table or function, every direct relation of it is shown. "Who writes", "who reads" and "who calls" show that kind only; the name alone shows every kind. Each relation is on one line with its name and place, with a count such as "30 of 30". Relations whose original has changed or could not be checked, or that a review refuted, are not in the list, and their number is given. Before, `answer.py` stopped at 200 and `query.py` at about 20.
+- **Rows that only share words:** When you ask with an exact name, rows that only have words of the question stand below in a part of their own. Their relations are not listed, so the answer is shorter.
+- **Several things of one name:** All of them are named, one on a line. The lists of the first 10 are written out, with the command that asks for just one.
+- **An everyday word as a name:** With the type beside it, as in "who writes the order table?", the search starts from that table.
+- **New field `relations` in JSON:** It holds the whole list. `facts` and `edges` are as before.
 
 ## 0.3.1
 

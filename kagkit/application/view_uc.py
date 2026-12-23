@@ -15,11 +15,12 @@ from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
+from kagkit.application.relations_uc import direct_relations
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.answer_schema import extract_version_and_locator, render_stale, why_unchecked
+from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge, render_stale, why_unchecked
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
@@ -34,6 +35,7 @@ from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
+from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
@@ -101,6 +103,7 @@ class ViewQuery:
     gone: list[dict[str, str]]
     beside: Beside = Beside()
     unchecked: list[dict[str, str]] = field(default_factory=list)  # the original may be as it was: nobody could look
+    relations: list[dict[str, Any]] = field(default_factory=list)  # of what the question calls by name: all of them, in no other count
 
 
 def refresh_stamp(
@@ -635,6 +638,13 @@ def query_view(
     unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
     changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
+    relations: list[dict[str, Any]] = []
+    if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
+        relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome)
+    if relations:
+        lines = outcome.rendered_text.split("\n")
+        lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
+        outcome.rendered_text = "\n".join(lines)
     if matched:
         lines = outcome.rendered_text.split("\n")
         if unchecked:
@@ -656,4 +666,4 @@ def query_view(
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
-    return ViewQuery(outcome, store, changed, gone, groups, unchecked)
+    return ViewQuery(outcome, store, changed, gone, groups, unchecked, relations)
