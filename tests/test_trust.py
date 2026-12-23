@@ -254,7 +254,8 @@ class TestTrust(Case):
 
     def test_the_list_keeps_its_line_ends_and_holds_nothing_twice(self) -> None:
         self.answer("y", "y", "y")
-        self.list.write_bytes(self.list.read_bytes().replace(b"\n", b"\r\n") + b"# note\r\n")
+        # On Windows the list has these line ends already.
+        self.list.write_bytes(self.list.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") + b"# note\r\n")
         self.assertEqual(self.answer(args=("--remove", str(self.outside / "one")))[0], 0)
         kept = self.list.read_bytes()
         self.assertEqual((kept.count(b"\r\n"), kept.count(b"\n")), (3, 3))
