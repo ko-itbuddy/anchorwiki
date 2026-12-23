@@ -4,8 +4,6 @@
 
 [English](#040-in-english)
 
-아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
-
 ### 새로워진 점
 
 - **나눠 읽기:** 질문에 맞는 문단이나 적어 둔 사실이 많으면 잘라 내지 않고 조각으로 나눠 모두 읽습니다. `answer.py --in-parts`가 조각을 만들고, `ask` 스킬이 조각마다 `kb-reader`에 맡깁니다. 답에는 조각 몇 개 중 몇 개를 읽었는지 나옵니다. 질문의 낱말이 하나도 없는 것은 읽지 않습니다. 방법은 [참고 문서](docs/reference.md#많은-문단을-나눠-읽기)에 있습니다.
@@ -18,9 +16,11 @@
 - **평소에 쓰는 낱말이 이름일 때:** `order 테이블에 누가 써?`처럼 이름 옆에 종류를 적으면 그 테이블부터 찾습니다.
 - **JSON의 새 항목 `relations`:** 위의 목록이 모두 들어 있습니다. `facts`와 `edges`는 전과 같습니다.
 
-### 0.4.0 in English
+### 0.4.0의 알려진 한계
 
-This version is not released yet. Changes are written here as they are merged.
+- **이름이 같은 함수:** 매개변수만 다른 Java 메서드를 하나씩 나누는 일은 이 버전에 없습니다. 0.5.0으로 옮겼습니다([#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
+
+### 0.4.0 in English
 
 #### New
 
@@ -33,6 +33,10 @@ This version is not released yet. Changes are written here as they are merged.
 - **Several things of one name:** All of them are named, one on a line. The lists of the first 10 are written out, with the command that asks for just one.
 - **An everyday word as a name:** With the type beside it, as in "who writes the order table?", the search starts from that table.
 - **New field `relations` in JSON:** It holds the whole list. `facts` and `edges` are as before.
+
+Known limits of 0.4.0:
+
+- **Functions of the same name:** this version does not yet tell Java methods apart that differ only in their parameters. That has moved to 0.5.0 ([#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
 
 ## 0.3.1
 
@@ -62,7 +66,7 @@ This version is not released yet. Changes are written here as they are merged.
 ### 0.3.1의 알려진 한계
 
 - **저장소를 많이 연결할 때:** 질문할 때마다 연결된 git 저장소마다 한 번씩 새 커밋이 있는지 묻습니다. 저장소가 N개면 질문 하나에 N번 묻고, 여러 세션이 동시에 물으면 그만큼 늘어납니다. 서버가 요청이 너무 많다고 거절해도(429) 기다렸다가 다시 묻는 기능은 아직 없으니, 저장소를 많이 연결할 때는 주의하세요. 0.3.0도 같습니다.
-- **이름이 같은 함수:** 한 파일에 이름이 같은 함수나 메서드가 여럿이면 하나로 저장하고, 부르는 곳도 한데 모아 보여 줍니다. 매개변수만 다른 Java 메서드가 그렇습니다. 0.3.1부터는 정의가 몇 개이고 몇 번째 줄에 있는지 답에 함께 나옵니다. 0.3.0은 이런 말 없이 섞어서 보여 줍니다. 아주 크거나 너무 깊게 겹친 파일은 살피지 않고, 확인하지 못한 파일로 셉니다. 하나씩 나누는 일은 0.4.0에서 합니다.
+- **이름이 같은 함수:** 한 파일에 이름이 같은 함수나 메서드가 여럿이면 하나로 저장하고, 부르는 곳도 한데 모아 보여 줍니다. 매개변수만 다른 Java 메서드가 그렇습니다. 0.3.1부터는 정의가 몇 개이고 몇 번째 줄에 있는지 답에 함께 나옵니다. 0.3.0은 이런 말 없이 섞어서 보여 줍니다. 아주 크거나 너무 깊게 겹친 파일은 살피지 않고, 확인하지 못한 파일로 셉니다. 하나씩 나누는 일은 0.5.0에서 합니다.
 - **언어 서버 없이 그린 지도:** 언어 서버를 쓰지 않으면, 부르는 대상을 적지 않은 호출(`send("x")`)을 같은 클래스의 메서드에 연결합니다. 부모 클래스에 있는 이름이 같은 메서드를 부른 것이어도 그렇게 연결할 수 있습니다. 0.3.0도 같습니다.
 
 ### 0.3.1 in English
@@ -91,7 +95,7 @@ This version is not released yet. Changes are written here as they are merged.
 Known limits of 0.3.1:
 
 - **Many repositories:** every question asks each connected git repository once for new commits, so N repositories mean N asks for one question, and several sessions at once multiply that. AnchorWiki does not yet wait when a server refuses because of too many requests (429), so take care before you connect many repositories. This holds for 0.3.0 too.
-- **Functions of the same name:** when a file has several functions or methods of one name, they are stored as one item and their callers are listed together. Java methods that differ only in their parameters are such a case. From 0.3.1 on the answer says how many definitions there are and on which lines. 0.3.0 mixes them without a word. A file that is very large or too deeply nested is not looked at and is counted as not checked. Telling them apart comes in 0.4.0.
+- **Functions of the same name:** when a file has several functions or methods of one name, they are stored as one item and their callers are listed together. Java methods that differ only in their parameters are such a case. From 0.3.1 on the answer says how many definitions there are and on which lines. 0.3.0 mixes them without a word. A file that is very large or too deeply nested is not looked at and is counted as not checked. Telling them apart comes in 0.5.0.
 - **Maps drawn without a language server:** a call that names no object (`send("x")`) is joined to the method of its own class, even when a method of the same name in a parent class was meant. This holds for 0.3.0 too.
 
 ## 0.3.0
