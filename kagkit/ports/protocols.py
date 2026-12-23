@@ -20,7 +20,7 @@ from kagkit.domain.model import (
     Rows,
     Source,
 )
-from kagkit.domain.filters import Where
+from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.source_date import SourceDate
 
@@ -122,6 +122,16 @@ class Filters(Protocol):
 
     def matching(self, where: Where) -> set[str]:
         """The ids of the nodes that `where` leaves."""
+        ...
+
+    def unknown(self, where: Where) -> dict[str, int]:
+        """Field of a condition -> the nodes that match all the rest and have no value for it."""
+        ...
+
+    def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
+        """Ids in the order of `page`, from behind `start` (its value and id): one page, and one more when there is more.
+
+        `search_nodes` takes `page` and `start` too and then orders its hits so, instead of by rank."""
         ...
 
 

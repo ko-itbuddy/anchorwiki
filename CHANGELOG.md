@@ -221,6 +221,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
 - 질문의 한 글자 낱말이 다른 낱말의 일부로만 들어 있는 줄은(`비`와 `배송비`) 약한 결과로 표시합니다. 전에는 표시 없이 답처럼 나왔습니다.
 - `query.py`와 `answer.py`에 거르기 옵션이 생겼습니다: `--type`, `--source`, `--confidence`, `--reviewed`, `--state`, `--in-force`, `--where "필드 비교 값"`. 순위를 매기기 전에 거르므로 순위가 낮은 행도 찾습니다. 계획의 `Seed`도 `where`를 받습니다. 잘못 쓰면 종료코드 2로 끝나고 쓸 수 있는 값을 알려 줍니다.
+- 거르기 옵션이 있으면 질문 없이도 목록을 봅니다. `--sort`·`--desc`로 정렬하고 `--limit`·`--after`로 다음 쪽을 봅니다. 값이 기록되지 않아 빠진 행은 몇 건인지 알려 주고, `--include-unknown`이면 표시를 달아 함께 보여 줍니다. JSON 답에는 `filter` 칸이 생깁니다.
 - `--plan`의 `Filter`·`Sort`·`Count`가 어느 행에도 없는 필드를 쓰거나 숫자와 글처럼 서로 다른 값을 비교하면 종료코드 2로 끝나고, 쓸 수 있는 필드나 이유를 알려 줍니다. 전에는 없는 필드를 써도 빈 결과가 나왔습니다. 숫자는 이제 숫자 순서로 정렬합니다.
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다. `check.py`는 근거와 검토가 가리키는 줄도 표를 훑지 않고 바로 찾습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.

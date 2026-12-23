@@ -26,7 +26,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 )
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, where_of  # noqa: E402
+from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_records, make_vcs_by_kind, make_view  # noqa: E402
 
 
@@ -96,10 +96,6 @@ def main(argv: list[str] | None = None) -> int:
         print("ok answer validate")
         return 0
 
-    if not args.question and not args.plan:
-        print("FAIL answer provide a question, --plan, or --validate-file", file=sys.stderr)
-        return 2
-
     try:
         ctx = load_kb_context(args.kb)
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
@@ -117,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         where = where_of(args, ctx.pack)
+        page = page_of(args, ctx.pack, where)
+        if not args.question and not args.plan and not where:
+            raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
         print(f"FAIL answer {exc}", file=sys.stderr)
         return 2
@@ -144,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         res = produce_answer(
             include_stale=args.include_stale,
             where=where,
+            page=page,
             include_refuted=include_refuted,
             peers=ctx.peers,
             latest_sources=ctx.snapshotted,

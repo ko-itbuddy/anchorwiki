@@ -30,16 +30,18 @@ from kagkit.domain.alignment import (
     standing_for,
     tokenize_question,
 )
-from kagkit.domain.decision import Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
+from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
-from kagkit.domain.logical_form import QueryPlan, default_plan
+from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.filters import (
     FilterError,
+    Filtered,
+    Page,
     Where,
     argument,
     check_field,
@@ -53,6 +55,7 @@ from kagkit.domain.filters import (
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
 from kagkit.ports.protocols import (
@@ -79,7 +82,7 @@ class QueryOutcome:
     bundle: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     rendered_text: str = ""
-    filtered: list[str] = field(default_factory=list)  # each filter as it was understood, and how many rows it leaves
+    filtered: list[Filtered] = field(default_factory=list)  # what each filter of the plan did
     result: str = FOUND  # or WEAK, NOTHING, UNDECIDED; a plan without a search step has always "found"
     widened: list[str] = field(default_factory=list)  # which words were searched as which others
     near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
@@ -201,6 +204,8 @@ def _marks(item: Mapping[str, Any]) -> str:
         out += f" [undecided: {', '.join(item['undecided'])}]"
     if item.get("found_by"):
         out += f" [found only through unreviewed everyday words: {', '.join(item['found_by'])}]"
+    if item.get("unknown"):
+        out += f" [not recorded: {', '.join(item['unknown'])}]"
     if item.get("in_answer"):
         out += " [also in the answer, beside another row]"
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
@@ -280,6 +285,7 @@ def execute_query(
     decisions: Mapping[str, Standing] | None = None,
     known_fields: bool = True,
     where: Where = Where(),
+    page: Page | None = None,
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path.
 
@@ -297,7 +303,11 @@ def execute_query(
                 errors=["store is missing or stale; run build.py first"],
             )
 
-    active_plan = plan or default_plan(question or "")
+    listing = plan is None and not (question or "").strip() and bool(where)  # without a question: all that the filter leaves
+    active_plan = plan or (list_plan() if listing else default_plan(question or ""))
+    page = page or (Page() if where and plan is None else None)
+    if page and plan is not None:
+        raise FilterError("--sort, --limit and --after work without --plan: a plan has its own Sort step and limit")
     rows = store.load_all(without=("evidence",))
     node_by_id = {n["id"]: n for n in rows.table("node")}
     chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
@@ -355,13 +365,29 @@ def execute_query(
         item = known.get(str(row.get("id")))
         return (not_in_force(item) or item["state"]) if item and name == "state" else fields_of(row).get(name)
 
+    def recorded(row: dict[str, Any], name: str) -> Any:
+        """Like `value`, and nothing for a decision whose state nobody recorded."""
+        found = value(row, name)
+        return None if name == "state" and found == NOT_RECORDED else found
+
     if where and not any(s.op == "Seed" for s in active_plan.steps):
         raise FilterError("a filter works on a search, and this plan has no Seed step")
     if where and not hasattr(store, "matching"):
         raise FilterError("the store of this KB cannot filter")
     if wrong := [s for s in where.sources if s not in src_map]:
         raise FilterError(f"unknown source {', '.join(map(repr, wrong))}; there are: {', '.join(sorted(src_map)) or 'none'}")
-    left_by: dict[str, int] = {}  # what each filter of the plan says -> how many rows it leaves
+    done: list[Filtered] = []
+
+    def held(nid: str) -> Any:
+        """The value that rows are sorted by; true and false as the numbers a store makes of them."""
+        given = attrs_of(node_by_id[nid]).get(page.by) if page and page.by else None
+        return int(given) if isinstance(given, bool) else given
+
+    start: tuple[Any, str] | None = None
+    if page and page.after:
+        if page.after not in node_by_id:
+            raise FilterError(f"--after {page.after!r}: there is no such row any more; start again without --after")
+        start = held(page.after), page.after
 
     def in_order(
         items: list[dict[str, Any]], types: list[str] | None = None, allowed: Collection[str] | None = None
@@ -457,7 +483,7 @@ def execute_query(
         if op == "Seed":
             text = str(args.get("text", active_plan.question))
             types = [str(t) for t in args["types"]] if args.get("types") else None
-            limit = min(int(args.get("limit", 10)), row_budget)
+            limit = page.limit if page else min(int(args.get("limit", 10)), row_budget)
             words = expand(text, rows, term_rules) if use_alignment else Expansion(tokenize_question(text))
             given = args.get("where") or []
             if not isinstance(given, list):
@@ -466,12 +492,32 @@ def execute_query(
             allowed: set[str] | None = None
             filters: dict[str, Any] = {}
             if only:
+                asked = only.said()
                 if not hasattr(store, "matching"):
                     raise FilterError("the store of this KB cannot filter")
                 holds = [i for i, item in known.items() if not not_in_force(item)]
-                filters = {"where": settled(only, node_by_id, {i: str(item["state"]) for i, item in known.items()}, holds, value)}
+                if not only.types:  # what the tools note for themselves is found only by its type
+                    only = replace(only, types=tuple(k for k, spec in pack.node_types.items() if spec.writer != "tool-only"))
+                states = {i: str(item["state"]) for i, item in known.items()}
+                filters = {"where": settled(only, node_by_id, states, holds, recorded)}
                 allowed = store.matching(filters["where"])
-                left_by[only.said()] = len(allowed)
+                missing = store.unknown(filters["where"])
+                if by_state := [c for c in only.conditions if c.field == "state"]:
+                    rest = replace(only, conditions=tuple(c for c in only.conditions if c.field != "state"))
+                    left = store.matching(settled(rest, node_by_id, states, holds, recorded))
+                    missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
+                order_said = page.by + " desc" * page.desc if page and page.by else "id" if listing else "rank"
+                done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said))
+            if listing:
+                listed = store.list_nodes(filters["where"], page, start)
+                more = len(listed) > page.limit
+                listed = listed[: page.limit]
+                done[-1] = replace(done[-1], next=listed[-1] if more else "")
+                answers.update(listed)
+                env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
+                continue
+            sorting = {"page": page, "start": start} if page and page.by else {}
+            ends: list[str] = []  # where a sorted search stopped at its limit: what comes behind is not known yet
 
             def may(nid: str) -> bool:
                 return nid in node_by_id and (not types or node_by_id[nid]["type"] in types) and (allowed is None or nid in allowed)
@@ -522,7 +568,10 @@ def execute_query(
 
             def word_scores(terms: list[str]) -> dict[str, float]:
                 """Rows found by their own words, or by a chunk that is linked to them."""
-                found = {str(n["id"]): float(n["score"]) for n in store.search_nodes(terms, types=types, limit=row_budget, **filters)}
+                hits = store.search_nodes(terms, types=types, limit=row_budget, **filters, **sorting)
+                if sorting and len(hits) == row_budget:
+                    ends.append(str(hits[-1]["id"]))
+                found = {str(n["id"]): float(n["score"]) for n in hits}
                 for hit in store.search_chunks(terms, limit=limit, **filters):
                     for nid in chunk_to_nodes.get(hit["chunk_id"], ()):
                         if may(nid):
@@ -563,6 +612,27 @@ def execute_query(
             shown += [nid for nid in order if nid not in strong][: max(0, WEAK_ROWS - len(shown))]
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in strong] or chunk_hits[:WEAK_ROWS]
             left_out |= offered - set(shown) - set(strong) - {c["chunk_id"] for c in chunk_hits}
+            others: set[str] = set()  # they have a place on another page
+            if page:
+                following = ""
+                if sorting:
+                    marks_of = [i for i in (page.after, *ends) if i]
+                    line = page.order({*shown, *marks_of}, held)
+                    line = line[line.index(page.after) + 1:] if page.after else line
+                    stop = min((line.index(i) + 1 for i in ends), default=len(line))
+                    following = line[stop - 1] if ends else ""
+                    here = [nid for nid in line[:stop] if nid in shown and nid != page.after]
+                else:
+                    if page.after and page.after not in shown:
+                        raise FilterError(f"--after {page.after!r}: this search did not show that row; start again without --after")
+                    here = shown[shown.index(page.after) + 1:] if page.after else shown
+                if len(here) > limit:
+                    following = here[limit - 1]
+                others = set(shown) - set(here[:limit])
+                shown = here
+                chunk_hits = [] if page.after else chunk_hits
+                if done:
+                    done[-1] = replace(done[-1], next=following)
             ranked = [dict(node_by_id[nid], score=round(scored[nid], 6)) for nid in shown[:limit]]
             # What is in force comes before what is superseded or refuted.
             in_force: list[dict[str, Any]] = []
@@ -570,9 +640,10 @@ def execute_query(
             for n in ranked:
                 (in_force if is_in_force(n["id"]) else superseded_rows).append(n)
             best += [str(n["id"]) for n in in_force[:1]]
-            in_force = in_order(in_force, types, allowed)
-            taken = {n["id"] for n in in_force}
-            ranked = in_force + [n for n in superseded_rows if n["id"] not in taken]
+            if not sorting:
+                in_force = in_order(in_force, types, (node_by_id.keys() if allowed is None else allowed) - others)
+                taken = {n["id"] for n in in_force}
+                ranked = in_force + [n for n in superseded_rows if n["id"] not in taken]
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
 
         elif op == "Expand":
@@ -803,7 +874,8 @@ def execute_query(
     for data in env.values():
         if data.get("kind") in ("nodes", "graph"):
             data["items"] = [
-                dict(n, found_by=[], weak=n["id"] in weak, decision=decision_of(n["id"]))
+                dict(n, found_by=[], weak=n["id"] in weak, decision=decision_of(n["id"]), unknown=[
+                    c.field for c in where.conditions if where.include_unknown and n["type"] in c.types and recorded(n, c.field) is None])
                 for n in data["items"]
             ]
             if "edges" in data:
@@ -851,15 +923,19 @@ def execute_query(
 
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
-    filtered = [f"{said} ({count} row(s) match it)" for said, count in left_by.items()]
-    lines.extend(f"filter: {one}" for one in filtered)
+    for one in done:
+        lines.append(f"filter: {one.said} (matched: {one.matched})")
+        lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
+        if one.next:
+            lines.append(f"  next: --after {one.next}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
     result, near = FOUND, []
     if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
         result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
-        lines.append("RESULT nothing: no recorded row or passage holds enough of this question")
-        lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
-                     else "  no known word looks alike")
+        lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
+        if not listing:
+            lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
+                         else "  no known word looks alike")
     elif seeds and not any(key not in weak for d in seeds for key in (*(n["id"] for n in d["items"]), *(c["chunk_id"] for c in d["chunk_hits"]))):
         result = WEAK
         lines.append("RESULT weak: no row holds enough of this question; these hold only a part of it and may be about something else")
@@ -992,5 +1068,5 @@ def execute_query(
         left_out=len(left_out),
         leads=led_rows,
         leads_left_out=len(behind) - len(led_rows),
-        filtered=filtered,
+        filtered=done,
     )

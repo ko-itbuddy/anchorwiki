@@ -67,6 +67,7 @@ class CitedFact:
     weak: bool = False  # it holds only a part of the question
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
     undecided: tuple[str, ...] = ()  # for a passage: the open decisions that brought it
+    unknown: tuple[str, ...] = ()  # fields of the filter that this row has no value for
     kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
@@ -88,6 +89,7 @@ class CitedFact:
             "weak": self.weak,
             "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             **({"undecided": list(self.undecided)} if self.undecided else {}),
+            **({"unknown": list(self.unknown)} if self.unknown else {}),
             **({"in_answer": True} if self.in_answer else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
@@ -116,6 +118,7 @@ class AnswerPacket:
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
+    filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
     def to_dict(self) -> dict[str, Any]:
@@ -145,6 +148,7 @@ class AnswerPacket:
             "left_out": self.left_out,
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
+            **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             "unverified_badge": self.unverified_badge,
         }
 
@@ -393,6 +397,7 @@ def build_answer_packet(
             confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
             found_by=tuple(n.get("found_by") or ()),
             weak=bool(n.get("weak")),
+            unknown=tuple(n.get("unknown") or ()),
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
@@ -495,6 +500,8 @@ def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") ->
 def _notes(fact: CitedFact) -> str:
     """What a reader must know about how the row was found."""
     out = f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
+    if fact.unknown:
+        out += f" **[기록 안 됨: {_cell(', '.join(fact.unknown))}]**"
     if fact.found_by:
         out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
     if fact.in_answer:

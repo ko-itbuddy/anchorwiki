@@ -18,7 +18,7 @@ from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, where_of  # noqa: E402
+from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
@@ -46,10 +46,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
 
-    if not args.question and not args.plan:
-        print("FAIL query provide a question or --plan", file=sys.stderr)
-        return 2
-
     try:
         ctx = load_kb_context(args.kb)
     except Exception as exc:  # noqa: BLE001
@@ -63,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         where = where_of(args, ctx.pack)
+        page = page_of(args, ctx.pack, where)
+        if not args.question and not args.plan and not where:
+            raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
         print(f"FAIL query {exc}", file=sys.stderr)
         return 2
@@ -108,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page,
             **make_records(ctx.cfg, ctx.kb_dir, ctx.dump_dir),
         ).outcome
     if not res.ok:

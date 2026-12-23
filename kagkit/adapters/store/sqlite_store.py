@@ -10,6 +10,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Collection, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ from kagkit.domain.model import (
     Rows,
     StoreDivergedError,
 )
-from kagkit.domain.filters import Where
+from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import node_verdicts
 from kagkit.domain.validator import generate_sqlite_ddl
@@ -55,6 +56,19 @@ def _content_hash(conn: sqlite3.Connection) -> str:
 
 
 _SQL_OPS = {op: op for op in ("=", "!=", "<", "<=", ">", ">=")}
+
+
+_UNKNOWN = "(n.type IN (??) AND n.id NOT IN (SELECT node_id FROM node_attr WHERE field = ?))"
+
+
+def _order_sql(page: Page, start: tuple[Any, str] | None) -> tuple[str, str, list[Any]]:
+    """(a condition that leaves what comes after `start`, the order, the values); `v` is the value to sort by."""
+    order = f"ORDER BY v.val IS NULL, v.val {'DESC' if page.desc else 'ASC'}, n.id "
+    if start is None:
+        return "", order, []
+    if start[0] is None:
+        return "AND v.val IS NULL AND n.id > ? ", order, [start[1]]
+    return f"AND (v.val {'<' if page.desc else '>'} ? OR (v.val = ? AND n.id > ?) OR v.val IS NULL) ", order, [start[0], start[0], start[1]]
 
 
 def _where_sql(where: Where) -> tuple[str, list[Any]]:
@@ -80,7 +94,11 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
         part("n.id IN (SELECT value FROM json_each(?))", [json.dumps(sorted(ids), ensure_ascii=False)])
     for c in where.conditions:
         test = {"in": "val IN (" + ", ".join("?" for _ in c.values) + ")", "~": "holds_text(val, ?)"}.get(c.op) or f"val {_SQL_OPS[c.op]} ?"
-        part(f"n.id IN (SELECT node_id FROM node_attr WHERE field = ? AND {test})", [c.field, *c.values])
+        one, values = f"n.id IN (SELECT node_id FROM node_attr WHERE field = ? AND {test})", [c.field, *c.values]
+        if where.include_unknown:
+            one, values = f"({one} OR {_UNKNOWN.replace('??', ', '.join('?' for _ in c.types))})", [*values, *c.types, c.field]
+        parts.append(f"AND {one} ")
+        given.extend(values)
     return "".join(parts), given
 
 
@@ -318,9 +336,10 @@ class SqliteStore:
             return Rows(tables)
 
     def search_nodes(
-        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = Where()
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = Where(),
+        page: Page | None = None, start: tuple[Any, str] | None = None,
     ) -> list[dict[str, Any]]:
-        return self._search_rows("node_fts", query_terms, types, limit, where)
+        return self._search_rows("node_fts", query_terms, types, limit, where, page, start)
 
     def search_said(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = Where()
@@ -334,7 +353,34 @@ class SqliteStore:
         with self._read() as conn:
             return {r[0] for r in conn.execute(f"SELECT n.id FROM node n WHERE 1 {also}", given)}
 
-    def _search_rows(self, index: str, query_terms: list[str], types: list[str] | None, limit: int, where: Where) -> list[dict[str, Any]]:
+    def unknown(self, where: Where) -> dict[str, int]:
+        """Field of a condition -> the rows that match all the rest and have no value for it."""
+        out: dict[str, int] = {}
+        if not self.db_path.is_file():
+            return out
+        with self._read() as conn:
+            for c in where.conditions:
+                also, given = _where_sql(replace(where, include_unknown=False, conditions=tuple(o for o in where.conditions if o.field != c.field)))
+                sql = f"SELECT count(*) FROM node n WHERE {_UNKNOWN.replace('??', ', '.join('?' for _ in c.types))} {also}"
+                out[c.field] = conn.execute(sql, [*c.types, c.field, *given]).fetchone()[0]
+        return out
+
+    def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
+        """The ids of one page of what `where` leaves, and one more when there is more."""
+        if not self.db_path.is_file():
+            return []
+        also, given = _where_sql(where)
+        then, order, values = _order_sql(page, start)
+        with self._read() as conn:
+            return [r[0] for r in conn.execute(
+                f"SELECT n.id FROM node n LEFT JOIN node_attr v ON v.field = ? AND v.node_id = n.id WHERE 1 {also}{then}{order}LIMIT ?",
+                [page.by, *given, *values, page.limit + 1],
+            )]
+
+    def _search_rows(
+        self, index: str, query_terms: list[str], types: list[str] | None, limit: int, where: Where,
+        page: Page | None = None, start: tuple[Any, str] | None = None,
+    ) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
         expr = match_expr(query_terms)
@@ -347,9 +393,10 @@ class SqliteStore:
                 f"FROM {index} "
                 f"JOIN node_fts_key k ON k.docid = {index}.rowid "
                 "JOIN node n ON n.id = k.id "
-                f"WHERE {index} MATCH ? "
+                + ("LEFT JOIN node_attr v ON v.field = ? AND v.node_id = n.id " if page else "")
+                + f"WHERE {index} MATCH ? "
             )
-            params: list[Any] = [expr]
+            params: list[Any] = [*([page.by] if page else []), expr]
             if types:
                 placeholders = ", ".join("?" for _ in types)
                 sql += f"AND n.type IN ({placeholders}) "
@@ -357,7 +404,9 @@ class SqliteStore:
             also, given = _where_sql(where)
             sql += also
             params.extend(given)
-            sql += "ORDER BY rank ASC, n.id ASC LIMIT ?"
+            then, order, values = _order_sql(page, start) if page else ("", "ORDER BY rank ASC, n.id ASC ", [])
+            sql += f"{then}{order}LIMIT ?"
+            params.extend(values)
             params.append(limit)
             rows = conn.execute(sql, params).fetchall()
             out: list[dict[str, Any]] = []

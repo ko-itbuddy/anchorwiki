@@ -34,6 +34,7 @@ class Condition:
     field: str
     op: str  # = != < <= > >= ~ in
     values: tuple[Any, ...]
+    types: tuple[str, ...] = ()  # the node types that declare the field
 
     def holds(self, held: Any) -> bool | None:
         """None when the row has no value: that is not known, and neither a yes nor a no."""
@@ -102,7 +103,7 @@ def parse_condition(text: str, pack: Pack, types: Collection[str] = ()) -> Condi
     parts = [v for part in found[4].split(",") if (v := part.strip())] if op == "in" else [found[4]]
     if not parts:
         raise FilterError(f"cannot read {text!r}; `in` needs one or more values")
-    return Condition(name, op, tuple(_typed(name, wanted, part) for part in parts))
+    return Condition(name, op, tuple(_typed(name, wanted, part) for part in parts), tuple(fields[name][wanted]))
 
 
 REVIEWED = ("no", "pass", "person", "refuted", "unresolved")
@@ -120,6 +121,7 @@ class Where:
     states: tuple[str, ...] = ()  # of a decision, as worked out and not as stored
     in_force: bool = False  # a decision that is valid, and nothing is wrong with what it rests on
     conditions: tuple[Condition, ...] = ()
+    include_unknown: bool = False  # also rows whose type declares the field of a condition and that have no value
     ids: tuple[frozenset[str], ...] = ()  # the parts that a store cannot work out, as the rows they leave
 
     def __bool__(self) -> bool:
@@ -139,8 +141,58 @@ def settled(where: Where, nodes: Mapping[str, dict[str, Any]], states: Mapping[s
     if where.in_force:
         ids.append(frozenset(in_force))
     for c in (c for c in where.conditions if c.field == "state"):
-        ids.append(frozenset(i for i, n in nodes.items() if c.holds(value(n, "state"))))
+        ids.append(frozenset(
+            i for i, n in nodes.items()
+            if (yes := c.holds(value(n, "state"))) or yes is None and where.include_unknown and n["type"] in c.types
+        ))
     return replace(where, states=(), in_force=False, conditions=tuple(c for c in where.conditions if c.field != "state"), ids=tuple(ids))
+
+
+@dataclass(frozen=True)
+class Page:
+    """Which part of what was found is shown, and in what order: rows without a value for `by` come last, equal ones by id."""
+
+    by: str = ""  # a declared field; "" is the rank for a question, else the id
+    desc: bool = False
+    limit: int = 20
+    after: str = ""  # the id of the last row that was shown
+
+    def order(self, ids: Collection[str], held: Callable[[str], Any]) -> list[str]:
+        known = [i for i in sorted(ids) if held(i) is not None]
+        return sorted(known, key=held, reverse=self.desc) + [i for i in sorted(ids) if held(i) is None]
+
+
+@dataclass(frozen=True)
+class Filtered:
+    """What a filter did, for the reader."""
+
+    said: str
+    matched: int
+    unknown: Mapping[str, int]  # field -> rows that would match but for a value that nobody recorded
+    unknown_shown: bool = False
+    order: str = ""
+    next: str = ""  # give it to --after for the next page
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "conditions": self.said, "matched": self.matched, ("unknown" if self.unknown_shown else "left_out_unknown"): dict(self.unknown),
+            "sort": self.order, "next": self.next,
+        }
+
+
+def read_page(pack: Pack, where: Where, *, sort: str | None, desc: bool, limit: int | None, after: str | None) -> Page:
+    by = "" if sort in (None, "rank") else str(sort)
+    if by:
+        fields = declared(pack, where.types)
+        if by not in fields:
+            raise FilterError(f"cannot sort by {by!r}; there are: {', '.join(['rank', *sorted(fields)])}")
+        if len(fields[by]) > 1:
+            raise FilterError(f"the field {by!r} is not the same in all types: name the type")
+    if limit is not None and not 1 <= limit <= pack.max_rows:
+        raise FilterError(f"--limit goes from 1 to {pack.max_rows}, the row budget of the pack")
+    if desc and not by:
+        raise FilterError("--desc needs --sort with a field")
+    return Page(by, desc, limit or min(20, pack.max_rows), after or "")
 
 
 def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
@@ -155,6 +207,7 @@ def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
 def read_where(
     pack: Pack, *, types: str | None = None, sources: str | None = None, confidence: str | None = None,
     reviewed: str | None = None, state: str | None = None, in_force: bool = False, conditions: Collection[str] = (),
+    include_unknown: bool = False,
 ) -> Where:
     """The options of a command, checked against the pack; which sources there are is checked with the rows."""
     kinds = _listed("type", types, sorted(pack.node_types)) if types is not None else ()
@@ -168,6 +221,7 @@ def read_where(
         _listed("state", state, STATES) if state is not None else (),
         in_force,
         tuple(parse_condition(text, pack, kinds) for text in conditions),
+        include_unknown,
     )
 
 
