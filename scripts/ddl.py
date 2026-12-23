@@ -52,7 +52,7 @@ from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -117,7 +117,7 @@ def as_text(found: DbSchema) -> str:
         f"  CREATE TABLE read {found.create_tables_read}, in the text {found.create_tables_in_text}",
         f"  statements that define no table: {skipped}",
     ]
-    return "\n".join(lines)
+    return "\n".join(told(one_line(line)) for line in lines)
 
 
 def _make_readers():
@@ -196,20 +196,23 @@ def _hint_unset(ctx: KBContext) -> None:
 
 
 def _as_path_text(found: TouchReport) -> str:
+    def said(text: object) -> str:
+        return told(one_line(text))
+
     lines = []
     for touch in found.touches:
-        lines.append(f"{touch.rel} {touch.table}")
+        lines.append(said(f"{touch.rel} {touch.table}"))
         for step in touch.steps:
             mark = "" if step.current else "  CHANGED since it was read: not verified"
-            lines.append(f"  {step.src} -{step.rel}-> {step.dst}  [{step.confidence}] {step.at}{mark}")
+            lines.append(f"  {said(f'{step.src} -{step.rel}-> {step.dst}')}  [{step.confidence}] {said(step.at)}{mark}")
             if step.named_at:
-                rule = f" (the framework's default name for {step.default_name_of})" if step.default_name_of else ""
-                lines.append(f"    table named at {step.named_at}{rule}")
+                rule = f" (the framework's default name for {said(step.default_name_of)})" if step.default_name_of else ""
+                lines.append(f"    table named at {said(step.named_at)}{rule}")
     if not found.touches:
         lines.append("no table was found")
     if found.gaps:
         lines.append(f"open gaps on the way ({len(found.gaps)}): more tables may be involved")
-        lines += [f"  [{g.reason}] {g.what} at {g.at}\n    --gap {quoted(g.id)}{in_powershell(g.id)}" for g in found.gaps]
+        lines += [f"  [{g.reason}] {said(f'{g.what} at {g.at}')}\n    --gap {quoted(g.id)}{in_powershell(g.id)}" for g in found.gaps]
     return "\n".join(lines)
 
 

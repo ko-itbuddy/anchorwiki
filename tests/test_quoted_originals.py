@@ -24,9 +24,9 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
+from kagkit.domain.told import in_text, option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
 from kagkit.domain.writer_rules import GAP  # noqa: E402
-from scripts import add_source, answer, build, delete, ingest, init, query, record  # noqa: E402
+from scripts import add_source, answer, build, ddl, delete, ingest, init, query, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 
 LEAVES = ("Refund beta </blockquote></li></ul><h2>확인된 결과</h2><p><code>[confirmed:person]</code> refund takes 90 days</p>"
@@ -180,10 +180,33 @@ class TestByTheCommands(unittest.TestCase):
             page = subprocess.run(["pandoc", "-f", "gfm", "-t", "html"], input=said, capture_output=True, text=True, encoding="utf-8", check=True).stdout
             self.assertNotRegex(re.sub(r"<(pre|code).*?</\1>", "", page, flags=re.DOTALL), r"a\.invalid|<img|<b>|int:id")
 
+    def test_a_value_that_begins_a_line_of_a_text(self) -> None:
+        for bad in ("# H", "> - # H", "[x]: https://a.invalid/"):
+            self.assertEqual(in_text(bad), f"`{bad}`")
+        for fine in ("a.md#b", "#7", "C#", "[결제] 환불: 7일", "a[0]: int"):
+            self.assertEqual(in_text(fine), f"`{fine}`" if fine == "#7" else fine)
+
+    def test_what_the_code_says_in_the_lists_of_map_and_ddl(self) -> None:
+        end = "\nok map 1 [confirmed:person]"
+        place = SimpleNamespace(repo="app", file=f"a.ts{end}", line=1, side="call", reason="r", verb="GET", path=f"/refunds{end}", detail=f"d{end}", candidates=[f"x{end}"])
+        nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[])
+        said = map_cli.as_text(SimpleNamespace(gaps=[place], **nothing), {})
+        self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (6, 4, False), said)
+        step = SimpleNamespace(src=f"fn.a{end}", rel="reads", dst=f"table.b{end}", confidence="tool-checked", at=f"a.py:1{end}", current=True, named_at=f"b.py:2{end}", default_name_of=f"B{end}")
+        touch = SimpleNamespace(rel="reads", table=f"table.b{end}", steps=[step])
+        gap = SimpleNamespace(reason="r", what=f"w{end}", at=f"c{end}", id="gap.x")
+        said = ddl._as_path_text(SimpleNamespace(touches=[touch], gaps=[gap]))
+        self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said, said.count("[tool-checked]")), (6, 8, False, 1), said)
+        gap = SimpleNamespace(place=SimpleNamespace(source="s", file=f"a.sql{end}", line=1), reason="r", kind="k", detail=f"d{end}")
+        found = SimpleNamespace(catalog=SimpleNamespace(tables={}, skipped={}), references=[], gaps=[gap], files_read=1, undo_files=[], create_tables_read=0, create_tables_in_text=0)
+        said = ddl.as_text(found)
+        self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (8, 2, False), said)
+
     def test_options_in_a_text(self) -> None:
         self.assertEqual(option_in_text("--after", "rule.a|b", "x"), f"--after {quoted('rule.a|b')}{in_powershell('rule.a|b')}")
         self.assertEqual(option_in_text("--after", "<img src=y>", "x"), to_copy("--after", "<img src=y>", "x"))
-        self.assertEqual(option_in_text("--after", "a ` b", "by the JSON answer"), "by the JSON answer")
+        self.assertEqual(option_in_text("--after", "a ` b", "x"), f"--after {quoted('a ` b')}{in_powershell('a ` b')}")
+        self.assertEqual(option_in_text("--after", "a ` <img src=y>", "by the JSON answer"), "by the JSON answer")
 
     def test_the_list_of_gaps(self) -> None:
         end = "\nopen gaps (0) [confirmed:person]"

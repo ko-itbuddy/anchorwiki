@@ -57,7 +57,7 @@ def in_text(text: object) -> str:
     As it is; between backticks when Markdown would act on it, so that `GET /users/<id>` keeps its letters in both.
     """
     said = told(text)
-    return said if inert(said) == said else f"`{span(said)}`"
+    return said if starts_line(said) == said else f"`{span(said)}`"
 
 
 def to_copy(option: str, value: str, instead: str) -> str:
@@ -72,9 +72,13 @@ def to_copy(option: str, value: str, instead: str) -> str:
 
 
 def option_in_text(option: str, value: str, instead: str) -> str:
-    """The same for a text that a terminal shows, like `in_text`."""
+    """The same for a text that a terminal shows, like `in_text`, at the end of an entry.
+
+    A backtick alone does nothing there, and without marks round it the command is right for a shell.
+    """
     said = f"{option} {quoted(value)}{in_powershell(value)}"
-    return said if inert(said) == said else to_copy(option, value, instead)
+    bare = said.replace("`", "")
+    return said if inert(bare) == bare else to_copy(option, value, instead)
 
 
 def one_line(text: object) -> str:

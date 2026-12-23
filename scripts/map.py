@@ -179,7 +179,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
                 lines.append(f"    {h.side} sites: text search {h.sites}, parsed {h.found} ({h.status})")
     lines.append("language servers")
     lines += [f"  {server_line(u)}" for u in found.servers]
-    return "\n".join(lines)
+    return "\n".join(told(one_line(line)) for line in lines)  # a path in the code can hold a line end and a grade
 
 
 def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
