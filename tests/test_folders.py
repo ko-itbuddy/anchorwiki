@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tests"))
+
+from folders import remove_tree  # noqa: E402
+
+
+class RemoveTreeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "repo"
+        (self.folder / "objects").mkdir(parents=True)
+        self.file = self.folder / "objects" / "one"
+        self.file.write_text("x", encoding="utf-8")
+        self.file.chmod(0o444)
+
+    def test_read_only_files_go_too(self) -> None:
+        """Only Windows refuses to delete them, so its refusal is imitated here for the other systems."""
+        real, refused = os.unlink, []
+
+        def unlink(path: str, *, dir_fd: int | None = None) -> None:
+            more = {} if dir_fd is None else {"dir_fd": dir_fd}
+            if not os.stat(path, **more).st_mode & stat.S_IWUSR:
+                refused.append(path)
+                raise PermissionError(13, "read-only", path)
+            real(path, **more)
+
+        with mock.patch.object(os, "unlink", unlink):
+            remove_tree(self.folder)
+        self.assertEqual((self.folder.exists(), len(refused)), (False, 1))
+
+    def test_another_error_is_not_hidden(self) -> None:
+        with mock.patch.object(os, "unlink", side_effect=OSError(5, "broken disk")), self.assertRaisesRegex(OSError, "broken disk"):
+            remove_tree(self.folder)
+        with self.assertRaises(FileNotFoundError):
+            remove_tree(self.folder / "not there")
+
+
+if __name__ == "__main__":
+    unittest.main()

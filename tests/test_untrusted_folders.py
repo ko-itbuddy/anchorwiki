@@ -27,6 +27,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+from folders import remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
@@ -231,7 +232,7 @@ class TestSettingsOfTheFolder(Case):
                 both = self.use(folder)
                 self.assertIn("is a folder on this computer", both)
                 self.assertIn("a plain clone does not have (core.sshcommand)", both)
-            shutil.rmtree(folder)
+            remove_tree(folder)
 
     def test_an_address_may_only_use_known_ways_to_a_server(self) -> None:
         """`GIT_ALLOW_PROTOCOL` reaches git: an address that names a helper program is not followed."""
@@ -618,7 +619,7 @@ class TestOtherPlaces(Case):
                 self.assertIn(word, said)
                 self.assertEqual(git(mine, "for-each-ref"), before)
                 if real.is_dir() and not real.is_symlink():
-                    shutil.rmtree(real)
+                    remove_tree(real)
                 else:
                     real.unlink()
 
