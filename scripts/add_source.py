@@ -29,7 +29,7 @@ from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
-_READ_FROM_A_FOLDER = ("code", "doc")
+_READ_FROM_A_FOLDER = ("code", "doc", "doc_lines")
 
 
 def _address(ctx: KBContext, name: str) -> int:

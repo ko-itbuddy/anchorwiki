@@ -29,7 +29,7 @@ from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
@@ -321,6 +321,7 @@ def make_vcs_by_kind() -> dict[str, Any]:
     return {
         "code": git_vcs,
         "doc": none_vcs,
+        "doc_lines": none_vcs,
         "law": none_vcs,
         "paper": none_vcs,
         "web": none_vcs,
@@ -363,6 +364,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
         "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(git_vcs),
         "doc": DocEvidenceAdapter(),
+        "doc_lines": DocLinesAdapter(),
     }
     try:
         from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter

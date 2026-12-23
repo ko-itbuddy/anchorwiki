@@ -1,0 +1,8 @@
+name = "work-log"
+version = "0.1.0"
+description_ko = "하루하루 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 적은 작업 일지 팩"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

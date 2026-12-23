@@ -1,6 +1,6 @@
 ---
 name: record
-description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남겨", "note this fact".
+description: Save a fact with evidence, or link to another wiki. "이 사실 적어 둬", "위키에 남겨", "note this fact".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.

@@ -30,7 +30,7 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
-    "add_source", "ddl", "delete", "extract", "group", "ingest", "init", "link", "map", "migrate", "promote", "record", "refresh",
+    "add_source", "ddl", "delete", "extract", "group", "ingest", "init", "link", "log", "map", "migrate", "promote", "record", "refresh",
     "restore", "review", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
@@ -206,6 +206,7 @@ class OnlyAPersonTest(LinkCase):
             ("map", (), None), ("ddl", (), None), ("migrate", ("--ids", "--apply"), None), ("migrate", ("--times", "--apply"), None),
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
+            ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]
         self.assertEqual({name for name, _, _ in commands}, WRITES)
         for name, args, wanted in commands:
@@ -225,7 +226,8 @@ class OnlyAPersonTest(LinkCase):
                 named = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
                 if named in ("add_review_verdict", "record_row", "apply_gateway_changes") and any(k.arg in ("by_person", None) for k in call.keywords):
                     found.add(path.relative_to(ROOT).as_posix())
-        self.assertEqual(found, {"scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py"})
+        # log_add_uc.py: `anc log confirm`, where the id of the line has to be typed in a terminal.
+        self.assertEqual(found, {"scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py", "kagkit/application/log_add_uc.py"})
 
 
 class AddressByHandTest(LinkCase):

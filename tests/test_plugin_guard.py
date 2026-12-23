@@ -186,6 +186,78 @@ class WindowsPathTest(_Folders):
             self.assertEqual(plugin_guard._local(word), meant)
 
 
+class WorkLogTest(_Folders):
+    def setUp(self) -> None:
+        super().setUp()
+        self.mine = self.top / "home" / "anchorwiki" / "work"
+        for folder in (self.mine / "log", self.work / "log", self.kb / "log"):
+            folder.mkdir(parents=True)
+            (folder / "2026-12-14.md").write_text("# 2026-12-14\n", encoding="utf-8")
+        (self.mine / "kb.toml").write_text('pack = "packs/work-log"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        (self.top / "bin" / "anc").write_text("#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\n", encoding="utf-8")
+
+    def test_only_a_person_makes_and_confirms_it(self) -> None:
+        self.refused(
+            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
+            f"cd {ROOT} && uv run scripts/log.py init", "yes | anc log init", "bash -c 'anc log confirm k3f9'", "script -q /dev/null anc log confirm k3f9",
+            "script -qc 'anc log confirm k3f9' /dev/null", "expect -c 'spawn anc log init; expect y'", "expect <<EOF\nspawn anc log init\nEOF", "unbuffer anc log init",
+        )
+
+    def test_writing_a_line_and_asking_stay_free(self) -> None:
+        self.allowed(
+            "anc log add done '[shop] made anc log confirm work'", "anc log add todo '[shop] run: anc log init' --day 2026-12-14", "anc log index", "anc log auto off", "anc log auto",
+            "anc log confirm --help", "anc log ask --type waiting --open", "anc log report --week last --check /tmp/week.md", "anc ask 'what does anc log confirm do?'", "echo anc log init", "grep -n 'anc log confirm' notes.md", "git commit -m 'anc log init asks first'",
+            "script -q out.txt ls", "git log confirm", f"uv run {OURS}/build.py --kb @work", "cat <<'EOF' > notes.md\nanc log init\nEOF",
+        )
+
+    def test_a_day_is_not_changed_by_hand(self) -> None:
+        log = self.mine / "log"
+        self.refused(
+            f"echo '- [shop] x' >> {log}/2026-12-14.md", f"echo x > {log}/2026-12-15.md", f"echo x >> {log}/$(date +%F).md", f"D=$(date '+%Y-%m-%d'); echo x >> \"{log}/$D.md\"",
+            f"sed -i '' 's/agent/person/' {log}/2026-12-14.md", f"rm {log}/2026-12-14.md", f"rm {log}/*.md", f"rm -r {log}", f"mv {log} /tmp/x", f"cp notes.md {log}/2026-12-14.md",
+            "echo x | tee -a ~/anchorwiki/work/log/2026-12-14.md", f"cd {log} && echo x >> 2026-12-14.md",
+        )
+        day = str(log / "2026-12-14.md")
+        for tool, given in (("Write", {"file_path": day, "content": "x"}), ("Edit", {"file_path": day, "old_string": "a", "new_string": "b"}),
+                            ("apply_patch", {"command": f"*** Begin Patch\n*** Update File: {day}\n+x\n*** End Patch"})):
+            with self.subTest(tool):
+                self.assertIn("anc log add", plugin_guard.judge(tool, given, str(self.work)) or "")
+
+    def test_the_same_as_windows_writes_it(self) -> None:
+        day = r"~\anchorwiki\work\log"
+        with mock.patch.object(plugin_guard, "_WINDOWS", True):
+            for tool in ("PowerShell", "Bash"):
+                for line in ("anc log init", "'y' | anc log init", "& anc log confirm k3f9", rf"Add-Content {day}\2026-12-14.md x", rf"'x' >> {day}\2026-12-15.md",
+                             rf"Remove-Item {day}\*.md", rf"Remove-Item -Recurse {day}", rf"cd {day}; 'x' >> 2026-12-14.md",
+                             rf'Add-Content "{day}\$(Get-Date -Format yyyy-MM-dd).md" x', rf'$d = Get-Date -Format "yyyy-MM-dd"; Add-Content "{day}\$d.md" x'):
+                    with self.subTest(tool, line=line):
+                        self.assertTrue(plugin_guard.judge(tool, {"command": line}, str(self.work)))
+                for line in ("anc log add done '[shop] x'", "anc log index", rf"Get-Content {day}\2026-12-14.md", rf"'x' > {day}\readme.md", '$d = Get-Date -Format "yyyy-MM-dd"; echo x >> "$d.md"'):
+                    with self.subTest(tool, line=line):
+                        self.assertIsNone(plugin_guard.judge(tool, {"command": line}, str(self.work)))
+
+    def test_reading_it_and_other_folders_called_log_stay_free(self) -> None:
+        log = self.mine / "log"
+        self.allowed(
+            f"cat {log}/2026-12-14.md", f"cp {log}/2026-12-14.md notes.md", f"grep -r shop {log}", f"echo x > {log}/readme.md", "echo x >> log/2026-12-14.md", "rm -r log",
+            f"echo x >> {self.kb}/log/2026-12-14.md",
+        )
+        for day in (self.work / "log" / "2026-12-14.md", self.kb / "log" / "2026-12-14.md"):
+            self.assertIsNone(plugin_guard.judge("Write", {"file_path": str(day), "content": "x"}, str(self.work)))
+
+    def test_the_guard_of_a_clone_says_the_same(self) -> None:
+        day = str(self.mine / "log" / "2026-12-14.md")
+        for tool, given, code in (
+            ("Bash", {"command": f"uv run {OURS}/log.py confirm k3f9"}, 2), ("Bash", {"command": f"echo x >> {day}"}, 2), ("Write", {"file_path": day, "content": "x"}, 2),
+            ("Bash", {"command": f"uv run {OURS}/log.py add done '[shop] anc log confirm'"}, 0), ("Bash", {"command": f"cat {day}"}, 0),
+            ("Write", {"file_path": str(self.work / "log" / "2026-12-14.md"), "content": "x"}, 0),
+        ):
+            with self.subTest(given=given):
+                asked = json.dumps({"tool_name": tool, "tool_input": given, "cwd": str(self.work)})
+                done = subprocess.run([sys.executable, "-I", str(GUARD), "--agent", "claude"], input=asked, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+
 class OrdinaryWorkTest(_Folders):
     """What people do in folders that are not ours, and words that only look like something."""
 

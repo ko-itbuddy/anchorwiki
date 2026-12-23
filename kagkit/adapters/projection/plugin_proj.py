@@ -52,7 +52,7 @@ CLONE_ONLY = {
         ("scripts/pack.py lint packs/<name>`", "scripts/pack.py lint <folder of the user>/<name>`"),
     ),
     "instructions.md": (
-        ("# kag-harness-universal\n\nZero-API-key, zero-vector KAG knowledge base (`uv run` on macOS/Linux/Windows).\n", "# AnchorWiki\n\n" + RULES_START),
+        ("# kag-harness-universal\n\nZero-API-key, zero-vector KAG knowledge base.\n", "# AnchorWiki\n\n" + RULES_START),
         (" (`kb/`, `examples/shop/kb`, `examples/town-library/kb`)", ""),
         ("Use `scripts/record.py`, `review.py`, `promote.py`, `build.py`, `migrate.py`.", "Use `anc record`, `anc review`, `anc promote`, `anc build`, `anc migrate`."),
         ("7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).\n", ""),
