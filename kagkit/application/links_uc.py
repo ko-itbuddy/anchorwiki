@@ -17,6 +17,7 @@ from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerItem, PeerReading
 from kagkit.domain.redaction import mask_tree
+from kagkit.domain import shell_words
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, PeerKB, WorkspaceFS
@@ -179,7 +180,8 @@ def add_link(
     if reading.peer.id == itself:
         return ApplyResult(ok=False, error=f"{reading.peer.name} is this KB itself")
     if (item := reading.items.get(item_id)) is None:
-        return ApplyResult(ok=False, error=f"{reading.peer.name} has no item {item_id!r}; look for it with: uv run scripts/link.py find {reading.peer.name} <words>")
+        there = shell_words.quoted(reading.peer.name)
+        return ApplyResult(ok=False, error=f"{reading.peer.name} has no item {item_id!r}; look for it with: uv run scripts/link.py find {there} <words>")
     if why := unfit(item_id):
         return ApplyResult(ok=False, error=f"this item of {reading.peer.name} cannot be linked: {why}")
     if item.refuted:

@@ -27,11 +27,12 @@ from kagkit.application.links_uc import Kept, add_link, all_states, find_items, 
 from kagkit.application.link_scan_uc import open_gaps, scan_links  # noqa: E402
 from kagkit.domain.disclosure import PEER_KIND, PEER_SOURCE, RESERVED, claims  # noqa: E402
 from kagkit.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
-from kagkit.domain.links import RELATIONS, REFERS_TO, links_of, quoted, stored_address  # noqa: E402
+from kagkit.domain.links import RELATIONS, REFERS_TO, links_of, quoted as words_of, stored_address  # noqa: E402
 from kagkit.domain.model import DriftStatus  # noqa: E402
 from kagkit.domain.peer_items import PeerReading  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context  # noqa: E402
 
 SHORT = [rel.removeprefix(RESERVED) for rel in RELATIONS]
@@ -49,7 +50,7 @@ def _find(name: str, words: list[str]) -> int:
         return 1
     found, total = find_items(reading, words)
     for item in found:
-        print(f"{quoted(item.id)} ({quoted(item.type, 60)}) \"{mask_values(quoted(item.label))}\"{' [refuted there]' if item.refuted else ''}")
+        print(f"{words_of(item.id)} ({words_of(item.type, 60)}) \"{mask_values(words_of(item.label))}\"{' [refuted there]' if item.refuted else ''}")
     print(f"ok link find {len(found)} of {total} item(s) in {name}; the names in quotes are its words")
     return 0
 
@@ -74,7 +75,7 @@ _WHY = {
 
 
 def _side(items: tuple[Keyed, ...]) -> str:
-    return ", ".join(quoted(k.id) for k in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+    return ", ".join(words_of(k.id) for k in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
 
 
 def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
@@ -90,9 +91,9 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
         return 1
     would = "" if done.applied else "would "
     lines = {
-        "link": [f"{m.id} -> {peer} {quoted(t.id)} ({t.kind} {quoted(m.value)} at {quoted(m.site)})" for m, t in done.added],
-        "update": [f"{m.id} -> {peer} {quoted(t.id)} (it says something else there now)" for m, t in done.updated],
-        "remove": [f"{x.node} -> {x.kb} {quoted(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
+        "link": [f"{m.id} -> {peer} {words_of(t.id)} ({t.kind} {words_of(m.value)} at {words_of(m.site)})" for m, t in done.added],
+        "update": [f"{m.id} -> {peer} {words_of(t.id)} (it says something else there now)" for m, t in done.updated],
+        "remove": [f"{x.node} -> {x.kb} {words_of(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
     }
     for word, found in lines.items():
         for line in found[: args.limit]:
@@ -101,13 +102,13 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
             print(f"  {len(found) - args.limit} more to {word}; --limit {len(found)} shows all")
     for gap in done.gaps[: args.limit]:
         why = _WHY.get(gap.why) or (
-            f"equal at {quoted(sites_of(gap.mine))} and {quoted(sites_of(gap.theirs))}"
+            f"equal at {words_of(sites_of(gap.mine))} and {words_of(sites_of(gap.theirs))}"
             + (f", as {gap.keys - 1} more key(s) are" if gap.keys > 1 else "") + ". Are the two sites one system")
-        print(f"gap {gap.kind} {quoted(gap.value)}: here {_side(gap.mine)}; in {peer} {_side(gap.theirs)}: {why}, or none?")
+        print(f"gap {gap.kind} {words_of(gap.value)}: here {_side(gap.mine)}; in {peer} {_side(gap.theirs)}: {why}, or none?")
     if len(done.gaps) > args.limit:
         print(f"  {len(done.gaps) - args.limit} more gap(s); --limit {len(done.gaps)} shows all")
     if done.gaps:
-        print(f"answer a gap with: uv run scripts/link.py add <item here> {peer} <item there> --rel same_as")
+        print(f"answer a gap with: uv run scripts/link.py add <item here> {quoted(peer)} <item there> --rel same_as")
     if done.unfit:
         print(f"note: {done.unfit} item(s) of {peer} with such a key were left out: their ids are too long or cannot be shown")
     if done.older:
@@ -137,8 +138,8 @@ def _place_note(ctx: KBContext, peer: str, before: Collection[str]) -> None:
         return
     for row in ctx.codec.read_table(str(ctx.dump_dir), "source"):
         if row["kind"] == PEER_KIND and row["name"] not in before and (place := json.loads(row["settings_json"])).get("addresses"):
-            inside = f", folder {quoted(place['folder'])}" if place.get("folder") else ""
-            print(f"note: this knowledge base now says where {peer} can be fetched: {', '.join(map(quoted, place['addresses']))}{inside}. "
+            inside = f", folder {words_of(place['folder'])}" if place.get("folder") else ""
+            print(f"note: this knowledge base now says where {peer} can be fetched: {', '.join(map(words_of, place['addresses']))}{inside}. "
                   f"Whoever can read it sees that. If they may not, do not commit this")
 
 
@@ -196,10 +197,10 @@ def main(argv: list[str] | None = None) -> int:
         states, open_links = all_states(readable, ctx.folders), {x.row_key for x in links_of(readable)}
         closed = [x for x in links_of(rows) if x.row_key not in open_links]
         for link in closed:  # only what is stored here anyway, and nothing of how it is there now
-            print(f"closed {quoted(link.row_key, 500)}: this knowledge base may not name {link.kb} any more (check.py says why); link.py remove takes it away")
+            print(f"closed {words_of(link.row_key, 500)}: this knowledge base may not name {link.kb} any more (check.py says why); link.py remove takes it away")
         for state in states:
             link, why = state.link, state.why
-            print(f"{state.status} {link.node} --{link.rel}--> {state.kb} {quoted(link.item)} \"{quoted(link.name)}\"{f' ({why})' if why else ''}")
+            print(f"{state.status} {link.node} --{link.rel}--> {state.kb} {words_of(link.item)} \"{words_of(link.name)}\"{f' ({why})' if why else ''}")
         names = _listed_names() | {who[0]: name for name, who in claims(readable.table("source")).items()}
         for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir), names).items():
             print(f"{number} gap(s) with {names[kb_id]} since the last scan; link.py scan shows them")
@@ -227,12 +228,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL link {args.command} {res.error}", file=sys.stderr)
         return 1
     if args.command == "remove":
-        print("\n".join(f"deleted {key}; uv run scripts/restore.py '{key}' brings it back" for key in res.keys))
-        purge = " ".join(f"'{key}'" for key in res.keys)
+        print("\n".join(f"deleted {key}; uv run scripts/restore.py {quoted(key)}{in_powershell(key)} brings it back" for key in res.keys))
+        purge = " ".join(quoted(key) for key in res.keys)
         print(f"for that the name of the item and its address stay stored here. This takes them out, after which this link cannot be added again; "
-              f"the id of the item and what {peer} is called here stay for good, as the key of the deletion: uv run scripts/delete.py --purge {purge} --apply")
+              f"the id of the item and what {peer} is called here stay for good, as the key of the deletion{in_powershell(*res.keys)}: uv run scripts/delete.py --purge {purge} --apply")
     said = "" if res.applied else " (it says that already)"
-    print(f"ok link {args.command} {args.node} -> {peer} {quoted(args.item)}{said}; run build.py next")
+    print(f"ok link {args.command} {args.node} -> {peer} {words_of(args.item)}{said}; run build.py next")
     return 0
 
 

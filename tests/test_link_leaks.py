@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.peers import read_identity
+from kagkit.domain import shell_words
 from kagkit.domain.links import Link, older_copy, render_links, unfit
 from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.disclosure import Peer
@@ -161,6 +164,18 @@ class TestStrangers(ScanCase):
         self.ticket(self.dev, "x", "PAY-12")  # the good one is linked beside them
         self.apply()
         self.assertEqual(self.links(), self.PAIR)
+
+    def test_an_id_ends_no_quotes_in_a_printed_command(self) -> None:
+        bad = "ticket.x'; touch PWNED; '"
+        self.ticket(self.plan, "a", "PAY-12")
+        self.forge(bad)
+        self.apply()
+        with mock.patch.object(shell_words, "on_windows", False):
+            said = self.ok(link, "remove", "ticket.a", "dev", bad, "--reason", "no", "--kb", str(self.plan))
+        key = f"edge:ticket.a|ext.same_as|ext.kb.dev/{bad}"
+        for command, end in (("uv run scripts/restore.py ", " brings it back"), ("uv run scripts/delete.py --purge ", " --apply")):
+            line = next(x for x in said.splitlines() if command in x)
+            self.assertEqual(shlex.split(line.split(command, 1)[1].rsplit(end, 1)[0]), [key], line)
 
     def test_an_id_that_came_by_a_merge_moves_no_terminal(self) -> None:
         """No command links such an item any more; the rows of an older version or of a branch may hold one."""
