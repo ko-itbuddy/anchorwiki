@@ -46,6 +46,16 @@ class AskedForTest(unittest.TestCase):
             with self.subTest(question):
                 self.assertEqual(asked_for(question, "a_b", ["a_b"], self.KNOWN, ["function", "함수"]), right)
 
+    def test_the_date_of_recording_is_said_once_when_it_is_the_same_for_all(self) -> None:
+        def lines(*days: str) -> list[str]:
+            entries = [{"rel": "writes", "direction": "in", "why": "", "item": {"id": f"fn.{n}", "type": "function", "label": "f", "place": f"a.py:{n}", "confidence": "heuristic",
+                        "recorded_at": f"{day}T12:00:00+00:00", "recorded_precision": "exact"}} for n, day in enumerate(days)]
+            one = {"id": "t", "type": "table", "label": "t", "place": "", "confidence": "heuristic", "groups": grouped(entries, {}, {"writes": "씀"})}
+            return lines_of_relations([one], grade_badge, korean=True)[1:]
+
+        self.assertEqual([("2026-12-20" in x, "2026-12-21" in x) for x in lines("2026-12-20", "2026-12-20")], [(True, False), (False, False), (False, False)])
+        self.assertEqual([("2026-12-20" in x, "2026-12-21" in x) for x in lines("2026-12-20", "2026-12-21")], [(False, False), (True, False), (False, True)])
+
     def test_a_name_says_nothing_about_the_kind(self) -> None:
         self.assertEqual(asked_for("write_log 를 누가 불러?", "write_log", ["write_log"], self.KNOWN), {"calls": "in"})
         self.assertEqual(asked_for("read_all 과 write_log", "write_log", ["write_log", "read_all"], self.KNOWN), {})

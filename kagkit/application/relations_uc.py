@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.query_uc import QueryOutcome, graded
@@ -11,6 +11,7 @@ from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OUT, asked_for, grouped
 from kagkit.ports.protocols import KnowledgeStore
@@ -24,6 +25,7 @@ GRADED = ("confirmed_by", "no_source", "rests_on")  # what `graded` adds
 
 def direct_relations(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
+    dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
 ) -> list[dict[str, Any]]:
     """For each of `called` (id -> how the question writes it) all its relations by kind, and how many are left out for which reason.
 
@@ -33,13 +35,14 @@ def direct_relations(
         return []
     reading = getattr(view.full, "reading", None)
     if reading is None:
-        return _collected(view, shown, pack, question, called, outcome)
+        return _collected(view, shown, pack, question, called, outcome, dates)
     with reading():
-        return _collected(view, shown, pack, question, called, outcome)
+        return _collected(view, shown, pack, question, called, outcome, dates)
 
 
 def _collected(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
+    dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
 ) -> list[dict[str, Any]]:
     found, edges = view.full.neighbours(list(called), depth=1)
     here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
@@ -55,6 +58,7 @@ def _collected(
     listed = [e for e in edges if _key(e) in keys]
     rows = graded({"e": {"kind": "edges", "items": listed}}, view.refuted, view.by_person, view.addresses, {_key(e): cited(_key(e)) for e in listed})
     known = {_key(e): e for e in rows["e"]["items"]}
+    recorded = dates(list(known)) if known else {}
 
     def place(key: str) -> str:
         if not (rows_of := cited(key)):
@@ -81,7 +85,7 @@ def _collected(
         if several := outcome.several.get(str(edge["dst"])) if other == edge["dst"] else None:
             marks["several_definitions"] = several
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
-                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key)}
+                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
 
     entries: dict[str, list[dict[str, Any]]] = {nid: [] for nid in called}
     for edge in edges:
@@ -112,6 +116,10 @@ def _collected(
         mark = {k: node[k] for k in GRADED if node.get(k)} | ({"several_definitions": outcome.several[nid]} if nid in outcome.several else {})
         if stands := describe(view.decisions.get(nid)).strip():
             mark["decisions"] = stands
+        if shown is not view.full and f"node:{nid}" in view.stale:  # named with its numbers only: nothing here may read like a fact that holds
+            out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
+                        **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels)})
+            continue
         out.append({
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
             "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels),
