@@ -76,6 +76,11 @@ class TestWorkflows(unittest.TestCase):
         self.assertIn("part: ${{ matrix.part }}/${{ strategy.job-total }}", ci)
         self.assertEqual(re.findall(r"part-(\d+): \$\{\{ matrix\.part == (\d+) && steps\.verify\.outputs\.part \|\| '' \}\}", ci), [(str(n), str(n)) for n in numbers])
         self.assertIn('tests/verify.py --part "$PART"', action)
+        # Without a condition and before the first step that reads an example KB: a checkout of next has no branch main.
+        steps = re.split(r"(?m)^    - ", action.split("  steps:\n")[1])[1:]
+        (at,) = [n for n, step in enumerate(steps) if "git branch main HEAD" in step]
+        self.assertNotIn("if:", steps[at])
+        self.assertLess(at, min(n for n, step in enumerate(steps) if "uv run" in step))
         self.assertIn("value: ${{ steps.tests.outputs.part }}", action)
         for workflow in (ci, mac):
             self.assertIn("uses: ./.github/actions/verify", workflow)

@@ -24,6 +24,10 @@ runs:
         python-version: "3.11"
         # A job that installs no package has no cache to save.
         ignore-nothing-to-cache: "true"
+    - name: Give the checkout a branch main
+      shell: bash
+      # The example KBs read it, in the tests and in the checks; a checkout of next, a PR or a tag has none.
+      run: git show-ref --verify --quiet refs/heads/main || git branch main HEAD
     - name: Run unit & contract tests
       id: tests
       if: inputs.part != ''
@@ -44,8 +48,6 @@ runs:
       if: inputs.checks == 'true'
       shell: bash
       run: |
-        # The example KBs read branch main of this repository; a PR or tag checkout has none.
-        git show-ref --verify --quiet refs/heads/main || git branch main HEAD
         uv run scripts/fetch.py --kb examples/shop/kb
         uv run scripts/fetch.py --kb examples/town-library/kb
         uv run scripts/build.py --kb examples/shop/kb
