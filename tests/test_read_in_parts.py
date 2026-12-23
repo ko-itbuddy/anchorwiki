@@ -152,6 +152,12 @@ class TestReadInParts(unittest.TestCase):
         shown = sum("greenhouse" in str(f).lower() for f in json.loads(said)["facts"])
         self.assertEqual(json.loads(said)["parts"], {"hold_a_word": 48, "not_shown": 48 - shown, "not_shown_with_every_word": 0})
 
+    def test_a_command_that_takes_no_parts_does_not_offer_them(self) -> None:
+        for flag in ("--include-stale", "--include-refuted"):
+            with self.subTest(flag=flag):
+                self.assertIsNone(self.parts_of("greenhouse water", flag))
+                self.assertNotIn("--in-parts", run(answer, "--kb", str(self.kb), "greenhouse water", flag)[1])
+
     def test_one_common_word_alone_starts_nothing(self) -> None:
         self.assertEqual(self.parts_of("greenhouse?")["not_shown_with_every_word"], 0)
 
