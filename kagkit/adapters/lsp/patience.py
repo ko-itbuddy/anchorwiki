@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 _WORKING = 0.05  # of one processor: a server that only waits uses less, a starved one still more
@@ -90,9 +91,11 @@ def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
         return _windows_seconds(_kernel(), process.pid)
     if Path("/proc/self/stat").exists():
         return _proc_seconds(Path("/proc"), process.pid, os.sysconf("SC_CLK_TCK"))
+    if (ps := on_path("ps")) is None:
+        return None
     try:
         done = subprocess.run(
-            ["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=10, check=False)
+            [ps, "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return _ps_seconds(done.stdout, process.pid)

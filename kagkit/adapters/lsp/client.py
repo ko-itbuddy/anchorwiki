@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds
+from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 _NOT_FOUND = -32601
@@ -265,9 +266,9 @@ class LspClient:
     def _kill(self) -> None:
         """Stop the server and the processes it started; a wrapper script leaves a child behind."""
         if os.name == "nt":
-            if self._process.poll() is None:
+            if self._process.poll() is None and (taskkill := on_path("taskkill")):
                 subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(self._process.pid)],
+                    [taskkill, "/T", "/F", "/PID", str(self._process.pid)],
                     capture_output=True, check=False,
                 )
         else:
