@@ -439,7 +439,8 @@ class SqliteStore:
             return []
         also, given = _where_sql(where)
         if also:  # a passage is found for the rows it is linked to
-            one = f"EXISTS (SELECT 1 FROM %s l JOIN node n ON n.id = l.node_id WHERE l.chunk_id = c.chunk_id {also})"
+            # Worked out once and not for each passage: in a KB of 129,000 rows that is 0.1 s and not 10.
+            one = f"c.chunk_id IN (SELECT l.chunk_id FROM %s l JOIN node n ON n.id = l.node_id WHERE 1 {also})"
             also, given = f"AND ({one % 'chunk_node'} OR {one % 'chunk_node_rule'}) ", [*given, *given]
         with self._read() as conn:
             rows = conn.execute(

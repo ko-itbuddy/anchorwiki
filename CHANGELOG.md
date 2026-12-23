@@ -78,6 +78,7 @@ C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 �
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
 - **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
+- **KB에 없는 사실을 물을 때:** 질문에 나온 이름이나 낱말이 KB에 있으면, 물어본 사실은 적혀 있지 않아도 관련된 내용이 `[weak]` 표시 없이 나올 수 있습니다.
 - **큰 저장소:** 지어낸 KB로만 쟀습니다. 내용이 바뀐 뒤 첫 검색은 4만 4천 행에서 26초, 12만 9천 행에서 79초 걸렸고, 바뀐 것이 없으면 8~9초였습니다. `check.py`는 4만 4천 행에서 23초였습니다. 다른 일도 하던 Mac에서 한 번씩만 잰 값입니다. 회사 규모의 실제 코드로는 재지 않았습니다.
 
 ### 0.2.0 in English
@@ -158,6 +159,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
 - **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
+- **Asking for a fact the KB does not have:** when the KB knows a name or word of your question but not the fact you ask for, related rows can still appear without a `[weak]` mark.
 - **Large repositories:** measured only on made-up KBs. The first search after a change took 26 s at 44,000 rows and 79 s at 129,000, and 8 to 9 s when nothing had changed; `check.py` took 23 s at 44,000 rows. Each was measured once, on a Mac that was busy with other work. Real code of a company-sized repository has not been measured.
 
 ### 자세한 변경
@@ -248,6 +250,8 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - `query.py`와 `answer.py`에 거르기 옵션이 생겼습니다: `--type`, `--source`, `--confidence`, `--reviewed`, `--state`, `--in-force`, `--where "필드 비교 값"`. 순위를 매기기 전에 거르므로 순위가 낮은 행도 찾습니다. 계획의 `Seed`도 `where`를 받습니다. 잘못 쓰면 종료코드 2로 끝나고 쓸 수 있는 값을 알려 줍니다.
 - 거르기 옵션이 있으면 질문 없이도 목록을 봅니다. `--sort`·`--desc`로 정렬하고 `--limit`·`--after`로 다음 쪽을 봅니다. 값이 기록되지 않아 빠진 행은 몇 건인지 알려 주고, `--include-unknown`이면 표시를 달아 함께 보여 줍니다. JSON 답에는 `filter` 칸이 생깁니다.
 - 날짜로 찾습니다. `--created-since`·`--created-until`은 위키에 적은 날, `--updated-since`·`--updated-until`은 마지막으로 바뀐 날입니다. `2026-12-01`, `7d`, `last-month`처럼 쓰고, `--where`의 날짜 필드도 같은 말을 받습니다. 질문 없는 목록은 최근에 바뀐 것부터 나옵니다. 어느 지역의 하루인지는 `--tz`나 `kb.toml`의 `[kb]` 아래 `timezone`으로 정합니다. 날짜를 저장하지 않는 KB에서는 `migrate.py --times`를 먼저 실행하라고 알려 줍니다.
+- 지운 항목도 날짜로 찾습니다. `--deleted`, `--deleted-since`, `--deleted-until`을 쓰면 살아 있는 행 대신 지운 항목의 이름, 지운 시각, 이유를 보여 줍니다.
+- 질문에 나온 이름이 KB 어디에도 없으면 답 위에 `이 지식 베이스에 없는 낱말: ...` 한 줄로 알려 줍니다. 행의 순서나 표시는 바뀌지 않습니다.
 - `--plan`의 `Filter`·`Sort`·`Count`가 어느 행에도 없는 필드를 쓰거나 숫자와 글처럼 서로 다른 값을 비교하면 종료코드 2로 끝나고, 쓸 수 있는 필드나 이유를 알려 줍니다. 전에는 없는 필드를 써도 빈 결과가 나왔습니다. 숫자는 이제 숫자 순서로 정렬합니다.
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다. `check.py`는 근거와 검토가 가리키는 줄도 표를 훑지 않고 바로 찾습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
