@@ -319,6 +319,7 @@ def chunk_rows(
             else:
                 errors.append(f"source {src.name!r}: {rel}: {why}")
 
+    gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
     if unread:
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         for old_chunk in rows.table("chunk"):
@@ -329,12 +330,12 @@ def chunk_rows(
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
     without_text, lost = [], {}
     if not only_if_changed:
-        gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)
         half_read = {source for source, _ in unread}
         for name in (str(s["name"]) for s in sources if s["name"] not in gave):
             had = [c for c in rows.table("chunk") if c["source"] == name]
             if had and name in half_read:  # what could not be read may hold it: nobody emptied this source
-                new_chunks += [dict(c) for c in had] if go_on else []
+                stays = {str(c["chunk_id"]) for c in new_chunks if c["source"] == name}
+                new_chunks += [dict(c) for c in had if str(c["chunk_id"]) not in stays]
             elif had and go_on:
                 if name in of_text and (out := {str(c["chunk_id"]) for c in had} - _reviewed_chunk_ids(rows)):
                     lost[name] = len(out)

@@ -148,6 +148,41 @@ class IngestWithoutTextTest(unittest.TestCase):
         (docs / "0.md").rename(docs / ".0.md.icloud")
         self.not_emptied("0.md cannot be read: it is still in the cloud")
 
+    def test_all_stays_when_the_file_that_cannot_be_read_had_text_itself(self) -> None:
+        """What stays of that file is no text the source gives now: the emptied files beside it keep theirs too."""
+        def closed(file: Path) -> None:
+            file.chmod(0)
+            self.addCleanup(file.chmod, 0o600)
+
+        def pointer(file: Path) -> None:
+            file.write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
+
+        def in_the_cloud(file: Path) -> None:
+            file.rename(file.with_name(f".{file.name}.icloud"))
+
+        ways = {"pointer": pointer, "cloud": in_the_cloud}
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            ways["closed"] = closed
+        folders = {name: self.source(name, *(f"# Part {n}\n\nThe crane of {name} lifts {n} tons.\n" for n in range(3))) for name in ways}
+        self.run_script("update")
+        for name, folder in folders.items():
+            for n in (0, 1):
+                (folder / f"{n}.md").write_text("", encoding="utf-8")
+            ways[name](folder / "2.md")
+        for script in ("ingest", "update"):
+            with self.subTest(script=script):
+                said = self.run_script(script, code=1)
+                self.assertNotRegex(said, "gives (no text|none)")
+                self.assertEqual(self.pieces(), dict.fromkeys(ways, 3))
+
+    def test_an_emptied_file_goes_while_another_one_still_gives_text(self) -> None:
+        docs = self.source("docs", *(f"# Part {n}\n\nThe crane lifts {n} tons.\n" for n in range(3)))
+        self.run_script("update")
+        (docs / "0.md").write_text("", encoding="utf-8")
+        (docs / "2.md").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
+        self.run_script("update", code=1)
+        self.assertEqual(self.pieces(), {"docs": 2})
+
     def test_a_history_that_cannot_be_read_never_says_not_yet(self) -> None:
         self.source("docs", "# Leave\n\nTwenty five days a year.\n")
         for script in ("fetch", "ingest", "build"):
