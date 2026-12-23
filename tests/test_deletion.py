@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -28,7 +29,8 @@ from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, rest
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
-from scripts import delete, restore  # noqa: E402
+from scripts import add_source, delete, extract, fetch, restore  # noqa: E402
+from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_codec  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
@@ -239,6 +241,38 @@ class TestCommands(_KB):
                 with self.assertRaisesRegex(ValueError, r"deleted_row\.sql:1: ") as caught:
                     self.codec.read(self.dumps)
                 self.assertNotIn("text of", str(caught.exception))
+
+
+class TestTools(_KB):
+    def test_a_deleted_row_is_not_drawn_again_and_nothing_else_changes(self) -> None:
+        code = self.tmp / "code"
+        code.mkdir()
+        (code / "a.py").write_text("def check(o):\n    return o\n\n\ndef refund(o):\n    return check(o)\n", encoding="utf-8")
+        for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"]):
+            subprocess.run(["git", *args], cwd=code, check=True, capture_output=True)
+        kb = ("--kb", str(self.kb))
+
+        def ok(command: Any, *args: str) -> None:
+            code, out, err = run(command.main, *args, *kb)
+            self.assertEqual(code, 0, out + err)
+
+        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")}):
+            ok(add_source, "s", str(code), "--kind", "code", "--branch", "main")
+            ok(fetch)
+            ok(map_script, "--servers", "off")
+            ok(extract)
+            refund = next(f"node:{i}" for i in self.nodes().split() if i.endswith("::refund"))
+            before = self.codec.read(self.dumps)
+            self.assertTrue([e for e in before.table("edge") if e["rel"] == "calls"])
+            ok(delete, refund, "--reason", "why", "--apply")
+            after = self.files()
+            ok(map_script, "--servers", "off")
+            ok(extract)
+            self.assertEqual(self.files(), after)
+            ok(restore, refund, "--apply")
+            now = self.codec.read(self.dumps)
+            for table in ("node", "edge", "evidence"):
+                self.assertEqual(*([{k: v for k, v in r.items() if k != "confidence"} for r in rows.table(table)] for rows in (now, before)))
 
 
 class TestChecks(_KB):
