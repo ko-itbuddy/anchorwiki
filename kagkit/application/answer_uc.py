@@ -21,6 +21,7 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -154,18 +155,18 @@ def produce_answer(
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings.extend(doubts(listed, view.decisions))
     for rk in view.downgraded:
-        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
+        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
         drift_by_ev[(item, seq)] = ("superseded", new_cite)
-        warnings.append(f"대체된 구판 근거: `{item}#{seq}` -> {new_cite}")
+        warnings.append(f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(new_cite)}")
     for item, entries in view.stale.items():
         for entry in entries:
             drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
     for entry in result.changed:
-        warnings.append(f"원본이 바뀜 ({entry['status']}): `{entry['id']}` ({entry['locator']})")
-    warnings.extend(notes)
+        warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
+    warnings.extend(told(note) for note in notes)
 
     stamp = load_fetch_stamp(fs, kb_dir)
     if fetched:
