@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import statistics
 import subprocess
 import sys
 import time
@@ -28,7 +29,7 @@ import importlib, re, sys
 sys.path.insert(0, {hooks!r})
 import bounds
 guard = importlib.import_module({name!r})
-bounds.SECONDS, bounds.SHORT, bounds.BY_CHILD, bounds.SCRIPT = {seconds}, 0, {by_child}, __file__
+bounds.SECONDS, bounds.BY_CHILD, bounds.SCRIPT = {seconds}, {by_child}, __file__
 if {dies}:
     guard.{judge} = lambda *_: __import__("os")._exit(7)
 elif {slow}:
@@ -129,13 +130,13 @@ class FollowedTest(_Folders):
 
 
 class DeadlineTest(_Folders):
-    def ask(self, name: str, agent: str, command: str, by_child: bool, slow: bool = True, dies: bool = False, *more: str) -> tuple[int, str, float]:
+    def ask(self, name: str, agent: str, asked: str | dict, by_child: bool, slow: bool = True, dies: bool = False, seconds: float = 0, *more: str) -> tuple[int, str, float]:
         script = self.top / "a guard that is slow.py"
         judge = {"guard": "_evaluate", "plugin_guard": "judge"}[name]
         script.write_text(SLOW.format(
-            hooks=str(ROOT / "agent-src" / "hooks"), name=name, judge=judge, by_child=by_child, slow=slow, dies=dies, seconds=1.5 if slow else 20), encoding="utf-8")
-        call = {"name": "Bash", "args": {"command": command}}
-        payload = {"toolCall": call} if agent == "agy" else {"tool_name": "Bash", "tool_input": call["args"]}
+            hooks=str(ROOT / "agent-src" / "hooks"), name=name, judge=judge, by_child=by_child, slow=slow, dies=dies, seconds=seconds or (1.5 if slow else 20)), encoding="utf-8")
+        call = {"name": "Bash", "args": {"command": asked}} if isinstance(asked, str) else {"name": "Edit", "args": asked}
+        payload = {"toolCall": call} if agent == "agy" else {"tool_name": call["name"], "tool_input": call["args"]}
         began = time.monotonic()
         done = subprocess.run([sys.executable, "-B", str(script), "--agent", agent, *more], input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=self.work, env=dict(os.environ))
         return done.returncode, done.stdout, time.monotonic() - began
@@ -168,7 +169,8 @@ class DeadlineTest(_Folders):
     def test_a_child_says_the_same(self) -> None:
         for name, wrong in (("guard", 2), ("plugin_guard", 0)):
             for command, wanted in ((f"rm {self.kb}/dumps/node.sql", True), ("ls", False)):
-                both = [self.ask(name, "claude", command, by_child, slow=False)[:2] for by_child in (False, True)]
+                # The first is the judgment itself, which is what the child does; the signal of the other systems is not needed for it.
+                both = [self.ask(name, "claude", command, way, False, False, 20, *more)[:2] for way, more in ((False, [bounds.CHILD]), (True, []))]
                 self.assertEqual(both[0], both[1])
                 self.assertEqual((both[1][0], '"deny"' in both[1][1]), (wrong if wanted else 0, wanted))
 
@@ -179,13 +181,33 @@ class DeadlineTest(_Folders):
         with mock.patch.object(bounds.subprocess, "Popen", side_effect=OSError):
             self.assertRaises(bounds.Late, bounds.ask_child, b"{}", [])
 
-    def test_the_child_starts_no_other_and_a_short_call_none(self) -> None:
-        with mock.patch.object(bounds, "BY_CHILD", True):
-            self.assertTrue(bounds.needs_child(b"x" * (bounds.SHORT + 1), ["--agent", "claude"]))
-            self.assertFalse(bounds.needs_child(b"x" * 100_000, ["--agent", "claude", bounds.CHILD]))
-            self.assertFalse(bounds.needs_child(b"x" * bounds.SHORT, ["--agent", "claude"]))
-            for command, wanted in (("cat //server/x", True), ("cat \\\\server\\x", True), ("curl https://example.org/x", False), ("type C:\\x\\y", False)):
-                self.assertEqual(bounds.needs_child(json.dumps({"command": command}).encode(), []), wanted, command)
+    def test_the_child_starts_no_other(self) -> None:
+        for by_child in (True, False):
+            with mock.patch.object(bounds, "BY_CHILD", by_child):
+                self.assertEqual(bounds.needs_child(["--agent", "claude"]), by_child)
+                self.assertFalse(bounds.needs_child(["--agent", "claude", bounds.CHILD]))
+
+    def test_a_short_call_about_a_file_that_takes_long_to_read(self) -> None:
+        """A key of very many parts keeps `tomllib` busy for many seconds."""
+        toml = self.kb / "kb.toml"
+        toml.write_text(TOML + "a." * 49_000 + "a = 1\n", encoding="utf-8")
+        edit = {"file_path": str(toml), "old_string": "private", "new_string": "public"}
+        for by_child in self.WAYS:
+            for name, wanted in (("guard", 2), ("plugin_guard", 0)):
+                code, out, took = self.ask(name, "claude", edit, by_child, slow=False, seconds=1.5)
+                self.assertEqual((code, '"deny"' in out), (wanted, True), out)
+                self.assertLess(took, 8)
+
+    def test_what_the_second_start_costs(self) -> None:
+        """Said in the log and held to no number: the machines differ."""
+        for name in ("guard", "plugin_guard"):
+            alone, both = (statistics.median(self.ask(name, "claude", "ls", way, False, False, 20, *more)[2] for _ in range(5)) for way, more in ((False, [bounds.CHILD]), (True, [])))
+            said = f"{name}.py on {sys.platform}: one start {alone * 1000:.0f} ms, with the second {both * 1000:.0f} ms (median of 5)"
+            print(said, file=sys.stderr)
+            if page := os.environ.get("GITHUB_STEP_SUMMARY"):  # verify.py shows the log of a failed test only
+                with open(page, "a", encoding="utf-8") as summary:
+                    summary.write(said + "\n\n")
+            self.assertLess(both, bounds.SECONDS)
 
     @unittest.skipUnless(hasattr(signal, "setitimer"), "Windows has no such signal")
     def test_an_answer_in_time_leaves_no_clock_behind(self) -> None:
