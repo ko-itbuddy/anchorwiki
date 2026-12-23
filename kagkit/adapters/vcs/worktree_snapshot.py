@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import is_address, not_accepted, run_git
+from kagkit.adapters.vcs.git_env import is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
@@ -76,6 +76,11 @@ class GitWorktreeSnapshotter:
         probe = location if location.is_dir() else location.parent
         while not probe.exists():
             probe = probe.parent
+        try:
+            if repo := repository_at(probe):
+                return repo.top.resolve()
+        except OSError:
+            pass  # git is asked below, and what it says is told
         cp = self._git(probe, "rev-parse", "--show-toplevel")
         if cp.returncode == 0:
             return Path(cp.stdout.strip()).resolve()
@@ -159,11 +164,18 @@ class GitWorktreeSnapshotter:
                 pass  # the same
 
     def _common_dir(self, repo: Path) -> str:
+        if known := repository_at(repo):
+            return str(known.common)
         out = self._git(repo, "rev-parse", "--git-common-dir").stdout.strip()
         return str((repo / out).resolve())
 
+    def _setting(self, repo: Path, key: str) -> str | None:
+        """What `git config --get` says, from the look at the repository."""
+        known = repository_at(repo)
+        return known.settings.get(key) if known else None
+
     def _has_origin(self, repo: Path) -> bool:
-        return self._git(repo, "config", "--get", "remote.origin.url").returncode == 0
+        return self._setting(repo, "remote.origin.url") is not None
 
     def _ask(self, repo: Path, branches: Sequence[str]) -> str:
         """Ask origin once for its default branch and the tips of `branches`; the error text, if any."""
@@ -215,8 +227,8 @@ class GitWorktreeSnapshotter:
         if repo is None:
             return None
         branch = self._git(repo, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
-        remote = self._git(repo, "config", "--get", f"branch.{branch}.remote").stdout.strip()
-        merge = self._git(repo, "config", "--get", f"branch.{branch}.merge").stdout.strip()
+        remote = (self._setting(repo, f"branch.{branch}.remote") or "").strip()
+        merge = (self._setting(repo, f"branch.{branch}.merge") or "").strip()
         if not (branch and remote and merge):
             return None
         try:
