@@ -476,7 +476,7 @@ class TestUpdate(KbCase):
     def test_parsers_are_fetched_only_for_a_map_and_only_once(self) -> None:
         again = mock.Mock(return_value=mock.Mock(returncode=7))
         with mock.patch.object(update.importlib.util, "find_spec", lambda name: None), \
-                mock.patch.object(update, "shutil", mock.Mock(which=lambda name: "uv")), \
+                mock.patch.object(update, "on_path", lambda name: "uv"), \
                 mock.patch.object(update, "subprocess", mock.Mock(run=again)):
             self.assertEqual(run(update.main, "--kb", str(self.kb))[0], 7)
             command = again.call_args.args[0]

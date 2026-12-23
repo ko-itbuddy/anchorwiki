@@ -57,10 +57,12 @@ class StrangerHoldsLinksTest(LinkCase):
     def everything_said(self) -> dict[str, tuple[int, str]]:
         kb = ("--kb", str(self.plan))
         run(build, *kb)
-        return {
-            "list": run(link, "list", *kb), "check": run(check, *kb), "query": run(query, "환불 정책", *kb),
+        said = {  # the answer reads the sources first; without that, query.py only says so
             "answer": run(answer, "환불 정책", *kb), "json": run(answer, "환불 정책", *kb, "--format", "json"),
+            "query": run(query, "환불 정책", *kb), "list": run(link, "list", *kb), "check": run(check, *kb),
         }
+        self.assertNotIn("run fetch.py first", said["query"][1])
+        return said
 
     def each_field(self) -> Iterator[tuple[str, dict[str, tuple[int, str]]]]:
         self.link()
@@ -89,7 +91,6 @@ class StrangerHoldsLinksTest(LinkCase):
                     if command in ("answer", "check"):
                         self.assertNotIn(OURS, said.splitlines())
 
-    @unittest.expectedFailure  # to be repaired: render_links prints a line end in the stored name, link.py list the stored name of the other KB raw
     def test_no_field_of_a_link_writes_a_line_of_its_own(self) -> None:
         wrong = [(name, command) for name, said in self.each_field() for command in ("query", "list")
                  if OURS in said[command][1].splitlines()[:-1] or "[confirmed:person]" in said[command][1]]

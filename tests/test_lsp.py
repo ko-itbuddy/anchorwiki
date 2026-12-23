@@ -498,7 +498,7 @@ class TestCommands(unittest.TestCase):
         return code, out.getvalue()
 
     def test_install_needs_yes_and_list_shows_what_is_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module.shutil, "which", return_value=None):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module, "on_path", return_value=None):
             code, shown = self.run_main(anc.main, "install", "phpactor", home=home)
             self.assertEqual(code, 3)
             for part in ("4.8 MB", "MIT", "https://github.com/phpactor", "sha256 1ae84e18", "--yes"):
@@ -513,7 +513,7 @@ class TestCommands(unittest.TestCase):
             self.assertEqual(self.run_main(lsp.main, "install", "nothing", home=home)[0], 2)
 
     def test_setup_writes_removes_and_never_overwrites_a_strangers_file(self) -> None:
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(anc.shutil, "which", return_value=None):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(anc, "on_path", return_value=None):
             shim = Path(home) / ".local" / "bin" / ("anc.cmd" if os.name == "nt" else "anc")
             self.assertEqual(self.run_main(anc.main, "setup", home=home)[0], 0)
             self.assertIn("anc.py", shim.read_text(encoding="utf-8"))
@@ -537,7 +537,7 @@ class TestCommands(unittest.TestCase):
 @unittest.skipUnless(HAS_PARSERS, "parsers missing")
 class TestMissingServerIsShown(unittest.TestCase):
     def test_parsing_answers_and_the_use_says_so(self) -> None:
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module.shutil, "which", return_value=None):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module, "on_path", return_value=None):
             servers = LocalServers(installer=Installer(Path(home)))
             read = TsCallReader(servers).read("web", {"a.ts": "fetch('/api/x');\n"}, MapConfig())
             servers.close()
@@ -548,7 +548,7 @@ class TestMissingServerIsShown(unittest.TestCase):
 
     def test_a_server_that_did_not_start_is_not_started_again(self) -> None:
         with tempfile.TemporaryDirectory() as home, mock.patch.object(
-                catalog_module.shutil, "which", return_value=None) as looked:
+                catalog_module, "on_path", return_value=None) as looked:
             servers = LocalServers(installer=Installer(Path(home)))
             TsCallReader(servers).read("web", {"a.ts": "f();\n"}, MapConfig())
             before = looked.call_count

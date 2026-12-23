@@ -189,6 +189,8 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
         text = ""
     if not text.strip():
         found.append(f"the release text: {notes} is not there or empty")
+    elif commit not in text:
+        found.append(f"the full commit in the release text: {commit}")
     if len(text) > MAX_CHARS:
         found.append(f"a release text that GitHub takes: this one has {len(text)} characters, {MAX_CHARS} are allowed")
     private = [str(n) for n, line in enumerate(text.splitlines(), 1) if any(word.search(line) for word in words)]

@@ -9,12 +9,15 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.on_path import on_path  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -34,17 +37,17 @@ def _run_py(script: str, args: list[str]) -> tuple[int, str]:
 
 def _detect_tools() -> dict[str, bool]:
     return {
-        "git": shutil.which("git") is not None,
-        "uv": shutil.which("uv") is not None,
-        "claude": shutil.which("claude") is not None,
-        "codex": shutil.which("codex") is not None,
-        "agy": shutil.which("agy") is not None,
-        "gemini": shutil.which("gemini") is not None,
-        "ollama": shutil.which("ollama") is not None,
-        "skillshare": shutil.which("skillshare") is not None,
-        "herdr-core": shutil.which("hc") is not None,
-        "herdr-cli": shutil.which("herdr") is not None,
-        "orca": shutil.which("orca") is not None,
+        "git": on_path("git") is not None,
+        "uv": on_path("uv") is not None,
+        "claude": on_path("claude") is not None,
+        "codex": on_path("codex") is not None,
+        "agy": on_path("agy") is not None,
+        "gemini": on_path("gemini") is not None,
+        "ollama": on_path("ollama") is not None,
+        "skillshare": on_path("skillshare") is not None,
+        "herdr-core": on_path("hc") is not None,
+        "herdr-cli": on_path("herdr") is not None,
+        "orca": on_path("orca") is not None,
     }
 
 

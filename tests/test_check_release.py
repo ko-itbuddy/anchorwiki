@@ -27,7 +27,7 @@ class TestCheckRelease(unittest.TestCase):
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.records, self.notes, self.words = self.top / "records", self.top / "notes.md", self.top / "words.txt"
         self.words.write_text("# a made-up name\nquillfeather\n", encoding="utf-8")
-        self.notes.write_text("New.\n\nPictures are still shown.\n", encoding="utf-8")
+        self.notes.write_text(f"New.\n\nPictures are still shown.\n\n{COMMIT}\n", encoding="utf-8")
         for check in ("macos", "linux", "apple-git"):
             script.write_record(self.records, COMMIT, check, "ok")
         self.look("PASS a reviewer\nOPEN Pictures are still shown\n")
@@ -139,8 +139,14 @@ class TestCheckRelease(unittest.TestCase):
         self.runs = []
         self.refused("the release text", "MISSING Linux", "MISSING Windows")
 
+    def test_the_release_text_names_this_commit_in_full(self) -> None:
+        for named in ("", COMMIT[:12], OTHER):
+            with self.subTest(named=named):
+                self.notes.write_text(f"Pictures are still shown.\n\n{named}\n", encoding="utf-8")
+                self.refused(f"the full commit in the release text: {COMMIT}")
+
     def test_a_private_word_is_told_by_its_line_only(self) -> None:
-        self.notes.write_text("New.\n\nThanks to Quillfeather. Pictures are still shown.\n", encoding="utf-8")
+        self.notes.write_text("New.\n\nThanks to Quillfeather. Pictures are still shown.\n\n" + COMMIT, encoding="utf-8")
         self.refused("look at line 3")
         self.assertNotIn("uillfeather", self.call()[1])
         for text in (None, "# nothing\n", "("):  # not there, empty, no expression

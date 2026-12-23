@@ -56,6 +56,7 @@ class JudgmentTest(unittest.TestCase):
             (None, NOTE, "ANC setup"), (Shim("/bin/anc"), NOTE, "nothing"), (Shim("/bin/anc", "/gone"), WRONG, "ANC setup"),
             (Shim("/bin/anc", "/old", OLD), WRONG, "ANC setup"), (Shim("/bin/anc", "/newer", "0.4.0"), WRONG, "UPDATE"),
             (Shim("/bin/anc", "/new", NEW), "ok", ""), (Shim("/bin/anc", "/twin", NEW), "ok", ""),
+            (Shim("/bin/anc", "/new", NEW, safe=False), WRONG, "ANC setup"),
         ):
             found = judged(shim)
             self.assertEqual((found.state, do in found.do, bool(found.do)), (state, True, state != "ok"), found)
@@ -135,7 +136,7 @@ class DoctorTest(_Settings):
     def setUp(self) -> None:
         super().setUp()
         self.found = {"uv": sys.executable}  # `python --version` ends with 0 as well
-        self.enterContext(mock.patch.object(doctor.shutil, "which", lambda name, *_, **__: self.found.get(name)))
+        self.enterContext(mock.patch.object(doctor, "on_path", self.found.get))
         self.enterContext(mock.patch.object(doctor.Doctor, "servers", lambda _: iter(())))
 
     def asked(self) -> tuple[int, dict[str, dict[str, str]]]:
@@ -270,6 +271,14 @@ class SideBySideTest(_Settings):
             self.assertEqual(done.stderr, "")
             return done.returncode, next(one for one in json.loads(done.stdout)["findings"] if one["about"] == what)
 
+        self.assertEqual(start(old, "setup").returncode, 0)
+        self.assertEqual(about(old, "anc")[0], 0)
+        shim = shims / "anc"
+        now = shim.read_text(encoding="utf-8")
+        # As 0.2.x wrote it.
+        shim.write_text(f"#!/bin/sh\n# {anc._MARK}\n{now[now.index('exec uv'):]}", encoding="utf-8")
+        code, said = about(old, "anc")
+        self.assertEqual((code, "in the open folder" in said["said"], said["do"].endswith(" setup")), (1, True, True), said)
         self.assertEqual(start(old, "setup").returncode, 0)
         self.assertEqual(about(old, "anc")[0], 0)
         code, said = about(new, "anc")

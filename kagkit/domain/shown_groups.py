@@ -10,9 +10,8 @@ from kagkit.domain.filters import FilterError
 from kagkit.domain.grouping import CLUSTER, NO_GROUPER, look, stored_rows
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.source_date import day_of
-from kagkit.domain.told import cell, cell_code, to_copy, told, told_in_json
+from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy, told_in_json
 from kagkit.domain.writer_rules import attrs_of
 
 MOST_GROUPS, MOST_MEMBERS = 3, 5
@@ -185,7 +184,7 @@ def _title(one: Mapping[str, Any], korean: bool) -> str:
     when = (f", {day} 계산" if korean else f", calculated {day}") if day else ""
     old = "" if one["current"] else " **[오래됨]**" if korean else " [old]"
     said = f"{one['label']} [{one['key']}, {one['grouper']}@{one['version']}{when}]"  # as a whole: the key could be the name of a grade
-    return f"{cell(said) if korean else told(said)}{old}"
+    return f"{cell(said) if korean else in_text(said)}{old}"
 
 
 def lines_beside(found: Beside, korean: bool) -> list[str]:
@@ -195,12 +194,12 @@ def lines_beside(found: Beside, korean: bool) -> list[str]:
                 else f"stored groups are left out: {WHY[found.left_out][0]}; {AGAIN} calculates them again{more}"]
     lines = []
     for one in found.groups:
-        with_it = ", ".join(f"`{cell_code(m)}`" if korean else told(m) for m in one["members"])
+        with_it = ", ".join(f"`{cell_code(m)}`" if korean else in_text(m) for m in one["members"])
         text = f"{one['size']}개 중 이 답에 없는 것: {with_it}" if korean else f"{one['size']} member(s), not in this answer: {with_it}"
         if not with_it:
             text = f"{one['size']}개" if korean else f"{one['size']} member(s)"
         whole = (f"전체: {to_copy('--group-of', one['id'], 'JSON 답에 있는 이 묶음의 id 로')}" if korean
-                 else f"all: --group-of {quoted(one['id'])}{in_powershell(one['id'])}")
+                 else f"all: {option_in_text('--group-of', one['id'], 'by the id of this group in the JSON answer')}")
         lines.append(f"{_title(one, korean)} {text} | {whole}")
     if found.more:
         lines.append(f"그 밖의 묶음 {found.more}개" if korean else f"{found.more} more group(s)")
@@ -215,11 +214,11 @@ def list_text(found: GroupList) -> str:
         if one["group"] != shown:
             shown = one["group"]
             lines.append(f"{titles[shown]}: {next(g['size'] for g in found.groups if g['id'] == shown)} member(s)")
-        lines.append(f"  - {told(one['id'])} ({told(one['type'])}): {told(one['label'])}" + (f" [{one['status']}]" if one["status"] else ""))
+        lines.append(f"  - {in_text(one['id'])} ({in_text(one['type'])}): {in_text(one['label'])}" + (f" [{one['status']}]" if one["status"] else ""))
     if not found.groups:
         lines.append("no group holds this row")
     if found.next:
-        lines.append(f"next page: --after {quoted(found.next)}{in_powershell(found.next)}")
+        lines.append(f"next page: {option_in_text('--after', found.next, NEXT_IN_JSON)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)
 
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -13,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -88,7 +88,7 @@ def pinned_versions() -> dict[str, str]:
 
 
 def missing_programs(server: Pinned) -> list[str]:
-    return [program for program in server.needs if shutil.which(program) is None]
+    return [program for program in server.needs if on_path(program) is None]
 
 
 def _version_on_path(server: Pinned) -> str:
@@ -98,10 +98,10 @@ def _version_on_path(server: Pinned) -> str:
         command = [server.on_path[0], server.version_flag]
     else:
         # A package manager keeps the version in the real path of the program.
-        real = os.path.realpath(shutil.which(server.on_path[0]) or "")
+        real = os.path.realpath(on_path(server.on_path[0]) or "")
         found = re.search(r"[/\\](\d+\.\d+[\w.]*)[/\\]", real)
         return found.group(1) if found else ""
-    program = shutil.which(command[0])
+    program = on_path(command[0])
     if program is None:
         return ""
     try:
@@ -118,8 +118,10 @@ def find(server: Pinned, installed: Path | None) -> Ready:
         raise ServerFailed(f"needs {', '.join(lacking)} on PATH")
     if installed is not None:
         parts = [part.replace("{home}", str(installed)).replace("{python}", sys.executable) for part in server.command]
-        parts[0] = shutil.which(parts[0]) or parts[0]
+        if (program := on_path(parts[0])) is None:
+            raise ServerFailed(f"{parts[0]} is not there or cannot be started")
+        parts[0] = program
         return Ready(server, tuple(parts), server.version, str(installed))
-    if server.on_path and (program := shutil.which(server.on_path[0])):
+    if server.on_path and (program := on_path(server.on_path[0])):
         return Ready(server, (program, *server.on_path[1:]), _version_on_path(server), program)
     raise ServerFailed(f"not installed; run `anc install {server.name} --yes`")
