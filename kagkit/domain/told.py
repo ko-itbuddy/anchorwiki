@@ -8,6 +8,7 @@ _UNSEEN = "[\u00ad\u200c\u200d]*"  # these are printed, and nobody sees them
 _GRADES = "|".join(_UNSEEN.join(map(re.escape, grade)) for grade in ("confirmed", "tool-checked", "heuristic", "refuted"))
 _GRADE = re.compile(rf"\[(?=(?:\s|{_UNSEEN[:-1]})*(?:{_GRADES}))", re.IGNORECASE)
 _TAG = re.compile(r"<(?=[A-Za-z/!?])")
+_TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end the quotes of a command that holds the value
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 
@@ -18,13 +19,13 @@ def told(text: object) -> str:
 
 def span(text: object) -> str:
     """For the place between two backticks, which one of its own would end."""
-    return told(text).replace("`", "'")
+    return told(text).replace("`", _TICK)
 
 
 def plain(text: object) -> str:
     """For Markdown outside backticks: no HTML, which could hide what follows, and no backtick left open."""
     out = _TAG.sub(r"\\<", told(text))
-    return out.replace("`", "'") if out.count("`") % 2 else out
+    return out.replace("`", _TICK) if out.count("`") % 2 else out
 
 
 def address(url: str) -> str:

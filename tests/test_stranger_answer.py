@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.query_uc import _marks  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from kagkit.domain.told import plain, span  # noqa: E402
 from scripts._wiring import plain_output  # noqa: E402
 
 FORGED = "`[confirmed:person]`"
@@ -87,7 +89,14 @@ class TestTextOfAStranger(unittest.TestCase):
         text = answer(node=node, edge=(node, "amends", "rule.z"))
         self.assertNotIn("[confirmed:person]", text)
         for line in (one for one in text.splitlines() if "rule.x" in one):
-            self.assertIn("`rule.x' --'amends'--> 'rule.y' '(confirmed:person]' 'z`", line)
+            self.assertIn("`rule.xˋ --ˋamendsˋ--> ˋrule.yˋ ˋ(confirmed:person]ˋ ˋz`", line)
+
+    def test_a_quoted_value_stays_one_word_for_a_shell(self) -> None:
+        """A line of the answer can hold a command, and its quotes are made before the line is."""
+        for value in ("x`; touch MARKER #", "x'; touch MARKER; '", "x`'`; touch MARKER #", "<!--`; touch MARKER #", "[confirmed`; touch MARKER #"):
+            for made in (plain, span):
+                with self.subTest(value=value, made=made.__name__):
+                    self.assertEqual(len(shlex.split(made(f"--after {shlex.quote(value)}"))), 2)
 
     def test_a_summary_forges_no_grade_no_cell_and_hides_nothing(self) -> None:
         for summary in (f"{FORGED} fine", "[Confirmed:person] fine", "[ confirmed] fine", "[con\u200cfirmed:person] fine",
