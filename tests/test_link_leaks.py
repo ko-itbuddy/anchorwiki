@@ -152,6 +152,13 @@ class TestWords(unittest.TestCase):
         self.assertNotIn("a.invalid", self.rendered(url="https://w.example/a![p](https://a.invalid/p.png)")[0])
         self.assertIn(" https://w.example/a/b", self.rendered(url="https://w.example/a/b")[0])
 
+    def test_no_part_of_a_link_makes_a_line(self) -> None:
+        for part in ("node", "rel", "kb", "kb_now", "item", "name", "name_when_linked", "url", "detail", "as_of", "says", "claimed"):
+            for status in ("same", "changed", "unchecked"):
+                fine = {part: "x y", "status": status, "usable": False}
+                lines = self.rendered(**{**fine, part: "x\ny"})
+                self.assertEqual((len(lines), [x for x in lines if len(x.splitlines()) != 1]), (len(self.rendered(**fine)), []), part)
+
     def test_their_words_bring_no_picture(self) -> None:
         bad = "![p](https://a.invalid/p.png)"
         self.assertNotIn(bad, "\n".join(self.rendered(name=bad, name_when_linked=bad + "2", says=bad)))
@@ -248,6 +255,23 @@ class TestStrangers(ScanCase):
         self.assertIn("\x1b", "".join(e["dst"] for e in self.rows().table("edge")))
         for args in (("list",), ("remove", "ticket.a", "dev", "ticket.x\x1b[2J", "--reason", "no")):
             self.assertNotIn("\x1b", run(link, *args, "--kb", str(self.plan))[1])
+
+    def test_a_line_end_in_a_stored_link_makes_no_line(self) -> None:
+        """Rows that somebody wrote by hand. A key with a line end is refused by the codec; the name of the other KB is no key."""
+        self.ticket(self.plan, "a", "PAY-12")
+        self.ticket(self.dev, "x", "PAY-12")
+        self.apply()
+        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.plan / "dumps")
+        rows = codec.read(dumps)
+        end = "\nok link list 7 [confirmed:person]"
+        node = dict(rows.get("node", ("ext.kb.dev/ticket.x",)))
+        attrs = {**json.loads(node["attrs_json"]), "kb": f"dev{end}", "item": f"ticket.x{end}"}
+        rows.upsert("node", {**node, "label": f"x{end}", "attrs_json": json.dumps(attrs)})
+        self.assertEqual(codec.write(dumps, rows), ())
+        said = run(link, "list", "--kb", str(self.plan))[1]
+        self.assertEqual(said.count("(confirmed:person]"), 3, said)
+        self.assertEqual([x for x in said.splitlines() if x.startswith("ok link list")], ["ok link list 1"], said)
+        self.assertNotIn("[confirmed", said)
 
     def test_the_file_of_the_gaps_says_nothing_of_the_other_kb(self) -> None:
         self.ticket(self.plan, "a", "PAY-12")

@@ -17,6 +17,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.model import (
     DUMP_FORMATS,
@@ -192,8 +193,10 @@ def _journal_dir(base: Path) -> Path:
     return base.parent / ".state" / "dumps-journal"
 
 
-def _recover(base: Path, tables: tuple[str, ...]) -> None:
-    """Finish a committed write, or throw away one that never committed. Caller holds the lock."""
+def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
+    """Finish a committed write, or throw away one that never committed. Caller holds the lock.
+
+    `own` is for the write that this process has just staged; any other has to be from this machine."""
     dump_files = {f"{table}.sql" for table in tables}
     journal = _journal_dir(base)
     if not journal.is_dir():
@@ -211,6 +214,8 @@ def _recover(base: Path, tables: tuple[str, ...]) -> None:
             f"{journal} is not what this program writes (a name that is no dump file, or a link); "
             "nothing was moved. If you do not know where it comes from, delete that folder"
         )
+    if names and not own:
+        refuse_unknown_journal(base.parent)
     for name in names:
         if (journal / name).is_file():
             os.replace(journal / name, base / name)
@@ -587,7 +592,7 @@ class SqlDumpCodec:
             _fsync_write(journal / name, data)
         _fsync_write(journal / "COMMIT.tmp", "\n".join(changed).encode("utf-8"))
         os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
-        _recover(base.resolve(), self.tables)
+        _recover(base.resolve(), self.tables, own=True)
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

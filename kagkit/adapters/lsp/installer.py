@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from kagkit.adapters.lsp.catalog import Pinned, missing_programs, share_dir
+from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 RECEIPT = "anchorwiki-receipt.json"
@@ -175,7 +176,7 @@ class Installer:
         lock = server.lock_file
         if (real := _sha256(lock)) != server.sha256:
             raise ServerFailed(f"checksum mismatch of {lock.name}: expected {server.sha256}, got {real}")
-        npm = shutil.which("npm")
+        npm = on_path("npm")
         if npm is None:
             raise ServerFailed("needs npm on PATH")
         data = json.loads(lock.read_text(encoding="utf-8"))

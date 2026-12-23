@@ -6,11 +6,6 @@ on:
   pull_request:
     branches: [next]
   workflow_dispatch:
-    inputs:
-      temp-on-d:
-        description: Temporary folders on D, to measure whether Windows is faster with it
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -82,8 +77,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # D, where the checkout lies, is about twice as fast as C. One part, the shortest, stays on C: people have their
+      # temporary folder and their repository on one drive or on two.
       - name: Temporary folders on D
-        if: inputs.temp-on-d
+        if: matrix.part != 6
         shell: bash
         run: |
           mkdir -p /d/temporary

@@ -67,11 +67,10 @@ from kagkit.domain.passages import beside_rows, best_first, one_for_each_heading
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
-from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
-from kagkit.domain.told import told
+from kagkit.domain.told import NEXT_IN_JSON, in_text, option_in_text, quotation, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -158,14 +157,18 @@ def _format_evidence_entry(
 
 
 def _graded(
-    bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address]
+    bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address],
+    evidence: Mapping[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
-    """The same results with `refuted` as the grade of what review refuted, and who confirmed the rest."""
+    """The same results with `refuted` as the grade of what review refuted, who confirmed the rest, and whether that cites a source."""
 
     def grade(key: str, item: dict[str, Any]) -> dict[str, Any]:
         if key in refuted:
             return dict(item, confidence=REFUTED)
-        return dict(item, confirmed_by=PERSON if key in by_person else MODEL) if item.get("confidence") == "confirmed" else item
+        if item.get("confidence") != "confirmed":
+            return item
+        bare = key.startswith(("node:", "edge:")) and not evidence.get(key, [])
+        return dict(item, confirmed_by=PERSON if key in by_person else MODEL, **({"no_source": True} if bare else {}))
 
     def mark(table: str, item: dict[str, Any]) -> dict[str, Any]:
         item = grade(row_key_for_row(table, item), item)
@@ -207,6 +210,8 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     Which words a sound row holds is said once, `said` are the rows of which it was said.
     """
     out = " [undecided]" if is_open(item.get("decision")) else ""
+    if item.get("no_source"):
+        out += " [no source given: a person said so]" if item.get("confirmed_by") == PERSON else " [no source given: a model's review alone confirms nothing]"
     if item.get("undecided"):  # it goes to such a row
         out += f" [undecided: {told(', '.join(item['undecided']))}]"
     if item.get("found_by"):
@@ -1009,7 +1014,7 @@ def execute_query(
         lines.append(f"filter: {one.said} (matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
         if one.next:
-            lines.append(f"  next: --after {quoted(one.next)}{in_powershell(one.next)}")
+            lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
     result, near = FOUND, []
     if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
@@ -1037,7 +1042,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
+    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
     # Behind the answer, which is complete by now: where unreviewed everyday words lead. A plan that filters asked for other rows.
     shown_ids = {n["id"] for d in seeds for n in d["items"]}
     behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
@@ -1047,7 +1052,7 @@ def execute_query(
     in_answer = {n["id"] for d in bundle.values() if d.get("kind") in ("nodes", "graph") for n in d["items"]}  # there beside another row
     led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
-    ]}}), refuted, by_person, addresses)["leads"]["items"]
+    ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
     dates: dict[Cited, SourceDate] = {}
     stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
@@ -1079,7 +1084,7 @@ def execute_query(
     def node_line(n: dict[str, Any]) -> str:
         rk = format_row_key("node", (n["id"],))
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
-        return f"  - {grade_badge(n)} {told(n['id'])} ({told(n['type'])}): {told(n['label'])} — {told(', '.join(cites)) or '미확인'}{written_at(rk)}{_marks(n, said)}{marks.get(rk, '')}"
+        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{_marks(n, said)}{marks.get(rk, '')}"
 
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
@@ -1102,12 +1107,11 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 key = s.get("row_key") or s["id"]
-                lines.append(f"  - {grade_badge(s)} {told(s['citation'])}{when(key, s.get('seq', 0))} ({told(s['label'])}){_marks(s, said)}{marks.get(key, '')}")
+                lines.append(f"  - {grade_badge(s)} {in_text(s['citation'])}{when(key, s.get('seq', 0))} ({in_text(s['label'])}){_marks(s, said)}{marks.get(key, '')}")
                 if s.get("read_error"):
-                    lines.append(f"      <read error: {told(s['read_error'])}>")
+                    lines.append(f"      <read error: {in_text(s['read_error'])}>")
                 else:
-                    for ln in str(s["text"]).splitlines()[:4]:
-                        lines.append(f"      {ln}")
+                    lines.extend(quotation(str(s["text"]), 4, "      "))
         elif kind == "chunks":
             lines.append(f"[{vname}] {len(items)} chunk(s){', text of the sources and no reviewed rows' if any(c.get('beside') for c in items) else ''}")
             for ch in items[:10]:
@@ -1122,25 +1126,25 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {told(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {told(first_line[:100])}")
+                lines.append(f"  - {in_text(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {in_text(first_line[:100])}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
                 extra = f" -> {d['new_anchor']}" if d["new_anchor"] else ""
-                lines.append(f"  - {d['status']} {told(d['citation'])}{told(extra)} ({told(d['detail'])})")
+                lines.append(f"  - {d['status']} {in_text(d['citation'])}{told(extra)} ({in_text(d['detail'])})")
         elif kind == "edges":
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {told(e['src'])} --{told(e['rel'])}--> {told(e['dst'])} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
+                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
         elif kind == "counts":
-            lines.append(f"[{vname}] counts: {told(items)}")
+            lines.append(f"[{vname}] counts: {in_text(items)}")
 
     if led_rows:
         lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
         lines.extend(node_line(n) for n in led_rows)
     for url in dict.fromkeys(stated.values()):
-        lines.append(f"link given in the document, not checked: {url} (for {told(', '.join(dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url)))})")
+        lines.append(f"link given in the document, not checked: {url} (for {', '.join(map(in_text, dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url)))})")
     if any(d.meaning == CHANGED and d.at for d in dates.values()):
         lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 
