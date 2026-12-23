@@ -1,6 +1,6 @@
 ---
 name: delete
-description: Delete or restore facts. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
+description: Delete or restore facts, and who did. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
 ---
 
 **First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.

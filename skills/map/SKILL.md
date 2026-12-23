@@ -1,6 +1,6 @@
 ---
 name: map
-description: Show what calls what and what is unlinked. "지도 채워", "다 연결됐어?", "is everything connected?".
+description: Show how screens and APIs connect and what is unlinked. "지도 채워", "다 연결됐어?", "is everything connected?".
 ---
 
 **First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.

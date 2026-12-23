@@ -23,7 +23,7 @@ PROFILES: dict[str, set[str] | None] = {
     "all": None,
 }
 
-DEFAULT_MAX_ALWAYS_BYTES = 2800
+DEFAULT_MAX_ALWAYS_BYTES = 3300  # the reason stands in kag.yaml
 
 
 @dataclass(frozen=True)
