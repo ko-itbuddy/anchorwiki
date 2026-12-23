@@ -8,7 +8,9 @@ It refuses
 
 Most sessions have nothing to do with a knowledge base. So a call is refused for the file or the program that it
 really names, found from the folder it runs in, and never for a word in a text. What cannot be told is allowed:
-a path in a variable that nobody set, what a program text does (`python -c`), names that come through a pipe.
+a path in a variable that nobody set, what a program text does (`python -c`), names that come through a pipe of
+sh, `powershell -EncodedCommand`. On Windows it is not told which shell runs a text, so it is read as sh and as
+PowerShell, and either reading can refuse it; the tool named PowerShell is read as PowerShell alone.
 Whatever fails in here allows the call too. The exit code is always 0; the decision stands in the JSON, which all
 four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 """
@@ -29,7 +31,7 @@ REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does
 
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "replace", "apply_patch"})
 _READ_TOOLS = frozenset({"Read", "Grep", "read_file", "view_file", "grep_search", "read_many_files", "NotebookRead"})
-_SHELL_TOOLS = frozenset({"Bash", "Monitor", "run_command", "shell", "exec_command", "run_shell_command", "local_shell"})
+_SHELL_TOOLS = frozenset({"Bash", "Monitor", "run_command", "shell", "exec_command", "run_shell_command", "local_shell", "PowerShell"})
 _PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "SearchPath", "dir_path", "paths")
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
 _SHIM = "anchorwiki shim"
@@ -38,7 +40,7 @@ _WINDOWS = os.name == "nt"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
-_LIST = "{} holds what the user of this computer has chosen; change it with the command (anc peers, anc default), never by hand"
+_CHOSEN = "{} holds what the user of this computer has chosen; change it with the command (anc peers, anc default), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
@@ -62,8 +64,19 @@ def _is_ours(folder: Path) -> bool:
         return False
 
 
+def _local(path: str) -> str:
+    """A path in one of the forms of Windows, as Python opens it: `D:\\x`, `/d/x` of Git Bash, `\\\\?\\D:\\x`. A share stays `//server/share`."""
+    path = path.replace("\\", "/")
+    if _WINDOWS:
+        path = re.sub(r"^(?:[\w.]+/)?filesystem::", "", path, flags=re.IGNORECASE)
+        path = re.sub(r"^//[?.]/(unc/)?", lambda found: "//" if found[1] else "", path, flags=re.IGNORECASE)
+        path = re.sub(r"^/(?:cygdrive/|mnt/)?([A-Za-z])(?:/|$)", r"\1:/", path)
+    return path
+
+
 def _both_ways(path: str, cwd: str) -> list[Path]:
     """The file as it is written, and what it leads to through links."""
+    path = _local(path) if _WINDOWS else path
     named = Path(os.path.abspath(os.path.join(cwd, os.path.expanduser(path))))
     return list(dict.fromkeys((named, Path(os.path.realpath(named)))))
 
@@ -86,7 +99,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
         for own in _both_ways(str(_settings_dir()), cwd):
             if place.parent == own and place.name.lower() in _LISTS or whole and place == own:
-                return _LIST.format(place)
+                return _CHOSEN.format(place)
     return None
 
 
@@ -157,14 +170,15 @@ class _Command:
         self.writes: list[str] = []
         self.reads: list[str] = []
         self.given = ""  # a here-document
+        self.begins = True  # takes nothing from a pipe, and stands in no block
 
 
-def _end_of(text: str, start: int) -> int:
+def _end_of(text: str, start: int, escape: str = "\\") -> int:
     """The place of the `)` that ends what began before `start`."""
     depth, quote, i = 1, "", start
     while i < len(text):
         c = text[i]
-        if c == "\\" and quote != "'":
+        if c == escape and quote != "'":
             i += 2
             continue
         if quote:
@@ -267,6 +281,116 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
     yield from done
 
 
+_LIST = "\x02"  # the comma between the values of a list
+
+
+def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
+    """The same for PowerShell, and for whoever writes a path with backslashes: they are signs of the path, a backtick takes their part.
+
+    A here-document is none of PowerShell; it is known here too, so that its text is not taken for commands.
+    """
+    if depth > _DEEPEST:
+        raise _Unclear
+    now, word, into, blocks = _Command(), None, "words", 0  # type: _Command, str | None, str, int
+    waiting: list[tuple[_Command, str]] = []
+    i, size = 0, len(text)
+
+    def close() -> None:
+        nonlocal word, into
+        if word is not None:
+            getattr(now, into).append(word)
+            word, into = None, "words"
+
+    while i <= size:
+        c = text[i] if i < size else "\n"
+        if c == "`" and i + 1 < size:
+            if text[i + 1] not in "\r\n":
+                word, i = (word or "") + (_LITERAL if text[i + 1] == "$" else text[i + 1]), i + 2
+            else:
+                i += 3 if text.startswith("\r\n", i + 1) else 2
+        elif c == "@" and word is None and (here := re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.DOTALL).match(text, i)):
+            word, i = here[2].replace("$", _LITERAL) if here[1] == "'" else here[2], here.end()
+        elif c == "'":
+            end = i + 1
+            while (end := text.find("'", end) % (size + 1)) < size and text.startswith("''", end):
+                end += 2
+            word, i = (word or "") + text[i + 1 : end].replace("''", "'").replace("$", _LITERAL), end + 1
+        elif c == '"':
+            word, i = word or "", i + 1
+            while i < size and (text[i] != '"' or text.startswith('""', i)):
+                if text[i] in '`"' and i + 1 < size:
+                    word, i = word + (_LITERAL if text[i + 1] == "$" else text[i + 1]), i + 2
+                elif text.startswith("$(", i):
+                    end = _end_of(text, i + 2, "`")
+                    yield from _commands_of_windows(text[i + 2 : end], depth + 1)
+                    word, i = word + text[i : end + 1], end + 1
+                else:
+                    word, i = word + text[i], i + 1
+            i += 1
+        elif text.startswith("$(", i) or c == "(" and word is None and re.compile(r"\(\s*Join-Path\s", re.IGNORECASE).match(text, i):
+            begin = i + (2 if c == "$" else 1)
+            end = _end_of(text, begin, "`")
+            inner = list(_commands_of_windows(text[begin:end], depth + 1))
+            yield from inner
+            if c == "(":
+                word = "/".join(part for part in inner[0].words[1:] if not part.startswith("-")) if inner else ""
+            else:
+                word = (word or "") + text[i : end + 1]
+            i = end + 1
+        elif c == "(" and (word == "@" or word is None and now.words and re.compile(r"\(\s*['\"$]").match(text, i) or re.search(r"\]::\w+$", word or "")):
+            if word != "@":
+                close()  # what is given to `[IO.File]::WriteAllText(...)`
+            word, i = None, i + 1
+        elif c == "<" and (sign := re.compile(r"<#.*?(?:#>|\Z)", re.DOTALL).match(text, i)):
+            i = sign.end()
+        elif c == "<" and (here := re.compile(r"<<-?[ \t]*(['\"]?)([\w.-]+)\1").match(text, i)):
+            close()
+            waiting.append((now, here[2]))
+            i = here.end()
+        elif c == "#" and word is None:
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+        elif c in "<>":
+            if word is not None and re.fullmatch(r"\d|\*|&", word):
+                word = None  # `2>`, `*>`
+            close()
+            i += 2 if text.startswith((">>", ">|"), i) else 1
+            if same := re.compile(r"&[\d-]").match(text, i):
+                i = same.end()
+            else:
+                into = "writes" if c == ">" else "reads"
+        elif c == "," and "{" not in (word or "").rpartition("}")[2] and (word is not None or now.words):
+            word, i = (word or "") + _LIST, re.compile(r",\s*").match(text, i).end()  # type: ignore[union-attr]
+        elif c in " \t\r":
+            after = re.compile(r"[ \t\r]+").match(text, i).end()  # type: ignore[union-attr]
+            if not text.startswith(",", after):
+                close()
+            i = after
+        elif c in ";|&()\n" or c == "}" and "{" not in (word or "") or (
+                c == "{" and (word is None or word in "%?") and not re.compile(r"\{[^{}\s]*,[^{}\s]*\}").match(text, i)):
+            close()
+            if now.words or now.writes or now.reads:
+                if c != "\n" or not waiting:
+                    yield now
+                    now = _Command()
+            blocks = max(0, blocks + (c == "{") - (c == "}"))
+            i += 1
+            if c == "\n" and waiting:
+                for owner, name in waiting:
+                    closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i)
+                    owner.given = text[i : closed.start() if closed else size]
+                    i = min(closed.end() + 1, size) if closed else size
+                waiting = []
+                if now.words or now.writes or now.reads:
+                    yield now
+                    now = _Command()
+                if i >= size:
+                    i = size + 1
+            now.begins = not blocks and (c != "|" or text.startswith("|", i) or text.startswith("||", i - 2))
+        else:
+            word, i = (word or "") + c, i + 1
+
+
 _VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel)\))")
 _KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "sudo", "env", "nice", "timeout", "stdbuf"})
 _WITH_VALUE = {"sudo": {"-u", "-g", "-C", "-D"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "timeout": {"-k", "-s"}, "stdbuf": set()}
@@ -287,30 +411,43 @@ _VALUES = {
 }
 
 
-def _native(word: str) -> str:
-    """The bash of git for Windows calls the drive `D:` `/d`."""
-    return re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", word) if _WINDOWS else word
-
-
-def _readings(text: str) -> Iterator[str]:
-    """The text as bash reads it, and on Windows also with the paths that PowerShell and cmd take: `D:\\wiki\\dumps`."""
-    yield text
-    if _WINDOWS:
-        text = re.sub(r"(?<![^\s\"'=])\\\\(?=\w)", "//", text)  # a path that begins with the name of a server
-        yield re.sub(r"(?<=[^\s\"'=;|&(<>\\])\\+(?=[\w.*$@+~-])", "/", text)
+# What PowerShell and cmd.exe call the programs that are judged below. `rm`, `cp`, `mv`, `cat` and `tee` are names of PowerShell too.
+_CALLED = {
+    **dict.fromkeys(("remove-item", "ri", "del", "erase", "rd"), "rm"),
+    **dict.fromkeys(("set-content", "sc", "add-content", "ac", "clear-content", "clc", "clear-item", "cli", "set-item", "si", "out-file", "tee-object", "new-item", "ni",
+                     "export-csv", "epcsv", "export-clixml", "start-transcript"), "tee"),
+    **dict.fromkeys(("invoke-webrequest", "iwr", "invoke-restmethod", "irm"), "fetch"),
+    **dict.fromkeys(("copy-item", "copy", "cpi", "xcopy", "robocopy"), "cp"), **dict.fromkeys(("move-item", "move", "mi"), "mv"), **dict.fromkeys(("rename-item", "ren", "rni"), "rename"),
+    **dict.fromkeys(("set-location", "sl", "chdir", "cd", "push-location", "pushd"), "cd"), **dict.fromkeys(("get-content", "gc", "type"), "cat"),
+    **dict.fromkeys(("select-string", "sls"), "search"), **dict.fromkeys(("invoke-expression", "iex"), "eval"), **dict.fromkeys(("start-process", "saps", "start"), "start"),
+    **dict.fromkeys(("get-childitem", "gci", "ls", "dir", "get-item", "gi", "resolve-path"), "list"), **dict.fromkeys(("where-object", "where", "?"), "where"),
+}
+_ALONE = ("recurse", "force", "confirm", "whatif", "verbose", "debug", "append", "noclobber", "nonewline", "passthru", "asbytestream", "raw", "wait", "container", "file",
+          "directory", "hidden", "simplematch", "casesensitive", "usebasicparsing", "notypeinformation", "nonewwindow")
+_PLACES = ("path", "literalpath", "lp", "pspath", "filepath", "outfile")
+_OF_FILES = re.compile(r"\[(?:System\.)?IO\.(?:File|Directory)\]::(\w+)", re.IGNORECASE)
 
 
 class _Shell:
-    """Follows a shell text as far as it can be told: the folder it is in, and variables that it sets."""
+    """Follows a shell text as far as it can be told: the folder it is in, and variables that it sets.
 
-    def __init__(self, cwd: str) -> None:
-        self.cwd, self.known = cwd, {}  # type: str, dict[str, list[str]]
+    `windows`: the text is read as PowerShell does it, with the backslash as a sign of a path.
+    """
+
+    def __init__(self, cwd: str, windows: bool = False) -> None:
+        self.cwd, self.known, self.windows = cwd, {}, windows  # type: str, dict[str, list[str]], bool
 
     def _values(self, found: re.Match[str]) -> list[str]:
         name = found[1] or found[2]
         if not name:
             top = _repository(self.cwd) if "git" in found[4] else None
             return [self.cwd if "git" not in found[4] else str(top.parent) if top and top.name == ".git" else ""]
+        if self.windows and name not in self.known:  # PowerShell knows no upper and lower case in a name
+            small = name.lower()
+            if small in self.known or small == "_":
+                return self.known.get(small, [])
+            if small in ("home", "pwd"):
+                return [str(Path.home()) if small == "home" else self.cwd]
         if name in self.known:
             return self.known[name]
         if name in os.environ:
@@ -321,6 +458,9 @@ class _Shell:
 
     def spelled(self, word: str) -> list[str]:
         """What a word stands for; nothing when that cannot be told."""
+        if self.windows:
+            word = re.sub(r"\$\{?env:(\w+)\}?", r"${\1}", word, flags=re.IGNORECASE)
+            word = re.sub(r"\$(_|\w+(?=\.))(?:\.(?:FullName|PSPath|Path|Name)\b)?", r"${\1}", word.replace("$PSItem", "$_"), flags=re.IGNORECASE)
         try:
             parts, at = [], 0  # type: list[list[str]], int
             for found in _VARIABLE.finditer(word):
@@ -330,7 +470,8 @@ class _Shell:
         except _Unclear:
             return []
         all_of = ["".join(chosen) for chosen in islice(product(*parts), 50)]
-        return [_native(one.replace(_LITERAL, "$")) for one in all_of if "$" not in one]
+        told = [one.replace(_LITERAL, "$") for one in all_of if not (re.search(r"\$[\w({]", one) if self.windows else "$" in one)]
+        return list(map(_local, told)) if self.windows or _WINDOWS else told
 
     def files(self, words: list[str]) -> list[str]:
         found = []
@@ -345,12 +486,13 @@ class _Shell:
 
     def judge(self, text: str, depth: int = 0) -> str | None:
         try:
-            return next((why for command in _commands(text, depth) if (why := self._judge(command, text, depth))), None)
+            commands = (_commands_of_windows if self.windows else _commands)(text, depth)
+            return next((why for command in commands if (why := self._judge(command, text, depth))), None)
         except _Unclear:
             return None
 
     def _judge(self, command: _Command, text: str, depth: int) -> str | None:
-        words = self._program(command.words)
+        words = self._program(self._as_sh(command) if self.windows else command.words)
         name = _name(words[0]) if words else ""
         rest = words[1:]
         plain = [word for word in rest if not word.startswith("-")]
@@ -378,6 +520,8 @@ class _Shell:
             return _patched("\n".join([command.given, *rest]), self.cwd)
         elif name in _SHELLS:
             return self._shell(rest, command.given, depth)
+        elif name.lower() in ("powershell", "pwsh", "cmd"):
+            return self._shell_of_windows(rest, command.given, depth)
         elif name == "eval":
             return self.judge(" ".join(rest).replace(_LITERAL, "$"), depth + 1)
         elif name == "git":
@@ -400,6 +544,97 @@ class _Shell:
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else [])]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
 
+    def _as_sh(self, command: _Command) -> list[str]:
+        """The words of a command of PowerShell or cmd.exe as sh would have them: `Remove-Item -Path x -Force` is `rm x`."""
+        words = command.words
+        if command.begins:
+            self.known.pop("_", None)
+        if len(words) > 2 and words[0].lower() == "foreach":
+            words = words[1:]
+        if words and (found := re.fullmatch(r"\$(?:env:)?(\w+)(?:\+?=(.*))?", words[0], re.DOTALL | re.IGNORECASE)):
+            if found[2] is not None:
+                words = ["$", "=", *([found[2]] if found[2] else []), *words[1:]]
+            if words[1:2] == ["="]:
+                if len(words) == 3:
+                    self.known[found[1].lower()] = [one for part in words[2].split(_LIST) for one in self.spelled(part)]
+                words = words[2:] if len(words) > 3 else []
+            elif words[1:2] == ["in"]:  # foreach ($f in ...)
+                self.known[found[1].lower()] = self._listed(words[2:])
+                return []
+        if command.begins and len(words) == 1:
+            self.known["_"] = [one for part in words[0].split(_LIST) for one in self.spelled(part)]
+        if not words:
+            return []
+        if inside := _OF_FILES.fullmatch(words[0]):
+            given = _LIST.join(words[1:]).split(_LIST)
+            verb = inside[1].lower()
+            return (["cat", given[0]] if verb.startswith(("read", "open")) else ["rm", given[0]] if verb == "delete" else ["cp", *given[:2]] if verb.startswith("copy")
+                    else ["mv", *given[:2]] if verb.startswith(("move", "replace")) else ["tee", given[0]] if verb.startswith(("write", "append", "create")) else [])
+        name = _name(words[0]).lower()
+        called = _CALLED.get(name, "")
+        named, plain = _parameters(words[1:])
+        if not called and name in ("cp", "mv") and any(any(known.startswith(key) for known in (*_PLACES, "destination")) for key in named if len(key) > 2):
+            called = name
+
+        def of(*names: str) -> list[str]:
+            return [value for key, values in named.items() if any(one.startswith(key) for one in names) for value in values]
+
+        places = of(*_PLACES)
+        flat = [part for word in words[1:] for part in word.split(_LIST)]
+        if called == "list":
+            self.known["_"] = self._listed(words)
+        elif called == "where":
+            self.known["_"] = [f"{one}/?" for one in self.known.get("_", [])]
+        elif called == "rm" or name in ("rm", "rmdir"):
+            gone = [word for word in flat if not word.startswith("-")]
+            return ["rm", *(gone or (["$_"] if not command.begins else []))]
+        elif called == "tee":
+            first = places or [part for word in plain[:1] for part in word.split(_LIST)] or ([""] if of("name") else [])
+            return ["tee", *(f"{place or '.'}/{end}" if end else place for place in first for end in (of("name") or [""]))]
+        elif called == "fetch":
+            return ["tee", *of("outfile")]
+        elif called in ("cp", "mv", "rename"):
+            plain = [word for word in plain if not re.fullmatch(r"/[A-Za-z]+(?::\S*)?", word)] if name in ("copy", "move", "xcopy", "robocopy") else plain
+            to = of("destination", "newname") or (plain[0 if places else 1 :][:1])
+            sources = places or [part for word in plain[:1] for part in word.split(_LIST)] or ["$_"]
+            if called == "rename":
+                return ["mv", *sources, *(re.sub(r"[^\\/]*$", "", sources[0]) + one for one in to)]
+            if name == "robocopy" and {"/mir", "/purge"} & {word.lower() for word in words}:
+                return ["rm", *to]
+            return [called, *sources, *(to or ["."])]
+        elif called == "cd":
+            return ["cd", *(places or [word for word in plain if word.lower() != "/d"])[:1]]
+        elif called == "cat":
+            return ["cat", *places, *(part for word in plain for part in word.split(_LIST))]
+        elif called == "search":
+            return ["cat", *places, *(part for word in plain[0 if of("pattern") else 1 :] for part in word.split(_LIST))]
+        elif called == "eval":
+            return ["eval", *of("command"), *plain]
+        elif called == "start":
+            started = [*of("filepath"), *plain, *of("argumentlist")]
+            return self._as_sh(_made([*started[:1], *(one for word in started[1:] for part in word.split(_LIST) for one in part.split())])) if started else []
+        elif name in _READERS or name in _CHANGED or name in _COPIED:
+            return [words[0], *flat]
+        return [word.replace(_LIST, ",") for word in words]
+
+    def _listed(self, words: list[str]) -> list[str]:
+        """The files that `Get-ChildItem` hands on, as far as its words tell it."""
+        if _CALLED.get(_name(words[0]).lower() if words else "") != "list":
+            return [one for word in words for part in word.split(_LIST) for one in self.spelled(part)]
+        named, plain = _parameters(words[1:])
+        where = [value for key, values in named.items() if any(one.startswith(key) for one in _PLACES) for value in values] or plain[:1] or ["."]
+        only = [value for key, values in named.items() if len(key) > 2 and ("filter".startswith(key) or "include".startswith(key)) for value in values] or plain[1:2]
+        return [f"{one}/{end}" if end else one for word in where for part in word.split(_LIST) for one in self.spelled(part) for end in (only or [""])]
+
+    def _shell_of_windows(self, rest: list[str], given: str, depth: int) -> str | None:
+        """`powershell -Command ...` and `cmd /c ...`, from any shell."""
+        while rest and (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
+            option = rest[0].lower().lstrip("-")
+            takes = rest[0].startswith("-") and any(one.startswith(option) for one in ("executionpolicy", "ep", "version", "windowstyle", "inputformat", "outputformat", "workingdirectory", "configurationname"))
+            rest = rest[2 if takes and not "command".startswith(option) else 1 :]
+        text = " ".join(rest) if rest and rest != ["-"] else given
+        return _Shell(self.cwd, True).judge(text.replace(_LITERAL, "$"), depth + 1) if text else None
+
     def _program(self, words: list[str]) -> list[str]:
         """The words from the program on: without what is set for it and what only starts it."""
         words = list(words)
@@ -421,15 +656,15 @@ class _Shell:
                 break
         return words
 
-    @staticmethod
-    def _copied(rest: list[str], plain: list[str]) -> list[str]:
+    def _copied(self, rest: list[str], plain: list[str]) -> list[str]:
         """Where a copy goes: the last word, or the name of each file in that folder."""
+        slash = r"[/\\]" if self.windows else "/"
         target = next((after for word, after in zip(rest, rest[1:]) if word == "-t"), "") or next(
             (word.partition("=")[2] for word in rest if word.startswith("--target-directory=")), "")
         sources = [word for word in plain if word != target] if target else plain[:-1]
         if not target:
             target = plain[-1] if len(plain) > 1 else ""
-        return [target, *(f"{target}/{os.path.basename(source.rstrip('/'))}" for source in sources)] if target else []
+        return [target, *(f"{target}/{re.split(slash, source.rstrip('/'))[-1]}" for source in sources)] if target else []
 
     def _found(self, rest: list[str]) -> str | None:
         """`find ... -delete`: only when the search begins in a knowledge base and is not turned to other files."""
@@ -442,12 +677,12 @@ class _Shell:
     def _shell(self, rest: list[str], given: str, depth: int) -> str | None:
         for flag, text in zip(rest, rest[1:]):
             if re.fullmatch(r"-\w*c", flag):
-                return _Shell(self.cwd).judge(text.replace(_LITERAL, "$"), depth + 1)
+                return _Shell(self.cwd, self.windows).judge(text.replace(_LITERAL, "$"), depth + 1)
         files = rest[next((i for i, word in enumerate(rest) if not word.startswith("-")), len(rest)) :]
         if files:  # `sh <folder>/scripts/anc ...`
             said = self._ours(files)
             return _answers(*said) if said else None
-        return _Shell(self.cwd).judge(given, depth + 1) if given else None
+        return _Shell(self.cwd, self.windows).judge(given, depth + 1) if given else None
 
     def _git(self, rest: list[str]) -> str | None:
         """`git push` without its hook, and another folder for hooks: only where the check of this program is in place."""
@@ -517,6 +752,28 @@ class _Shell:
                 if (file := Path(folder) / name).is_file():
                     return (given[0], given[1:]) if given and _SHIM in _text(file)[:300] else None
         return None
+
+
+def _made(words: list[str]) -> _Command:
+    command = _Command()
+    command.words = words
+    return command
+
+
+def _parameters(words: list[str]) -> tuple[dict[str, list[str]], list[str]]:
+    """({parameter: its values}, the other words) of a command of PowerShell; `-Path:x` and `-Path x` are one."""
+    named: dict[str, list[str]] = {}
+    plain, key = [], ""
+    for word in words:
+        if found := re.fullmatch(r"-([A-Za-z]+)(?::(.*))?", word, re.DOTALL):
+            key = found[1].lower()
+            if found[2] or any(one.startswith(key) for one in _ALONE):
+                named[key], key = (found[2] or "").split(_LIST) if found[2] else [], ""
+        elif key:
+            named[key], key = word.split(_LIST), ""
+        else:
+            plain.append(word)
+    return named, plain
 
 
 def _name(word: str) -> str:
@@ -598,12 +855,16 @@ def _paths(given: dict[str, Any]) -> list[str]:
 
 def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     """Why this call is refused; None lets it go on."""
+    cwd = _local(cwd) if _WINDOWS else cwd
     if tool in _SHELL_TOOLS:
         text = given.get("command") or given.get("CommandLine") or given.get("cmd") or ""
         if isinstance(text, list):  # ["bash", "-lc", "..."]
             text = str(text[-1]) if text else ""
         where = str(given.get("cwd") or given.get("Cwd") or given.get("workdir") or given.get("dir_path") or "")
-        return next((why for one in _readings(str(text)) if (why := _Shell(os.path.join(cwd, where)).judge(one))), None)
+        folder = os.path.join(cwd, _local(where) if _WINDOWS else where)
+        # Which shell runs the text is not told on Windows, only that `PowerShell` is no sh. What one of them would do counts.
+        readings = (True,) if tool == "PowerShell" else (False, True) if _WINDOWS else (False,)
+        return next((why for windows in readings if (why := _Shell(folder, windows).judge(str(text)))), None)
     if tool == "apply_patch":
         return _patched(_new_text(given), cwd)
     if tool in _WRITE_TOOLS:
