@@ -66,6 +66,8 @@ def not_proven(line: Line, commit: Commit, emails: Collection[str], files: Colle
     """Why this commit does not say what the line says, "" when it does. `files`: of the commit, None = compared before."""
     if commit.email.casefold() not in {e.casefold() for e in emails}:
         return "the commit is by another address"
+    if line.project != line.keys["repo"][0]:
+        return f"the commit is of the project {line.keys['repo'][0]}"
     if commit.day != line.day:
         return "the commit is of another day"
     if one_line(commit.subject) != one_line(line.said):

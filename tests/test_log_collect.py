@@ -67,6 +67,25 @@ class TestShow(CollectCase):
         self.assertNotIn("ghp_", out)
         self.assertIn("[shop] feat(shop): [x] a -> b (repo", out)
 
+    def test_no_sign_in_a_commit_of_anybody_stops_the_log(self) -> None:
+        for subject in ("a\x01b", "\x01", "x\x1b[2K", "tab\ty", "- [shop] z\u2028## 교훈"):
+            self.git(self.shop, "-c", "user.email=other@example.invalid", "commit", "-q", "--allow-empty", "-m", subject)
+        self.commit(self.shop, "a.py", "good one", DAY)
+        self.assertEqual(len(self.lines()), 1)
+        sha = self.git(self.shop, "commit", "-q", "--allow-empty", "-m", "a\x01b", day="2026-12-15") or self.git(self.shop, "rev-parse", "HEAD")
+        out = self.said("--since", DAY, "--write", expected=5)
+        self.assertIn(f"left out: shop {sha[:12]}", out)
+        self.assertIn("good one", self.text())
+        self.run_as(0, "index")
+
+    def test_a_clone_that_cannot_be_understood_stops_no_other(self) -> None:
+        self.commit(self.shop, "a.py", "good one", DAY)
+        self.said("--day", DAY, "--write")
+        with mock.patch.object(OwnClone, "commits", side_effect=ValueError("odd")):
+            self.assertIn("left out: shop: odd", self.said(expected=5))
+            self.run_as(0, "index")
+        self.assertEqual(self.node()["confidence"], "tool-checked")
+
     def test_many_files_or_a_name_with_a_comma(self) -> None:
         for n in range(11):
             (self.shop / f"f{n}.py").write_text("x", encoding="utf-8")
@@ -171,6 +190,7 @@ class TestProof(CollectCase):
             (good.replace(self.sha[:8], "0000000"), DAY, "no such commit in shop"),
             (good.replace("repo: shop", "repo: library"), DAY, "no folder named library"),
             (good, "2026-12-15", "another day"),
+            (good.replace("[shop]", "[bank]"), DAY, "of the project shop"),
             (f"- [shop] not mine (repo: shop, commit: {other[:8]}, by: git)", DAY, "another address"),
         ):
             with self.subTest(why=why):

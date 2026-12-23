@@ -11,7 +11,7 @@ from kagkit.domain.log_lines import Line, WrongLine
 from kagkit.domain.model import SourceUnreachableError
 
 FOUND, WRONG, UNKNOWN, AWAY = "found", "wrong", "unknown", "away"
-_AWAY = (OSError, RuntimeError, SourceUnreachableError)
+_AWAY = (OSError, RuntimeError, ValueError, SourceUnreachableError)  # one clone that cannot be read stops no other
 
 
 class Clone(Protocol):

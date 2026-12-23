@@ -58,14 +58,16 @@ def changed_since(folder: str, files: Sequence[str], day: str, commits: Sequence
     return Since(tuple(changed), tuple(gone))
 
 
-_FIELDS = "--format=%x01%H%x00%P%x00%ae%x00%at%x00%aI%x00%ct%x00%s"
+_FIELDS = "--format=%H%x00%P%x00%ae%x00%at%x00%aI%x00%ct%x00%s%x00"
 
 
 def _commits(said: str) -> list[Commit]:
-    found = []
-    for item in said.split("\1")[1:]:
-        sha, parents, email, at, day, stored, subject = item.rstrip("\n").split("\0")
-        found.append(Commit(sha, tuple(parents.split()), email, int(at), day[:10], int(stored), subject))
+    """Cut at the one sign that no commit can hold: a colleague may have written any other into a subject."""
+    parts, found = said.split("\0"), []
+    for n in range(0, len(parts) - 7, 7):
+        sha, parents, email, at, day, stored, subject = parts[n:n + 7]
+        if at and stored:  # a broken commit has no time, and proves nothing
+            found.append(Commit(sha.lstrip("\n"), tuple(parents.split()), email, int(at), day[:10], int(stored), subject))
     return found
 
 

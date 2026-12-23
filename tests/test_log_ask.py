@@ -91,6 +91,16 @@ class TestAsk(AskCase):
             with self.subTest(args=args):
                 self.assertEqual(set(self.found(*args)), expected)
         self.assertEqual(len(self.found("환불 기한", "--limit", "1")), 1)
+        self.assertNotIn(" more: ", self.said("ask", "환불 기한"))
+        self.write("## 한 일\n" + "".join(f"- [library] 표지 {n}번 바꿈 (by: person) ^c{n:03}\n" for n in range(14)), "2026-12-18.md")
+        self.index()
+        out = self.said("ask", "표지")
+        self.assertEqual(out.count("| `log.2026-12-18.c"), 10, out)
+        self.assertIn("\n4 more: --limit 14\n", out)
+        self.assertNotIn(" more: ", self.said("ask", "표지", "--limit", "14"))
+        out = self.said("ask", "표지", "--json")
+        packet = json.JSONDecoder().raw_decode(out, out.index("{"))[0]
+        self.assertEqual((len(packet["facts"]), packet["left_out"]), (10, 4))
         self.assertIn("--limit gives more", self.said("ask", "환불", "--after", "log.2026-12-14.a1", expected=1))
 
     def test_due_within_looks_ahead_and_shows_what_is_overdue(self) -> None:
