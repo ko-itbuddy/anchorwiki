@@ -21,11 +21,12 @@ from kagkit.domain.model import (
     canonical_json,
     normalize_row,
     row_pk_tuple,
+    says_person,
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peers import Identity
-from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.validator import validate_touched
@@ -40,11 +41,13 @@ def apply_gateway_changes(
     *,
     allow_confirmed: bool = False,
     by_tool: bool = False,
+    by_person: bool = False,
 ) -> tuple[Rows, ApplyResult]:
     """Validate and apply changes to a copy of `rows` using pack rules.
 
     Rows are validated once all changes are in, so the order of changes does not matter.
     `by_tool` is for the use cases that write what an analyzer found, never for `record`.
+    `by_person` is for `review.py add --by-person` alone, after somebody typed the answer in a terminal.
     """
     working = rows.copy()
     tables: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
@@ -67,6 +70,9 @@ def apply_gateway_changes(
             if ch.table == "term":
                 norm["term"] = norm["term"].lower()
             if ch.table == "review":
+                if says_person(norm["reviewer_checklist_version"]) and not by_person:
+                    return rows, ApplyResult(
+                        ok=False, error="a person's verdict is written only by review.py add --by-person, which asks them in a terminal")
                 pk = row_pk_tuple("review", norm)
                 if pk in table_of("review"):
                     return rows, ApplyResult(
@@ -219,14 +225,16 @@ def _with_gap_evidence(
 
 
 def _refuted_as_is(rows: Rows, table: str, row: dict[str, Any], written: list[dict[str, Any]]) -> bool:
-    """Its latest review refuted exactly this row with this evidence."""
+    """The review that counts refuted exactly this row with this evidence."""
     key = row_key_for_row(table, row)
-    last = max((r for r in rows.table("review") if r["row_key"] == key), key=lambda r: int(r["round"]), default=None)
-    if last is None or last["verdict"] != "refuted":
+    reviews = [r for r in rows.table("review") if r["row_key"] == key]
+    if not any(r["verdict"] == "refuted" for r in reviews):
         return False
     evidence = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
     evidence.update({int(e["seq"]): e for e in written})
-    return compute_row_sha256(table, row, list(evidence.values())) == last["row_sha256"]
+    now = compute_row_sha256(table, row, list(evidence.values()))
+    last = deciding(reviews, now)
+    return last is not None and last["verdict"] == "refuted" and last["row_sha256"] == now
 
 
 def open_again(gap: dict[str, Any], *, refuted: bool = False) -> dict[str, Any]:
@@ -304,6 +312,7 @@ def record_row(
     evidence_list: list[dict[str, Any]] | None = None,
     *,
     allow_confirmed: bool = False,
+    by_person: bool = False,
     gap_id: str = "",
     found: Sequence[Change] = (),
 ) -> ApplyResult:
@@ -370,7 +379,7 @@ def record_row(
         return ApplyResult(ok=False, error="--gap is only for relations and node types that tools write")
 
     updated, result = apply_gateway_changes(
-        rows, changes, pack, allow_confirmed=allow_confirmed
+        rows, changes, pack, allow_confirmed=allow_confirmed, by_person=by_person
     )
     if result.ok and table == "review" and norm_row["verdict"] == "refuted":
         reopened = [
