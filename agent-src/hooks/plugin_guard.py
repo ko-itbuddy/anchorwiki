@@ -34,6 +34,7 @@ _PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolu
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
+_WINDOWS = os.name == "nt"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
@@ -286,6 +287,18 @@ _VALUES = {
 }
 
 
+def _native(word: str) -> str:
+    """The bash of git for Windows calls the drive `D:` `/d`."""
+    return re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", word) if _WINDOWS else word
+
+
+def _readings(text: str) -> Iterator[str]:
+    """The text as bash reads it, and on Windows also with the paths that PowerShell and cmd take: `D:\\wiki\\dumps`."""
+    yield text
+    if _WINDOWS:
+        yield re.sub(r"(?<=[\w:.*$}~])\\+(?=[\w.*$-])", "/", text)
+
+
 class _Shell:
     """Follows a shell text as far as it can be told: the folder it is in, and variables that it sets."""
 
@@ -316,7 +329,7 @@ class _Shell:
         except _Unclear:
             return []
         all_of = ["".join(chosen) for chosen in islice(product(*parts), 50)]
-        return [one.replace(_LITERAL, "$") for one in all_of if "$" not in one]
+        return [_native(one.replace(_LITERAL, "$")) for one in all_of if "$" not in one]
 
     def files(self, words: list[str]) -> list[str]:
         found = []
@@ -589,7 +602,7 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
         if isinstance(text, list):  # ["bash", "-lc", "..."]
             text = str(text[-1]) if text else ""
         where = str(given.get("cwd") or given.get("Cwd") or given.get("workdir") or given.get("dir_path") or "")
-        return _Shell(os.path.join(cwd, where)).judge(str(text))
+        return next((why for one in _readings(str(text)) if (why := _Shell(os.path.join(cwd, where)).judge(one))), None)
     if tool == "apply_patch":
         return _patched(_new_text(given), cwd)
     if tool in _WRITE_TOOLS:

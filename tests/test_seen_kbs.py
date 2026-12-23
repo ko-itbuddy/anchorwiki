@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters import seen_kbs  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list  # noqa: E402
 from kagkit.adapters.seen_kbs import commit_of, note, search_file, search_folders, seen  # noqa: E402
 from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
@@ -42,7 +43,7 @@ class _Seen(_Settings):
         return folder
 
     def repository(self, place: str) -> Path:
-        (self.top / place / ".git").mkdir(parents=True)
+        subprocess.run([on_path("git"), "init", "-q", str(self.top / place)], check=True)
         return self.top / place
 
     def seen(self) -> dict[str, str]:

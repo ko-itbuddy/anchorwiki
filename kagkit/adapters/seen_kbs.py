@@ -216,7 +216,7 @@ def search(seconds: float = 10.0) -> bool:
     for depth in range(_DEEPEST + 1):
         below: list[Path] = []
         for folder in level:
-            if time.monotonic() > end:
+            if time.monotonic() >= end:  # the clock of Windows stands still for up to 16 ms
                 return False
             try:
                 if kbs := _kbs_in(folder):

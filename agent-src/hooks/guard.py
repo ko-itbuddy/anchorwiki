@@ -325,7 +325,7 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         if c == "\\" and i + 1 < size:
             after = text[i + 1]
             if after != "\n":
-                word = (word or "") + (after if not after.isalnum() else "/" + after)  # `scripts\x.py` is a path on Windows
+                word = (word or "") + ("/" + after if after.isalnum() or word and text.startswith(".git", i + 1) else after)  # `scripts\x.py` is a path on Windows
             i += 2
             continue
         if c == "'":
