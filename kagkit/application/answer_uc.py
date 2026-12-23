@@ -21,7 +21,7 @@ from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
-from kagkit.domain.model import MODEL, PERSON, REFUTED
+from kagkit.domain.model import MODEL, PERSON, REFUTED, DriftStatus
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -174,7 +174,8 @@ def produce_answer(
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
-        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+        seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
+        warnings.append(f"{'원본이 바뀌어' if seen else '원본을 확인하지 못해'} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
@@ -185,6 +186,8 @@ def produce_answer(
             drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
     for entry in result.changed:
         warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
+    for entry in result.unchecked:
+        warnings.append(f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})")
     warnings.extend(told(note) for note in notes)
 
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
@@ -232,6 +235,7 @@ def produce_answer(
         sync_mode=sync_mode,
         sync_fetched=fetched,
         stale=result.changed,
+        unchecked=result.unchecked,
         gone=len({e["id"] for e in result.gone}),
         leads=qres.leads,
         warnings=list(dict.fromkeys(warnings)),

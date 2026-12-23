@@ -8,6 +8,7 @@ If you only ask questions, you do not have to run the commands under "Update" be
 
 - **If lines have only shifted,** it answers with the new line numbers.
 - **If the content has changed,** it takes that evidence out of the table and shows both the content at the time of recording and the content now under "4b. 바뀐 원본" (changed originals).
+- **If the original cannot be opened,** it does not call it changed. It shows the evidence with the reason under "4d. 확인하지 못한 원본" (could not be checked). A folder on a drive that is not connected is one example.
 
 Newly added functions and links appear only after the person who maintains the knowledge base updates it as below. If a recently built feature does not show up, ask that person to update it.
 

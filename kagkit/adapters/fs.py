@@ -20,7 +20,6 @@ from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
 
 
-CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
 
 
 def is_closed(place: Path) -> bool:
@@ -44,6 +43,11 @@ def within_reach(place: Path) -> bool:
         return os.access(place, os.R_OK) or os.access(place, os.X_OK)
     except (OSError, ValueError):
         return False
+
+
+def is_here(place: Path) -> bool:
+    """A folder or a file within reach. A named pipe or a device in its place is none."""
+    return within_reach(place) and (place.is_dir() or place.is_file())
 
 
 class LocalFS:

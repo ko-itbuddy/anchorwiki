@@ -21,6 +21,8 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
+from kagkit.application.sources import own_sources  # noqa: E402
+from kagkit.domain.not_seen import FOLDER_AWAY  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -39,6 +41,9 @@ from scripts.push_check import missing_push_check  # noqa: E402
 def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
     """Every check of a loaded KB."""
     code_vcs = make_vcs_by_kind()["code"]
+    # Code is read by git, which ends with an error where there is no repository.
+    in_git = {k for k, spec in ctx.pack.evidence_kinds.items() if spec.adapter == "code"}
+    no_repository = {str(s["name"]) for s in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source")) if s["kind"] in in_git} & set(ctx.away())
     return run_checks(
         fs=ctx.fs,
         codec=ctx.codec,
@@ -56,7 +61,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
         server_versions=pinned_versions(),
-        unreached={**ctx.closed(), **(unreached or {})},
+        unreached={**ctx.closed(), **dict.fromkeys(sorted(no_repository), FOLDER_AWAY), **(unreached or {})},
         peers=ctx.peers,
         now=ctx.clock.now(),
         grouper=ctx.cfg.grouper,
@@ -72,6 +77,10 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
         print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
         print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
+    for name, place in ctx.away().items():
+        rows, passages = (sum(row["source"] == name for row in state.rows.table(table)) for table in ("evidence", "chunk"))
+        print(f"WARN source {one_line(name)!r} was not checked: {FOLDER_AWAY}. Not compared with the original: {rows} piece(s) of evidence, "
+              f"{passages} passage(s). Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py")
     return any(not r.ok and r.name not in waits for r in results), len(waits)
 
 

@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from kagkit.adapters.fs import CLOSED, is_closed
+from kagkit.adapters.fs import is_closed
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
+from kagkit.domain.not_seen import FOLDER_CLOSED
 
 
 class NoneVersionControl:
@@ -20,7 +21,7 @@ class NoneVersionControl:
     def fetch(self, src: Source) -> tuple[bool, str]:
         base = self._base(src)
         if is_closed(base):  # its content would look empty, and be taken for read
-            return False, CLOSED
+            return False, FOLDER_CLOSED
         if not base.exists():
             return False, f"source path missing: {base}"
         return True, self.head(src)

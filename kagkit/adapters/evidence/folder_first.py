@@ -10,8 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.fs import CLOSED, is_closed, within_reach
+from kagkit.adapters.fs import is_closed, is_here
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
+from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED
 
 
 class FolderFirst:
@@ -26,8 +27,8 @@ class FolderFirst:
         return getattr(self._adapter, name)
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
-        if not src.location.startswith(("http://", "https://")) and not within_reach(Path(src.location)):
-            why = CLOSED if is_closed(Path(src.location)) else "its folder is not on this computer"
+        if not src.location.startswith(("http://", "https://")) and not is_here(Path(src.location)):
+            why = FOLDER_CLOSED if is_closed(Path(src.location)) else FOLDER_AWAY
             return Drift(status=DriftStatus.UNCHECKED, detail=f"{src.name}: {why}")
         return self._adapter.is_current(src, loc, anc)
 

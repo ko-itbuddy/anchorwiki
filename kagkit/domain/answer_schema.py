@@ -18,10 +18,11 @@ from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, 
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
+from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
-from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, inert, plain, quotation, starts_line, to_copy, told_in_json, web_address
+from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -126,6 +127,7 @@ class AnswerPacket:
     counts: tuple[dict[str, Any], ...] = ()
     drifts: tuple[dict[str, Any], ...] = ()
     stale: tuple[dict[str, str], ...] = ()
+    unchecked: tuple[dict[str, str], ...] = ()  # nobody could look at the original now; it may be as it was
     gone: int = 0
     answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
@@ -169,6 +171,7 @@ class AnswerPacket:
             "counts": [dict(c) for c in self.counts],
             "drifts": [dict(d) for d in self.drifts],
             "stale": [dict(s) for s in self.stale],
+            "unchecked": [dict(s) for s in self.unchecked],
             "gone": self.gone,
             "warnings": list(self.warnings),
             "about": self._about_in_json(),
@@ -332,6 +335,7 @@ def build_answer_packet(
     warnings: list[str] | None = None,
     unverified_badge: str = "미확인",
     stale: list[dict[str, str]] | None = None,
+    unchecked: list[dict[str, str]] | None = None,
     gone: int = 0,
     date_by_ev: Mapping[tuple[str, int], SourceDate] | None = None,
     record_by_key: Mapping[str, RecordDate] | None = None,
@@ -553,6 +557,7 @@ def build_answer_packet(
         counts=tuple({"kb": home, **c} for c in counts),
         drifts=tuple({"kb": home, **d} for d in drifts_out),
         stale=tuple({"kb": home, **s} for s in stale or []),
+        unchecked=tuple({"kb": home, **s} for s in unchecked or []),
         gone=gone,
         answered_at=answered_at,
         leads=tuple(_fact(n) for n in leads),
@@ -608,6 +613,14 @@ def _cell_mark(fact: CitedFact) -> str:
     return f" {cell_note(describe_decision(fact.decision))}" if fact.decision else ""
 
 
+def why_unchecked(entries: Sequence[Mapping[str, str]], korean: bool) -> str:
+    """The different reasons why originals could not be looked at, the first three of them."""
+    why = list(dict.fromkeys(str(e["detail"]) for e in entries))
+    said = [in_text(one_line(reason_in_korean(w) if korean else w)) for w in why[:3]]
+    more = len(why) - 3
+    return "; ".join(said) + ((f" 외 {more}가지" if korean else f" and {more} more") if more > 0 else "")
+
+
 def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
     """Recorded text next to current text, for evidence whose original changed."""
     lines: list[str] = []
@@ -661,10 +674,15 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             if packet.stale or packet.gone
             else []
         ),
+        *(
+            [f"> **원본을 확인하지 못했습니다 (could not be checked): {len(packet.unchecked)}건.** 이유: {why_unchecked(packet.unchecked, korean=True)}. 그동안 바뀌었는지는 모릅니다. 4d 를 확인하세요.", ""]
+            if packet.unchecked
+            else []
+        ),
         "## 1. 핵심 결과 (DB Query Summary)",
         f"- KB: `{_code(packet.kb)}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={_code(packet.sync_mode)}` | 시각: `{_code(packet.synced_at) or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
-        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
+        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') not in ('same', 'unchecked'))}건**",
         *(f"- {about(line)}" for line in packet.about),
         "",
         "## 2. 근거 명세표 (Provenance Table)",
@@ -761,6 +779,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
 
     if groups := lines_beside(packet.beside, korean=True):
         lines.extend(["", "## 4c. 계산된 묶음 (근거 아님, calculated groups, not evidence)", *(f"- {line}" for line in groups)])
+
+    if packet.unchecked:
+        lines.extend(["", "## 4d. 확인하지 못한 원본 (Could Not Be Checked, not verified)", *render_stale(packet.unchecked)])
 
     dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
     if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
