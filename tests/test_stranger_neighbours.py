@@ -13,7 +13,7 @@ from pathlib import Path
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.peers import read_identity
-from kagkit.adapters.seen_kbs import commit_of, repository_of
+from kagkit.adapters.seen_kbs import _LARGEST, _MOST_REFS, commit_of, repository_of
 from kagkit.domain.model import Rows
 from scripts import answer, build, check, link, peers, query
 from tests.test_link_leaks import commit, state_visibility
@@ -207,11 +207,11 @@ class RepositoryOfANeighbourTest(PlaceCase):
         packed.write_text(line, encoding="utf-8")
         self.assertEqual(commit_of(self.shop), "a" * 40)
         with packed.open("ab") as out:
-            out.truncate(1_000_000_000)  # takes no room on the disk
+            out.truncate(_MOST_REFS + 1)
         self.assertEqual(commit_of(self.shop), "")
         packed.write_text(line, encoding="utf-8")
         with (self.git_of_shop / "HEAD").open("ab") as out:
-            out.truncate(1_000_000_000)
+            out.truncate(_LARGEST + 1)
         self.assertEqual(commit_of(self.shop), "")
 
 
