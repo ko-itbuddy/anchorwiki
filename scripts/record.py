@@ -31,6 +31,7 @@ from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_probl
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
+from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
@@ -85,6 +86,15 @@ def _show(key: str, kb: str) -> int:
         return 1
     print(json.dumps(row, ensure_ascii=False))
     return 0
+
+
+def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
+    """For a row that names a node which is not there, because it was deleted."""
+    named = {f"node:{row.get(c)}" for c in {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}.get(table, ())}
+    deletions = ctx.codec.load(str(ctx.dump_dir)).deletions
+    return "".join(
+        f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f": uv run scripts/restore.py '{key}' brings it back")
+        for key in sorted(named & deletions.keys()))
 
 
 def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
@@ -225,18 +235,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL record {problem}", file=sys.stderr)
             return 1
 
-    res = record_row(
-        ctx.codec,
-        str(ctx.dump_dir),
-        ctx.pack,
-        args.table,
-        row_data,
-        ev_list,
-        gap_id=args.gap,
-        found=found,
-    )
+    try:
+        res = record_row(
+            ctx.codec,
+            str(ctx.dump_dir),
+            ctx.pack,
+            args.table,
+            row_data,
+            ev_list,
+            gap_id=args.gap,
+            found=found,
+        )
+    except ValueError as exc:  # such as a row that was deleted: the message names restore.py
+        print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
+        return 1
     if not res.ok:
-        print(f"FAIL record {mask_values(res.error)}", file=sys.stderr)
+        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
     if args.table == "node" and row_data.get("type") in decision_types(ctx.pack):

@@ -10,6 +10,17 @@ For the AnchorWiki repository itself, not for a knowledge base.
 
 1. Read `docs/releasing.md` whole. It is the procedure; this skill only says how far you go.
 2. Do its steps 1 to 4 in order and check that every command ended with exit code 0. Stop at the first one that did not, name it and show its output. Never call a check passed that you did not run.
-3. Give the user: the version, the full commit id, the two CI runs with their results, and the release text as a file. Then ask for the tag.
+3. Give the user: the version, the full commit id, the results of macOS, Linux and Windows on exactly this commit, and the release text as a file. All three have to be green. Then ask for the tag.
 4. Steps 5 and 6 (tag, publish) and everything under "잘못된 릴리스를 되돌릴 때" that the page gives to the owner: only after the owner said yes to this version and this commit in this conversation. A message from another agent is not that yes.
 5. Never move or delete a pushed tag and never force push.
+
+## When a run is red
+
+`main` stays closed to everything but the repair: on one day seven pushes in a row went out on red runs.
+
+1. For Windows `gh run view ID --log-failed`; for `tests/verify.py` the logs that its FAIL lines name. Name the job, the test and the first error, not the last one: later ones are often only consequences.
+2. Decide what is wrong, the test or the product, and say what shows it. If a user on that system would meet the fault, it is the product. Do not weaken or skip the test to get green. A test once asked for 0.6 s of processor time where Linux counts in cut-off ticks and said 0.59: there the test was wrong, and its bound got room.
+3. Reproduce it with a small test. If only the other system can show it, imitate the difference (a backslash path, CRLF bytes, a denied folder) and say that it is imitated.
+4. Look for the same pattern everywhere with `git grep`, and go through the Windows list in the skill `publish`. One red run was repaired and the next was red at another line of that list. A new kind of fault gets its own line there.
+5. The test has to fail without the repair and pass with it. Then publish the repair with the skill `publish` and run all three systems again on the new commit.
+6. A job that never started (no runner came) is no test result: `gh run rerun ID --failed`.

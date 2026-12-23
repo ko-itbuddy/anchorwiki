@@ -32,6 +32,8 @@ class VersionTest(unittest.TestCase):
             "gemini-extension.json",
         ):
             found[rel] = json.loads(_read(rel))["version"]
+        self.assertRegex(__version__, r"\A\d+\.\d+\.\d+(\.dev0)?\Z")
+        self.assertEqual(found.pop("CHANGELOG.md"), __version__.removesuffix(".dev0"))
         self.assertEqual(found, dict.fromkeys(found, __version__))
 
 

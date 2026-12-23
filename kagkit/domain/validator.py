@@ -572,6 +572,24 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             rule_kind TEXT NOT NULL,
             PRIMARY KEY (term, node_id, rule_kind)
         ) WITHOUT ROWID, STRICT""",
+        # What a search filters by: one row for each attribute that has a value. A field has one kind among the types asked for.
+        """CREATE TABLE node_attr (
+            field TEXT NOT NULL,
+            node_id TEXT NOT NULL,
+            val ANY NOT NULL,
+            PRIMARY KEY (field, node_id)
+        ) WITHOUT ROWID, STRICT""",
+        "CREATE INDEX node_attr_by_val ON node_attr (field, val)",
+        """CREATE TABLE node_source (
+            source TEXT NOT NULL,
+            node_id TEXT NOT NULL,
+            PRIMARY KEY (source, node_id)
+        ) WITHOUT ROWID, STRICT""",
+        # The latest review that counts; `person` is a pass that a person gave. Without a row: not reviewed.
+        """CREATE TABLE node_review (
+            node_id TEXT PRIMARY KEY,
+            verdict TEXT NOT NULL
+        ) WITHOUT ROWID, STRICT""",
         """CREATE TABLE chunk_node_rule (
             chunk_id TEXT NOT NULL,
             node_id TEXT NOT NULL,

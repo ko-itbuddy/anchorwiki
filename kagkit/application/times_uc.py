@@ -10,7 +10,7 @@ from kagkit.application.migrate_uc import set_codec
 from kagkit.application.record_dates_uc import dates_of_all
 from kagkit.domain.model import Rows
 from kagkit.domain.record_date import Seen
-from kagkit.domain.row_time import as_text, timed_keys, with_merge_attributes
+from kagkit.domain.row_time import SINCE, as_text, lines_from_history, timed_keys, with_merge_attributes
 from kagkit.domain.source_date import in_future
 from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
 from kagkit.ports.record_history import RecordHistory
@@ -22,18 +22,18 @@ Times = dict[str, tuple[str | None, str | None]]  # row key -> created, updated
 @dataclass(frozen=True)
 class TimesMigration:
     error: str = ""
-    already: bool = False
+    already: bool = False  # nothing is left to do
     counts: dict[str, int] = field(default_factory=dict)  # rows: `both` times known, only `one`, or `unknown`
     why_unknown: str = ""  # when the history told nothing at all
 
 
-def _told(rows: Rows, codec: DumpCodec, history: RecordHistory, now: datetime) -> tuple[Times, str]:
+def _told(rows: Rows, codec: DumpCodec, history: RecordHistory, now: datetime) -> tuple[Times | None, str]:
     try:
         _, complete = history.head()
     except RuntimeError:
-        return {}, "this KB has no git history"
+        return None, "this KB has no git history"
     if not complete:
-        return {}, "this clone is shallow; `git fetch --unshallow` brings the history"
+        return None, "this clone is shallow; `git fetch --unshallow` brings the history"
 
     def exactly(seen: Seen | None) -> str | None:
         # `or earlier` is no moment, and a date in the future is no fact.
@@ -41,11 +41,8 @@ def _told(rows: Rows, codec: DumpCodec, history: RecordHistory, now: datetime) -
 
     known: Times = {}
     for key, (first, since) in dates_of_all(rows, codec, history).items():
-        created, updated = exactly(first), exactly(since)
-        if created and updated:
-            created = min(created, updated)  # clocks of two computers: what says something then exists then
-        if created or updated:
-            known[key] = created, updated
+        if (dates := (exactly(first), exactly(since))) != (None, None):
+            known[key] = dates
     return known, ""
 
 
@@ -60,16 +57,23 @@ def migrate_times(
         state = codec.load(dump_dir)
         if state.format_errors:
             return TimesMigration(state.format_errors[0])
-        if stored_as == WITH_TIMES and (unknown or state.times):
+        # The format changes first and the times come last: a run that was stopped in between is gone on with,
+        # also when rows were written since. These have times of their own, committed or not.
+        begun = stored_as == WITH_TIMES
+        if SINCE in state.times:
             return TimesMigration(already=True)
         if unknown:
-            known, why = {}, "asked not to read the history"
-        elif history.uncommitted():
+            known, why = None, "asked not to read the history"
+        elif not begun and history.uncommitted():
             return TimesMigration("the dumps differ from the latest commit: commit them first, then their dates are known")
         else:
             known, why = _told(state.rows, codec, history, clock.now())
+        if begun and known is None:
+            return TimesMigration(already=True, why_unknown=why)
+        lines = lines_from_history(state.rows, state.times, known)
         counts = Counter(
-            "unknown" if key not in known else "both" if all(known[key]) else "one" for key in timed_keys(state.rows)
+            ("unknown", "one", "both")[sum(1 for c in ("created_at", "updated_at") if key in lines and lines[key][c])]
+            for key in timed_keys(state.rows)
         )
         done = TimesMigration(counts=dict(counts), why_unknown=why)
         if not apply:

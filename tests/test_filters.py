@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ class ParseConditionTest(unittest.TestCase):
             "language!=java": Condition("language", "!=", ("java",)),
         }.items():
             with self.subTest(text):
-                self.assertEqual(parse_condition(text, CODE), wanted)
+                self.assertEqual(replace(parse_condition(text, CODE), types=()), wanted)
 
     def test_a_wrong_field_or_type_names_what_there_is(self) -> None:
         self.assertIn("unknown field 'since'; there are: effective_from, number, owner_team", self.refused("since > 1", RULES))
@@ -57,7 +58,6 @@ class ParseConditionTest(unittest.TestCase):
         self.assertIn("one or more values", self.refused("owner in ,"))
 
     def test_a_field_of_two_kinds_asks_for_the_type(self) -> None:
-        from dataclasses import replace
         from kagkit.domain.pack_schema import FieldSpec
 
         types = dict(RULES.node_types)

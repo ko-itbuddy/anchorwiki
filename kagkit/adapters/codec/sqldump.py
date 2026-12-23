@@ -29,9 +29,9 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
-from kagkit.domain.removal import Deletions
+from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.row_time import SINCE, by_key, line_problem, lines_from_history, stamp
+from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock
@@ -457,12 +457,13 @@ class SqlDumpCodec:
             if deletions is None:
                 deletions = self.settled(state)
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            deletions = deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
             self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused
 
-    def settled(self, state: DumpState) -> Deletions:
+    def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
         """The deletions with what a merge has brought beside them, as the next write leaves them."""
-        return deleted.moved_in(state, self._clock)
+        return deleted.moved_in(state, self._clock, more)
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
         """What `write` would keep of `rows`, and what it would refuse."""
@@ -516,13 +517,13 @@ class SqlDumpCodec:
                 changed["row_time.sql"] = contents["row_time"]
         self._replace(base, changed)
 
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
-        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
+        """For `migrate.py --times` alone: gives the rows without times those that the history tells (None = nobody read it)."""
         with self.locked(dump_dir):
             state = self.load(dump_dir)
-            if state.times:
+            if SINCE in state.times:
                 raise ValueError("this KB has times already")
-            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, known))})
+            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
 
     def _replace(self, base: Path, changed: Mapping[str, bytes]) -> None:
         # All-or-nothing: stage every file, commit with one rename, then move them into place.

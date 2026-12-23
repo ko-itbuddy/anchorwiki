@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.removal import PURGED, Deletions, Move, take_out
+from kagkit.domain.removal import PURGED, Content, Deletions, Move, take_out
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.ports.protocols import Clock
@@ -65,12 +65,17 @@ def without_deleted(base: Path, rows: Rows, lines: Iterable[dict[str, Any]]) -> 
     return shown, {"deletions": deletions, "beside": beside}
 
 
-def moved_in(state: DumpState, clock: Clock) -> Deletions:
-    """The lines with what a merge has brought beside them. Beside a purge mark it goes for good."""
-    rows = Rows({t: [r for c in state.beside.values() for r in c.rows.get(t, ())] for t in state.rows.to_dict()})
-    times = {key: (line["created_at"], line["updated_at"]) for key, line in times_of(rows, state.times).items()}
-    applied = [str(m["version"]) for m in state.rows.table("schema_migration")]
-    return state.deletions.move_in(state.beside, as_text(clock.now()), times, applied)
+def moved_in(state: DumpState, clock: Clock, more: Mapping[str, Content] | None = None) -> Deletions:
+    """The lines with what a merge has brought beside them. Beside a purge mark it goes for good.
+
+    `more`: what a move of ids brings to a deleted key, as far as the files do not show it yet."""
+    now, applied = as_text(clock.now()), [str(m["version"]) for m in state.rows.table("schema_migration")]
+    deletions = state.deletions
+    for beside in (state.beside, {k: c for k, c in (more or {}).items() if k not in state.beside or c.rows != state.beside[k].rows}):
+        rows = Rows({t: [r for c in beside.values() for r in c.rows.get(t, ())] for t in state.rows.to_dict()})
+        times = {key: (line["created_at"], line["updated_at"]) for key, line in times_of(rows, state.times).items()}
+        deletions = deletions.move_in(beside, now, times, applied)
+    return deletions
 
 
 def not_deleted(rows: Rows, deletions: Deletions, by_hand: Collection[tuple[str, tuple[Any, ...]]]) -> Rows:

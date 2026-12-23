@@ -20,6 +20,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
+from kagkit.domain.alignment import judge  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.decision import back_in_force, describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
@@ -215,7 +216,7 @@ class DecisionKbTest(unittest.TestCase):
     def quote(self, word: str) -> tuple[str, ...]:
         if not word:
             return ()
-        chunks = SqlDumpCodec().read(str(self.kb / "dumps")).table("chunk")
+        chunks = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk")
         chunk = next(c for c in chunks if word in c["text"] and json.loads(c["locator_json"])["section"] != "root")
         kind = {"minutes": "minutes", "chat": "note"}[chunk["source"]]
         return ("--evidence", json.dumps({"kind": kind, **{k: chunk[k] for k in ("source", "locator_json", "anchor_json")}}))
@@ -254,7 +255,7 @@ class DecisionKbTest(unittest.TestCase):
     def test_a_section_of_a_document_is_cited_by_its_name(self) -> None:
         row = json.dumps(valid(OLD, "2026-01-05"))
         self.ok(record, "node", "--json", row, "--evidence", "minutes:seven.md:Refunds")
-        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
         own, = (e for e in rows.table("evidence") if e["row_key"] == f"node:{OLD}")
         chunk = next(c for c in rows.table("chunk") if "seven" in c["text"])
         self.assertEqual((own["kind"], own["locator_json"], own["anchor_json"]), ("minutes", chunk["locator_json"], chunk["anchor_json"]))
@@ -326,7 +327,7 @@ class DecisionKbTest(unittest.TestCase):
             (self.home / "plan.json").write_text(json.dumps({"question": "refund", "steps": steps}), encoding="utf-8")
             return json.loads(self.ok(answer, "--plan", str(self.home / "plan.json"), "--format", "json"))
 
-        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset()) -> tuple[dict, dict]:
+        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset(), both: bool = True) -> tuple[dict, dict]:
             return ({NEW: 1.0}, {}) if "fourteen" in words_ else ({}, {OLD: ["seven"]})
 
         with mock.patch.object(query_uc, "judge", side_effect=found):
@@ -350,6 +351,9 @@ class DecisionKbTest(unittest.TestCase):
     def test_the_text_and_the_table_keep_the_order_and_every_mark(self) -> None:
         self.replaced()
         self.waits()
+        # The question names two things, so each row holds a part of it. Here all are answers: the order is what is tested.
+        sound = lambda *args, **more: judge(*args, **{**more, "both": False})  # noqa: E731
+        self.enterContext(mock.patch.object(query_uc, "judge", side_effect=sound))
         text = self.ok(query, "refund window gift card fee")
         places = [text.index(part) for part in (f"] {NEW} (", "not decided yet: 1", f"] {WAITS} (", "no longer in force: 1", f"] {OLD} (")]
         self.assertEqual(places, sorted(places), text)

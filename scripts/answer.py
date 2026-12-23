@@ -24,7 +24,9 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
 )
+from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
+from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 
 
@@ -43,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the tables, marked [refuted]")
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
+    add_filter_options(parser)
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
@@ -93,10 +96,6 @@ def main(argv: list[str] | None = None) -> int:
         print("ok answer validate")
         return 0
 
-    if not args.question and not args.plan:
-        print("FAIL answer provide a question, --plan, or --validate-file", file=sys.stderr)
-        return 2
-
     try:
         ctx = load_kb_context(args.kb)
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
@@ -111,6 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     if ctx.snapshotted and args.sync == "manual":
         print("FAIL answer --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
         return 2
+
+    try:
+        where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
+        page = page_of(args, ctx.pack, where)
+        if not args.question and not args.plan and not where:
+            raise FilterError("without a question a filter is needed, such as --type")
+    except FilterError as exc:
+        print(f"FAIL answer {exc}", file=sys.stderr)
+        return 2
+    include_refuted = args.include_refuted or "refuted" in where.reviewed  # otherwise no refuted row is in the view
 
     plan = None
     if args.plan:
@@ -133,7 +142,9 @@ def main(argv: list[str] | None = None) -> int:
         stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
         res = produce_answer(
             include_stale=args.include_stale,
-            include_refuted=args.include_refuted,
+            where=where,
+            page=page,
+            include_refuted=include_refuted,
             peers=ctx.peers,
             latest_sources=ctx.snapshotted,
             history=make_history(),
@@ -165,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         return res.exit_code
 
     packet = res.packet
-    if res.result == NOTHING:
+    if res.result == NOTHING and not where:  # a filter that leaves nothing is no gap in the KB
         try:
             if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):
                 packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {kept} 에 남겼습니다 (kb.toml 의 missed)"))

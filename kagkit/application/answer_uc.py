@@ -14,6 +14,7 @@ from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
+from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
@@ -54,6 +55,13 @@ def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source
     )
 
 
+def _filter_lines(done: Filtered) -> list[str]:
+    lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
+    how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
+    lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
+    return lines + ([f"다음 쪽: --after {done.next}"] if done.next else [])
+
+
 def produce_answer(
     *,
     fs: WorkspaceFS,
@@ -81,6 +89,8 @@ def produce_answer(
     include_stale: bool = False,
     include_refuted: bool = False,
     peers: PeerGuard | None = None,
+    where: Where = Where(),
+    page: Page | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
@@ -100,7 +110,7 @@ def produce_answer(
     result = query_view(
         fs, codec, clock, pack, evidence_adapters, view,
         kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
-        question=question, plan=plan, use_alignment=use_alignment, cache=cache,
+        question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where, page=page,
     )
     qres = result.outcome
     if not qres.ok:
@@ -135,7 +145,7 @@ def produce_answer(
     warnings: list[str] = []
     if qres.result == NOTHING:
         hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
-        warnings.append(f"맞는 기록이 없습니다. {hint}")
+        warnings.append("조건에 맞는 기록이 없습니다." if qres.filtered else f"맞는 기록이 없습니다. {hint}")
     elif qres.result == WEAK:
         warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
     elif qres.result == UNDECIDED:
@@ -205,5 +215,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(line for f in qres.filtered for line in _filter_lines(f)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

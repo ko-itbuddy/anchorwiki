@@ -13,10 +13,11 @@ from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
-from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
+from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.redaction import Refusal
+from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
@@ -269,6 +270,7 @@ class IdMigration:
     replaced: tuple[str, ...] = ()
     refused: tuple[Refusal, ...] = ()
     table_path: str = ""
+    still_deleted: tuple[str, ...] = ()  # rows at their new place whose deletion went along with the move
 
 
 def _tables(fs: WorkspaceFS, kb_dir: str) -> list[dict[str, Any]]:
@@ -601,7 +603,8 @@ def migrate_ids(
     anywhere before the last step leaves the old dumps, and a rerun does the same again.
     """
     with codec.locked(dump_dir):
-        rows = codec.read(dump_dir)
+        state = codec.load(dump_dir)
+        rows, deletions = state.rows, state.deletions
         pending = check_migrations(rows, pack)
         if pending:
             return IdMigration(False, 1, (*pending, "apply pack migrations first: migrate.py without --ids"))
@@ -659,8 +662,18 @@ def migrate_ids(
             lowered_by_move: list[str] = []
             deleted_by_move: list[str] = []
             for source, old_path, new_path in resolve_paths:
-                move = move_path(final, pack, source, old_path, new_path)
+                there = {str(n["id"]) for n in final.table("node")}
+                named = {old: new for old in deletions.node_ids() - there if (new := in_file(old, source, old_path, new_path))}
+                followed = any(new in there and deletions.status(f"node:{old}") != LIVE for old, new in named.items())
+                try:
+                    move = move_path(final, pack, source, old_path, new_path)
+                except ResolveError:
+                    if not followed:
+                        raise
+                    moved.update(named)
+                    continue
                 final = move.rows
+                moved.update(named)
                 moved.update(move.mapping)
                 lowered_by_move += move.lowered
                 deleted_by_move += move.deleted
@@ -673,6 +686,10 @@ def migrate_ids(
         except (ResolveError, UnaccountedError, RuntimeError, FileNotFoundError) as exc:
             return IdMigration(False, 1, (str(exc),))
 
+        # What is deleted stays deleted, under its new id too.
+        deletions = deletions.after_move(moved)
+        final, beside = take_out(final, deletions.keys())
+
         _, refused = codec.screen(final, stored)
         if refused:
             return IdMigration(False, 1, refused=tuple(refused))
@@ -684,7 +701,7 @@ def migrate_ids(
         ) + tuple(deleted_by_move)
         table_path, after = "", []
         if apply:
-            if changed or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
+            if changed or moved or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
                 table_path, after = _new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
                 kb_fs.write_json(
                     table_path,
@@ -707,7 +724,9 @@ def migrate_ids(
             set_codec(kb_fs, kb_dir)
             if changed:
                 try:
-                    refused = codec.write(dump_dir, final, moved=_keys_before(stored, placed, rekey, moved))
+                    refused = codec.write(
+                        dump_dir, final, moved=_keys_before(stored, placed, rekey, moved),
+                        deletions=codec.settled(codec.load(dump_dir), beside) if beside else None)
                 except ValueError as exc:
                     kb_fs.replace_text(config_path, config)
                     kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": [], "held": {}})
@@ -731,4 +750,5 @@ def migrate_ids(
             moved=moved,
             replaced=tuple(sorted(rekey.replaced)),
             table_path=table_path,
+            still_deleted=tuple(sorted({k for c in beside.values() for k in c.keys()})),
         )

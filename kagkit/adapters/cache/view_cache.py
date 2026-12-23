@@ -121,6 +121,11 @@ class FolderViewCache:
             if fresh is not None:
                 shutil.rmtree(fresh, ignore_errors=True)
 
+    def forget(self) -> bool:
+        """Deletes every kept copy of this KB, for text that must be nowhere. False: something could not be deleted."""
+        shutil.rmtree(self.kept, ignore_errors=True)
+        return not self.kept.exists()
+
     def _tidy(self, key: str) -> None:
         """Drop older copies of this KB, and the copies of KBs that no longer exist."""
         for old in self.kept.iterdir():

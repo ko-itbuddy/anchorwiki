@@ -89,6 +89,15 @@ def parse_plan(data: dict[str, Any], *, max_steps: int = 12) -> QueryPlan:
     return QueryPlan(question=question, steps=tuple(steps))
 
 
+def list_plan() -> QueryPlan:
+    """Without a question: what the filter leaves, with the text of the first rows."""
+    return QueryPlan(question="", steps=(
+        PlanStep(op="Seed", args={"text": ""}, out="s1"),
+        PlanStep(op="Source", args={"var": "s1", "context": 5}, out="s2"),
+        PlanStep(op="Output", args={"vars": ["s1", "s2"]}, out="out"),
+    ))
+
+
 def default_plan(question: str) -> QueryPlan:
     """Default query plan: Seed -> Expand(2) -> Chunks -> Source(top 5) -> Output."""
     return QueryPlan(

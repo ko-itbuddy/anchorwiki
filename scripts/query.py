@@ -16,7 +16,9 @@ if str(ROOT) not in sys.path:
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
+from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
@@ -38,13 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
+    add_filter_options(parser)
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
-
-    if not args.question and not args.plan:
-        print("FAIL query provide a question or --plan", file=sys.stderr)
-        return 2
 
     try:
         ctx = load_kb_context(args.kb)
@@ -56,6 +55,16 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL query --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
         return 2
     sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
+
+    try:
+        where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
+        page = page_of(args, ctx.pack, where)
+        if not args.question and not args.plan and not where:
+            raise FilterError("without a question a filter is needed, such as --type")
+    except FilterError as exc:
+        print(f"FAIL query {exc}", file=sys.stderr)
+        return 2
+    include_refuted = args.include_refuted or "refuted" in where.reviewed  # otherwise no refuted row is in the view
 
     plan = None
     if args.plan:
@@ -88,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
-            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=args.include_refuted, peers=ctx.peers,
+            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=include_refuted, peers=ctx.peers,
         )
         if view is None:
             for err in errors:
@@ -97,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page,
         ).outcome
     if not res.ok:
         for err in res.errors:
@@ -106,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     print(res.rendered_text)
     if age := ctx.age():
         print(f"read: {age}")
-    if res.result == NOTHING:
+    if res.result == NOTHING and not res.filtered:  # a filter that leaves nothing is no gap in the KB
         try:
             if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question):
                 print(f"kept this question in {kept} on this machine (kb.toml: missed)")

@@ -8,10 +8,9 @@
 - [ ] 플러그인 / 에이전트 투영 (`agent-src/`)
 
 ## PR 전 검증 (종료코드 0 확인)
-- [ ] `uv run python -m unittest discover -s tests`
+- [ ] 고친 것과 관련된 테스트: `uv run python -m unittest discover -s tests -p <테스트 파일>`
 - [ ] `uv run scripts/project.py --check`
-- [ ] `uv run scripts/check.py --kb examples/shop/kb`
-- [ ] `uv run scripts/security_audit.py`
+- [ ] `uv run scripts/security_audit.py --include-git-history`
 
 ## 확인
 - [ ] 모든 커밋에 `Signed-off-by`가 있습니다 (`git commit -s`)

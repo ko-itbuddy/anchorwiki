@@ -21,7 +21,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.row_time import as_text, said_by, settle, times_of  # noqa: E402
+from kagkit.domain.row_time import SINCE, as_text, said_by, settle, times_of  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 EARLY, LATE = "2026-01-02T03:04:05Z", "2026-01-02T03:09:00Z"
@@ -360,7 +360,7 @@ class TestMerge(_Stamped):
             told.append({k: (t["created_at"], t["updated_at"]) for k, t in times_of(state.rows, state.times).items()})
             self.write(source=[{"name": "s", "kind": "code", "location": "../t", "main_branch": "main", "settings_json": "{}"}])
             state = self.codec.load(str(self.dumps))
-            self.assertEqual({k: len(lines) for k, lines in state.times.items()}, dict.fromkeys(told[-1], 1))
+            self.assertEqual({k: len(lines) for k, lines in state.times.items()}, dict.fromkeys([*told[-1], SINCE], 1))
             after = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(state.rows, state.times).items()}
             self.assertEqual({**after, "source:s": None}, {**told[-1], "source:s": None})
             self.git("checkout", "-q", "-f", mine)
@@ -379,9 +379,12 @@ class TestMerge(_Stamped):
         self.assertEqual(self.merged_both_ways(both, both)["node:a"], (EARLY, self.LATEST))
 
     def test_a_line_that_comes_back_without_its_row_shows_nothing_and_goes(self) -> None:
-        """One takes the relation away, the other changes the row whose line stands next to it."""
-        told = self.merged_both_ways({"edge": []}, {"node": [self.node("a", summary="new"), self.node("b")]})
-        self.assertEqual((told["node:a"], told.get("edge:a|calls|b")), ((EARLY, self.LATEST), None))
+        """One takes a relation away, the other gives new evidence to the one whose line stands next to it."""
+        gone, stays = self.edge("a", "b"), self.edge("b", "a")
+        self.write(edge=[gone, stays])
+        cited = [e for e in self.codec.read(str(self.dumps)).table("evidence") if e["row_key"] != "edge:b|calls|a"]
+        told = self.merged_both_ways({"edge": [stays]}, {"evidence": [*cited, self.cite("edge:b|calls|a")]})
+        self.assertEqual((told["edge:b|calls|a"], told.get("edge:a|calls|b")), ((self.LATER, self.LATEST), None))
 
 
 if __name__ == "__main__":

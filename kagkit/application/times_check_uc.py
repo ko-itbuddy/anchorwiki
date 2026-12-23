@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from kagkit.domain.model import DumpState
 from kagkit.domain.removal import PURGED
+from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import MERGE_ATTRIBUTES, TIMED_TABLES, as_text, times_of
 from kagkit.ports.protocols import DumpCodec, WorkspaceFS
 
@@ -22,10 +24,11 @@ def _wrong(state: DumpState) -> list[str]:
         else:
             found.append(f"{names or key} stands beside the deletion of {key}: the next write moves it in; restore.py '{key}' keeps it")
     found += [f"{key} has text beside its purge mark: the next write destroys it" for key in known.unclean()]
-    found += [
-        f"{key} is in no live table and not deleted by its count: restore.py '{key}' brings it back, delete.py '{key}' settles it"
-        for key in known.lost(state.rows)
-    ]
+    for key in known.lost(state.rows):
+        table, pk = parse_row_key(key)
+        missing = [end for end in (pk[0], pk[2]) if state.rows.get("node", (end,)) is None] if table == "edge" else []
+        back = f"{missing[0]} is gone, so" if missing else f"restore.py '{key}' brings it back,"
+        found.append(f"{key} is in no live table and not deleted by its count: {back} delete.py '{key}' settles it")
     found += [
         f"{key}: updated_at is before created_at"
         for key, lines in sorted(state.times.items()) for line in lines
@@ -49,9 +52,9 @@ def _unclear(state: DumpState, now: datetime | None) -> list[str]:
 
 
 def times_and_deletions(
-    fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None
+    fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None, again: Sequence[str] = ()
 ) -> tuple[bool, str, bool]:
-    """(whether it holds, what is wrong or was counted, whether it is a warning)."""
+    """(whether it holds, what is wrong or was counted, whether it is a warning). `again`: from `drawn_again`."""
     if "row_time" not in codec.tables:
         return True, "0 (this format keeps no times)", False
     wrong = _wrong(state)
@@ -61,6 +64,6 @@ def times_and_deletions(
         wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files")
     if wrong:
         return False, "; ".join(wrong[:5]) + (f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""), False
-    if unclear := _unclear(state, now):
+    if unclear := [*again[:5], *([f"+{len(again) - 5} more such rows"] if len(again) > 5 else []), *_unclear(state, now)]:
         return True, "; ".join(unclear), True
     return True, str(len(state.times) + len(state.deletions.entries)), False

@@ -42,6 +42,23 @@ class TestWorkflows(unittest.TestCase):
                 self.assertRegex(step, _WANTED, f"{path.name}: a checkout step without `persist-credentials: false`")
         self.assertGreater(found, 0)
 
+    def test_a_push_starts_nothing_and_each_event_its_own_jobs(self) -> None:
+        """Three systems are for a release; what each event starts is said in CONTRIBUTING.md."""
+        jobs: dict[str, dict[str, str]] = {}
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            events = re.findall(r"(?m)^  (\w+):", re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1))
+            self.assertLessEqual(set(events), {"pull_request", "workflow_dispatch"}, path.name)
+            for job in re.split(r"(?m)^  (?=[\w-]+:$)", text.split("\njobs:\n")[1])[1:]:
+                only = re.search(r"(?m)^    if: github\.event_name == '(\w+)'$", job)
+                system = re.search(r"(?m)^    runs-on: (\w+)-latest$", job).group(1)
+                for event in [only.group(1)] if only else events:
+                    jobs.setdefault(event, {})[job.split(":")[0]] = system
+        self.assertEqual(jobs, {
+            "pull_request": {"dco": "ubuntu", "verify": "ubuntu"},
+            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "verify": "macos"},
+        })
+
     def test_the_option_of_another_step_does_not_count(self) -> None:
         text = (
             "    steps:\n      - name: get it\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n"

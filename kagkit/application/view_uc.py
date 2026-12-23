@@ -19,6 +19,7 @@ from kagkit.domain.answer_schema import extract_version_and_locator, render_stal
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
+from kagkit.domain.filters import Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
@@ -26,6 +27,7 @@ from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.record_date import node_times
 from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
@@ -260,10 +262,11 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    full.rebuild(view.rows, pack, fingerprint)
+    times = node_times(dump.rows, dump.times, clock.now())
+    full.rebuild(view.rows, pack, fingerprint, times=times)
     if view.stale:
         current = stores("current")
-        current.rebuild(without_stale(view), pack, fingerprint)
+        current.rebuild(without_stale(view), pack, fingerprint, times=times)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (
@@ -524,6 +527,8 @@ def query_view(
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     with_dates: bool = False,
+    where: Where = Where(),
+    page: Page | None = None,
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -541,6 +546,7 @@ def query_view(
             by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
             drift=drift_of(view),
+            where=where, page=page,
             known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
         )
 

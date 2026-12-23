@@ -9,6 +9,7 @@ from datetime import datetime
 import json
 from typing import Any
 
+from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.index_uc import INDEX, source_status, unaccounted_calls
 from kagkit.application.misread import misread_rows
 from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews, still_held
@@ -528,5 +529,7 @@ def run_checks(
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
     # C19: deletions and times agree with the rows
-    results.append(CheckResult("C19_times_and_deletions", *times_and_deletions(fs, codec, dumps, dump_dir, now)))
+    sources = {str(s["name"]): _source_obj(s, kb_dir, fs) for s in rows.table("source") if s["name"] not in unreached}
+    again = drawn_again(dumps, files_now(sources, code_vcs))
+    results.append(CheckResult("C19_times_and_deletions", *times_and_deletions(fs, codec, dumps, dump_dir, now, again)))
     return results

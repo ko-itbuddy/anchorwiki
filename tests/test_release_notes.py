@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import re
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from kagkit import __version__
+from scripts import release_notes as script
 from scripts.release_notes import MAX_CHARS, REPO_URL, release_notes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,15 +34,26 @@ class TestReleaseNotes(unittest.TestCase):
                 release_notes(log, version)
 
     def test_the_present_version_has_a_text_and_its_files_exist(self) -> None:
-        text = release_notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), __version__)
+        version = __version__.removesuffix(".dev0")
+        text = release_notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
         targets = re.findall(r"\]\(([^)\s]+)\)", text)
         self.assertTrue(targets)
         for target in targets:
             with self.subTest(target=target):
                 self.assertTrue(target.startswith("https://"))
-                head = f"{REPO_URL}/blob/v{__version__}/"
+                head = f"{REPO_URL}/blob/v{version}/"
                 if target.startswith(head):
                     self.assertTrue((ROOT / target[len(head):].split("#")[0]).is_file())
+
+    def test_no_release_text_while_the_program_has_another_number(self) -> None:
+        version = __version__.removesuffix(".dev0")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "text.md"
+            for number, code in ((f"{version}.dev0", 1), ("0.0.1", 1), (version, 0)):
+                with self.subTest(number=number), mock.patch.object(script, "__version__", number), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(script.main([version, "--out", str(out)]), code)
+                    self.assertEqual(out.exists(), code == 0)
 
 
 if __name__ == "__main__":

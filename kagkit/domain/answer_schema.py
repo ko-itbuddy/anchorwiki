@@ -65,8 +65,12 @@ class CitedFact:
     written: RecordDate = RecordDate()
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it (only for a lead)
     weak: bool = False  # it holds only a part of the question
+    holds: tuple[str, ...] = ()  # of a row that does not hold the whole question: the words that it holds
+    lacks: tuple[str, ...] = ()  # and those that it does not
+    same_heading: int = 0  # of a passage found by its heading alone: how many others below that heading are not shown
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
     undecided: tuple[str, ...] = ()  # for a passage: the open decisions that brought it
+    unknown: tuple[str, ...] = ()  # fields of the filter that this row has no value for
     kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
 
@@ -86,8 +90,11 @@ class CitedFact:
             **self.written.to_dict(),
             "found_by": list(self.found_by),
             "weak": self.weak,
+            **({"same_heading": self.same_heading} if self.same_heading else {}),
+            **({"holds": list(self.holds), "lacks": list(self.lacks)} if self.holds else {}),
             "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             **({"undecided": list(self.undecided)} if self.undecided else {}),
+            **({"unknown": list(self.unknown)} if self.unknown else {}),
             **({"in_answer": True} if self.in_answer else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
@@ -116,6 +123,7 @@ class AnswerPacket:
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
+    filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
     def to_dict(self) -> dict[str, Any]:
@@ -145,6 +153,7 @@ class AnswerPacket:
             "left_out": self.left_out,
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
+            **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             "unverified_badge": self.unverified_badge,
         }
 
@@ -393,6 +402,9 @@ def build_answer_packet(
             confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
             found_by=tuple(n.get("found_by") or ()),
             weak=bool(n.get("weak")),
+            unknown=tuple(n.get("unknown") or ()),
+            holds=tuple(n.get("holds") or ()),
+            lacks=tuple(n.get("lacks") or ()),
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
@@ -442,6 +454,9 @@ def build_answer_packet(
                         node_type="chunk",
                         kb=home,
                         weak=bool(ch.get("weak")),
+                        holds=tuple(ch.get("holds") or ()),
+                        lacks=tuple(ch.get("lacks") or ()),
+                        same_heading=int(ch.get("same_heading") or 0),
                         undecided=tuple(ch.get("undecided") or ()),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
@@ -495,10 +510,19 @@ def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") ->
 def _notes(fact: CitedFact) -> str:
     """What a reader must know about how the row was found."""
     out = f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
+    if fact.unknown:
+        out += f" **[기록 안 됨: {_cell(', '.join(fact.unknown))}]**"
     if fact.found_by:
         out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
     if fact.in_answer:
         out += " **[위의 표에도 있음: 다른 행의 이웃으로]**"
+    if fact.same_heading:
+        out += f" **[제목으로 찾음: 같은 제목 아래 {fact.same_heading}개 더 있음]**"
+    if held := _cell(", ".join(fact.holds)):
+        if not fact.weak:
+            return f"{out} [맞는 낱말: {held}]"
+        rest = f", {_cell(fact.lacks[0])} 없음" if len(fact.holds) + len(fact.lacks) == 2 else ""
+        return f"{out} **[weak: 질문의 일부만 맞음. {held} 있음{rest}]**"
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 

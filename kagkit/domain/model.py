@@ -211,6 +211,7 @@ class KBConfig:
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
     identity: Identity = Identity()
     identity_problems: tuple[str, ...] = ()
+    timezone: str = ""  # which day a time belongs to when a search names a day; "" = the zone of the computer
     missed: bool = False  # keep the questions without an answer in a list on this machine
 
 
