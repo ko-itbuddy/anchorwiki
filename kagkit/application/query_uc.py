@@ -158,14 +158,18 @@ def _format_evidence_entry(
 
 
 def _graded(
-    bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address]
+    bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address],
+    evidence: Mapping[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
-    """The same results with `refuted` as the grade of what review refuted, and who confirmed the rest."""
+    """The same results with `refuted` as the grade of what review refuted, who confirmed the rest, and whether that cites a source."""
 
     def grade(key: str, item: dict[str, Any]) -> dict[str, Any]:
         if key in refuted:
             return dict(item, confidence=REFUTED)
-        return dict(item, confirmed_by=PERSON if key in by_person else MODEL) if item.get("confidence") == "confirmed" else item
+        if item.get("confidence") != "confirmed":
+            return item
+        bare = key.startswith(("node:", "edge:")) and not evidence.get(key, [])
+        return dict(item, confirmed_by=PERSON if key in by_person else MODEL, **({"no_source": True} if bare else {}))
 
     def mark(table: str, item: dict[str, Any]) -> dict[str, Any]:
         item = grade(row_key_for_row(table, item), item)
@@ -207,6 +211,8 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     Which words a sound row holds is said once, `said` are the rows of which it was said.
     """
     out = " [undecided]" if is_open(item.get("decision")) else ""
+    if item.get("no_source"):
+        out += " [no source given: a person said so]" if item.get("confirmed_by") == PERSON else " [no source given: a model's review alone confirms nothing]"
     if item.get("undecided"):  # it goes to such a row
         out += f" [undecided: {told(', '.join(item['undecided']))}]"
     if item.get("found_by"):
@@ -1037,7 +1043,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses)
+    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
     # Behind the answer, which is complete by now: where unreviewed everyday words lead. A plan that filters asked for other rows.
     shown_ids = {n["id"] for d in seeds for n in d["items"]}
     behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
@@ -1047,7 +1053,7 @@ def execute_query(
     in_answer = {n["id"] for d in bundle.values() if d.get("kind") in ("nodes", "graph") for n in d["items"]}  # there beside another row
     led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
-    ]}}), refuted, by_person, addresses)["leads"]["items"]
+    ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
     dates: dict[Cited, SourceDate] = {}
     stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
