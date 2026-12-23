@@ -11,4 +11,4 @@ Zero-API-key, zero-vector KAG knowledge base.
 6. Independent review: never promote your own rows; delegate to `kb-reviewer` with only row + evidence.
 7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).
 8. Stay in this folder. After `cd` elsewhere the guard blocks all tool calls. For a KB elsewhere use `--kb <dir>` and full paths.
-9. To change AnchorWiki, experiments too: look who does what, take the issue by a comment first, branch from and PR into its `release/X.Y.Z`; skill `contribute`.
+9. To change AnchorWiki, experiments too: look who does what, take the task or issue first, branch from and PR into its `release/X.Y.Z`; skill `contribute`.

@@ -59,7 +59,7 @@ CLONE_ONLY = {
         ("Use `scripts/record.py`, `review.py`, `promote.py`, `build.py`, `migrate.py`.", "Use `anc record`, `anc review`, `anc promote`, `anc build`, `anc migrate`."),
         ("7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).\n", ""),
         ("8. Stay in this folder. After `cd` elsewhere the guard blocks all tool calls. For a KB elsewhere use `--kb <dir>` and full paths.\n", ""),
-        ("9. To change AnchorWiki, experiments too: look who does what, take the issue by a comment first, branch from and PR into its `release/X.Y.Z`; skill `contribute`.\n", ""),
+        ("9. To change AnchorWiki, experiments too: look who does what, take the task or issue first, branch from and PR into its `release/X.Y.Z`; skill `contribute`.\n", ""),
     ),
 }
 

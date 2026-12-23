@@ -18,17 +18,22 @@ Contributions to `anchorwiki` are welcome.
 
 ## Work begins with an issue
 
-Contributors and maintainers keep to the same order.
+The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what. Contributors and maintainers follow the same steps.
 
-The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what. Look there before you start.
+- An **issue** is one fault or one wish. Anybody opens one at any time. It is not on the board.
+- A **task** is what one person does in one go: an issue with the label `task` whose title begins with `[작업]`. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
 
-1. **Issue:** Pick an [issue](https://github.com/ko-itbuddy/anchorwiki/issues) or [open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why. An experiment gets an issue too.
-2. **Comment:** Before you start, comment on the issue, beginning with "I'll take this". A maintainer assigns it to you and names your files and the tests to run. An issue without a milestone gets one from a maintainer before anybody starts.
-3. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`.
-4. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
-5. **Progress:** When you stop for the day or get stuck, say it once in the issue: what is done, what comes next, what you need. If you cannot go on, comment "I'm dropping this".
+1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
+2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
+3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in work, talk to that person first. Finish one task before you take the next.
+4. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`. Without a milestone, wait until a maintainer has set one.
+5. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.
+7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges.
 
-A program sets the board from the issues and pull requests. Do not move cards by hand; they go back. The columns are: 할 일 (nobody has it), 하는 중 (assigned, or a draft is open), 확인 중 (ready for review), 합침 (merged, not released yet), 끝 (closed).
+Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
+
+Without the right to change the board, comment "I'll take this" on the issue or task. A maintainer assigns it, moves the card and names your files and the tests to run.
 
 A typo needs no issue. Send it to the open `release/X.Y.Z` with the lowest number.
 
@@ -46,7 +51,7 @@ If your work is not finished when the version comes out, a maintainer moves the 
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
 - A push starts no check on GitHub. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
-- `main` moves only with a release. The exception is `.github/` with its tests, because GitHub reads some automatic jobs only from `main`.
+- `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
 
