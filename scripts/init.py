@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import uuid
 from dataclasses import replace
@@ -23,6 +24,16 @@ from scripts._wiring import add_kb_option, make_codec, resolve_pack_path  # noqa
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
 
 
+def _as_written(pack: Path, kb_dir: Path) -> str:
+    """The path of a pack for `kb.toml`: a short one that also holds on another computer, where there is one."""
+    repo = next((d for d in (kb_dir, *kb_dir.parents) if (d / ".git").exists()), kb_dir)
+    near = next((top for top in (ROOT, kb_dir, kb_dir.parent) if pack.is_relative_to(top)), None)
+    if near is None and not pack.is_relative_to(repo):
+        return pack.as_posix()
+    ref = Path(os.path.relpath(pack, near or kb_dir)).as_posix()
+    return ref if resolve_pack_path(ref, kb_dir) == pack else pack.as_posix()  # another folder of that name comes first
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
     parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
@@ -37,17 +48,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.name is not None and (problem := problem_with("name", args.name)):
         parser.error(f"--{problem}")
 
-    pack_abs = resolve_pack_path(args.pack)
-    if not pack_abs.is_dir():
+    try:
+        pack_abs = resolve_pack_path(args.pack)
+    except FileNotFoundError:
+        pack_abs = None
+    if pack_abs is None or not pack_abs.is_dir():
         print(f"FAIL init unknown pack: {args.pack}", file=sys.stderr)
         return 1
 
-    try:
-        pack_rel = pack_abs.relative_to(ROOT).as_posix()
-    except ValueError:
-        pack_rel = str(pack_abs)
-
     kb_dir = Path(args.kb).resolve()
+    pack_rel = _as_written(pack_abs, kb_dir)
     fs = LocalFS(ROOT)
     loader = TomlPackLoader()
     codec = make_codec(args.codec)

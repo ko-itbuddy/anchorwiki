@@ -305,6 +305,8 @@ erDiagram
 - 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](diagrams/kag-schema-erd.html)
 - 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
 - 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
+- 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.
+- `kb.toml`의 `pack`은 AnchorWiki 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. AnchorWiki에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.
 
 ## Figma·Confluence·Jira 규격
 
