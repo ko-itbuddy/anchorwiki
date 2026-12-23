@@ -12,6 +12,7 @@ from typing import Any
 from kagkit.domain.addresses import address_note
 from kagkit.domain.alignment import strip_korean_particle
 from kagkit.domain.model import PERSON
+from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean
 from kagkit.domain.told import cell as _cell, cell_code as _code, in_text, inert, to_copy
 
 IN, OUT = "in", "out"  # towards the thing that was named, or from it
@@ -40,6 +41,11 @@ LEFT_OUT = (  # why a relation is in no list, in the order in which it is said
     ("unchecked", "{}개는 원본을 확인하지 못함", "{} could not be checked"),
     ("refuted", "{}개는 검토에서 틀렸다고 함", "{} refuted"),
 )
+
+_NOT_CURRENT = {
+    "changed": ("원본이 바뀌었습니다", "its original has changed"), "gone": ("원본이 없어졌습니다", "its original is gone"),
+    "unchecked": ("원본을 확인하지 못했습니다", "its original could not be checked"),
+}
 
 
 def beside_its_type(question: str, label: str, types: Iterable[str]) -> bool:
@@ -164,16 +170,23 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
     for at, one in enumerate(relations):
         many = number_of(one)
         about = f"({code(one['type'])}){' ' + code(one['place']) if one['place'] else ''}{_marks(one, code, korean)}"
-        lines.append(f"- `{badge(one)}` **`{_code(one['id'])}`** {about}: 관계 {many}개" if korean else f"  {badge(one)} {in_text(one['id'])} {about}: {many} relation(s)")
+        if one.get("not_current"):
+            ko, en = _NOT_CURRENT[one["status"]]
+            lines.append(f"- `{_code(one['id'])}`: **{ko}. 지금 확인된 사실이 아닙니다.** 관계 {many}개" if korean else f"  {in_text(one['id'])}: {en}, not verified: {many} relation(s)")
+        else:
+            lines.append(f"- `{badge(one)}` **`{_code(one['id'])}`** {about}: 관계 {many}개" if korean else f"  {badge(one)} {in_text(one['id'])} {about}: {many} relation(s)")
         if at >= OPENED:
             continue
         opened, others = _parted(one)
         for group in opened:
-            lines.append(f"  - **{_cell(_name(group))} (`{_code(group['rel'])}`): {_number(group, True)}**" if korean
-                         else f"    {in_text(group['rel'])}, {group['direction']}: {_number(group, False)}")
-            for item in group["items"]:
+            written = [(describe_record_korean if korean else describe_record)(RecordDate.from_dict(item)) for item in group["items"]]
+            once = len(written) > 1 and len(set(written)) == 1  # the same date for all of them is said above them
+            of_all = f" · {'모두' if korean else 'all'} {inert(written[0])}" if once else ""
+            lines.append(f"  - **{_cell(_name(group))} (`{_code(group['rel'])}`): {_number(group, True)}**{of_all}" if korean
+                         else f"    {in_text(group['rel'])}, {group['direction']}: {_number(group, False)}{of_all}")
+            for item, date in zip(group["items"], written, strict=True):
                 name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
-                lines.append(f"    - {name} {code(item['place']) or '미확인'}{_marks(item, code, korean)}")
+                lines.append(f"    - {name} {code(item['place']) or '미확인'}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
         if others:
             lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{_cell(_name(g))} {g['total']}개" for g in others) if korean
                          else "    other relations (ask for the name alone to see them): " + ", ".join(f"{in_text(g['rel'])}, {g['direction']}: {g['total']}" for g in others))

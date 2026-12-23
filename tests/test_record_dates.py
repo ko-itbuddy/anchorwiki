@@ -326,7 +326,20 @@ class ShownTest(GitKBCase):
         self.assertTrue(nodes)
         self.assertTrue(packet["edges"])  # a relation in an answer carries more than what is stored
         self.assertEqual({(f["recorded_precision"], f["first_recorded_precision"]) for f in nodes + packet["edges"]}, {("exact", "exact")})
-        relations = [line for line in self.ok("answer", "apply_refund").splitlines() if "--> `" in line]
+        listed = [line for line in self.ok("answer", "apply_refund").split("## 1a.")[1].split("## 2.")[0].splitlines() if line.startswith("    - ")]
+        self.assertTrue(listed)
+        for line in listed:
+            self.assertRegex(line, r"위키에 \d{4}-\d\d-\d\d 기록")
+        asked = [line for line in self.ok("query", "apply_refund").split("[relations]")[1].split("[s1]")[0].splitlines() if line.startswith("    - ")]
+        self.assertTrue(asked)
+        for line in asked:
+            self.assertRegex(line, r"in this KB: since \d{4}-\d\d-\d\d")
+        items = [i for r in packet["relations"] for g in r["groups"] for i in g["items"]]
+        self.assertEqual({(i["recorded_precision"], i["first_recorded_precision"]) for i in items}, {("exact", "exact")})
+        plan = self.tmp / "graph.json"
+        steps = [("Seed", {"text": "apply_refund", "limit": 1}, "s"), ("Expand", {"var": "s"}, "g")]
+        plan.write_text(json.dumps({"question": "apply_refund", "steps": [{"op": op, "args": args, "out": out} for op, args, out in steps]}), encoding="utf-8")
+        relations = [line for line in self.ok("answer", "--plan", str(plan)).splitlines() if "--> `" in line]
         self.assertTrue(relations)
         for line in relations:
             self.assertRegex(line, r"위키에 \d{4}-\d\d-\d\d 기록")

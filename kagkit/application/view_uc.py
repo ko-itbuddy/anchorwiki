@@ -642,7 +642,8 @@ def query_view(
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
     relations: list[dict[str, Any]] = []
     if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
-        relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome)
+        relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome,
+                                     lambda keys: dates_of(view, codec, dump_dir, keys, clock.now()))
     if relations:
         lines = outcome.rendered_text.split("\n")
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]

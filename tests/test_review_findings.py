@@ -145,6 +145,11 @@ class RemoteFindingsTest(GitKBCase):
         tables = answer.split("## 4b.")[0]
         self.assertNotIn("fn.app/app.py::apply_refund` (function)", tables)
         self.assertNotIn("--`contains`-->", tables)
+        named = next(line for line in tables.splitlines() if line.startswith("- `fn.app/app.py::apply_refund`"))
+        self.assertIn("원본이 바뀌었습니다. 지금 확인된 사실이 아닙니다", named)  # named with its numbers, and no badge or place like a fact
+        for like_a_fact in ("[heuristic", "[confirmed", "app.py:1"):
+            self.assertNotIn(like_a_fact, named)
+        self.assertIn("1개 중 0개, 1개는 원본이 바뀜", tables)
         changed = answer.split("## 4b.")[1]
         self.assertIn("node:fn.app/app.py::apply_refund", changed)
         self.assertIn("app.py:1-2", changed)
