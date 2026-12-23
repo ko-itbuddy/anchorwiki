@@ -21,6 +21,7 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.source_date import SourceDate
 
 
@@ -76,6 +77,14 @@ class PeerGuard(Protocol):
 
     def check(self, rows: Rows) -> tuple[list[str], str, bool]:
         """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
+        ...
+
+
+class PeerKB(Protocol):
+    """Other KBs, to be read only: nothing there is changed by it."""
+
+    def read(self, name: str) -> PeerReading:
+        """The KB that the user of this machine listed under `name`. What cannot be read is a `problem`, never an error."""
         ...
 
 

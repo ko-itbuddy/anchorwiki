@@ -82,6 +82,9 @@ TABLE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 
 TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
 
+# The tables of each dump format, by the name in kb.toml.
+DUMP_FORMATS: dict[str, tuple[str, ...]] = {"sqldump": TABLE_ORDER, "sqldump-2": TABLE_ORDER}
+
 # Tables that carry a confidence column and can be reviewed/promoted.
 REVIEWABLE_TABLES: frozenset[str] = frozenset(
     {"node", "edge", "chunk_node", "concept", "concept_rel", "term", "node_concept"}

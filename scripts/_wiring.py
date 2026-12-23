@@ -42,7 +42,7 @@ from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -200,9 +200,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
 
 
 def make_codec(name: str, guard: Guard | None = None) -> Any:
-    if name in ("sqldump", "sqldump-2"):
+    if name in DUMP_FORMATS:
         return SqlDumpCodec(guard)
-    raise ValueError(f"unknown codec adapter: {name!r} (supported: 'sqldump', 'sqldump-2')")
+    raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
 
 
 def make_store(name: str, kb_dir: Path) -> Any:

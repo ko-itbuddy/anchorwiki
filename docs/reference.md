@@ -123,7 +123,7 @@ KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 
 ```bash
 uv run scripts/peers.py name --name shop --visibility private --kb <dir>   # 이 KB가 누구인지 적기
 uv run scripts/peers.py add <dir>      # 내 컴퓨터의 KB 목록에 넣기
-uv run scripts/peers.py list           # 목록 보기
+uv run scripts/peers.py list           # 목록 보기 (읽을 수 있는지와 항목 수도 나옴)
 uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
 ```
 
