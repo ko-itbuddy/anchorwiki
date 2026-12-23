@@ -26,6 +26,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
@@ -395,7 +396,9 @@ def record_row(
         return result
     # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
     by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
-    refused = codec.write(dump_dir, updated, by_hand)
+    # Cited just now: the text holds again, also when an earlier change of it was noted.
+    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited))
     if refused:
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
     return result

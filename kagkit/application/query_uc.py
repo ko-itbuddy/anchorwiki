@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import (
     OWN_WORDS,
@@ -52,8 +51,6 @@ from kagkit.ports.protocols import (
     SourceCache,
     WorkspaceFS,
 )
-from kagkit.ports.record_history import RecordHistory
-from kagkit.ports.route_map import Readings
 
 
 FOUND, NOTHING, UNDECIDED = "found", "nothing", "undecided"
@@ -260,8 +257,6 @@ def execute_query(
     superseded: Mapping[tuple[str, int], str] | None = None,
     with_dates: bool = False,
     drift: Mapping[Cited, str] | None = None,
-    records: RecordHistory | None = None,
-    kept_records: Readings | None = None,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
@@ -862,7 +857,7 @@ def execute_query(
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
-        written = date_records(listed, codec, records, clock.now(), kept_records)
+        written = codec.record_dates(dump_dir, listed, clock.now())
 
     def written_at(key: str) -> str:
         return f"; {describe_record(written[key])}" if key in written else ""

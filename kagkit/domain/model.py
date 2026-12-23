@@ -552,7 +552,7 @@ class DumpState:
     fingerprint: str
     format_errors: list[str]
     times: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # row key -> its lines of `row_time`
-    notes: tuple[dict[str, Any], ...] = ()
+    notes: dict[str, str] = field(default_factory=dict)  # cited text -> when its change was first noticed
     deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
     beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
 

@@ -342,7 +342,7 @@ class Update:
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"
         self.stale = sum(r.stale for r in results)
-        records = make_records(self.ctx.cfg, self.ctx.kb_dir, self.ctx.dump_dir)["records"]
+        records = make_records(self.ctx.dump_dir)
         waits = not_begun(self.ctx.codec.read(self.dump_dir), results, records)
         for r in results:
             print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())

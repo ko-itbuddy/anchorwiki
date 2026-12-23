@@ -30,6 +30,7 @@ from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, rest
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
+from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
 from scripts import add_source, delete, extract, fetch, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_codec  # noqa: E402
@@ -158,6 +159,31 @@ class TestCommands(_KB):
         self.purge(X)
         with self.assertRaisesRegex(ValueError, "for good"):
             self.put(rows_of("a g m x z"), (("node", ("x",)),))
+
+    def test_the_note_of_a_cited_text_goes_with_its_last_reader(self) -> None:
+        """A note has no text and is worked out anew by the next refresh, so a deletion does not keep it."""
+        self.start(evidence=[proof(X), proof("node:m")])
+        rows = self.codec.read(self.dumps)
+        cited = {subject_of(e) for e in rows.table("evidence")}
+        self.assertEqual(len(cited), 1)  # both rows cite the same text
+        self.codec.write(self.dumps, rows, seen=Seen(differs=frozenset(cited)))
+        noted = self.codec.notes(self.dumps)
+        self.assertEqual(set(noted), cited)
+        self.delete(X)
+        self.assertEqual(self.codec.notes(self.dumps), noted)
+        self.delete("node:m")
+        self.assertEqual(self.codec.notes(self.dumps), {})
+        self.restore(X)
+        self.assertEqual(self.codec.notes(self.dumps), {})
+        self.codec.write(self.dumps, self.codec.read(self.dumps), seen=Seen(differs=frozenset(cited)))
+        self.assertEqual(set(self.codec.notes(self.dumps)), cited)
+
+    def test_a_restored_row_keeps_its_first_date(self) -> None:
+        self.start()
+        first = self.codec.record_dates(self.dumps, [X], self.clock.now())[X]
+        self.delete(X)
+        self.restore(X)
+        self.assertEqual(self.codec.record_dates(self.dumps, [X], self.clock.now())[X], first)
 
     def test_the_state_of_a_key_and_since_when(self) -> None:
         def state(key: str) -> tuple[str, str | None]:

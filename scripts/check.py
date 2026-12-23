@@ -19,6 +19,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     closes_snapshots,
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError:
         results = run_checks(
             fs=fs,
-            codec=SqlDumpCodec(),
+            codec=SqlDumpCodec(list(DUMP_FORMATS)[-1]),  # it reads the older ones too
             store=None,
             pack=None,
             kb_dir=str(kb_path),

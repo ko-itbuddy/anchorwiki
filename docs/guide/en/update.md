@@ -39,6 +39,8 @@ git -C ../team-wiki push
 
 Now team members only need to get it with `git -C ../team-wiki pull` and can ask right away.
 
+When you merge branches and the merge button of the remote reports a conflict in `row_time.sql` or `note.sql`, merge with `git merge` on your computer and push. Picking one side in the web editor loses the dates of the other person.
+
 ## Common messages
 
 | Message | Meaning |

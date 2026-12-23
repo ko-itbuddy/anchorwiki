@@ -53,4 +53,4 @@ A row without these marks may still not be the answer. Always read whether the c
 
 The characters after `git:`, `sha:` and `blob:` are numbers that identify which content was read, not dates. `git:` is the commit that was read, `sha:` is the number of the document content, and `blob:` is the number of the file content.
 
-There are two dates. The one beside the number is **when the cited original last changed**. `위키에 ... 커밋` (committed to the wiki) after the summary is **when the row was written into the knowledge base**. A recent row can cite an old original. `또는 그 이전` (or earlier) means that it may really be older.
+There are two dates. The one beside the number is **when the cited original last changed**. `위키에 ... 기록` (written into the wiki) after the summary is **when the row was written into the knowledge base**. It ends in `커밋` (committed) when only the date of the commit is known. A recent row can cite an old original. `또는 그 이전` (or earlier) means that it may really be older.

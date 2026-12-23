@@ -20,9 +20,11 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.source_date import SourceDate
+from kagkit.domain.stale_note import Seen
 
 
 class Clock(Protocol):
@@ -53,12 +55,21 @@ class DumpCodec(Protocol):
         self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
         moved: Mapping[str, Collection[str]] | None = None,
         restored: Mapping[str, tuple[str | None, str | None]] | None = None,
-        deletions: Deletions | None = None,
+        deletions: Deletions | None = None, seen: Seen = Seen(),
     ) -> tuple[Refusal, ...]:
         """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
         model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before;
-        `restored`: the key of a row that comes back -> when it was created and last changed.
+        `restored`: the key of a row that comes back -> when it was created and last changed;
+        `seen`: which cited texts were compared with their originals just now.
         `deletions` comes from `removal_uc` alone; without it the stored ones stay."""
+        ...
+
+    def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
+        """Row key -> since when the row exists and says what it says."""
+        ...
+
+    def notes(self, dump_dir: str) -> dict[str, str]:
+        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:

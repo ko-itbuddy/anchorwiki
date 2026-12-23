@@ -109,7 +109,7 @@ class TestLinesBesideTheRows(_Case):
         self.init(old, "sqldump-2")
         self.assertEqual({p.name for p in (old / "dumps").iterdir()}, {f"{t}.sql" for t in DUMP_FORMATS["sqldump-2"]})
         self.stamp(line("node:a"))
-        with self.assertRaisesRegex(ValueError, "unknown dump table file: row_time.sql"):
+        with self.assertRaisesRegex(ValueError, "row_time.sql: it belongs to the format sqldump-3 .* take this file away"):
             make_codec("sqldump-2").read(str(self.dumps))
 
 

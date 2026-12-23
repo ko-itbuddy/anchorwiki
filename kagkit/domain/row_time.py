@@ -63,8 +63,6 @@ def line_problem(table: str, row: dict[str, Any]) -> str:
             return f"{column} is no time like 2026-01-31T09:30:00Z"
         if column == "said" and not (isinstance(value, str) and _SAID.fullmatch(value)):
             return f"{column} is no hash of a content"
-        if column == "reason" and not isinstance(value, str):
-            return f"{column} is no text"
     return ""
 
 
