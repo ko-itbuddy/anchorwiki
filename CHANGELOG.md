@@ -8,7 +8,7 @@
 
 ### 새로워진 점
 
-- **git을 덜 실행하는 답:** 질문 하나에 git을 실행하는 횟수가 절반쯤으로 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+- **git을 덜 실행하는 답:** 원본이 git 저장소에 있으면 질문 하나에 git을 실행하는 횟수가 대개 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
 
 ### 고친 점
 
@@ -34,7 +34,7 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### New
 
-- **Fewer git starts for an answer:** a question starts git about half as often. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
+- **Fewer git starts for an answer:** when the originals are in a git repository, a question usually starts git fewer times. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
 
 #### Fixed
 
