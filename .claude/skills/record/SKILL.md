@@ -31,4 +31,4 @@ In a command, put every id and every name in single quotes. One that itself hold
    - Refused because this knowledge base is public or of unknown visibility: show the message and stop. Do not change the visibility.
    - Refused because the name is taken here: ask what to call the other one, then `--as <name>`.
 4. `uv run scripts/build.py --kb <dir>`, then hand the link to `review` like any row.
-5. Take one away: `uv run scripts/link.py remove '<id here>' <name> '<id there>' --reason "<why>" --kb <dir>`. The command it prints for taking the names out for good is the user's decision.
+5. Take one away: `uv run scripts/link.py remove '<id here>' <name> '<id there>' --reason '<why>' --kb <dir>`. The command it prints for taking the names out for good is the user's decision.

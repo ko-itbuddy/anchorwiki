@@ -52,7 +52,7 @@ _OURS = {
     ("kagkit/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
     ("kagkit/domain/versions_fit.py", "_STEP[codec]"), ("kagkit/domain/versions_fit.py", "same"), ("kagkit/domain/versions_fit.py", "shim.version"),
     ("kagkit/domain/shown_groups.py", "asked"), ("kagkit/domain/shown_groups.py", "after"),  # what the user has just typed, in a message
-    ("scripts/_filters.py", "ctx.pack.max_rows"),
+    ("scripts/_filters.py", "ctx.pack.max_rows"), ("scripts/trust.py", "'-missing' if args.remove_missing else ''"),
 }
 _SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}
 
