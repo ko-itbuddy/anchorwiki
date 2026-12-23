@@ -54,7 +54,7 @@ class TestReserved(PeersCase):
             (delete, key, "--reason", "x", "--apply"), (delete, "--purge", key, "--apply"), (restore, key, "--apply"),
             (link, "list"), (link, "add", "rule.a", "shop", "rule.x"), (link, "remove", "rule.a", "shop", "rule.x", "--reason", "x"),
             (add_source, "docs", docs, "--kind", "doc"), (record, "node", "--json", json.dumps(row)), 
-            (words, "--missing"), (words, "--review"), (evaluate,), (group,), (group, "--status"), (group, "--clear"), (log, "index"), (ddl,), (cache, "stats"), (cache, "purge"),
+            (words, "--missing"), (words, "--review"), (evaluate,), (group,), (group, "--status"), (group, "--clear"), (log, "index"), (log, "ask", "refund"), (log, "report"), (ddl,), (cache, "stats"), (cache, "purge"),
             (connect, "figma", "status", url, *unit), (connect, "jira", "sync", "https://jira.example.com/browse/TEAM-1", "--source", "docs"),
             (design_unit, "status", *unit), (design_unit, "import-dir", docs, "--source", "docs"), (design_unit, "lint", "--source", "docs"),
             (design_unit, "export-bundle", "--source", "docs", "--out", str(self.tmp / "out")), (trust,),

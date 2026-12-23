@@ -2,11 +2,13 @@
      uv run scripts/log.py add TYPE LINE ... [--day YYYY-MM-DD]     write lines into the file of a day
      uv run scripts/log.py index                                    turn the lines into rows
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
+     uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
+     uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
 The work log: one file per day in the folder `log` of a knowledge base with the pack work-log. See docs/work-log.md.
 Without --kb the log is the one that `init` made.
 
-Exit codes: 0 done, 1 nothing was written into the knowledge base, 2 wrong use, 4 a person has to do or allow it first,
+Exit codes: 0 done, 1 nothing was written into the knowledge base, or a text did not pass --check, 2 wrong use, 4 a person has to do or allow it first,
 5 some lines were left out and named, the others are in.
 """
 
@@ -14,11 +16,14 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
+import json
 import os
 import random
 import sys
+import unicodedata
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,12 +34,16 @@ from kagkit.adapters.own_log import OwnLog, read_own_log, remotes_around, write_
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import add_lines, confirm_line, to_confirm  # noqa: E402
-from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, source_of  # noqa: E402
-from kagkit.domain.log_lines import AGENT, GIT, HEADINGS, PERSON, WrongLine, given_line, is_day, type_named  # noqa: E402
+from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
+from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, PERSON, TODO, WrongLine, given_line, is_day, type_named  # noqa: E402
+from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
+from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
+from scripts._filters import calendar_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -250,6 +259,140 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
     return ONLY_A_PERSON if left else 0
 
 
+# ---- ask and report -----------------------------------------------------------------------------
+
+
+def _types(text: str) -> tuple[str, ...]:
+    kinds = tuple(type_named(part) for part in text.split(","))
+    if not all(kinds):
+        raise argparse.ArgumentTypeError(f"one or more of: {', '.join(HEADINGS)}")
+    return kinds
+
+
+def _day(text: str) -> date:
+    if not is_day(f"{text}.md"):
+        raise argparse.ArgumentTypeError("a day like 2026-12-14")
+    return date.fromisoformat(text)
+
+
+def _today(ctx: KBContext) -> date:
+    return calendar_of(None, ctx.cfg.timezone, ctx.clock.now()).now.date()
+
+
+def _say_not_indexed(ctx: KBContext) -> None:
+    """Asking writes nothing, so what the rows do not hold yet is only told."""
+    try:
+        left = not_indexed(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+    except CannotIndex as exc:
+        print(f"WARN log: {exc}", file=sys.stderr)
+        return
+    if left:
+        print(f"WARN log: {len(left)} line(s) are not in this answer yet ({', '.join(left[:5])}{', ...' if len(left) > 5 else ''}): {_command('index')}", file=sys.stderr)
+
+
+def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
+    """The options of `ask` as those of answer.py."""
+    kinds, wheres = args.type or (), []
+    if args.project:
+        wheres.append(f"project = {unicodedata.normalize('NFC', args.project)}")
+    if args.when:
+        wheres.append(f"day = {args.when}")
+    if args.since:
+        wheres.append(f"day >= {args.since}")
+    if args.until:
+        wheres.append(f"day <= {args.until}")
+    out: list[str] = []
+    if args.due_within is not None:  # `3d` of a filter lies in the past
+        kinds = kinds or (TODO,)
+        wheres.append(f"due <= {(today_is + timedelta(days=args.due_within)).isoformat()}")
+    if args.open and kinds == (DECISION,):
+        out += ["--state", "open"]
+    elif args.open or args.due_within is not None:
+        wheres.append("status = open")
+    if kinds:
+        out += ["--type", ",".join(kinds)]
+    for where in wheres:
+        out += ["--where", where]
+    if not args.words and (kinds or wheres):
+        out += ["--sort", "due"] if args.due_within is not None else ["--sort", "day", "--desc"]
+    return out
+
+
+def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
+    given = _conditions(args, _today(ctx))
+    if not args.words and not given:
+        raise CannotIndex("ask for something: words, or one of --type, --project, --when, --since, --until, --open, --due-within")
+    _say_not_indexed(ctx)
+    more = [*(["--limit", str(args.limit)] if args.limit else []), *(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else [])]
+    return answer_script.main([*given, *more, "--kb", kb, *(["--", args.words] if args.words else [])], asked=True)
+
+
+def _packet(ctx: KBContext, kb: str, first: date, last: date) -> dict:
+    """The answer about these days, all of its pages in one."""
+    whole: dict = {}
+    after: list[str] = []
+    while True:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = answer_script.main([
+                "--where", f"day >= {first.isoformat()}", "--where", f"day <= {last.isoformat()}", "--type", ",".join(HEADINGS), "--sort", "day",
+                "--limit", str(ctx.pack.max_rows), *after, "--format", "json", "--kb", kb])
+        if code:
+            raise CannotIndex("the rows could not be asked for; see above")
+        page = json.loads(out.getvalue())
+        if not whole:
+            whole = page
+        else:
+            for part in ("facts", "edges", "stale"):
+                whole[part] += [x for x in page[part] if x not in whole[part]]
+        following = next((f["next"] for f in page.get("filter") or [] if f.get("next")), "")
+        if not following or following in after:
+            return whole
+        after = ["--after", following]
+
+
+def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
+    now = _today(ctx)
+    if args.week is not None:
+        first, last = week_of(now - timedelta(days=7) if args.week == "last" else now if args.week == "this" else args.week)
+    else:
+        first = last = args.day or now
+    if first > now:
+        raise CannotIndex(f"{first} is still to come")
+    last = min(last, now)
+    _say_not_indexed(ctx)
+    packet = _packet(ctx, kb, first, last)
+    attrs = {str(n["id"]): json.loads(n["attrs_json"] or "{}") for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["type"] in HEADINGS}
+    changed = dict.fromkeys(str(s["id"]).removeprefix("node:") for s in packet["stale"])
+    report = Reported(
+        first, last, tuple(f for f in packet["facts"] if f["id"] in attrs),
+        tuple(i for i in changed if first.isoformat() <= str(attrs.get(i, {}).get("day", "")) <= last.isoformat()), attrs, packet["unverified_badge"])
+    if args.check is None:
+        print(json.dumps(packet, ensure_ascii=False, indent=2) if args.json else render(report), end="\n" if args.json else "")
+        return 0
+    text = unicodedata.normalize("NFC", Path(args.check).read_text(encoding="utf-8"))
+    problems = problems_of(text, report)
+    if not text.strip():
+        problems.append("the file is empty")
+    if report.facts:
+        problems += validate_ai_response_against_packet(text, packet)[1]
+    for problem in problems:
+        print(f"FAIL log report: {problem}", file=sys.stderr)
+    if not problems:
+        print("ok log report: each line of the text names lines of the log")
+    return 1 if problems else 0
+
+
+def _week(text: str) -> date | str:
+    return text if text in ("this", "last") else _day(text)
+
+
+def _days_ahead(text: str) -> int:
+    if not text.isdecimal() or int(text) > 3650:
+        raise argparse.ArgumentTypeError("a number of days, 0 for today")
+    return int(text)
+
+
 @closes_snapshots("log")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The work log: what you did, decided, put off, wait for and learned (docs/work-log.md).")
@@ -268,6 +411,27 @@ def main(argv: list[str] | None = None) -> int:
     confirm = verbs.add_parser("confirm", help="you say that lines of an AI are right; asks a person in a terminal")
     confirm.add_argument("ids", nargs="+", metavar="ID", help="the id at the end of a line, like k3f9")
     add_kb_option(confirm, preview=True, what=which)
+    ask = verbs.add_parser("ask", help="find lines by words, type, project and day; writes nothing")
+    ask.add_argument("words", nargs="?", default=None, metavar="WORDS")
+    ask.add_argument("--type", type=_types, default=None, metavar="T[,T]", help=f"{', '.join(HEADINGS)}, or the Korean headings")
+    ask.add_argument("--project", default=None, help="the name in the brackets of a line")
+    ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, this-week, last-week, last-month, ...")
+    ask.add_argument("--since", default=None, metavar="D", help="from this day on; 7d is seven days ago")
+    ask.add_argument("--until", default=None, metavar="D", help="up to this day")
+    ask.add_argument("--open", action="store_true", help="only what has not ended, or decisions that are still open")
+    ask.add_argument("--due-within", type=_days_ahead, default=None, metavar="DAYS", help="open things due in so many days, and those overdue")
+    ask.add_argument("--limit", type=int, default=None)
+    ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
+    ask.add_argument("--json", action="store_true")
+    add_kb_option(ask, preview=True, what=which)
+    report = verbs.add_parser("report", help="the lines of a day or a week by project, with their grade and place; writes nothing")
+    period = report.add_mutually_exclusive_group()
+    period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
+    period.add_argument("--week", type=_week, default=None, metavar="W", help="this, last, or a day of the week that is meant")
+    form = report.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_true", help="the answer that the report rests on")
+    form.add_argument("--check", default=None, metavar="FILE", help="look whether each line of this text names lines of the report")
+    add_kb_option(report, preview=True, what=which)
     args = parser.parse_args(argv)
     if args.verb == "add":
         day = args.day or today()
@@ -281,6 +445,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.verb == "init":
                 return _init(args.kb, args.name)
             ctx = _open(args.kb)
+            if args.verb in ("ask", "report"):
+                kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
+                return (_ask if args.verb == "ask" else _report)(ctx, kb, args)
             if args.verb == "add":
                 return _add(ctx, args.type, args.lines, day)
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))

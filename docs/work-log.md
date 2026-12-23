@@ -89,6 +89,35 @@ uv run scripts/log.py confirm k3f9
 
 파일에 직접 적은 `by: person`은 누가 적었는지 프로그램이 알 수 없어서 그대로 `tool-checked`가 됩니다. 터미널을 흉내 내는 프로그램이 물음에 대신 답해도 사람의 답과 구별하지 못합니다. AI에게는 `add`만 쓰게 하고, 날짜 파일을 직접 고치지 않게 하세요.
 
+## 묻기
+
+`ask`는 조건에 맞는 줄을 찾아 근거와 함께 보여 주고, 아무것도 쓰지 않습니다. 아직 `index`로 넣지 않은 줄이 있으면 파일과 줄 번호를 알려 줍니다.
+
+| 알고 싶은 것 | 명령 |
+|---|---|
+| 지난주에 shop에서 한 일 | `uv run scripts/log.py ask --type done --project shop --when last-week` |
+| 답을 기다리는 일 | `uv run scripts/log.py ask --type waiting --open` |
+| 사흘 안에 마감인 일과 마감이 지난 일 | `uv run scripts/log.py ask --due-within 3` |
+| 왜 7일로 했는지 | `uv run scripts/log.py ask "7일" --type decision` |
+| shop에서 얻은 교훈 | `uv run scripts/log.py ask --type lesson --project shop` |
+
+`--when`에는 `2026-12-14`, `2026-12`, `yesterday`, `this-week`, `last-month` 같은 말을 씁니다. `--since 7d`는 이레 전부터라는 뜻입니다.
+
+## 보고서
+
+`report`는 하루나 한 주의 줄을 프로젝트별 표로 보여 줍니다. 문장을 지어내지 않고, 기록이 없는 날은 「기록 없음」이라고 적습니다.
+
+```bash
+uv run scripts/log.py report --day 2026-12-14
+uv run scripts/log.py report --week last
+```
+
+AI가 이 표를 줄여 글로 썼다면 같은 기간을 주고 검사합니다. 글의 줄마다 `log.2026-12-14.k3f9` 같은 번호가 있어야 하고, `미확인`인 줄을 인용했으면 그 말도 있어야 합니다. 하나라도 빠지면 종료코드 1로 끝나고 몇 번째 줄인지 알려 줍니다. 문장이 인용한 줄과 같은 뜻인지는 검사하지 못합니다.
+
+```bash
+uv run scripts/log.py report --week last --check 보고.md
+```
+
 ## 읽지 못한 줄
 
 읽지 못한 줄은 파일과 줄 번호, 이유를 알려 주고 뺍니다. 나머지 줄은 들어갑니다. 빠진 줄의 내용은 출력하지 않습니다.

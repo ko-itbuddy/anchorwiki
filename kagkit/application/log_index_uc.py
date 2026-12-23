@@ -264,3 +264,13 @@ def _with_blocks(
     before = {c["chunk_id"]: c for c in rows.table("chunk")}
     cut.set_table("chunk", [before.get(c["chunk_id"], c) for c in cut.table("chunk")])
     return cut
+
+
+def not_indexed(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> list[str]:
+    """`2026-12-14.md:5` for each line that no question can find yet: a new one, or one that cannot be read. Writes nothing."""
+    stored = codec.read(dump_dir)
+    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location, may_be_empty=True)
+    lines, wrong = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])
+    nodes = {str(n["id"]) for n in stored.table("node")}
+    found = {(x.doc, x.number) for x in lines if not x.line_id or x.node not in nodes} | {(x.doc, x.line) for x in wrong}
+    return [f"{doc}:{number}" for doc, number in sorted(found)] + log.unread
