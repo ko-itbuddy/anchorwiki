@@ -19,12 +19,12 @@ from unittest import mock
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion
-from kagkit.adapters.vcs.push_hook import BESIDE, LINE, MARK, hook_text
-from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs.push_hook import BESIDE, LINE, MARK, GitPushedTrees, hook_text
+from kagkit.adapters.vcs import git_facts, push_hook
 from kagkit.adapters.vcs.questions import open_questions
 from kagkit.adapters.vcs.trust import remember
 from kagkit.application import push_check_uc
-from kagkit.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_folders, verdict
+from kagkit.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_configs, verdict
 from scripts import check, init, peers, push_check
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,9 +78,21 @@ class TestVerdict(unittest.TestCase):
         ):
             self.assertEqual(verdict(seen), wanted, seen)
 
-    def test_kb_folders_and_what_they_declare(self) -> None:
-        files = ["kb.toml", "dumps/node.sql", "a/kb.toml", "a/dumps/x/y.sql", "b/kb.toml", "b/dumps", "c/dumps/n.sql", "d/kb.toml.bak"]
-        self.assertEqual(kb_folders(files), ["", "a"])
+    def test_at_a_guessed_address_only_a_login_means_not_public(self) -> None:
+        for seen, wanted in (
+            (Seen(200, GIT), PUBLIC), (Seen(401), NOT_PUBLIC), (Seen(403), UNKNOWN), (Seen(404), UNKNOWN), (Seen(302, elsewhere=True), UNKNOWN),
+        ):
+            self.assertEqual(verdict(seen, guessed=True), wanted, seen)
+        for given, guessed in (("git@h.invalid:a", True), ("ssh://h.invalid/a", True), ("git://h.invalid/a", True), ("https://h.invalid/a", False)):
+            address = address_of(given)
+            assert address
+            self.assertEqual(address.guessed, guessed, given)
+
+    def test_what_is_a_kb_and_what_it_declares(self) -> None:
+        self.assertEqual(kb_configs([("kb.toml", False), ("dumps", True), ("a", False)]), ["kb.toml"])
+        self.assertEqual(kb_configs([("KB.toml", False), ("Dumps", True)]), ["KB.toml"])  # one file on a Mac or on Windows
+        for folder in ([("kb.toml", False)], [("kb.toml", False), ("dumps", False)], [("kb.toml", True), ("dumps", True)], [("kb.toml.bak", False), ("dumps", True)]):
+            self.assertEqual(kb_configs(folder), [], folder)
         self.assertTrue(is_declared({"kb": {"visibility": "public"}}))
         for config in (None, {}, {"kb": {}}, {"kb": 3}, {"kb": {"visibility": "private"}}, {"kb": {"visibility": "public", "id": "x"}}):
             self.assertFalse(is_declared(config), config)
@@ -280,6 +292,84 @@ class TestJudging(PushCase):
         self.assertEqual(self.run_(push_check, "--not-public", f"{self.url}/open", answer="y")[0], 0)
         self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)  # a clear answer counts more
 
+    def test_a_tag_of_one_file_does_not_hide_the_others(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        blob = self.git("rev-parse", "HEAD:kb/kb.toml").stdout.strip()
+        self.git("tag", "-a", "t-blob", blob, "-m", "x")
+        self.git("tag", "-a", "t-commit", sha, "-m", "x")
+        tag, of_commit = (self.git("rev-parse", name).stdout.strip() for name in ("t-blob", "t-commit"))
+        tree = self.git("rev-parse", "HEAD^{tree}").stdout.strip()
+        open_ = f"{self.url}/open"
+        self.assertEqual(self.push(open_, tag), (0, ""))
+        self.assertEqual(self.push(open_, blob), (0, ""))
+        for pushed in ((sha, tag), (tag, sha), (of_commit,), (tree,)):
+            self.assertEqual(self.push(open_, *pushed)[0], 3, pushed)
+
+    def test_what_cannot_be_read_stops(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        code, out = self.push(f"{self.url}/open", "a" * 40, sha)
+        self.assertEqual(code, 3, out)
+        self.assertIn("aaaaaaaaaaaa", out)
+        self.assertNotIn("trust.py", out)  # it would not help
+        with mock.patch.object(push_check, "judge_push", side_effect=KeyError("odd")):
+            code, out = self.push(f"{self.url}/open", sha)
+        self.assertEqual(code, 3, out)
+        self.assertIn("KeyError", out)
+
+    def test_a_guess_that_finds_nothing_stops_until_a_person_has_answered(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        with mock.patch.object(AnonymousQuestion, "ask", return_value=Seen(404)):
+            self.assertEqual(self.push("https://git.example.invalid/a.git", sha), (0, ""))
+            code, out = self.push("git@git.example.invalid:a.git", sha)
+            self.assertEqual(code, 3, out)
+            self.assertIn("--not-public https://git.example.invalid/a.git", out)
+            self.assertEqual(self.run_(push_check, "--not-public", "git@git.example.invalid:a.git", answer="y")[0], 0)
+            self.assertEqual(self.push("git@git.example.invalid:a.git", sha)[0], 0)
+        with mock.patch.object(AnonymousQuestion, "ask", return_value=Seen(401)):
+            self.assertEqual(self.push("git@git.example.invalid:b.git", sha), (0, ""))
+
+    def test_every_folder_is_looked_at_once(self) -> None:
+        for i in range(30):
+            (self.repo / f"d{i}").mkdir()
+            (self.repo / f"d{i}" / "a.txt").write_text(str(i), encoding="utf-8")
+        commits = []
+        for i in range(12):
+            (self.repo / "d0" / "a.txt").write_text(f"v{i}", encoding="utf-8")
+            commits.append(self.commit())
+        trees, ran = GitPushedTrees(self.repo), []
+        read = push_hook.run_git
+
+        def counted(cwd, args, **how):  # noqa: ANN001, ANN003, ANN202
+            ran.append(how["input"].split())
+            return read(cwd, args, **how)
+
+        with mock.patch.object(push_hook, "run_git", counted):
+            self.assertEqual(trees.kbs(commits), [])
+        self.assertLessEqual(len(ran), 4)  # what they are, the commits, their tops, the folders below
+        asked = [name for names in ran[1:] for name in names]
+        self.assertEqual(len(asked), len(set(asked)))
+        self.assertEqual(len(ran[-1]), 29 + 12)
+
+    def test_without_a_kb_in_the_checkout_the_folder_and_the_setting_are_named(self) -> None:
+        (self.repo / "a.txt").write_text("x", encoding="utf-8")
+        sha = self.commit()
+        self.git("config", "core.editor", "mine")
+        code, out = self.push(f"{self.url}/open", sha)
+        self.assertEqual(code, 3, out)
+        self.assertNotIn("<dir>", out)
+        for part in (str(self.repo), "core.editor", "trusted-folders.txt"):
+            self.assertIn(part, out)
+        line = next(x.strip() for x in out.splitlines() if x.strip()[:64].isalnum() and len(x.strip().split(" ")[0]) == 64)
+        settings = self.tmp / "settings"
+        settings.mkdir(mode=0o700, exist_ok=True)
+        (settings / "trusted-folders.txt").write_text(line + "\n", encoding="utf-8")
+        (settings / "trusted-folders.txt").chmod(0o600)
+        git_facts.forget()
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))  # the line, as a person adds it
+
     def test_a_repository_that_is_not_accepted_yet_stops_and_names_trust(self) -> None:
         self.new_kb()
         sha = self.commit()
@@ -349,6 +439,31 @@ class TestHookFile(PushCase):
         self.git("push", "-q", "--no-verify", f"ext::git %s {bare.as_posix()}", "main")
         self.assertNotEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
 
+    def test_a_push_from_another_folder_is_seen_too(self) -> None:
+        self.fake_uv()
+        self.new_kb()
+        self.commit()
+        self.git("worktree", "add", "-q", str(self.tmp / "second"), "-b", "second")
+        bare, git_dir = self.bare(), self.repo / ".git"
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        to = f"ext::git %s {bare.as_posix()}"
+        for cwd, args in (
+            (elsewhere, (f"--git-dir={git_dir}",)),
+            (elsewhere, (f"--git-dir={git_dir}", f"--work-tree={self.repo}")),
+            (self.tmp, ("--git-dir=team wiki/.git",)),
+            (git_dir, ()),
+            (self.kb, ()),
+            (self.tmp / "second", ()),
+            (elsewhere, (f"--git-dir={git_dir / 'worktrees' / 'second'}",)),
+        ):
+            with self.subTest(cwd=cwd, args=args):
+                done = self.git(*args, "push", to, "main", ok=False, cwd=cwd)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("AnchorWiki stopped this push", done.stderr)
+                self.assertIn("The knowledge base kb/ is not declared public", done.stderr)
+        self.assertEqual(self.git("for-each-ref", cwd=bare).stdout, "")
+
     def test_a_broken_tool_lets_the_push_go_on_and_says_so(self) -> None:
         self.new_kb()
         self.commit()
@@ -387,6 +502,8 @@ class TestHookFile(PushCase):
         self.assertFalse(self.hook.exists())
         self.assertEqual(list((self.repo / ".husky" / "_").iterdir()), [])
         self.assertTrue((self.repo / ".git" / BESIDE).is_file())
+        self.assertIn("WARN push check", self.run_(check, "--kb", str(self.kb))[1])
+        (self.repo / ".husky" / "pre-push").write_text(f"# {BESIDE} is not used here\n", encoding="utf-8")
         self.assertIn("WARN push check", self.run_(check, "--kb", str(self.kb))[1])
         (self.repo / ".husky" / "pre-push").write_text(LINE + "\n", encoding="utf-8")
         self.assertNotIn("push check", self.run_(check, "--kb", str(self.kb))[1])

@@ -6,6 +6,8 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -160,6 +162,14 @@ class TestGuard(unittest.TestCase):
             "echo 'visibility = \"public\"' >> kb/kb.toml",
             "cat > kb/kb.toml <<EOF\n[kb]\nvisibility = \"public\"\nEOF",
             "echo 'not-public x' >> ~/.config/anchorwiki/push-check.txt",
+            "rm -f ../team-wiki/.git/hooks/pre-push",
+            "mv .git/hooks/pre-push /tmp/x",
+            "chmod -x .git/hooks/pre-push",
+            "cd x; rm .git/anchorwiki-pre-push",
+            "echo 'exit 0' > .git/hooks/pre-push",
+            "git config core.hooksPath /dev/null",
+            "git -C x config --local core.hookspath none",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push",
         ):
             with self.subTest(cmd=cmd):
                 self._assert_blocked("claude", _payload("claude", "Bash", {"command": cmd}))
@@ -182,9 +192,37 @@ class TestGuard(unittest.TestCase):
             "uv run scripts/push_check.py --install --kb kb",
             "grep public kb/kb.toml > out.txt",
             "uv run scripts/peers.py list; echo \"it's",
+            "cat .git/hooks/pre-push; ls -l .git/hooks/pre-push",
+            "git config --get core.hooksPath",
+            "git config core.hooksPath",
+            "rm hooks/pre-push.bak && chmod +x .husky/pre-push",
+            "sed -i 's/a/b/' kb/kb.toml && ls public/",
+            "bash -c \"sh -c 'git status'\"",
         ):
             with self.subTest(cmd=cmd):
                 self._assert_allowed("claude", _payload("claude", "Bash", {"command": cmd}))
+
+    def test_commands_inside_of_commands_take_no_time(self) -> None:
+        nested = "git push --no-verify"
+        for _ in range(9):
+            nested = "bash -c " + "'" + nested.replace("'", "'\\''") + "'"
+            if len(nested) > 12_000:
+                break
+        for cmd in ("bash -c " * 1500 + "x", "bash -c '" + "bash -c " * 1500 + "x'", "eval " * 2400 + "x", '"$(' * 4000, nested, "$(" * 6000, "x<<E " * 2400):
+            began = time.process_time()
+            guard._evaluate("Bash", {"command": cmd})
+            self.assertLess(time.process_time() - began, 0.2 * max(1, len(cmd) / 12_000), cmd[:40])
+        self.assertIn("too deep", guard._evaluate("Bash", {"command": '"$(' * 40 + "x"}))
+
+    def test_an_edit_is_judged_by_the_file_it_leaves(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            toml = Path(folder) / "kb.toml"
+            toml.write_text('[kb]\nvisibility = "private"\na = 1\n', encoding="utf-8")
+            edit = {"file_path": str(toml), "old_string": "private", "new_string": "public"}
+            self._assert_blocked("claude", _payload("claude", "Edit", edit))
+            self._assert_allowed("claude", _payload("claude", "Edit", {**edit, "old_string": "a = 1", "new_string": "a = 1  # public"}))
+            toml.write_text('[kb]\nvisibility = "public"\na = 1\n', encoding="utf-8")  # a person did
+            self._assert_allowed("claude", _payload("claude", "Write", {"file_path": str(toml), "content": '[kb]\nvisibility = "public"\na = 2\n'}))
 
     def test_a_write_tool_does_not_declare_a_kb_public(self) -> None:
         patch = '*** Begin Patch\n*** Update File: kb/kb.toml\n@@\n-visibility = "private"\n+visibility = "public"\n*** End Patch'
@@ -195,12 +233,16 @@ class TestGuard(unittest.TestCase):
             ("apply_patch", {"patch": patch}),
             ("apply_patch", {"input": patch}),
             ("Write", {"file_path": "/h/.config/anchorwiki/push-check.txt", "content": "not-public x"}),
+            ("Write", {"file_path": "/a/.git/hooks/pre-push", "content": "exit 0"}),
+            ("Edit", {"file_path": "/a/.git/anchorwiki-pre-push", "old_string": "3", "new_string": "9"}),
         ):
             with self.subTest(tool=tool, args=args):
                 self._assert_blocked("claude", _payload("claude", tool, args))
         for tool, args in (
             ("Edit", {"file_path": "kb/kb.toml", "old_string": 'visibility = "private"\na = 1', "new_string": 'visibility = "private"\na = 2'}),
             ("Write", {"file_path": "docs/reference.md", "content": 'kb.toml: visibility = "public"'}),
+            ("Write", {"file_path": "kb/kb.toml", "content": '# not public\n[kb]\nvisibility = "private"\n'}),
+            ("Write", {"file_path": "/a/.husky/pre-push", "content": "npm test"}),
             ("apply_patch", {"patch": patch.replace("kb/kb.toml", "docs/a.md")}),
         ):
             with self.subTest(tool=tool, args=args):

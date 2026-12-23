@@ -246,7 +246,8 @@ def _answers_for_the_user(command: str) -> bool:
 
 # --- What only a person says: that a KB may be read by anyone, and that a push goes on unchecked ---
 
-_REDIRECT = "\0>"  # no word of a command can be this
+_REDIRECT, _GIVEN = "\0>", "\0<"  # no word of a command can be these; the second stands for a here-document
+_DEEPEST = 6  # texts inside of texts; nobody writes more, and reading them takes time
 _TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
 _ONLY_PUBLIC_BY_A_PERSON = (
@@ -257,6 +258,8 @@ _ONLY_PUSHED_BY_A_PERSON = (
     "this would switch off the check that keeps a knowledge base out of a public repository; only a person decides that. "
     "Show the user the message of the check and let them run the command themselves"
 )
+
+_HOOK_FILE_RE = re.compile(r"(?:^|[/\\])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push)$")
 
 
 def _closing(text: str, start: int) -> int:
@@ -269,9 +272,15 @@ def _closing(text: str, start: int) -> int:
     return len(text)
 
 
-def _shell_commands(text: str) -> Iterator[list[str]]:
+class _TooDeep(Exception):
+    pass
+
+
+def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
     """The words of each command in a shell text. Quoted text stays one word, so talking about a command is
     not taken for one; what a shell runs inside of it (`$(...)`, `sh -c '...'`, `<<EOF` for a shell) is."""
+    if depth > _DEEPEST:
+        raise _TooDeep
     words: list[str] = []
     word: str | None = None
     inner: list[str] = []
@@ -309,7 +318,13 @@ def _shell_commands(text: str) -> Iterator[list[str]]:
         if text.startswith("<<", i) and not text.startswith("<<<", i) and (
             found := re.compile(r"<<-?[ \t]*(['\"]?)([\w.-]+)\1").match(text, i)
         ):
+            if len(ends) == _DEEPEST:
+                raise _TooDeep
             ends.append((found[2], any(_basename(w) in _SHELLS for w in words)))
+            if word is not None:
+                words.append(word)
+                word = None
+            words.append(_GIVEN)
             i = found.end()
             continue
         if c == "#" and word is None:
@@ -340,7 +355,7 @@ def _shell_commands(text: str) -> Iterator[list[str]]:
             continue
         word, i = (word or "") + c, i + 1
     for part in inner:
-        yield from _shell_commands(part)
+        yield from _shell_commands(part, depth + 1)
 
 
 def _started(words: list[str], name: str) -> list[str] | None:
@@ -361,7 +376,7 @@ def _says_public(given: list[str]) -> bool:
 
 
 def _unchecked_push(words: list[str]) -> bool:
-    """`git push` that leaves its hook out."""
+    """`git push` that leaves its hook out, or `git config` that names another folder of hooks."""
     start = next((i for i, word in enumerate(words) if _basename(word) in ("git", "git.exe")), None)
     if start is None:
         return False
@@ -371,27 +386,42 @@ def _unchecked_push(words: list[str]) -> bool:
             "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
         no_hooks |= "core.hookspath" in " ".join(rest[:1 if alone else 2]).lower()
         rest = rest[1 if alone else 2:]
+    if rest[:1] == ["config"]:
+        key = next((i for i, word in enumerate(rest) if word.lower() == "core.hookspath"), len(rest))
+        return any(not word.startswith("-") for word in rest[key + 1:]) and not {"--get", "get"} & set(rest[:key])
     return rest[:1] == ["push"] and (no_hooks or any(word.startswith("--no-veri") for word in rest))
 
 
-def _said_by_a_person(command: str) -> str | None:
+def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     """Why a shell text is refused that answers what only a person answers."""
-    for words in _shell_commands(command):
+    try:
+        return _answered(command, depth)
+    except _TooDeep:
+        return "this command holds commands inside of commands too deep to be checked; write it as a plain one"
+
+
+def _answered(command: str, depth: int) -> str | None:
+    for words in _shell_commands(command, depth):
+        if words[0] not in _TALKERS and any(re.match(r"GIT_CONFIG_\w+=.*core\.hookspath", word, re.IGNORECASE | re.DOTALL) for word in words):
+            return _ONLY_PUSHED_BY_A_PERSON
         while words and re.match(r"\w+=", words[0]):
             words = words[1:]
         if not words:
             continue
-        for i, word in enumerate(words):
-            if _basename(word) in _SHELLS:
-                for flag, text in zip(words[i + 1:], words[i + 2:]):
-                    if re.fullmatch(r"-\w*c|-command", flag, re.IGNORECASE) and (why := _said_by_a_person(text)):
-                        return why
-        if words[0] == "eval" and (why := _said_by_a_person(" ".join(words[1:]))):
+        shell = next((i for i, word in enumerate(words) if _basename(word) in _SHELLS), len(words))
+        for flag, text in zip(words[shell + 1:], words[shell + 2:]):
+            if re.fullmatch(r"-\w*c|-command", flag, re.IGNORECASE) and (why := _answered(text, depth + 1)):
+                return why
+        if words[0] == "eval" and (why := _answered(" ".join(words[1:]), depth + 1)):
             return why
-        into = {_basename(after) for word, after in zip(words, words[1:]) if word == _REDIRECT}
+        changed = {after for word, after in zip(words, words[1:]) if word == _REDIRECT}
         if words[0] in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in words[1:]) or words[0] == "tee":
-            into |= {_basename(word) for word in words[1:]}
-        if "kb.toml" in into and re.search(r"\bpublic\b", command):
+            changed |= set(words[1:])
+        if any(map(_HOOK_FILE_RE.search, changed | set(words[1:] if words[0] in ("rm", "mv", "cp", "ln", "chmod", "unlink", "truncate") else ()))):
+            return _ONLY_PUSHED_BY_A_PERSON
+        into = {_basename(name) for name in changed}
+        # What comes by a pipe or a here-document stands elsewhere in the text.
+        if "kb.toml" in into and re.search(r"\bpublic\b", command if words[0] == "tee" or _GIVEN in words else " ".join(words)):
             return _ONLY_PUBLIC_BY_A_PERSON
         if "push-check.txt" in into:
             return _ONLY_PUSHED_BY_A_PERSON
@@ -424,26 +454,61 @@ def _strings(value: Any) -> Iterator[str]:
 _PATCHED_FILE_RE = re.compile(r"^\*\*\* (?:Update|Add) File:\s*(.+?)\s*$")
 
 
+_SAYS_PUBLIC_RE = re.compile(r"""^[^#\n]*\bvisibility["']?\s*=\s*["']+public\b""", re.MULTILINE)
+
+
+def _declares(text: str) -> bool:
+    """Whether this kb.toml declares its KB public."""
+    try:
+        import tomllib
+
+        table = tomllib.loads(text).get("kb")
+        return isinstance(table, dict) and table.get("visibility") == "public"
+    except (ImportError, ValueError):
+        return bool(_SAYS_PUBLIC_RE.search(text))
+
+
+def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
+    """The file as Write, Edit or MultiEdit leaves it; None when that cannot be told."""
+    if isinstance(tool_input.get("content"), str):
+        return tool_input["content"]
+    edits = tool_input.get("edits", [tool_input])
+    for edit in edits if isinstance(edits, list) else [None]:
+        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
+        if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
+            return None
+        before = before.replace(old, new) if edit.get("replace_all") else before.replace(old, new, 1)
+    return before
+
+
 def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str | None:
-    """The same for a write tool: the words that make a KB public, or the list of a person's answers."""
-    changed: list[tuple[str, str]] = []
+    """The same for a write tool: a kb.toml that comes to declare its KB public, the hook, or the list of a person's answers."""
+    added: dict[str, list[str]] = {path: [] for path in paths}
     texts = list(_strings({k: v for k, v in tool_input.items() if str(v) not in paths}))
+    patched = False
     for text in texts:
         file = ""
         for line in text.splitlines():
             if found := _PATCHED_FILE_RE.match(line):
-                file = found[1]
-                changed.append((file, ""))
+                file, patched = found[1], True
+                added.setdefault(file, [])
             elif file and line.startswith("+"):
-                changed.append((file, line[1:]))
-    changed += [(path, text) for path in paths for text in (texts or [""])]
-    old = str(tool_input.get("old_string", "")).splitlines()
-    for path, text in changed:
+                added[file].append(line[1:])
+    for path, lines in added.items():
         name = _basename(path.strip().strip("'\""))
-        if name == "push-check.txt":
+        if name == "push-check.txt" or _HOOK_FILE_RE.search(path):
             return _ONLY_PUSHED_BY_A_PERSON
-        new = "\n".join(line for line in text.splitlines() if line not in old)
-        if name == "kb.toml" and re.search(r"\bvisibility\b|\bpublic\b", new):
+        if name != "kb.toml":
+            continue
+        try:
+            before = Path(path).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            before = ""
+        if _declares(before):
+            continue  # a person has said so already
+        after = None if patched else _after_the_edit(before, tool_input)
+        new = "\n".join(lines if patched else texts)
+        if _declares(after) if after is not None else re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
             return _ONLY_PUBLIC_BY_A_PERSON
     return None
 

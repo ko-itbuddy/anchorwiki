@@ -30,6 +30,7 @@ class Address:
 
     shown: str
     ask: str = ""
+    guessed: bool = False  # the web address was made out of one for ssh or git: the web may live elsewhere
 
 
 def address_of(pushed_to: str, windows: bool = False) -> Address | None:
@@ -43,7 +44,7 @@ def address_of(pushed_to: str, windows: bool = False) -> Address | None:
             return Address(_without_login(pushed_to))
         scheme, host, port, path = found.groups()
         web = scheme.lower().startswith("http")
-        return _web(scheme.lower() if web else "https", host + (f":{port}" if port and web else ""), path or "")
+        return _web(scheme.lower() if web else "https", host + (f":{port}" if port and web else ""), path or "", not web)
     if windows and re.match(r"[A-Za-z]:[\\/]", pushed_to):
         return None
     before, colon, _ = pushed_to.partition(":")
@@ -51,12 +52,12 @@ def address_of(pushed_to: str, windows: bool = False) -> Address | None:
         return None
     if not (found := _SCP.fullmatch(pushed_to)):
         return Address(_without_login(pushed_to))
-    return _web("https", found[1], "/" + found[2].lstrip("/"))
+    return _web("https", found[1], "/" + found[2].lstrip("/"), True)
 
 
-def _web(scheme: str, host: str, path: str) -> Address:
+def _web(scheme: str, host: str, path: str, guessed: bool) -> Address:
     address = _printable(f"{scheme}://{host.lower()}{path.rstrip('/')}")
-    return Address(address, address)
+    return Address(address, address, guessed)
 
 
 def _without_login(text: str) -> str:
@@ -84,24 +85,23 @@ class Seen:
         return f"{self.status} {_printable(self.kind)[:60]}".strip() if self.status else self.trouble or "no answer"
 
 
-def verdict(seen: Seen) -> str:
-    """A wrong "not public" is the one answer that hurts, so only a clear refusal gives it."""
+def verdict(seen: Seen, guessed: bool = False) -> str:
+    """A wrong "not public" is the one answer that hurts, so only a clear refusal gives it. At a guessed
+    address "there is nothing here" says as much about the guess: only "log in first" counts there."""
     if seen.status == 200 and seen.kind.split(";")[0].strip().lower() == _GIT_ANSWER:
         return PUBLIC
-    if seen.status in (401, 403, 404) or seen.elsewhere:
+    if seen.status == 401 or not guessed and (seen.status in (403, 404) or seen.elsewhere):
         return NOT_PUBLIC
     return UNKNOWN
 
 
-def kb_folders(files: Iterable[str]) -> list[str]:
-    """The folders with a `kb.toml` and a `dumps/` beside it; "" is the top of the repository."""
-    configs, with_dumps = [], set()
-    for name in files:
-        parts = name.split("/")
-        with_dumps.update("/".join(parts[:i]) for i, part in enumerate(parts[:-1]) if part == "dumps")
-        if parts[-1] == "kb.toml":
-            configs.append("/".join(parts[:-1]))
-    return [folder for folder in configs if folder in with_dumps]
+def kb_configs(folder: Iterable[tuple[str, bool]]) -> list[str]:
+    """The `kb.toml` of a folder that is a KB: `dumps/` lies beside it. `folder`: names, and whether each is a folder.
+    In any case, as macOS and Windows open them."""
+    entries = list(folder)
+    if not any(is_folder and name.casefold() == "dumps" for name, is_folder in entries):
+        return []
+    return [name for name, is_folder in entries if not is_folder and name.casefold() == "kb.toml"]
 
 
 def is_declared(config: Mapping[str, Any] | None) -> bool:
@@ -115,7 +115,6 @@ class Commands:
 
     declare: Sequence[str]
     not_public: str
-    accept: Sequence[str] = ()
 
 
 def stop_text(address: Address, folders: Sequence[str], found: str, seen: Seen, commands: Commands) -> str:
@@ -152,25 +151,33 @@ Do one:
       this once and knowingly: git push --no-verify"""
 
 
-def unseen_text(address: Address, why: str, commands: Commands) -> str:
-    """The same when the pushed commits could not be looked at, because the user has not accepted this repository yet."""
-    accept = "\n".join(f"        {line}" for line in commands.accept)
-    reason = "\n".join(f"      {_printable(line)}" for line in why.splitlines()[:1])
+def unseen_text(address: Address, why: str, accept: Sequence[str], line: str) -> str:
+    """The same when the pushed commits could not be looked at. `accept`: the commands that ask the user about the
+    settings of this repository, `line`: what accepts them without a KB; neither when that is not what is in the way."""
+    if accept:
+        shown = "\n".join(f"        {command}" for command in accept)
+        first_ko = f"터미널에서 직접 실행해 하나씩 보고 답한 뒤 다시 push 하세요:\n{shown}"
+        first_en = f"run this yourself in a terminal, look at each one and answer, then push again:\n{shown}"
+    elif line:
+        first_ko = f"설정을 직접 본 뒤, 괜찮으면 아래 파일에 이 줄을 직접 넣고 다시 push 하세요:\n{line}"
+        first_en = f"look at the settings yourself; if they are fine, add this line to this file yourself, then push again:\n{line}"
+    else:
+        first_ko = "위의 이유를 없앤 뒤 다시 push 하세요."
+        first_en = "remove the reason above, then push again."
+    reason = _printable((why.splitlines() or ["?"])[0])
     return f"""\
 AnchorWiki가 이 push를 멈췄습니다.
-무엇: 이 저장소의 git 설정을 아직 허락하지 않아서, {address.shown} 로 무엇이 올라가는지 보지 못했습니다.
-{reason}
+무엇: {address.shown} 로 무엇이 올라가는지 보지 못했습니다.
+      {reason}
 왜:   아무도 보지 못한 지식 베이스가 공개 저장소에 올라가면 되돌릴 수 없습니다.
 할 일(하나만):
-      터미널에서 직접 실행해 하나씩 보고 답한 뒤 다시 push 하세요:
-{accept}
+      {first_ko}
       이번 한 번만 알고 올리려면: git push --no-verify
 
 AnchorWiki stopped this push.
-What: you have not accepted the git settings of this repository yet, so nobody could look at what goes up to {address.shown}.
-{reason}
+What: nobody could look at what goes up to {address.shown}.
+      {reason}
 Why:  a knowledge base that goes up to a public repository unseen cannot be taken back.
 Do one:
-      run this yourself in a terminal, look at each one and answer, then push again:
-{accept}
+      {first_en}
       this once and knowingly: git push --no-verify"""

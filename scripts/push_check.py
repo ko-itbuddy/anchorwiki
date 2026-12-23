@@ -25,18 +25,18 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, kbs_in_checkout  # noqa: E402
+from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, kbs_in_checkout, pushed_repository  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.push_check_uc import judge_push, keep_hook, public_addresses  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
-from kagkit.domain.publicity import Address, Commands, address_of  # noqa: E402
+from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-STOP, ONLY_A_PERSON = 3, 4
+STOP, ONLY_A_PERSON = 3, 4  # the hook file lets a push go on, with a warning, when this program does not start at all
 WINDOWS = os.name == "nt"
 _PROBLEMS = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
 
@@ -122,20 +122,26 @@ def already_public(kb_dir: Path) -> str:
 
 def _commands(folders: Sequence[str], address: Address) -> Commands:
     """They work in any folder: the person stands in the repository of the KB, not in ours."""
-    start = f"uv run --project {quoted(str(ROOT))} {quoted(str(ROOT / 'scripts'))}{os.sep}"
     return Commands(
-        [f"{start}peers.py name --visibility public --kb {quoted(str(Path.cwd() / folder))}" for folder in folders],
-        f"{start}push_check.py --not-public {quoted(address.shown)}",
-        # Without folders nobody could look into the commits: then every KB that lies here.
-        [] if folders else [f"{start}trust.py --kb {kb}" for kb in map(quoted, map(str, kbs_in_checkout(Path.cwd())))] or [f"{start}trust.py --kb <dir>"],
+        [f"{_start()}peers.py name --visibility public --kb {quoted(str(pushed_repository() / folder))}" for folder in folders],
+        f"{_start()}push_check.py --not-public {quoted(address.shown)}",
     )
+
+
+def _start() -> str:
+    return f"uv run --project {quoted(str(ROOT))} {quoted(str(ROOT / 'scripts'))}{os.sep}"
+
+
+def _accept() -> list[str]:
+    return [f"{_start()}trust.py --kb {quoted(str(kb))}" for kb in kbs_in_checkout(pushed_repository())]
 
 
 def _hook(pushed_to: str) -> int:
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # names of branches
     judged = judge_push(
-        sys.stdin.read().splitlines(), pushed_to, GitPushedTrees(Path.cwd()), AnonymousQuestion(), AnswersOfThisUser(), _commands, WINDOWS
+        sys.stdin.read().splitlines(), pushed_to, GitPushedTrees(pushed_repository()), AnonymousQuestion(), AnswersOfThisUser(),
+        _commands, _accept, WINDOWS,
     )
     if judged.said:
         print(judged.said, file=sys.stderr)
@@ -199,7 +205,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.hook:
-            return _hook(args.hook[1])
+            try:
+                return _hook(args.hook[1])
+            except Exception as exc:  # noqa: BLE001 - what nobody could look at does not go up
+                address = address_of(args.hook[1], WINDOWS) or Address("?")
+                print(unseen_text(address, f"{type(exc).__name__}: {exc}", [], ""), file=sys.stderr)
+                return STOP
         if args.not_public is not None:
             return _not_public(args.not_public)
         kb_dir = Path(args.kb).resolve()

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
-from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.publicity import (
     NOT_PUBLIC,
     PUBLIC,
@@ -19,7 +18,7 @@ from kagkit.domain.publicity import (
     unseen_text,
     verdict,
 )
-from kagkit.ports.push_check import Publicity, PushAnswers, PushedTrees, PushHook
+from kagkit.ports.push_check import NotSeen, Publicity, PushAnswers, PushedTrees, PushHook
 
 
 @dataclass(frozen=True)
@@ -30,25 +29,23 @@ class Judged:
 
 def _look(address: Address, publicity: Publicity) -> tuple[str, Seen]:
     seen = publicity.ask(address.ask) if address.ask else Seen(trouble="an address of this form cannot be asked about")
-    return verdict(seen), seen
+    return verdict(seen, address.guessed), seen
 
 
 def judge_push(
     lines: Iterable[str], pushed_to: str, trees: PushedTrees, publicity: Publicity, answers: PushAnswers,
-    commands: Callable[[Sequence[str], Address], Commands], windows: bool = False,
+    commands: Callable[[Sequence[str], Address], Commands], accept: Callable[[], Sequence[str]], windows: bool = False,
 ) -> Judged:
     """`lines`: what git tells a pre-push hook, `<local ref> <local id> <remote ref> <remote id>` each."""
     address = address_of(pushed_to, windows)
     if address is None:
         return Judged()
-    folders: dict[str, None] = {}
     commits = dict.fromkeys(parts[1] for line in lines if len(parts := line.split()) == 4)
     try:
-        for commit in commits:
-            if commit.strip("0"):  # only zeros: a branch is deleted there
-                folders.update(dict.fromkeys(kb.folder for kb in trees.kbs(commit) if not is_declared(kb.config)))
-    except UntrustedRepositoryError as exc:  # nobody could look; a broken tool is another matter, and ends in the hook's WARN
-        return Judged(UNKNOWN_STOPS, unseen_text(address, str(exc), commands([], address)))
+        kbs = trees.kbs([commit for commit in commits if commit.strip("0")])  # only zeros: a branch is deleted there
+    except NotSeen as exc:
+        return Judged(UNKNOWN_STOPS, unseen_text(address, str(exc), accept() if exc.line else [], exc.line))
+    folders = dict.fromkeys(kb.folder for kb in kbs if not is_declared(kb.config))
     if not folders:
         return Judged()  # nothing was sent anywhere
     found, seen = _look(address, publicity)

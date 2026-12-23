@@ -6,11 +6,14 @@ import os
 import re
 import shlex
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 
-from kagkit.adapters.vcs.git_env import run_git
-from kagkit.domain.publicity import kb_folders
-from kagkit.ports.push_check import PushedKB
+from kagkit.adapters.vcs.git_env import NotAccepted, run_git
+from kagkit.adapters.vcs.trust import trust_file
+from kagkit.domain.model import UntrustedRepositoryError
+from kagkit.domain.publicity import kb_configs
+from kagkit.ports.push_check import NotSeen, PushedKB
 
 MARK = "# AnchorWiki push check 1"
 BESIDE = "anchorwiki-pre-push"  # our file in the shared git folder when `pre-push` belongs to someone else
@@ -53,6 +56,10 @@ def _read(path: Path) -> str:
         return ""
 
 
+def _starts_ours(path: Path) -> bool:
+    return any(BESIDE in line and not line.lstrip().startswith("#") for line in _read(path).splitlines())
+
+
 class GitPushHook:
     """See `PushHook`."""
 
@@ -87,7 +94,7 @@ class GitPushHook:
             if not os.path.lexists(hook):
                 return "missing"
         # husky starts `.husky/pre-push` from a file of the same name in `.husky/_`.
-        return "there" if any(BESIDE in _read(path) for path in (hook, hook.parent.parent / "pre-push")) else "foreign"
+        return "there" if any(_starts_ours(path) for path in (hook, hook.parent.parent / "pre-push")) else "foreign"
 
     def put(self) -> None:
         assert self.common is not None
@@ -142,27 +149,97 @@ def kbs_in_checkout(top: Path) -> list[Path]:
     return found
 
 
+def pushed_repository() -> Path:
+    """The checkout whose hook runs. Git starts a hook at its top, but `git --git-dir=... push` and a push from
+    inside `.git` start it elsewhere, and then say in GIT_DIR where the repository is."""
+    here = Path.cwd()
+    named = os.environ.get("GIT_DIR")
+    for git_dir in [(here / named).resolve()] if named else [here, *here.parents]:
+        if git_dir.name == ".git" and git_dir.is_dir():
+            return git_dir.parent
+        if named and (back := _read(git_dir / "gitdir").strip()):  # of a linked worktree
+            return (git_dir / back).resolve().parent
+    return (here / os.environ.get("GIT_WORK_TREE", "")).resolve()
+
+
 class GitPushedTrees:
-    """See `PushedTrees`."""
+    """See `PushedTrees`. Reads each folder once, however many commits hold it, and all of one depth in one process."""
 
     def __init__(self, repository: Path) -> None:
         self.repository = repository
 
-    def _bytes(self, *args: str) -> bytes:
-        done = run_git(self.repository, list(args))
+    def kbs(self, pushed: list[str]) -> list[PushedKB]:
+        try:
+            return self._kbs(pushed) if pushed else []
+        except NotAccepted as exc:
+            line = exc.question.line
+            raise NotSeen(exc.question.why, f"        {trust_file()}\n        {line}" if line else exc.question.UNSHOWABLE) from exc
+        except (UntrustedRepositoryError, RuntimeError, ValueError, OSError) as exc:
+            raise NotSeen(str(exc) or type(exc).__name__) from exc
+
+    def _kbs(self, pushed: list[str]) -> list[PushedKB]:
+        if not all(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", name) for name in pushed):
+            raise ValueError("git named something that is no commit")
+        roots, commits = [], []
+        said = self._cat("--batch-check=%(objecttype) %(objectname)", [f"{name}^{{}}" for name in pushed]).decode("ascii", "replace")
+        for name, line in zip(pushed, said.splitlines(), strict=True):
+            kind, _, peeled = line.partition(" ")
+            if kind not in ("commit", "tree", "blob"):
+                raise RuntimeError(f"git could not read {name[:12]}, which is pushed")
+            if kind != "blob":  # a tag can stand for one file, which is no KB
+                (commits if kind == "commit" else roots).append(peeled)
+        roots += [text.split(b"\n", 1)[0].removeprefix(b"tree ").decode("ascii") for text in self._contents(commits).values()]
+        found: dict[str, str] = {}  # path of a kb.toml -> its content id
+        seen: set[str] = set()
+        level = dict.fromkeys(roots, "")
+        while level:
+            seen.update(level)
+            below: dict[str, str] = {}
+            for tree, text in self._contents(level).items():
+                entries = _entries(text, len(tree) // 2)
+                for name in kb_configs((name, is_folder) for name, is_folder, _ in entries):
+                    config = next(content for entry, _, content in entries if entry == name)
+                    found.setdefault(f"{level[tree]}{name}\0{config}", config)
+                for name, is_folder, content in entries:
+                    if is_folder and content not in seen:
+                        below.setdefault(content, f"{level[tree]}{name}/")
+            level = below
+        texts = self._contents(found.values())
+        return [PushedKB(place.split("\0")[0].rpartition("/")[0], _toml(texts[config])) for place, config in found.items()]
+
+    def _cat(self, option: str, names: Iterable[str]) -> bytes:
+        done = run_git(self.repository, ["cat-file", option], input="".join(f"{name}\n" for name in names).encode("ascii"))
         if done.returncode != 0:
-            raise RuntimeError(f"git {args[0]} could not read what is pushed")
+            raise RuntimeError("git could not read what is pushed")
         return done.stdout
 
-    def kbs(self, commit: str) -> list[PushedKB]:
-        if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
-            raise ValueError("git named something that is no commit")
-        names = self._bytes("ls-tree", "-r", "-z", "--name-only", commit).decode("utf-8", "surrogateescape").split("\0")
-        return [PushedKB(folder, self._config(commit, folder)) for folder in kb_folders(names)]
+    def _contents(self, names: Iterable[str]) -> dict[str, bytes]:
+        names = list(dict.fromkeys(names))
+        out, at, found = self._cat("--batch", names) if names else b"", 0, {}
+        for name in names:
+            end = out.find(b"\n", at)
+            header = out[at:end].split()
+            if end < 0 or len(header) != 3:
+                raise RuntimeError(f"git could not read {name[:12]}, which is pushed")
+            found[name] = out[end + 1:end + 1 + int(header[2])]
+            at = end + int(header[2]) + 2
+        return found
 
-    def _config(self, commit: str, folder: str) -> dict | None:
-        text = self._bytes("cat-file", "blob", f"{commit}:{folder}{'/' if folder else ''}kb.toml")
-        try:
-            return tomllib.loads(text.decode("utf-8"))
-        except ValueError:
-            return None
+
+def _entries(tree: bytes, size: int) -> list[tuple[str, bool, str]]:
+    """Name, whether it is a folder, and content id of what lies in a folder, as git stores it. Submodules are left out."""
+    found, at = [], 0
+    while at < len(tree):
+        end = tree.index(b"\0", at)
+        mode, _, name = tree[at:end].partition(b" ")
+        at = end + 1 + size
+        if mode != b"160000":
+            found.append((name.decode("utf-8", "surrogateescape"), mode == b"40000", tree[end + 1:at].hex()))
+    return found
+
+
+def _toml(text: bytes) -> dict | None:
+    try:
+        return tomllib.loads(text.decode("utf-8"))
+    except ValueError:
+        return None

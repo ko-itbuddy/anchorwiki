@@ -20,9 +20,17 @@ class Publicity(Protocol):
         ...
 
 
+class NotSeen(Exception):
+    """What is pushed could not be looked at. `line`: how the user accepts the settings that are in the way, "" = it is not that."""
+
+    def __init__(self, why: str, line: str = "") -> None:
+        super().__init__(why)
+        self.line = line
+
+
 class PushedTrees(Protocol):
-    def kbs(self, commit: str) -> list[PushedKB]:
-        """The knowledge bases in the tree of a commit."""
+    def kbs(self, pushed: list[str]) -> list[PushedKB]:
+        """The knowledge bases in these commits, tags or trees. Raises only NotSeen."""
         ...
 
 
