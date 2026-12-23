@@ -53,8 +53,13 @@ class TestVerify(unittest.TestCase):
         names = {file: [f"{file}.{n}" for n in range(len(re.findall(r"(?m)^    def test_", (folder / file).read_text(encoding="utf-8"))) or 1)] for file in files}
         jobs = verify.plan(names, verify.weights(folder, files))
         took = {(file, tuple(tests)): seconds for seconds, file, tests in jobs}
-        loads = [sum(took[file, tuple(tests)] for file, tests in part) for part in verify.deal(jobs, 8)]
+        *parts, apart = verify.deal(jobs, 8)
+        *loads, on_two_drives = [sum(took[file, tuple(tests)] for file, tests in part) for part in (*parts, apart)]
         self.assertLess(max(loads) / min(loads), 1.2, loads)
+        self.assertLess(on_two_drives, min(loads))
+        self.assertEqual({file for file, _ in apart}, verify.TWO_DRIVES)  # each of them is there, and no other file
+        self.assertFalse(verify.TWO_DRIVES & {file for part in parts for file, _ in part})
+        self.assertEqual(len(verify.deal(jobs, 1)[0]), len(jobs))
         self.assertEqual([p for p in folder.glob("*/**/test_*.py") if (p.parent / "__init__.py").exists()], [], "verify.py looks into the top folder only")
 
     def part(self, bodies: dict[str, str], part: str) -> tuple[int, str, str]:
