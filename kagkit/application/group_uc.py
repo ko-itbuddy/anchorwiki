@@ -9,6 +9,7 @@ from typing import Protocol, TypeVar
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
+from kagkit.application.index_uc import map_was_drawn
 from kagkit.domain.grouping import (
     Group,
     GroupEdge,
@@ -46,6 +47,7 @@ class Grouped:
     version: str = ""
     nodes: int = 0  # what the algorithm was given
     edges: int = 0
+    mapped: bool = False  # `map.py` has read a source here
     groups: int = 0
     members: int = 0
     added: int = 0  # rows, also those that say something else now
@@ -94,11 +96,12 @@ def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, named: str, run: R
     if missing := missing_places(pack):
         return Grouped(False, f"pack {pack.name!r} has no place for groups; copy {', '.join(missing)} from packs/code-repo/types.toml")
     try:
-        nodes, edges = grouping_input(codec.read(dump_dir), pack)
+        rows = codec.read(dump_dir)
+        nodes, edges = grouping_input(rows, pack)
         version, groups = _calculate(named, run, nodes, edges)
         given = input_hash(nodes, edges)
         done = Grouped(
-            True, version=version, nodes=len(nodes), edges=len(edges), groups=len(groups), members=sum(len(g.members) for g in groups))
+            True, version=version, nodes=len(nodes), edges=len(edges), mapped=map_was_drawn(rows), groups=len(groups), members=sum(len(g.members) for g in groups))
         return _replace(codec, dump_dir, pack, rows_of(named, version, given, groups), given, dry_run, done)
     except UnknownGrouper:
         raise
