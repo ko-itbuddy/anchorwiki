@@ -10,7 +10,9 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 # add-source
 
-1. Register the source: `anc add_source <name> <location> --kind <kind> [--branch main] --kb <dir>`.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
+1. Register the source: `anc add_source '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>`.
 2. Read it: `anc update --kb <dir>`. Code that a web, Java or PHP project holds gets a map, which needs its language servers; `anc install <name>` shows source and size, and `--yes` needs the user's word. `--no-map` leaves the map out. A document source has no nodes yet: use `anc record` to record them with evidence.
 
    A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. The rest is stored. Pass on every other line under `NOT UP TO DATE` too.

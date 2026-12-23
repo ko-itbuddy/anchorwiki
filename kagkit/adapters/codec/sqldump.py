@@ -20,6 +20,7 @@ from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.model import (
     DUMP_FORMATS,
+    DumpFormatError,
     INT_COLUMNS,
     SIDE_SPECS,
     TABLE_SPECS,
@@ -330,7 +331,7 @@ def _parse_files(
                     raise ValueError(problem)
             except ValueError as exc:
                 if strict:
-                    raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
+                    raise DumpFormatError(f"{table}.sql:{lineno}: {exc}") from exc
                 errors.append(f"{table}.sql:{lineno}: {exc}")
                 continue
             if not apart:

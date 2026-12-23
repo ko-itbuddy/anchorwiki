@@ -13,6 +13,7 @@ from kagkit.domain.model import DumpState, Source
 from kagkit.domain.node_id import evidence_by_key, place_of
 from kagkit.domain.removal import PURGED, Row
 from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import VersionControl
 
 Files = Callable[[str], frozenset[str] | None]  # source -> its files now; None: they cannot be read
@@ -70,9 +71,10 @@ def drawn_again(state: DumpState, files: Files) -> list[str]:
             before = {sha for e in known.entries[old] for sha in _texts([r for r in e.content.rows.get("evidence", ()) if r["row_key"] == old])}
             if not purged and not before & _texts(evidence.get(key, [])):
                 continue
-            keep = "" if purged else f"; to keep it: restore.py '{old}'"
+            keep = "" if purged else f"; to keep it: restore.py {quoted(old)}"
+            moved = f"{source}:{was}={path}"
             found.append(
                 f"{key} looks like {old}, which was deleted, and {was} is gone. Did the file move? "
-                f"migrate.py --ids --resolve-path '{source}:{was}={path}' --apply takes the deletion along; "
-                f"or delete.py '{key}'{keep}")
+                f"migrate.py --ids --resolve-path {quoted(moved)} --apply takes the deletion along; "
+                f"or delete.py {quoted(key)}{keep}{in_powershell(moved, key, old)}")
     return sorted(found)

@@ -18,6 +18,7 @@ from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import shown
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
@@ -391,7 +392,7 @@ class Deletions:
         if live is not None:
             older = texts - {canonical_json({k: v for k, v in live.items() if k != "confidence"})}
             if older:
-                told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge '{key}' takes them out")
+                told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge {quoted(key)} takes them out{in_powershell(key)}")
         elif len(texts) > 1:
             last = next(e for e in reversed(self.holding(key)) if e.content.holds(key))
             when = str(last.line["moved_at"] or last.line["deleted_at"] or "")

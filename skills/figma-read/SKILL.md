@@ -10,6 +10,8 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 # figma-read
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 Accuracy first. Save tokens by not reading what is not needed, never by cutting, merging or paraphrasing what is needed.
 
 ## Rule 0: Never Dump Full Canvases
@@ -20,11 +22,11 @@ Accuracy first. Save tokens by not reading what is not needed, never by cutting,
 ## Step 1: Parse URL and Skip Unchanged Units
 1. Extract `file_key` and `node_id`. If `has_node_id` is `false`, map first (Rule 0).
    ```bash
-   anc design_unit parse-url "<figma-url>"
+   anc design_unit parse-url '<figma-url>'
    ```
 2. Check the cache:
    ```bash
-   anc design_unit status --kb <dir> --source <src> --unit-id <id> --version <ver> [--image <tmp-unit.png>]
+   anc design_unit status --kb <dir> --source '<src>' --unit-id '<id>' --version '<ver>' [--image <tmp-unit.png>]
    ```
 3. Do not trust metadata or version alone to prove a unit unchanged: text inside component instances may not show up in metadata, so a copy edit can be missed. Compare a hash of the node screenshot (`--image`) or of the extracted text (`hash` in Step 2B, against the one in the saved `.unit.md`). A screenshot does not show clipped, scrolled-out or hidden text, so use the text hash when wording matters. Skip the unit only when that comparison matches.
 
@@ -115,12 +117,12 @@ return { total: texts.length, excludedHidden, hash, from: FROM, next: i < texts.
 3. Save:
    ```bash
    anc design_unit save \
-     --kb <dir> --source <src> \
-     --unit-id <id> --title "<title>" \
+     --kb <dir> --source '<src>' \
+     --unit-id '<id>' --title '<title>' \
      --unit-kind screen|component|section \
-     --url "<figma-url-with-node-id>" \
-     --version <ver> \
-     [--parent-unit-id <screen-id>] \
+     --url '<figma-url-with-node-id>' \
+     --version '<ver>' \
+     [--parent-unit-id '<screen-id>'] \
      --image <tmp-unit.png> \
      --text-file <tmp-text.md>
    ```
@@ -136,7 +138,7 @@ If quota or permission blocks a read, say the original was not checked. Never pr
 ## Local Exported Unit Image Folder
 When per-unit images are already exported (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg` with optional `<stem>.md` / `<stem>.txt` notes or `manifest.json` `{"units": {"<stem>": {...}}}`):
 ```bash
-anc design_unit import-dir <export_dir> --kb <dir> --source <src> [--unit-kind screen] [--version v1]
+anc design_unit import-dir <export_dir> --kb <dir> --source '<src>' [--unit-kind screen] [--version v1]
 ```
 
 ## Step 4: Index into KB and Cite Evidence

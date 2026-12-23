@@ -15,6 +15,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import Clock, DumpCodec
 from kagkit.ports.record_history import RecordHistory
 
@@ -106,7 +107,7 @@ def delete_rows(
         if blocked and apply:
             return Removal(False, blocked, named)
         if back != given:
-            wanted = " ".join(f"--reinstates '{i}'" for i in back or [NO_ID])
+            wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
             problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
             if apply or reinstates:
                 return Removal(False, problem, named)

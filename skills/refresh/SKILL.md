@@ -10,6 +10,8 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 # refresh
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 1. Run `anc update --kb <dir>`. It fetches, follows moved evidence, ingests, redraws the map, extracts, builds and checks, and reads only what changed. A source outside git (Confluence, Jira, Figma) is synced first with its own skill.
 2. A failed source, file or text piece does not hold up the others. Tell the user every line under `NOT UP TO DATE`, one by one: each keeps the rows it had, names the command that shows more, and is read again at the next run.
    - `not checked, its latest state could not be read` (exit 4): never call that source current.
@@ -18,7 +20,7 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 3. Tell the user these lines, whatever the exit code:
    - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.
    - `superseded: ...`
-   - `its file is gone or moved: ...` (ids follow the path): rerun `anc migrate --ids --kb <dir> --resolve-path <source>:<old>=<new>`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `anc migrate --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
+   - `its file is gone or moved: ...` (ids follow the path): rerun `anc migrate --ids --kb <dir> --resolve-path '<source>:<old>=<new>'`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `anc migrate --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
 4. The last line counts what is left: gaps a model may fill go to the `map` skill, when the user wants that.
 5. When the output says that the knowledge base stores no dates and names `anc migrate --times`, pass that on once and ask; do not start it yourself. After the yes: all dumps committed first, then `anc migrate --times --kb <dir>`, show the counts, and `--apply` after a second yes. Say before it that everybody who shares the knowledge base needs this version afterwards, and that dates which the git history does not tell exactly stay unknown.
 6. Links to other knowledge bases ("이어 둔 거 그쪽에서 바뀌었어?"): `anc link list --kb <dir>`; exit 1 and a failed `C20_links` mean that one was changed or is gone.

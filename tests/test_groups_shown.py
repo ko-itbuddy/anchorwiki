@@ -16,6 +16,7 @@ from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.grouping import Group, without_calculated  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.shown_groups import beside, stored_groups  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
@@ -54,10 +55,10 @@ class TestBesideAnAnswer(GroupCase):
         self.assertGreater(said.index("계산된 묶음"), said.index("## 4. 원문 발췌"))
         self.assertIn("근거 아님", part.splitlines()[0])
         self.assertIn("by-file@1", part)
-        self.assertIn(f"--group-of '{ORDERS}'", part)
+        self.assertIn(f"--group-of {quoted(ORDERS)}", part)
         said = self.cli(query_cli, "read")[1]
         self.assertIn("calculated groups, not evidence", said)
-        self.assertIn(f"--group-of '{ORDERS}'", said)
+        self.assertIn(f"--group-of {quoted(ORDERS)}", said)
 
     def test_an_answer_without_members_says_nothing(self) -> None:
         self.tool(node("table.db/shop/lonely", "table", database="db", schema="shop"))

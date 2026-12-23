@@ -16,7 +16,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK, content_words
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
@@ -24,6 +24,8 @@ from kagkit.domain.addresses import rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -52,7 +54,7 @@ def _filter_lines(done: Filtered) -> list[str]:
     lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
-    return lines + ([f"다음 쪽: --after {done.next}"] if done.next else [])
+    return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
 def produce_answer(
@@ -154,18 +156,18 @@ def produce_answer(
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
-        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
+        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
         drift_by_ev[(item, seq)] = ("superseded", new_cite)
-        warnings.append(f"대체된 구판 근거: `{item}#{seq}` -> {new_cite}")
+        warnings.append(f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(new_cite)}")
     for item, entries in view.stale.items():
         for entry in entries:
             drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
     for entry in result.changed:
-        warnings.append(f"원본이 바뀜 ({entry['status']}): `{entry['id']}` ({entry['locator']})")
-    warnings.extend(notes)
+        warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
+    warnings.extend(told(note) for note in notes)
 
     stamp = load_fetch_stamp(fs, kb_dir)
     if fetched:
