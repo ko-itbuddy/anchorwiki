@@ -15,4 +15,5 @@ description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남�
    - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
 4. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
 5. Verify with `uv run scripts/check.py --kb <dir>`.
-6. Hand the row to `review` before treating it as `confirmed`.
+6. A fact that is wrong and has no right one to replace it: the `delete` skill.
+7. Hand the row to `review` before treating it as `confirmed`.

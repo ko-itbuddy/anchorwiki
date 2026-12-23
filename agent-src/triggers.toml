@@ -29,6 +29,16 @@ match = [
   "note fact", "record fact", "save fact", "write wiki down",
 ]
 
+[delete]
+say = ["이거 지워 줘", "지운 거 되살려 줘", "bring it back"]
+match = [
+  # Not a bare "지워" or "되살려": files, branches and buttons are deleted and brought back too.
+  "이거 지워", "이거 삭제", "내용 지워", "내용 삭제", "사실 지워", "사실 삭제", "위키에서 지워", "위키에서 삭제", "위키에서 빼",
+  "이제 아니야", "이젠 아니야", "더는 아니야", "잘못 적었", "잘못 적은", "잘못 기록",
+  "지운 거 되살", "지운 것 되살", "지운 내용", "지운 사실", "지운 거 복구", "삭제한 거 되살", "삭제한 내용", "누가 지웠", "언제 지웠", "누가 삭제했",
+  "remove fact", "delete fact", "bring it back", "restore fact", "undelete", "who deleted fact", "no longer true", "written by mistake",
+]
+
 [add-source]
 say = ["이 저장소도 넣어줘", "이 문서도 추가", "add this repo"]
 match = [
@@ -74,8 +84,9 @@ say = ["우리 분야용으로", "new domain pack"]
 match = ["우리 분야", "새 팩", "팩 만들", "도메인 팩", "new pack", "domain pack", "create pack"]
 
 [ask]
-say = ["어디서 처리해?", "근거가 뭐야?", "where is this handled?"]
+say = ["어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?"]
 match = [
   "어디서 처리", "어디에서 처리", "어디서 정해", "근거 뭐", "근거 알려", "근거 어디", "왜 이렇게 돼", "규정 뭐", "정책 뭐", "위키 찾아", "위키 물어", "위키에서 알려",
-  "where handled", "where implemented", "what evidence", "what wiki say*", "which rule", "ask wiki",
+  "지난주 결정", "지난달 결정", "이번 주 결정", "최근 결정", "바뀐 결정", "정한 결정", "지난주 적은", "지난달 적은", "어제 적은", "최근 적은", "담당 인 것만",
+  "where handled", "where implemented", "what evidence", "what wiki say*", "which rule", "ask wiki", "last week* decision*", "last month* decision*", "recent decision*", "decisions since", "written last week",
 ]

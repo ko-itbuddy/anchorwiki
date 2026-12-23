@@ -1,6 +1,6 @@
 ---
 name: collab-space
-description: Hand a task to a separate agent space. "다른 탭에 맡겨", "in another space".
+description: Hand a task to another space. "다른 탭에 맡겨", "in another space".
 ---
 
 # collab-space

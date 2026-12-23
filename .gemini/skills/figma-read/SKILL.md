@@ -1,6 +1,6 @@
 ---
 name: figma-read
-description: Save Figma screens and exact copy. "피그마 읽어", "시안 가져와", "read this figma".
+description: Save Figma screens. "피그마 읽어", "시안 가져와", "read this figma".
 ---
 
 # figma-read

@@ -1,0 +1,23 @@
+---
+name: delete
+description: Delete or restore facts. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
+---
+
+# delete
+
+1. **Is it a deletion?** "이제 아니야" and "잘못 적었어" often mean something else. Ask one question when the words leave it open.
+   - Something else holds now, or a decision was replaced: `record`. The old decision stays and is named as replaced.
+   - The original changed and the row is behind: `refresh`.
+   - One detail is wrong: `record` the right one; delete the wrong row only if nothing in it is true.
+   - It should never have been there, or nobody needs it: delete.
+2. **Find the row.** `uv run scripts/query.py --kb <dir> "<words>"` prints the ids. The key is `node:<id>`, or `edge:<from>|<relation>|<to>` for a relation. More than one fits: show them and ask which.
+3. **Preview**, always first: `uv run scripts/delete.py '<key>' --reason "<why>" --kb <dir>`. No reason was said: ask for it, do not make one up. Tell the user in plain words what goes and how many relations, reviews and everyday words go with it. A decision that would be in force again is named: ask whether that is right, then add `--reinstates <id>`, or `none`.
+4. **Wait for the yes to this preview.** "지워 줘" at the beginning is not that yes: the user has not seen what goes with it. Then the same command with `--apply`. Say that it can be brought back, and that the original document or code is unchanged: its text can still be found.
+
+**Bring back:** look for the words in `<dir>/dumps/deleted_row.sql` (read only, never edit it): each line begins with the key, then come the time in UTC and the reason. Preview with `uv run scripts/restore.py '<key>' --kb <dir>`, name what does not come back and why (`stays deleted:`), wait for the yes, then `--apply`. After `add to the command:` put those keys into the same command and preview again. What came back is unconfirmed again, whatever it was before: say so and offer `review`.
+
+**Who, when, why:** time and reason stand in that line. Who: `git -C <dir> log --format='%an %ad' --date=iso -S'<key>' -- dumps/deleted_row.sql`, the last line; it names who committed it. Nothing printed: not committed yet.
+
+**For good (`--purge`):** never suggest it. Only when the user asks that the text itself be gone, and only for a deleted row. Say before the yes: it can never be restored, and the text stays in the git history and in every copy that somebody has pulled; removing it there means rewriting the history of all copies, which AnchorWiki does not do. A password or token has to be made invalid, whatever is deleted.
+
+`no table for deletions`: the knowledge base has the older format. Nothing was written. Tell the user that it has to be moved with `migrate.py --times` first and go on as `refresh` says.

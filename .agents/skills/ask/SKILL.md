@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Answer questions from the KB with citations. "어디서 처리해?", "근거가 뭐야?", "where is this handled?".
+description: Answer from the KB with citations. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?".
 ---
 
 # ask
@@ -12,14 +12,20 @@ description: Answer questions from the KB with citations. "어디서 처리해?"
    Standard KB paths: `kb/`, `examples/shop/kb`, `examples/town-library/kb`.
    (`answer.py` automatically runs static sync first so Git commit hashes and document revisions are fresh before querying SQLite.)
 2. For custom multi-hop graph queries, pass `--plan <plan.json>` using `Seed`, `Expand`, `Path`, `Chunks`, `Filter`, `Sort`, `Count`, `Source`, `Drift`, `Output` (literal node IDs allowed in `Path.a`/`Path.b`).
-3. A row marked as fitting only **in part** counts as an answer when its cited sentence states what was asked; keep the mark beside it. **Leads** and rows marked **open** are not the answer. How the marks look is listed under "Marks".
-4. Of decisions, only one in force is the answer. Replaced: name the one that replaced it. Two in conflict, or doubt about the newest: say so and do not choose. Open: say who decides and what is used until then.
-5. Explain the Python output to the user in plain Korean, keeping the provenance table intact:
+3. Asked by date or by a property ("지난주에 적은 거", "담당이 기획팀인 것만"): add filters to `answer.py`; without a question it lists the rows, the newest first.
+   - Which date: written into the wiki `--created-since D --created-until D`, last changed `--updated-since D --updated-until D`, day of a decision `--where "decided_on >= D"`. Deleted: the `delete` skill. When the words fit two of them, take the likelier one and say which.
+   - `D` is `2026-12-01`, `2026-12`, `today`, `7d`, `last-week`, `this-month`. For one week or month give the same word to both sides. Work it out from today's date, not from memory, and say the days in the answer: "지난주(12월 14일~20일)에 적은 것".
+   - Decisions `--type decision`, those that hold now `--in-force`, not decided yet `--state open`. Who: `--where "decided_by ~ 기획"` for decided ones, `owner` for open ones. A wrong name ends with exit 2 and prints the names that exist.
+   - Say how many rows were left out because nobody recorded the value; `--include-unknown` lists them. Say when there is a next page.
+   - It names `migrate.py --times`: this knowledge base stores no dates yet. Go on as `refresh` says.
+4. A row marked as fitting only **in part** counts as an answer when its cited sentence states what was asked; keep the mark beside it. **Leads** and rows marked **open** are not the answer. How the marks look is listed under "Marks".
+5. Of decisions, only one in force is the answer. Replaced: name the one that replaced it. Two in conflict, or doubt about the newest: say so and do not choose. Open: say who decides and what is used until then.
+6. Explain the Python output to the user in plain Korean, keeping the provenance table intact:
    - Confidence badge (`[confirmed:model]`: another model checked it against the evidence, no person did; `[confirmed:person]`: a person confirmed it; `[tool-checked]`: found by a tool in the code, not reviewed; `[heuristic:미확인]`). Copy the badge exactly as printed, and keep a note such as `[address reviewed by a model only: ...]` or `[address not reviewed: ...]` beside its relation
    - Source repo/space + exact locator (`file:line`, article, `figma:<file_key>/<node_id>`, `confluence:<page_id>`)
    - Commit hash / document version (`git:<sha>`, `rev:<n>`, `effective:<date>`)
    - Dates as printed, when the user asks how old something is: beside the citation, when the original last changed; behind the summary, when the wiki got the row. "Or earlier" stays with the date.
-6. Never invent citations; mark unsupported claims as `미확인`. When the packet has no evidence, say so and offer the next step: `map` for how screens and APIs connect, `refresh` for content that looks outdated, `add-source` for something not registered.
+7. Never invent citations; mark unsupported claims as `미확인`. When the packet has no evidence, say so and offer the next step: `map` for how screens and APIs connect, `refresh` for content that looks outdated, `add-source` for something not registered.
 
 ## Marks
 
