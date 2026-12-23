@@ -29,7 +29,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 The example knowledge base is in Korean; the question in the last command means "Where is the refund period checked?"
 
-`install.py --verify` only checks the runtime environment and the examples. It installs nothing and does not change any agent settings.
+`install.py --verify` only checks the runtime environment and the examples. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
 
 Open your AI agent in this `anchorwiki` folder too. In 0.2.0 the plugin does not work on its own.
 

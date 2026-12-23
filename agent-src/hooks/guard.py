@@ -143,6 +143,17 @@ def _named_tokens(command: str) -> Iterator[str]:
             yield tok
 
 
+def _word_at(command: str, found: re.Match[str]) -> str:
+    """The whole word in which a match ends, so that the message shows what stands in the command."""
+    start, end = found.end() - 1, found.end()
+    while start > 0 and not command[start - 1].isspace():
+        start -= 1
+    while end < len(command) and not command[end].isspace():
+        end += 1
+    word = command[start:end]
+    return word if len(word) <= 80 else f"{word[:77]}..."
+
+
 def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     # File path candidates across Claude, Codex, and Antigravity.
     path_keys = ("file_path", "path", "Path", "TargetFile", "notebook_path", "dir_path", "pattern")
@@ -194,7 +205,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         if why := _said_by_a_person(cmd):
             return why
         # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
-        has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
+        write_op = _SHELL_WRITE_OP_RE.search(cmd)
+        has_write_op = bool(write_op)
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
 
         if has_read_op:
@@ -216,8 +228,13 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                     if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
                         return f"accessing secret file is blocked: {base}"
 
-        if has_write_op and _PROTECTED_WRITE_IN_CMD_RE.search(cmd):
-            return "shell write to KB dumps, store file, or applied migrations is blocked; use gateway scripts"
+        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd)):
+            return (
+                "shell write to KB dumps, store file, or applied migrations is blocked: "
+                f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
+                "Nothing of this command ran, its other parts neither: send those again by themselves. "
+                "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
+            )
         return None
 
     return None

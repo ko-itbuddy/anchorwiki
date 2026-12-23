@@ -71,6 +71,22 @@ class TestGuard(unittest.TestCase):
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "echo bad >> kb/dumps/node.sql"}))
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "rm kb/kb.db"}))
 
+    def test_a_refused_write_names_what_met_and_a_read_alone_passes(self) -> None:
+        for command, write, place in (
+            ("git pull --ff-only; cat team/kb/.gitignore 2>/dev/null; git check-ignore -v kb.db", "2>/dev/null;", "kb.db"),
+            ("git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'", "rm", "kb.db"),
+            ("sed -i s/a/b/ kb/dumps/node.sql", "-i", "kb/dumps/node.sql"),
+            ("head -3 kb/dumps/node.sql 2>&1", "2>&1", "kb/dumps/node.sql"),
+        ):
+            with self.subTest(command=command):
+                rc, _, err = _run_guard("claude", _payload("claude", "Bash", {"command": command}))
+                self.assertEqual(rc, 2)
+                self.assertIn(f"`{write}` counts as a write and `{place}` stands in the same command", err)
+                self.assertIn("Nothing of this command ran", err)
+        for command in ("git pull --ff-only", "head -3 kb/dumps/node.sql", "git check-ignore -v kb.db", "ls nothing 2>/dev/null"):
+            with self.subTest(command=command):
+                self.assertEqual(_run_guard("claude", _payload("claude", "Bash", {"command": command}))[0], 0)
+
     def test_blocks_secret_reads_and_allows_config_toml_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent=agent):
