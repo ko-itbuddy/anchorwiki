@@ -6,7 +6,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.vcs.trust import only_mine, settings_dir
+from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 
 _NOT_PUBLIC, _OFF, _ALL = "not-public ", "off ", "off for every knowledge base"
 
@@ -29,12 +29,16 @@ class AnswersOfThisUser:
     def _set(self, line: str, there: bool, instead: Collection[str] = ()) -> None:
         if not line.isprintable():
             raise ValueError("this has characters that cannot be shown, so it is not kept")
+        file = answers_file()
+        make_settings_dir()
+        if not only_mine(file.parent) or file.exists() and not only_mine(file):
+            raise ValueError(f"others can write to {file} or its folder, so your answer would not count: `chmod go-w` both")
 
         def change(text: str) -> str:
             kept = [x for x in text.splitlines() if x != line and x not in instead]
             return "".join(f"{x}\n" for x in (*kept, *([line] if there else [])))
 
-        LocalFS().change_private(str(answers_file()), change)
+        LocalFS().change_private(str(file), change)
 
     def is_not_public(self, address: str) -> bool:
         return _NOT_PUBLIC + address in self._lines()

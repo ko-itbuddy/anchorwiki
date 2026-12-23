@@ -405,8 +405,15 @@ class TestJudging(PushCase):
     def test_answers_that_others_can_write_do_not_count(self) -> None:
         AnswersOfThisUser().say_not_public("https://git.example.invalid/a")
         self.assertTrue(AnswersOfThisUser().is_not_public("https://git.example.invalid/a"))
-        answers_file().chmod(0o666)
-        self.assertFalse(AnswersOfThisUser().is_not_public("https://git.example.invalid/a"))
+        for open_one in (answers_file(), answers_file().parent):
+            mode = open_one.stat().st_mode
+            open_one.chmod(0o777)
+            self.assertFalse(AnswersOfThisUser().is_not_public("https://git.example.invalid/a"))
+            with self.assertRaisesRegex(ValueError, "chmod go-w"):
+                AnswersOfThisUser().say_not_public("https://git.example.invalid/b")
+            self.assertEqual(open_one.stat().st_mode & 0o777, 0o777)  # another list in there does not begin to count by this
+            open_one.chmod(mode)
+        self.assertTrue(AnswersOfThisUser().is_not_public("https://git.example.invalid/a"))
 
 
 class TestHookFile(PushCase):
