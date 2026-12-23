@@ -50,7 +50,7 @@ from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.links_uc import Originals
-from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
+from kagkit.application.snapshot_uc import age_of_read, age_of_unread, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
@@ -78,11 +78,18 @@ class KBContext:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
-    def age(self) -> str:
-        """Which state of each source this command read, and how old that is."""
-        names = [str(s["name"]) for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))]
+    def age(self) -> tuple[str, str]:
+        """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
+        sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
         now = self.clock.now()
-        return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir), now), names, now)
+        stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
+        at_origin = {name for name, _, _ in self.read}
+        unread = [
+            str(s["name"]) for s in sources
+            if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+            and not self.fs.can_be_read(self.fs.resolve_path(str(self.kb_dir), str(s["location"])))
+        ]
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
