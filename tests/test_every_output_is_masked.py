@@ -142,6 +142,10 @@ class EveryOutputTest(unittest.TestCase):
     def test_every_command_is_walked_or_has_a_reason(self) -> None:
         self.assertEqual(set(commands()), set(WALK) | set(LEFT_OUT))
 
+    def test_only_the_question_of_trust_is_shown_in_full(self) -> None:
+        users = [p.name for p in sorted((ROOT / "scripts").glob("*.py")) if "in_full" in p.read_text(encoding="utf-8")]
+        self.assertEqual(users, ["_output.py", "trust.py"])
+
     def test_every_command_prints_through_the_one_place(self) -> None:
         for name in commands():
             main = next(n for n in ast.parse((ROOT / "scripts" / f"{name}.py").read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -181,6 +185,43 @@ class MaskOutputTest(unittest.TestCase):
         for make in (to_copy, option_in_text):
             self.assertEqual(make("--group-of", NODE, "by its id"), "by its id")
         self.assertEqual(quoted("fn.app/a.py::one", False), "fn.app/a.py::one")
+
+    def test_a_key_block_hides_itself_and_no_line_of_ours(self) -> None:
+        head, end = "-----BEGIN PRIVATE" + " KEY-----", "-----END PRIVATE" + " KEY-----"
+        body = "\n".join(["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "AbCd0123456789+/AbCd0123456789+/", "Zz09=="])
+        for text, said in (
+            (f"row a {head}\nFAIL C9 is wrong\nrow b", f"row a {MASK}\nFAIL C9 is wrong\nrow b"),  # no end at all
+            (f"row a {head}\nFAIL C9 is wrong\nrow b {end}\nrow c", f"row a {MASK}\nFAIL C9 is wrong\nrow b {end}\nrow c"),  # the end in another row
+            (f"row a\n{head}\n{body}\n{end}\nrow b", f"row a\n{MASK}\nrow b"),
+            (f"| {head}\n" + "".join(f"| {line}\n" for line in body.splitlines()) + f"| {end}\n| row b", f"| {MASK}\n| row b"),
+        ):
+            self.assertEqual(mask_output(text), said)
+
+    def test_a_key_block_is_hidden_in_every_layout(self) -> None:
+        one, two, last = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "AbCd0123456789+/AbCd0123456789+/", "Zz09=="
+        head, end = "-----BEGIN RSA PRIVATE" + " KEY-----", "-----END RSA PRIVATE" + " KEY-----"
+        pgp = "-----BEGIN PGP PRIVATE" + " KEY BLOCK-----"
+        plain = [head, one, two, last, end]
+        for name, lines in {
+            "plain": plain,
+            "encrypted": [head, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00FF", "", one, two, last, end],
+            "pgp": [pgp, "Version: GnuPG v2", "Comment: x", "", one, two, last, "=aB3d", pgp.replace("BEGIN", "END")],
+            "numbered": [f"{i}: {line}" for i, line in enumerate(plain, 9)],
+            "numbered with a tab": [f"  {i}\t{line}" for i, line in enumerate(plain, 9)],
+            "in code": [f'"{line}\\n" +' for line in plain],
+            "in a list": [f"    '{line}'," for line in plain],
+            "diff": [f"+{line}" for line in plain],
+            "diff with room": [f"+    {line}" for line in plain],
+            "quoted mail": [f"> {line}" for line in plain],
+            "windows": [f"{line}\r" for line in plain],
+            "no end": [head, one, two],
+            "one line": ["\\n".join(plain)],
+        }.items():
+            with self.subTest(name):
+                said = mask_output("\n".join(["row a", *lines, "FAIL C9 is wrong"]))
+                for piece in (one, two, last, "=aB3d"):
+                    self.assertNotIn(piece, said)
+                self.assertTrue(said.startswith("row a\n") and said.endswith("\nFAIL C9 is wrong"), said)
 
     def test_a_crash_names_no_key(self) -> None:
         with mock.patch.object(sys, "excepthook", sys.excepthook), contextlib.redirect_stderr(io.StringIO()) as said:

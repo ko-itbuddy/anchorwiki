@@ -180,6 +180,19 @@ def mask_values(text: str, *, code: bool = False) -> str:
     return text
 
 
+# In an output other rows and lines of ours follow. So a key block is its first line and what looks like the lines of a key
+# below it, and not all up to an end that may stand in another row, or up to the end of everything.
+# A line may carry a number, a quote sign, a diff sign or the quotes of code around it.
+_BEFORE = r"\+?[^A-Za-z0-9+/=\n]*(?:\d+[^A-Za-z0-9+/=\n]+)?"
+_AFTER = r"(?:\\n)?[^A-Za-z0-9+/=\n]*\+?[ \t\r]*(?=\n|$)"
+_KEY_END = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+_SHORT = r"[A-Za-z0-9+/=]{1,15}" + _AFTER + r"\n" + _BEFORE
+_KEY_LINES = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[^\n]*"
+    r"(?:(?:\n[ \t\r|>+]*(?:\d+[:|\t ]*)?\r?(?=\n))*\n" + _BEFORE + r"(?:"
+    r"[A-Za-z0-9+/=]{16,}" + _AFTER + r"|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):[^\n]*"
+    r"|(?=(?:" + _SHORT + r"){1,2}" + _KEY_END + r")[A-Za-z0-9+/=]{1,15}" + _AFTER + r"|" + _KEY_END + _AFTER + r"))*"
+)
 _JSON_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
@@ -196,7 +209,7 @@ def mask_output(text: str) -> str:
             pass
         else:
             return _JSON_TEXT.sub(_mask_json_text, text)
-    return mask_values(text, code=True)
+    return mask_values(_KEY_LINES.sub(MASK, text), code=True)
 
 
 def _mask_json_text(found: re.Match[str]) -> str:

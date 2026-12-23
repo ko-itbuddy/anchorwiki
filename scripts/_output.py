@@ -29,7 +29,10 @@ class _PlainStream:
         self._stream = stream
 
     def write(self, text: str) -> int:
-        self._stream.write(_HIDDEN.sub("\N{REPLACEMENT CHARACTER}", mask_output(text).replace("\r\n", "\n").translate(_CONTROLS)))
+        return self.write_in_full(mask_output(text))
+
+    def write_in_full(self, text: str) -> int:
+        getattr(self._stream, "write_in_full", self._stream.write)(_HIDDEN.sub("\N{REPLACEMENT CHARACTER}", text.replace("\r\n", "\n").translate(_CONTROLS)))
         return len(text)
 
     def writelines(self, lines: Iterable[str]) -> None:
@@ -38,6 +41,16 @@ class _PlainStream:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)
+
+
+def in_full(text: str) -> bool:
+    """For a question whose yes lets something start: whoever answers has to see all of it, a key too. Only on a terminal;
+    anywhere else it is printed masked. False: a part is hidden, so no yes may be asked for."""
+    if sys.stdout.isatty() and isinstance(sys.stdout, _PlainStream):
+        sys.stdout.write_in_full(text + "\n")
+        return True
+    print(text)
+    return mask_output(text) == text
 
 
 def _masked_crash(kind: type[BaseException], exc: BaseException, trace: Any) -> None:

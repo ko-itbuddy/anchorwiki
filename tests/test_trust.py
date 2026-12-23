@@ -30,6 +30,11 @@ from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
 
+class Screen(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
 class Typed(io.StringIO):
     def isatty(self) -> bool:
         return True
@@ -53,7 +58,7 @@ class TestTrust(Case):
         return self.list.read_text(encoding="utf-8").splitlines() if self.list.exists() else []
 
     def answer(self, *typed: str, args: tuple[str, ...] = (), stdin: io.StringIO | None = None) -> tuple[int, str]:
-        out = io.StringIO()
+        out = Screen()
         given = stdin or Typed("".join(f"{x}\n" for x in typed))
         with mock.patch.object(sys, "stdin", given), redirect_stdout(out), redirect_stderr(out):
             code = trust.main(["--kb", str(self.kb), *args])
@@ -183,6 +188,21 @@ class TestTrust(Case):
         self.assertNotIn("\x1b", said)
         git(self.user, "config", "odd.name", "a\\x1b[2Kb\\nc")  # the same as typed text
         self.assertRegex(self.answer("n")[1], r"(?m)odd\.name = a\\x1b\[2Kb\\nc$")
+
+    def test_nothing_in_a_setting_hides_the_rest_of_it(self) -> None:
+        """Whoever says yes has read all of it: what looks like a key could else cover a command behind it."""
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", self.answer("n")[1])
+        before = self.lines()
+        with mock.patch.object(Screen, "isatty", lambda _: False):  # a person types, and what is shown goes into a file
+            code, said = self.answer("y", "y")
+        self.assertEqual((code, said.count("[y/N]"), self.lines()), (4, 0, before), said)
+        self.assertNotRegex(said, f"{key}|start-this")
+        self.assertIn("a part of this is hidden", said)
+        done = self.cli("query", "words")
+        self.assertNotRegex(done.stdout + done.stderr, f"{key}|start-this")
 
     def test_a_login_is_in_no_message_and_hides_no_program(self) -> None:
         """What can start something is in full on the terminal; no other command prints a value."""
