@@ -16,18 +16,20 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
 
-## 버전을 시작하는 날
+## 반드시 보이는 곳에서 만들기
 
-무엇을 하고 있는지 첫날부터 보이게 합니다.
+**새 버전은 반드시 공개된 곳에서 만듭니다.** 첫 작업을 합칠 때부터 아래 세 가지가 있어야 합니다. 셋 중 하나라도 없으면 버전을 내지 않습니다.
 
-1. 마일스톤 `vX.Y.Z`를 만듭니다.
-2. 할 일을 체크 상자로 적은 이슈 하나를 만들어 고정합니다. 예: [0.3.1에서 고치는 것](https://github.com/ko-itbuddy/anchorwiki/issues/39)
-3. 최신 `next`에서 `release/X.Y.Z` 브랜치를 만듭니다. 작업 하나를 합칠 때마다 보안 점검을 하고 푸시합니다. 그때 이슈의 체크 상자도 표시합니다.
+1. 마일스톤 `vX.Y.Z`
+2. 할 일을 체크 상자로 적어 고정한 이슈. 제목에 `X.Y.Z`를 넣습니다. 예: [0.3.1에서 고치는 것](https://github.com/ko-itbuddy/anchorwiki/issues/39)
+3. 최신 `next`에서 만든 `release/X.Y.Z` 브랜치
 
-   ```bash
-   uv run scripts/security_audit.py --include-git-history
-   git push origin HEAD:refs/heads/release/X.Y.Z
-   ```
+작업 하나를 합칠 때마다 이 브랜치를 반드시 푸시하고, 이슈의 체크 상자를 표시합니다. 푸시한 것은 되돌릴 수 없으니 보안 점검을 먼저 합니다.
+
+```bash
+uv run scripts/security_audit.py --include-git-history
+git push origin HEAD:refs/heads/release/X.Y.Z
+```
 
 그사이 `next`가 나아가면 `release/X.Y.Z`에 합칩니다. 그래야 버전을 낼 때 `next`를 같은 커밋으로 옮길 수 있습니다.
 

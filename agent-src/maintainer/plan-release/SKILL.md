@@ -41,7 +41,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 
 ## The first day of a version
 
-From this day everybody can see what is under way. Three things, each after the owner's yes to its text: the milestone `vX.Y.Z`; one pinned issue that lists the work with check boxes (example: issue 39); and the branch `release/X.Y.Z` from the newest `next`. That branch holds what is being repaired or finished for this version. It is pushed after every merged step, once the audit with the history ended with 0, and the box in the issue is ticked then. `docs/releasing.md` has the commands. Contributors still branch from `next`.
+A version must be made in the open: from its first merged step there are the milestone, a pinned issue with check boxes and the branch `release/X.Y.Z`. The rule and its commands stand in `docs/releasing.md`, 「반드시 보이는 곳에서 만들기」. Prepare the texts of milestone and issue for the owner's yes before the first merge. Contributors still branch from `next`.
 
 ## While it is under way
 

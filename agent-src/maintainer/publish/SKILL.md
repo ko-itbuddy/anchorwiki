@@ -19,6 +19,10 @@ Each command must end with exit code 0. Otherwise stop there and show its output
 5. Go through the Windows list below for everything in `git diff origin/next...C`, not only the last commit. Nothing on this computer finds these, and Windows itself is tested only before a release, when many batches have come together. If you find one, stop: the writer repairs it, and you begin again with the new commit.
 6. Repeat step 1. Then `git push origin C:refs/heads/next`. Never with force: other branches already stand on what is there.
 
+## A step of the coming version
+
+What is merged for a version goes to `release/X.Y.Z` and must be pushed after every merge, not at the end. `docs/releasing.md`, 「반드시 보이는 곳에서 만들기」, has the rule and the commands. The whole run comes once, before the release.
+
 ## After the push
 
 Nothing starts on GitHub. Done means: `git ls-remote origin refs/heads/next` shows C. Report C and the last line of verify. Windows, Linux and macOS together belong to the skill `release`: the owner found that three systems for each small change waste a great deal of time.
