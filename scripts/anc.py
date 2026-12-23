@@ -2,7 +2,9 @@
 
   anc install NAME|all [--yes]   language servers (shows the download first)
   anc uninstall NAME|all
-  anc list | anc doctor [NAME]
+  anc list                       what is installed
+  anc doctor [--json]            whether the versions on this computer fit together, and the language servers
+  anc doctor NAME|all            only the language servers
   anc update --kb DIR            brings a KB up to date with its sources, all steps in one
   anc trust --kb DIR             asks you what a KB may read on this machine
   anc ask "question"             asks the KB of this folder, else your default; --kb FOLDER|NAME another
@@ -28,24 +30,29 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _EXTRAS = ("map", "ddl")  # scripts that need the parser packages of both; update.py asks for them itself
-_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 
 
 def _scripts() -> list[str]:
     return sorted(p.stem for p in (ROOT / "scripts").glob("[a-z]*.py") if p.stem not in ("anc", "install"))
 
 
-def _shim() -> tuple[Path, str]:
-    folder = Path.home() / ".local" / "bin"
+def _shim_text(windows: bool) -> str:
+    """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
     script = ROOT / "scripts" / "anc.py"
-    if os.name == "nt":
-        return folder / "anc.cmd", f'@rem {_MARK}\r\n@uv run --project "{ROOT}" "{script}" %*\r\n'
+    if windows:
+        return f'@rem {_MARK}\r\n@uv run --project "{ROOT}" "{script}" %*\r\n'
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    return folder / "anc", f"#!/bin/sh\n# {_MARK}\nexec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    return f"#!/bin/sh\n# {_MARK}\nexec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+
+
+def _shim() -> tuple[Path, str]:
+    windows = os.name == "nt"
+    return Path.home() / ".local" / "bin" / ("anc.cmd" if windows else "anc"), _shim_text(windows)
 
 
 def _is_ours(path: Path) -> bool:
@@ -93,6 +100,10 @@ def main(argv: list[str] | None = None) -> int:
     verb, rest = args[0], args[1:]
     if verb == "setup":
         return _setup(rest)
+    if verb == "doctor" and all(word.startswith("-") for word in rest):
+        from scripts.doctor import main as doctor
+
+        return doctor(rest)
     if verb in _LSP_VERBS:
         from scripts.lsp import main as lsp
 

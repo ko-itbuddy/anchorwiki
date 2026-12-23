@@ -1,0 +1,120 @@
+"""Do the parts of AnchorWiki on one computer fit together? What was found, and one line of what to do.
+
+Only the judgment is here. Reading files and starting the guard belong to `scripts/doctor.py`.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from kagkit.domain.model import DUMP_FORMATS
+
+FITS, NOTE, WRONG = "ok", "note", "wrong"
+NEWEST_FORM = list(DUMP_FORMATS)[-1]
+_STEP = {"sqldump": "--ids", "sqldump-2": "--times"}  # the way out of an older form
+_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(\.dev\d+)?")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """`note`: worth knowing, but nothing that belongs together differs. Only `wrong` makes the exit code 1."""
+
+    about: str
+    state: str
+    said: str
+    do: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+def order(version: str) -> tuple[int, int, int, int] | None:
+    """Sorts versions; a `.dev` comes before its release. None for what is no version of ours."""
+    found = _VERSION.fullmatch(version)
+    return (int(found[1]), int(found[2]), int(found[3]), 0 if found[4] else 1) if found else None
+
+
+def is_older(one: str, other: str) -> bool:
+    first, second = order(one), order(other)
+    return first is not None and second is not None and first < second
+
+
+def how_to_update(kind: str, root: str) -> str:
+    if kind == "plugin":
+        return "update the plugin anchorwiki in the program that you use"
+    return f"git pull in {root}" if kind == "clone" else f"take the newest release and put it in the place of {root}"
+
+
+@dataclass(frozen=True)
+class Shim:
+    """The command `anc` that a terminal finds. `root` is "" when another program has this name."""
+
+    path: str
+    root: str = ""
+    version: str = ""  # "" = the folder it points to is gone or holds no AnchorWiki
+
+
+def judge_shim(shim: Shim | None, version: str, root: str, anc: str, update: str) -> Finding:
+    about = "anc"
+    if shim is None:
+        return Finding(about, NOTE, "there is no command anc in the terminal", f"to have one: {anc} setup")
+    if not shim.root:
+        return Finding(about, NOTE, f"{shim.path} is another program with the same name", "nothing, or take it off PATH and set ours up")
+    if not shim.version:
+        return Finding(about, WRONG, f"anc in the terminal points to a folder that is gone: {shim.root}", f"{anc} setup")
+    if shim.version == version:
+        same = "this program" if shim.root == root else f"another copy of the same version, {shim.root}"
+        return Finding(about, FITS, f"anc in the terminal is {same}")
+    said = f"anc in the terminal is {shim.version} ({shim.root}), this program is {version}"
+    return Finding(about, WRONG, said, update if is_older(version, shim.version) else f"{anc} setup")
+
+
+def judge_manifests(found: Mapping[str, str], version: str, kind: str, root: str) -> Finding:
+    other = {name: said for name, said in found.items() if said != version}
+    if not other:
+        return Finding("manifests", FITS, f"{len(found)} files name the version {version}")
+    said = ", ".join(f"{name} says {what or 'nothing'}" for name, what in sorted(other.items()))
+    again = "remove the plugin anchorwiki and install it again" if kind == "plugin" else (
+        f"get the files of one version again (git status in {root} shows what was changed)")
+    return Finding("manifests", WRONG, f"the program is {version}, but {said}", again)
+
+
+def judge_kb(
+    label: str, name: str, codec: str, applied: Mapping[str, str], of_pack: Sequence[tuple[str, str]], anc: str, update: str
+) -> Finding:
+    """`applied` and `of_pack`: number and hash of each change of the pack, as the KB and as this program has it."""
+    about, known = f"kb {label}", dict(of_pack)
+    newer = sorted(set(applied) - set(known))
+    if codec not in DUMP_FORMATS or newer:
+        what = f"the form {codec}" if codec not in DUMP_FORMATS else f"step {', '.join(newer)} of its pack"
+        return Finding(about, WRONG, f"{label} was written by a newer AnchorWiki: this one does not know {what}", update)
+    if differ := sorted(v for v, sha in applied.items() if known[v] != sha):
+        return Finding(about, WRONG, f"{label} was made with other files of its pack: step {', '.join(differ)} differs",
+                       "take the pack from the place where the KB was made; a step that was used is never changed")
+    if waiting := [v for v in known if v not in applied]:
+        return Finding(about, WRONG, f"{label} lacks step {', '.join(waiting)} of its pack", f"{anc} migrate --kb {name}")
+    if codec != NEWEST_FORM:
+        return Finding(about, NOTE, f"{label} is in an older form ({codec}); it is read as it is",
+                       f"{anc} migrate --kb {name} {_STEP[codec]} shows what would change, for everybody who shares the KB")
+    return Finding(about, FITS, f"{label} fits this program")
+
+
+def judge_guard(here: bool, root: str, missing: Collection[str], broken: str) -> Finding:
+    """`broken`: "" when the guard stopped a write that it has to stop and no other, else what happened."""
+    about = "guard"
+    if not here:
+        return Finding(about, NOTE, "the guard is not active in this folder: an AI that is started here can edit the files of a KB by hand",
+                       f"start the AI in {root} for work that writes into a KB")
+    if broken:
+        return Finding(about, WRONG, f"the guard does not work: {broken}", f"it needs uv and agent-src/hooks/guard.py (git status in {root} shows whether that was changed)")
+    if missing:
+        return Finding(about, WRONG, f"the guard is not set up for {', '.join(sorted(missing))}", f"in {root}: uv run scripts/project.py")
+    return Finding(about, FITS, "the guard stops edits of KB files by hand in this folder; Codex starts it only after you accepted its hooks there")
+
+
+def summary(findings: Sequence[Finding]) -> dict[str, Any]:
+    wrong = sum(f.state == WRONG for f in findings)
+    return {"schema": 1, "ok": not wrong, "wrong": wrong, "findings": [f.to_dict() for f in findings]}

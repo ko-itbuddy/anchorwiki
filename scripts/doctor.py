@@ -1,0 +1,257 @@
+"""CLI: uv run scripts/doctor.py [--json]
+
+Do the parts of AnchorWiki on this computer fit together: the program that runs, the command `anc` in the
+terminal, the version in the plugin files, uv and Python, each KB on your list and the one of this folder,
+the guard and the push check. Then every language server that is installed gets its question (`anc doctor NAME`
+asks one). It changes nothing and asks no server on the network. Exit codes: 0 = all fits, 1 = something does not.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.program import python_too_old  # noqa: E402
+
+if _old := python_too_old(sys.version_info[:3]):  # before an import that such a Python cannot do
+    if "--json" in sys.argv:
+        print(json.dumps({"schema": 1, "ok": False, "wrong": 1, "findings": [{"about": "python", "state": "wrong", "said": _old, "do": "install uv"}]}))
+    print(f"FAIL doctor {_old}", file=sys.stderr)
+    raise SystemExit(1)
+
+import argparse  # noqa: E402
+import platform  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tomllib  # noqa: E402
+from collections.abc import Iterator  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+from importlib.util import find_spec  # noqa: E402
+
+from kagkit import __version__  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.peers import read_list  # noqa: E402
+from kagkit.adapters.program import kind_of, program_line, shim_target, version_in  # noqa: E402
+from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
+from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
+from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
+from kagkit.domain.versions_fit import (  # noqa: E402
+    FITS,
+    NOTE,
+    WRONG,
+    Finding,
+    Shim,
+    how_to_update,
+    judge_guard,
+    judge_kb,
+    judge_manifests,
+    judge_shim,
+    summary,
+)
+from scripts import lsp  # noqa: E402
+from scripts._wiring import _open, make_codec, plain_output, resolve_pack_path  # noqa: E402
+
+_MANIFESTS = (
+    ".claude-plugin/plugin.json", "gemini-extension.json", "plugins/anchorwiki/.claude-plugin/plugin.json", "plugins/anchorwiki/plugin.json",
+)
+_HOOKS = {"Claude Code": ".claude/settings.json", "Codex": ".codex/hooks.json", "Gemini CLI": ".gemini/settings.json", "Antigravity": ".agents/hooks.json"}
+_GUARD = "agent-src/hooks/guard.py"
+_UV = "https://docs.astral.sh/uv/"
+
+
+def _started(command: list[str], said: str = "") -> tuple[int, str]:
+    """Exit code and output of a program that has 20 seconds; -1 when it does not start or does not end."""
+    try:
+        done = subprocess.run(command, input=said, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return -1, shown(exc)
+    return done.returncode, shown(done.stdout.strip() or done.stderr.strip())
+
+
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+class Doctor:
+    def __init__(self) -> None:
+        self.kind = kind_of(ROOT)
+        self.update = how_to_update(self.kind, str(ROOT))
+        self.shim = self._shim()
+        self.uv = shutil.which("uv")
+        script = quoted(str(ROOT / "scripts" / "anc.py"))
+        here = f'uv run --no-project --python ">=3.11" {script}' if self.uv else f"{quoted(sys.executable)} {script}"
+        self.anc = "anc" if self.uv and self.shim and self.shim.root == str(ROOT) else here
+
+    @staticmethod
+    def _shim() -> Shim | None:
+        if not (found := shutil.which("anc")):
+            return None
+        if not (target := shim_target(Path(found))):
+            return Shim(found) if target is None else Shim(found, "a folder it does not name")
+        root = Path(target).resolve()
+        return Shim(found, str(root), version_in(root))
+
+    def manifests(self) -> Finding:
+        found: dict[str, str] = {}
+        for name in _MANIFESTS:
+            if (ROOT / name).is_file():
+                try:
+                    found[name] = shown(json.loads(_text(ROOT / name)).get("version", ""), 40)
+                except (ValueError, AttributeError):
+                    found[name] = ""
+        try:
+            found["pyproject.toml"] = shown(tomllib.loads(_text(ROOT / "pyproject.toml"))["project"]["version"], 40)
+        except (ValueError, LookupError, TypeError):
+            found["pyproject.toml"] = ""
+        return judge_manifests(found, __version__, self.kind, str(ROOT))
+
+    def tools(self) -> Iterator[Finding]:
+        yield Finding("python", FITS, f"Python {platform.python_version()} ({sys.executable})")
+        if not self.uv:
+            what = "uv is not on PATH; questions work without it, the command anc, the guard and drawing a map do not"
+            yield Finding("uv", WRONG if self.shim and self.shim.root else NOTE, what, f"install it: {_UV}")
+            return
+        code, said = _started([self.uv, "--version"])
+        yield Finding("uv", WRONG, f"{self.uv} does not start: {said}", f"install it again: {_UV}") if code else Finding("uv", FITS, f"{said} ({self.uv})")
+
+    def kbs(self) -> Iterator[Finding]:
+        listed: dict[Path, str] = {}
+        try:
+            listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
+        except ValueError as exc:
+            yield Finding("your list", WRONG, shown(exc, 400), f"correct that file, or take it away and add your KBs again: {self.anc} peers add <folder>")
+        try:
+            current = choose(None, True)
+            here = Path(current).resolve()
+            if here not in listed and (here / "kb.toml").exists():
+                yield from self.kb(here, current.label, quoted(str(here)))
+        except WhichKBError as exc:
+            if not str(exc).startswith(ASK):  # that one says only that there is no KB here and no default
+                yield Finding("default", WRONG, shown(exc, 400), f"{self.anc} default <name>, or {self.anc} default --none")
+        for folder, name in listed.items():
+            try:
+                choose(f"@{name}", False)
+            except WhichKBError as exc:
+                yield Finding(f"kb {name}", WRONG, shown(exc, 400), f"{self.anc} peers add <its folder now>, or {self.anc} peers remove {name}")
+                continue
+            yield from self.kb(folder, name, name)
+
+    def kb(self, folder: Path, label: str, name: str) -> Iterator[Finding]:
+        """`name` is what stands after `--kb` in a command."""
+        label = shown(label)
+        try:
+            fits = self._fit(folder, label, name)
+        except (OSError, ValueError, LookupError, TypeError) as exc:
+            newer = "newer version" in str(exc) or "unknown dump table" in str(exc)
+            fits = Finding(f"kb {label}", WRONG, f"{label} was written by a newer AnchorWiki: {shown(exc, 300)}", self.update) if newer else Finding(
+                f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
+        yield fits
+        if fits.state != WRONG:
+            yield from _push_check(folder, label)
+
+    def _fit(self, folder: Path, label: str, name: str) -> Finding:
+        if linked_folders(folder):
+            return self._not_accepted(folder, label)
+        cfg = LocalFS(ROOT).read_kb_config(str(folder))
+        if cfg.codec not in DUMP_FORMATS:
+            return judge_kb(label, name, shown(cfg.codec, 40), {}, (), self.anc, self.update)
+        if _open(folder, cfg, False):
+            return self._not_accepted(folder, label)
+        pack_folder = resolve_pack_path(cfg.pack)
+        if not pack_folder.is_dir():
+            return Finding(f"kb {label}", WRONG, f"{label} uses the pack {shown(cfg.pack)}, which is not here", f"{self.update}, or put that pack in its place")
+        pack = TomlPackLoader().load(str(pack_folder))
+        steps = {shown(number, 40): sha for number, sha in make_codec(cfg.codec).steps(str(folder / "dumps")).items()}
+        return judge_kb(label, name, cfg.codec, steps, [(m.version, m.sha256) for m in pack.migrations], self.anc, self.update)
+
+    @staticmethod
+    def _not_accepted(folder: Path, label: str) -> Finding:
+        said = f"{label} names folders outside itself that you have not accepted, so it was not read"
+        return Finding(f"kb {label}", WRONG, said, " ".join(how_to_accept(folder).split()))
+
+    def guard(self) -> Finding:
+        """The guard is part of the clone; it acts for an AI that is started in there."""
+        here = self.kind != "plugin" and Path.cwd().resolve().is_relative_to(ROOT)
+        if not here:
+            return judge_guard(False, str(ROOT), (), "")
+        missing = [program for program, file in _HOOKS.items() if _GUARD not in _text(ROOT / file)]
+        return judge_guard(True, str(ROOT), missing, self._tried())
+
+    def _tried(self) -> str:
+        """Asks the guard about two writes that are never made."""
+        if not self.uv:
+            return "uv is not on PATH, and uv starts it"
+        for path, stops in (("kb/dumps/node.sql", True), ("notes.md", False)):
+            asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
+            code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude"], asked)
+            if code != (2 if stops else 0):
+                return f"asked about a write to {path} it ended with {code} {said}".rstrip()
+        return ""
+
+    def servers(self) -> Iterator[Finding]:
+        """As `anc doctor NAME` does it. One that nobody installed is no fault."""
+        catalog, installer = lsp.load_catalog(), lsp.Installer()
+        there = {str(row["name"]) for row in lsp._servers(catalog, installer) if row["installed"]}
+        install = f"{self.anc} install NAME --yes"
+        if absent := [name for name in catalog if name not in there]:
+            yield Finding("language servers", NOTE, f"not installed: {', '.join(absent)}; only drawing a map uses them", install)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for ok, line in pool.map(lambda name: lsp._examine(catalog[name], installer), [name for name in catalog if name in there]):
+                yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else install)
+
+
+def _push_check(folder: Path, label: str) -> Iterator[Finding]:
+    if find_spec("scripts.push_check") is None:  # not a part of every version
+        return
+    from scripts.push_check import missing_push_check
+
+    if said := missing_push_check(folder):
+        what, _, command = said.partition(": ")[2].partition("; ")
+        yield Finding(f"push {label}", WRONG if said.startswith("WARN") else NOTE, what, command.removeprefix("run "))
+    else:
+        yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
+
+
+def examine() -> Iterator[Finding]:
+    doctor = Doctor()
+    yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
+    yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
+    yield doctor.manifests()
+    yield from doctor.tools()
+    yield from doctor.kbs()
+    yield doctor.guard()
+    yield from doctor.servers()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="anc doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--json", action="store_true", help="one JSON object, for a run without a person")
+    args = parser.parse_args(argv)
+    found = []
+    with plain_output():
+        for one in examine():
+            found.append(one)
+            if not args.json:
+                print(f"{one.state:<5} {one.about}: {one.said}" + (f"\n      do: {one.do}" if one.do else ""), flush=True)
+        done = summary(found)
+        if args.json:
+            print(json.dumps(done, ensure_ascii=False, indent=2))
+        elif done["ok"]:
+            print("ok doctor everything fits")
+        else:
+            print(f"FAIL doctor {done['wrong']} of these do not fit", file=sys.stderr)
+    return 0 if done["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
