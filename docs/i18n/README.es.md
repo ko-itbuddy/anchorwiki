@@ -126,9 +126,13 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.
 
-Buscando una solución llegué a KAG (generación aumentada con conocimiento). El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
+Mientras buscaba una solución, investigaba y probaba distintos métodos, el resultado acabó pareciéndose mucho a KAG (generación aumentada con conocimiento). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki.
 
-El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica. Quiero seguir reduciendo al máximo los tokens que usa la IA.
+El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
+
+El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica.
+
+De aquí en adelante tengo previsto mejorar el rendimiento y seguir reduciendo el consumo de tokens y las alucinaciones (respuestas falsas que la IA se inventa).
 
 En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../rag-vs-cag-vs-kag.md). Su nombre anterior es KAG Wiki Harness.
 
