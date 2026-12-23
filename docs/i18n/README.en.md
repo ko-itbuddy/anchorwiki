@@ -81,7 +81,7 @@ Language servers are needed only to draw the map. `uv run scripts/anc.py install
 
 The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
 
-Automated tests run on Linux and Windows after every change, and on macOS for pull requests and version tags. How long it takes on a large company repository has not been measured yet.
+A new version is released only when the automated tests pass on Windows, Linux and macOS. Changes in between get the whole test run on one of these systems. How long it takes on a large company repository has not been measured yet.
 
 ## How Far It Has Been Checked
 

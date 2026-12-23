@@ -38,7 +38,7 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 ## 2. 검사하고 `main`에 푸시하기
 
-바꾼 것을 커밋하고, 모든 검사를 macOS 컴퓨터에서 돌립니다. 둘 다 종료코드 0이어야 합니다.
+바꾼 것을 커밋하고, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
@@ -46,20 +46,32 @@ uv run python tests/verify.py
 git push origin main
 ```
 
-보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전후에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
+보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
 
-## 3. 같은 커밋이 CI를 통과했는지 보기
+## 3. 같은 커밋을 Linux와 Windows에서도 검사하기
 
-`main`에 푸시하면 Ubuntu와 Windows 검사가 저절로 돕니다. macOS 검사는 태그를 붙이면 돌지만, 그때 실패하면 이미 늦습니다. 태그를 붙이기 전에 직접 한 번 돌립니다.
+버전은 세 운영체제에서 모두 통과한 커밋으로만 냅니다. 평소에는 한 곳에서만 돌리므로, 다른 운영체제의 문제는 여기서 처음 보일 수 있습니다. 아래의 `<커밋>`은 2단계에서 검사하고 푸시한 커밋의 전체 번호입니다.
 
-```bash
-gh workflow run macos.yml --ref main
-git fetch origin
-git rev-parse origin/main
-gh run list --commit "$(git rev-parse origin/main)" --json workflowName,event,status,conclusion
-```
+1. Linux 컴퓨터의 AnchorWiki 폴더에서 돌립니다.
 
-`CI`와 `macOS`가 둘 다 `completed`, `success`여야 합니다. 하나라도 실패했으면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 2단계부터 다시 합니다. 원인을 찾는 순서는 [CI가 실패했을 때](../agent-src/maintainer/publish/SKILL.md#when-ci-is-red)(영어)에 있습니다. GitHub가 macOS 컴퓨터를 배정하지 않아 시작도 못 했다면, 2단계를 macOS에서 통과한 것으로 충분한지 주인이 정합니다.
+   ```bash
+   git fetch origin
+   uv run python tests/verify.py <커밋>
+   ```
+
+2. Windows는 GitHub에서 돌립니다.
+
+   ```bash
+   gh workflow run ci.yml --ref main
+   gh run list --workflow ci.yml --commit <커밋> --json databaseId,event,status,conclusion
+   gh run watch <번호> --exit-status
+   ```
+
+   둘째 명령에 나온 `databaseId`를 셋째 명령의 `<번호>`에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 `main`이 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.
+
+하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 **세 곳을 모두** 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/SKILL.md#when-a-run-is-red)(영어)에 있습니다.
+
+쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref main`으로 대신합니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다.
 
 ## 4. 릴리스 글 만들기
 
@@ -81,7 +93,7 @@ git push origin vX.Y.Z
 
 첫 명령은 아무것도 나오지 않아야 합니다. 무언가 나오면 이미 쓴 번호입니다.
 
-태그를 푸시하면 macOS 검사(`macos.yml`)만 저절로 시작합니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
+태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
 
 ## 6. 릴리스 공개하기 (저장소 주인)
 

@@ -10,12 +10,12 @@ For the AnchorWiki repository itself. Four parts: who decides, who writes, who r
 
 1. **Brief.** Write down what is wrong and how it shows, what was decided and why, which files belong to the writer, what must not change, and what proves that it is done. Two writers were once at work in the same four files.
 2. **Branch.** One of its own, in its own worktree, from a `main` that is published or verified. A branch that stood on a commit which was taken back had to be moved before anybody could push.
-3. **Test first.** Write the test, see it fail for the reason you expect, then change the product. Every test of the guard hook passed while one kind of command could still write to a protected file: no test had tried it.
+3. **Test first.** Write the test, see it fail for the reason you expect, then change the product. Every test of the guard hook passed while one kind of command could still write to a protected file: no test had tried it. Then run the tests of what you touched (`git grep -l NAME tests`), `uv run scripts/project.py --check` and `uv run scripts/security_audit.py --include-git-history`, and nothing more: whole runs of several writers at once brought one computer to a load of 60 on 12 cores.
 4. **Review.** Give a fresh reviewer the brief and the diff, not your opinion of it: a reviewer who is told the answer confirms it. A second one is needed when the change touches what is trusted or started, private content, deletion, or the stored format. After a writer had reported "done", a fresh reviewer found that a shortened answer said "no match" although facts had been cut, and that it named a private knowledge base.
 5. **Findings.** The reviewer shows each finding by running it. The writer repairs it with a test or says why it is none; the reviewer looks again.
-6. **Merge.** Merge the newest `main` into the branch, then run `uv run python tests/verify.py` on the merged commit. Two branches that were each green failed together, twice in two days.
+6. **Merge.** Merge the newest `main` into the branch and run the same light checks again on the merged commit. The whole run is not yours: whoever publishes does it once for all branches of the batch, because two branches that were each green failed together, twice in two days.
 
-Done means: verify ended with 0 on the merged commit, every finding is answered, and `CHANGELOG.md` says what a user notices. Publishing is the skill `publish`.
+Done means: the light checks ended with 0 on the merged commit, every finding is answered, and `CHANGELOG.md` says what a user notices. Publishing is the skill `publish`.
 
 Stop and ask the owner when the brief and the code contradict each other, when the change needs something the brief forbids, or when existing knowledge bases would have to be migrated.
 

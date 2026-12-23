@@ -4,9 +4,13 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 .github/actions/verify/action.yml in the other. Git sees no settings of the user. Every test file is a
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
+`--no-tests` leaves the tests out, for a change of text alone.
 
-Exit codes: 0 all passed, 1 something failed (the clones and logs stay), 2 it could not run.
-It does not run on Windows: there the four jobs of ci.yml do this work.
+Clones, environments, caches and temporary files lie in one folder that is removed at the end, whatever
+the result. Only the logs of failed jobs are kept, in one place that the next run clears.
+
+Exit codes: 0 all passed, 1 something failed, 2 it could not run.
+It does not run on Windows: there the jobs of ci.yml do this work.
 """
 from __future__ import annotations
 
@@ -29,11 +33,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from shard import SECONDS, weight  # noqa: E402
 
 SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts of about this length
 LIMIT = 1800  # seconds for one job, so that a hanging one ends too
+MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
+KEPT = 200_000  # bytes of a failed log, from its end
 
 _LIST = """
 import json, sys, unittest
@@ -46,6 +53,71 @@ print(json.dumps({f: sorted(ids(unittest.TestLoader().discover("tests", pattern=
 
 class CannotRun(Exception):
     pass
+
+
+def new_folder() -> Path:
+    folder = Path(tempfile.mkdtemp(prefix="anchorwiki-verify-")).resolve()
+    (folder / MARKER).write_text(json.dumps({"folder": str(folder), "process": os.getpid()}), encoding="utf-8")
+    return folder
+
+
+def remove(folder: Path) -> None:
+    """The marker goes last: what cannot be removed now is still known to the next run."""
+    for entry in folder.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            if entry.name != MARKER:
+                entry.unlink(missing_ok=True)
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+        if entry.exists():  # a test took the rights from a folder and was ended before it gave them back
+            for place, folders, _ in os.walk(entry):
+                for name in folders:
+                    if not os.path.islink(os.path.join(place, name)):
+                        os.chmod(os.path.join(place, name), 0o700)
+            shutil.rmtree(entry, ignore_errors=True)
+    if [entry.name for entry in folder.iterdir()] == [MARKER]:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def clear_left_behind(place: Path) -> list[Path]:
+    """Remove the folders of runs that were ended by force: those whose marker names the folder itself
+    and a process that is gone. A name alone says nothing about whose a folder is."""
+    cleared = []
+    for marker in sorted(place.glob(f"*/{MARKER}")):
+        folder = marker.parent
+        try:
+            said = json.loads(marker.read_text(encoding="utf-8"))
+            ours = (not folder.is_symlink() and not marker.is_symlink() and folder.stat().st_uid == os.getuid()
+                    and said["folder"] == str(folder.resolve()) and not _runs(int(said["process"])))
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            continue
+        if ours:
+            remove(folder)
+            cleared.append(folder)
+    return cleared
+
+
+def _runs(process: int) -> bool:
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def keep_logs(failed: list[Path]) -> Path:
+    """The end of each failed log, in the place where those of the run before were."""
+    place = default_cache_dir() / "verify-logs"
+    for old in place.glob("*.log"):
+        old.unlink(missing_ok=True)
+    for log in failed:
+        place.mkdir(parents=True, exist_ok=True)
+        with log.open("rb") as whole:
+            whole.seek(max(0, log.stat().st_size - KEPT))
+            (place / log.name).write_bytes(whole.read())
+    return place
 
 
 class Processes:
@@ -156,24 +228,30 @@ def _added(diff: str) -> Iterator[tuple[str, str, str]]:
 
 
 def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
-    done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace")
+    try:
+        done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as why:
+        raise CannotRun(f"{command[0]} did not start: {why}") from None
     if done.returncode:
         raise CannotRun(f"{' '.join(command[:3])} ended with {done.returncode}: {done.stderr.strip()[-600:]}")
     return done.stdout
 
 
-def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path) -> int:
+def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True) -> int:
     start, processes = time.monotonic(), Processes()
-    settings, logs = work / "gitconfig", work / "log"
+    settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
     logs.mkdir()
+    temporary.mkdir()
     settings.write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
+    env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
+    env |= {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
     words = private_words(words_file, ROOT) if words_file else []
     tests, checks = work / "tests", work / "checks"
-    for clone in (tests, checks):
+    for clone in (tests, checks) if with_tests else (checks,):
         _ask(["git", "clone", "--quiet", "--no-checkout", str(ROOT), str(clone)], work, env)
         _ask(["git", "checkout", "--quiet", "-B", "main", sha], clone, env)
         _ask(["git", "remote", "set-url", "origin", f"{REPO_URL}.git"], clone, env)
@@ -182,10 +260,10 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
 
     files = sorted(p.name for p in (tests / "tests").glob("test_*.py"))
     commands = ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
-    if not files or not commands:
+    if not commands or with_tests and not files:
         raise CannotRun("the commit holds no tests or no checks")
     python = str(Path(".venv/bin/python"))
-    names = json.loads(_ask([python, "-c", _LIST, *files], tests, env).splitlines()[-1])
+    names = json.loads(_ask([python, "-c", _LIST, *files], tests, env).splitlines()[-1]) if with_tests else {}
     measured = json.loads((tests / "tests" / SECONDS).read_text(encoding="utf-8")) if (tests / "tests" / SECONDS).is_file() else {}
     seconds = {f: weight(tests / "tests" / f, measured) for f in files}
 
@@ -219,10 +297,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         skipped += sum(int(n) for n in re.findall(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", text, re.M))
     known = sum(len(tests) for tests in names.values())
     bad = 0
+    kept = keep_logs([log for _, code, log in results if code])
     for name, code, log in results:
         if code:
             bad += 1
-            print(f"FAIL {name} exit={code} log={log}")
+            print(f"FAIL {name} exit={code} log={kept / log.name}")
             for line in re.findall(r"^(?:FAIL|ERROR)\b.*$", log.read_text(encoding="utf-8", errors="replace"), re.M)[:10]:
                 print(f"     {line[:300]}")
     if ran != known:
@@ -241,7 +320,8 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         if not read:
             print(f"FAIL no added line since {base}: nothing was compared")
         bad += bool(where) + (not read)
-    print(f"{'FAILED' if bad else 'ok'} commit={sha[:12]} files={len(files)} tests={ran}/{known} skipped={skipped} "
+    tested = f"files={len(files)} tests={ran}/{known} skipped={skipped}" if with_tests else "tests=not-run"
+    print(f"{'FAILED' if bad else 'ok'} commit={sha[:12]} {tested} "
           f"checks={len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}")
     return 1 if bad else 0
 
@@ -258,24 +338,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--private-words", type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
     parser.add_argument("--base", default="origin/main", help="what is already public, for --private-words (default: origin/main)")
     parser.add_argument("--jobs", type=int, help="test processes at a time")
+    parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
     args = parser.parse_args(argv)
     if os.name == "nt":
         print("verify.py does not run on Windows; the jobs of ci.yml do this work there", file=sys.stderr)
         return 2
     jobs = args.jobs or default_jobs()
     os.nice(5)
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    work = Path(tempfile.mkdtemp(prefix="anchorwiki-verify-")).resolve()
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, signal.default_int_handler)
+    clear_left_behind(Path(tempfile.gettempdir()))
+    work = new_folder()
     code = 2
     try:
-        code = verify(args.commit, args.base, args.private_words, max(1, jobs), work)
+        code = verify(args.commit, args.base, args.private_words, max(1, jobs), work, not args.no_tests)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:
         print("FAILED stopped before the end; what it had started is ended", file=sys.stderr)
     finally:
-        if code != 1:
-            shutil.rmtree(work, ignore_errors=True)
+        remove(work)
     return code
 
 

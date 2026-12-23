@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -11,6 +15,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests")]
@@ -113,6 +118,84 @@ class TestVerify(unittest.TestCase):
             finally:
                 other.kill()
                 other.wait()
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_only_a_folder_that_names_itself_and_a_process_that_is_gone_is_cleared(self) -> None:
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        with tempfile.TemporaryDirectory() as tmp:
+            place = Path(tmp).resolve()
+
+            def folder(name: str, process: object, named: str = "") -> Path:
+                made = place / f"anchorwiki-verify-{name}"
+                (made / "tests" / "closed").mkdir(parents=True)
+                (made / "tests" / "closed" / "file").write_text("x", encoding="utf-8")
+                if process is not None:
+                    said = {"folder": str(place / f"anchorwiki-verify-{named or name}"), "process": process}
+                    (made / verify.MARKER).write_text(json.dumps(said), encoding="utf-8")
+                return made
+
+            left = folder("left", gone.pid)
+            (left / "tests" / "closed").chmod(0)
+            stay = [folder("runs", os.getpid()), folder("unmarked", None), folder("copied", gone.pid, "left"), folder("odd", "?")]
+            (place / "link").symlink_to(stay[2])
+            self.assertEqual(verify.clear_left_behind(place), [left])
+            self.assertFalse(left.exists())
+            for one in stay:
+                self.assertTrue((one / "tests" / "closed" / "file").is_file(), one)
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_two_failed_runs_leave_no_more_than_one(self) -> None:
+        """Whole runs of a small repository: nothing but the logs of the last failure stays."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo, place, cache = root / "repo", root / "place", root / "cache"
+        place.mkdir()
+
+        def commit(result: str) -> None:
+            for name, text in (
+                ("tests/test_small.py", "import tempfile, unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                                        f"        tempfile.mkdtemp()\n        self.assertEqual({result!r}, 'good')\n"),
+                ("scripts/fine.py", ""), (".github/actions/verify/action.yml", "      run: |\n        uv run scripts/fine.py --all\n"),
+            ):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text(text, encoding="utf-8")
+            for args in (("init", "-q", "-b", "main"), ("add", "."), ("commit", "-qm", result)):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo, check=True)
+
+        real = verify._ask
+
+        def ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
+            if command[0] != "uv":
+                return real(command, cwd, env)
+            (cwd / ".venv" / "bin").mkdir(parents=True)
+            (cwd / ".venv" / "bin" / "python").symlink_to(sys.executable)
+            return ""
+
+        def run(*args: str) -> tuple[int, str]:
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                code = verify.main(["--jobs", "1", *args])
+            self.assertEqual(list(place.iterdir()), [])  # clones, environment and the folder that the test left
+            return code, said.getvalue()
+
+        for ending in (signal.SIGTERM, signal.SIGHUP):
+            self.addCleanup(signal.signal, ending, signal.getsignal(ending))
+        with mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice"), \
+                mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cache)):
+            for result in ("first", "second"):
+                commit(result)
+                code, said = run()
+                self.assertEqual(code, 1, said)
+                [log] = cache.rglob("*.log")
+                self.assertIn(str(log), said)
+                self.assertIn(f"'{result}' != 'good'", log.read_text(encoding="utf-8"))
+            code, said = run("--no-tests")
+            self.assertEqual(code, 0, said)
+            self.assertRegex(said, "ok commit=.* tests=not-run checks=1 failed=0")
+            self.assertEqual(list(cache.rglob("*.log")), [])
+            commit("good")
+            code, said = run()
+            self.assertEqual(code, 0, said)
+            self.assertIn("tests=1/1", said)
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_an_unknown_commit_ends_with_2(self) -> None:

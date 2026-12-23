@@ -1,11 +1,11 @@
-# macOS runs in macos.yml. The steps are in .github/actions/verify.
+# A pull request: sign-off and one Linux job. By hand before a release: Windows. A push starts nothing:
+# whoever pushes to main has run tests/verify.py. The steps are in .github/actions/verify.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,6 +40,7 @@ jobs:
 
   verify:
     name: verify (ubuntu-latest)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,6 +54,7 @@ jobs:
 
   windows-tests:
     name: tests (windows-latest, ${{ matrix.shard }}/${{ strategy.job-total }})
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -69,6 +71,7 @@ jobs:
 
   windows-checks:
     name: checks (windows-latest)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
