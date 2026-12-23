@@ -4,6 +4,7 @@
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
+     uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
 The work log: one file per day in the folder `log` of a knowledge base with the pack work-log. See docs/work-log.md.
@@ -21,10 +22,12 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import unicodedata
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -32,16 +35,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.own_log import OwnLog, read_own_log, remotes_around, write_own_log  # noqa: E402
+from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
+from kagkit.adapters.vcs.own_clone import address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import add_lines, confirm_line, to_confirm  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.log_lessons import Lessons, fitting, render as render_lessons  # noqa: E402
+from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
@@ -149,7 +153,7 @@ def _init(kb: str | None, name: str | None) -> int:
             place.chmod(place.stat().st_mode & 0o700)
     if code := peers_script.main(["add", str(folder)]):
         return code
-    write_own_log(OwnLog(name, remotes.mark))
+    write_own_log(replace(read_own_log(), kb=name, remotes=remotes.mark))
     print(f'ok log init {folder} as {name}; next: {_command("add", "done", "[project] what you did")}')
     return 0
 
@@ -392,6 +396,55 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
+# ---- the clones of the person ---------------------------------------------------------------------
+
+
+def _repos(args: argparse.Namespace) -> int:
+    own = read_own_log()
+    if args.what == "list":
+        for repo in own.repos:
+            tickets = f"; tickets {', '.join(repo.tickets)}" if repo.tickets else ""
+            print(f"{shown(repo.name)}: {shown(repo.folder, 1000)}; commits by {shown(', '.join(repo.emails), 1000)}{tickets}")
+        print(f"ok log repos: {len(own.repos)}")
+        return 0
+    if args.what == "remove":
+        if own.repo(args.name) is None:
+            raise CannotIndex(f"no folder is named {shown(args.name)}; see {_command('repos', 'list')}")
+        write_own_log(replace(own, repos=tuple(r for r in own.repos if r.name != args.name)))
+        print(f"ok log repos: {args.name} is not looked into any more; its lines stay")
+        return 0
+    folder = Path(args.folder).expanduser().resolve()
+    top = top_of(str(folder)) if folder.is_dir() else ""
+    if not top:
+        raise CannotIndex(f"{shown(str(folder), 1000)} is no clone of a git repository")
+    top = str(Path(top).resolve())
+    name = unicodedata.normalize("NFC", args.name or Path(top).name)
+    if not name.isprintable() or name != name.strip() or not 0 < len(name) <= 60 or set(name) & set("|()[],:^"):
+        raise CannotIndex("a name has at most 60 characters and none of | ( ) [ ] , : ^; choose one with --name")
+    if (there := own.repo(name)) and there.folder != top:
+        raise CannotIndex(f"{name} is the name of {shown(there.folder, 1000)} already; choose another one with --name")
+    emails = tuple(dict.fromkeys(e for e in (address_in(top), *args.email) if e))
+    if not emails:
+        raise CannotIndex("this clone does not say who you are; name the address of your commits with --email")
+    if bad := next((t for t in args.ticket if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,30}", t)), ""):
+        raise CannotIndex(f"{shown(bad)} is not how a ticket begins; for SHOP-12 it is SHOP")
+    again = _command("repos", "add", top, *(["--name", name] if name != Path(top).name else []), *(w for e in args.email for w in ("--email", e)),
+                     *(w for t in args.ticket for w in ("--ticket", t)))
+    yes = agrees(
+        f"{spelled(top)}\n이 폴더를 작업 일지가 {name}(으)로 읽어도 될까요? {spelled(', '.join(emails))}의 커밋 제목과 파일 이름만 보고, 서버에는 묻지 않습니다.\n"
+        "May the work log look into this folder? It reads the subjects and file names of the commits by these addresses, and asks no server.")
+    if not yes:
+        raise AskAPerson(
+            "nothing was changed" if yes is not None
+            else f"only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(top)}: {again}")
+    new = OwnRepo(name, top, emails, tuple(dict.fromkeys(args.ticket)))
+    kept = [r for r in own.repos if r.folder != top]
+    at = next((n for n, r in enumerate(own.repos) if r.folder == top), len(kept))
+    write_own_log(replace(own, repos=(*kept[:at], new, *kept[at:])))
+    print(f"ok log repos: {name} is {shown(top, 1000)}")
+    return 0
+
+
 # ---- lessons ------------------------------------------------------------------------------------
 
 
@@ -409,6 +462,24 @@ def _lessons_of(ctx: KBContext, kb: str) -> tuple[Lessons, list[str]]:
     return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
 
 
+def _look_again(attrs: dict, own: OwnLog, now: str) -> list[str]:
+    """Why a reader should ask whether a lesson still holds. Nothing is known without a clone that the person named."""
+    notes = [f"{attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
+    repo, files = own.repo(str(attrs.get("repo") or attrs.get("project"))), files_of(attrs)
+    if repo is None or not files:
+        return notes
+    try:
+        since = changed_since(repo.folder, files, str(attrs["day"]), _comma(str(attrs.get("commits") or "")))
+    except (OSError, RuntimeError, SourceUnreachableError):
+        print(f"WARN log: the files of {repo.name} could not be compared; see {_command('repos', 'list')}", file=sys.stderr)
+        return notes
+    if since.changed:
+        notes.append(f"이 교훈을 적은 뒤 {', '.join(since.changed)}이(가) 바뀌었습니다. 아직 맞는지 확인하세요")
+    if since.gone:
+        notes.append(f"{', '.join(since.gone)}이(가) {repo.name}에 없습니다. 아직 맞는지 확인하세요")
+    return notes
+
+
 def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
     """Prints them and returns how many fit."""
     lessons, changed = _lessons_of(ctx, kb)
@@ -424,7 +495,8 @@ def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words
             packet = _page(kb, ["--type", LESSON, "--plan", str(file)])
         found = [str(f["id"]) for f in packet["facts"]]
     chosen = fitting(lessons, project=project, files=files, found=found)
-    for line in render_lessons(lessons, chosen[:limit], {}):
+    now, own = _today(ctx).isoformat(), read_own_log()
+    for line in render_lessons(lessons, chosen[:limit], {one: _look_again(lessons.attrs[one], own, now) for one in chosen[:limit]}):
         print(line)
     if len(chosen) > limit:
         print(f"{len(chosen) - limit} more: --limit {len(chosen)}")
@@ -497,6 +569,14 @@ def main(argv: list[str] | None = None) -> int:
     lessons.add_argument("--project", default=None, help="only lessons of this project")
     lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
     add_kb_option(lessons, preview=True, what=which)
+    repos = verbs.add_parser("repos", help="the clones on this computer that the log may look into").add_subparsers(dest="what", required=True)
+    more = repos.add_parser("add", help="name a clone; asks a person in a terminal")
+    more.add_argument("folder", metavar="FOLDER")
+    more.add_argument("--name", default=None, help="its project in the log (default: the name of the folder)")
+    more.add_argument("--email", action="append", default=[], help="another address of your own commits; may be repeated")
+    more.add_argument("--ticket", action="append", default=[], metavar="SHOP", help="how the tickets in its subjects begin; may be repeated")
+    repos.add_parser("list", help="show them")
+    repos.add_parser("remove", help="take one away; its lines stay").add_argument("name", metavar="NAME")
     report = verbs.add_parser("report", help="the lines of a day or a week by project, with their grade and place; writes nothing")
     period = report.add_mutually_exclusive_group()
     period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
@@ -517,6 +597,9 @@ def main(argv: list[str] | None = None) -> int:
         with _for_me_alone():
             if args.verb == "init":
                 return _init(args.kb, args.name)
+            if args.verb == "repos":
+                _open(None)
+                return _repos(args)
             ctx = _open(args.kb)
             kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
             if asks := {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb):
