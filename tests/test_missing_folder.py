@@ -55,7 +55,7 @@ class MovedAwayTest(unittest.TestCase):
 
     @classmethod
     def run_script(cls, script: str, *args: str) -> str:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(cls.kb)], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ))
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(cls.kb)], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ), timeout=60)
         if done.returncode:
             raise AssertionError(f"{script}: {done.stdout}{done.stderr}")
         return done.stdout
@@ -85,6 +85,29 @@ class MovedAwayTest(unittest.TestCase):
         self.addCleanup((self.top / "notes are away").rename, self.top / "notes")
         away += "; notes, last read 5 minutes ago"
         self.assertEqual(self.said(), ([f"not read: {away}"], *[[f"읽지 못한 원본: {away}"]] * 2))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")
+    def test_a_pipe_in_the_place_of_the_folder_keeps_nobody_waiting(self) -> None:
+        """Whoever opens a pipe waits until someone writes into it."""
+        (self.top / "notes").rename(self.top / "notes are away")
+        self.addCleanup((self.top / "notes are away").rename, self.top / "notes")
+        os.mkfifo(self.top / "notes")
+        self.addCleanup((self.top / "notes").unlink)
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "query.py"), "refund", "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("\nnot read: notes, last read ", done.stdout)
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid(), "the rights of a folder keep nobody out here")
+    def test_a_folder_that_may_not_be_opened_is_named_with_its_source(self) -> None:
+        (self.top / "notes").chmod(0)
+        self.addCleanup((self.top / "notes").chmod, 0o700)
+        for script, *args in (("query", "refund"), ("answer", "refund"), ("fetch",), ("sync", "plan")):
+            with self.subTest(script=script):
+                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                said = done.stdout + done.stderr
+                self.assertNotIn("Errno", said)
+                self.assertRegex(said, r"notes\b.*this computer does not allow opening its folder")
+                self.assertEqual(done.returncode, 4, said)
 
 
 if __name__ == "__main__":

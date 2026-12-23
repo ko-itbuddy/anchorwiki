@@ -43,9 +43,12 @@ class LocalFS:
         return Path(path).is_dir()
 
     def can_be_read(self, path: str) -> bool:
-        """A folder that can be listed, or a file that can be opened."""
+        """A folder that can be listed, or a file that can be opened. Nothing else is opened: a named pipe would wait for ever."""
+        place = Path(path)
         try:
-            with os.scandir(path) if Path(path).is_dir() else open(path, "rb"):
+            if not place.is_dir() and not place.is_file():
+                return False
+            with os.scandir(place) if place.is_dir() else place.open("rb"):
                 return True
         except OSError:
             return False
