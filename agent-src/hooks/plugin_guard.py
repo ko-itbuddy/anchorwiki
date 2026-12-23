@@ -1044,7 +1044,7 @@ def main(argv: list[str]) -> int:
     raw = sys.stdin.buffer.read()
     text = raw.decode("utf-8", errors="replace")
     try:
-        if bounds.needs_child(raw, argv):
+        if bounds.needs_child(argv):
             code, out, _ = bounds.ask_child(raw, argv)
             if code:
                 raise bounds.Late

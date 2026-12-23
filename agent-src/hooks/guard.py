@@ -837,7 +837,7 @@ def main(argv: list[str] | None = None) -> int:
     agent = _parse_agent(args)
     try:
         given = sys.stdin.buffer.read()
-        if bounds.needs_child(given, args):
+        if bounds.needs_child(args):
             code, out, errors = bounds.ask_child(given, args)
             for stream, said in ((sys.stdout, out), (sys.stderr, errors)):
                 stream.buffer.write(said)

@@ -16,13 +16,11 @@ import threading
 from typing import Any, Callable, List, Tuple
 
 SECONDS = 5.0  # with the start of a child in it; the first Python has to start too, and a computer can be slow
-SHORT = 2000  # signs of a call that Windows judges without a child: the tests hold every kind of text of that length far below a second
 STEPS = 50  # of one change of a kb.toml
 TEXT = 100_000  # signs of a kb.toml while it is followed
 _WORK = 100_000_000  # places that the patterns of one change may try, roughly
 CHILD = "--second-start"
 BY_CHILD = not hasattr(signal, "setitimer")  # Windows; a test switches it on elsewhere
-_OTHER_COMPUTER = re.compile(rb"(?<!:)//\w|\\{4}\w")  # `//server/share`, which Windows may ask for a long time
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")
 
 
@@ -57,9 +55,9 @@ def in_time(work: Callable[[], Any], args: List[str]) -> Any:
         signal.signal(signal.SIGALRM, before)
 
 
-def needs_child(raw: bytes, args: List[str]) -> bool:
-    """Only an argument says who is the child, so there is never a third one."""
-    return BY_CHILD and CHILD not in args and (len(raw) > SHORT or bool(_OTHER_COMPUTER.search(raw)))
+def needs_child(args: List[str]) -> bool:
+    """Every call does, a short one too: it can name a file that takes long to read. Only an argument says who is the child, so there is never a third one."""
+    return BY_CHILD and CHILD not in args
 
 
 def ask_child(raw: bytes, args: List[str]) -> Tuple[int, bytes, bytes]:
