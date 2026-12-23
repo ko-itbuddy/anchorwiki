@@ -64,6 +64,8 @@ def written(module: str) -> Iterator[tuple[str, re.Pattern[str]]]:
 def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
     """(text, flags) -> where it was first seen. Those put together from pieces are caught while the modules are loaded."""
     found: dict[tuple[str | bytes, int], tuple[str, re.Pattern]] = {}
+    for name in [n for n in sys.modules if n.split(".")[0] in ("kagkit", "scripts")]:
+        del sys.modules[name]  # this file has loaded some already, and a loaded module compiles nothing again
     compile_ = re.compile
 
     def seen(pattern, flags=0):
@@ -87,8 +89,10 @@ def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
 
 
 def try_all() -> None:
-    texts = list(lines())
-    for where, pattern in patterns().values():
+    texts, found = list(lines()), patterns()
+    if redaction._UNQUOTED_LINE.pattern not in {text for text, _ in found}:
+        raise SystemExit("patterns that are put together from pieces are not seen")
+    for where, pattern in found.values():
         print(where, flush=True)  # before the work: the last line names the one that does not end
         for text in texts:
             for line in (text, text + "\n"):
