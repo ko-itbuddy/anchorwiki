@@ -1,4 +1,9 @@
-"""CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--kb DIR]"""
+"""CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--kb DIR]
+     uv run scripts/add_source.py NAME --address [--kb DIR]   keep the address of its repository, or take it out
+
+Where the repository of a source can be fetched is kept with it (domain/repository.py). A knowledge base that does not
+state that it is private keeps it only when `--address` found, at the server and without a login, that anyone can read it.
+"""
 
 from __future__ import annotations
 
@@ -13,31 +18,71 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
+from kagkit.adapters.own_source import folders_of  # noqa: E402
+from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
+from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
+from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
+from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
 _READ_FROM_A_FOLDER = ("code", "doc")
 
 
+def _address(ctx: KBContext, name: str) -> int:
+    row = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == name and s["kind"] != PEER_KIND), None)
+    if row is None:
+        print(f"FAIL add_source this knowledge base has no source {name!r}", file=sys.stderr)
+        return 1
+    if ctx.pack.evidence_kinds[row["kind"]].adapter not in _READ_FROM_A_FOLDER:
+        print(f"FAIL add_source {name!r} is not read from a repository", file=sys.stderr)
+        return 1
+    folder = folders_of(ctx.kb_dir, [row]).get(name)
+    if folder is None:
+        print(f"FAIL add_source the folder of {name!r} is not on this machine or not accepted yet; nothing was changed", file=sys.stderr)
+        return 1
+    before = repository_in(row)
+    place, why = place_to_keep(ctx.cfg.identity, *repository_of(folder), before, AnonymousQuestion())
+    if place != before:
+        settings = {k: v for k, v in json.loads(row["settings_json"] or "{}").items() if k != REPOSITORY} | ({REPOSITORY: place} if place else {})
+        res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", {**row, "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
+        if not res.ok:
+            print(f"FAIL add_source {res.error}", file=sys.stderr)
+            return 1
+    if place:
+        print(f"ok add_source {name} address={place['address']}{'' if place != before else ' (it says that already)'}")
+        return 0
+    print(f"FAIL add_source {name}: no address is kept{', the one that was there is taken out' if before else ''}: {why}", file=sys.stderr)
+    return 1
+
+
 @closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
     parser.add_argument("name", help="Source identifier")
-    parser.add_argument("location", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
-    parser.add_argument("--kind", required=True, help="Evidence kind allowed by the pack")
+    parser.add_argument("location", nargs="?", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
+    parser.add_argument("--kind", help="Evidence kind allowed by the pack")
+    parser.add_argument("--address", action="store_true", help="only look again where the repository of this registered source can be fetched, and keep that or take it out")
     parser.add_argument("--branch", default=None, help="Main branch name for git sources")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
     add_kb_option(parser)
     args = parser.parse_args(argv)
+    if args.address and (args.location or args.kind or args.branch or args.settings != "{}"):
+        parser.error("--address takes only the name of a registered source")
+    if not args.address and not (args.location and args.kind):
+        parser.error("a location and --kind are required")
 
     try:
         ctx = load_kb_context(args.kb, sources="skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL add_source {exc}", file=sys.stderr)
         return 1
+
+    if args.address:
+        return _address(ctx, args.name)
 
     if args.name.lower().startswith("kb."):
         print("FAIL add_source names that begin with kb. are kept for other knowledge bases; choose another name", file=sys.stderr)
@@ -74,6 +119,17 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"FAIL add_source invalid --settings JSON: {exc}", file=sys.stderr)
         return 2
+    if isinstance(settings_obj, dict) and REPOSITORY in settings_obj:
+        print(f"FAIL add_source --settings may not hold {REPOSITORY!r}: it is read from the folder", file=sys.stderr)
+        return 2
+
+    why = ""
+    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
+        known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
+        address, folder = repository_of(resolved)
+        place, why = place_to_keep(ctx.cfg.identity, address, folder, repository_in(known), None)
+        why = why if address else ""
+        settings_obj |= {REPOSITORY: place} if place else {}
 
     row = {
         "name": args.name,
@@ -89,6 +145,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.location.startswith(("http://", "https://")) and not may_read(ctx.kb_dir, resolved):
         remember(resolved, outside_fact(ctx.kb_dir))  # named here by the user, not by a KB they received
     print(f"ok add_source {args.name} kind={args.kind} location={row['location']}")
+    if why:
+        print(f"note: the address of its repository is not kept: {why}. This looks, and keeps it if it is: "
+              f"uv run scripts/add_source.py {quoted(args.name)} --address --kb {quoted(args.kb)}")
     return 0
 
 

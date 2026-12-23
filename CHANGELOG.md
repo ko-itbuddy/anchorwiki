@@ -7,7 +7,8 @@
 ### 새로워진 점
 
 - **다른 KB의 항목과 잇기:** 내 KB의 항목에서 다른 KB의 항목으로 연결을 달 수 있습니다. 답에 그 항목이 지금도 그대로인지, 바뀌었는지, 없어졌는지가 함께 나옵니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 공개 KB에는 비공개 KB로 가는 연결을 저장하지 않습니다. 명령은 `link.py`이고, 쓰는 법은 [다른 KB의 항목과 잇기](docs/reference.md#다른-kb의-항목과-잇기)에 있습니다.
-- **이어질 항목 찾기:** `link.py scan <이름>`이 다른 KB에서 같은 Jira 티켓, 위키 페이지, Figma 화면을 찾아 보여 줍니다. `--apply`를 붙이면 연결로 저장합니다. 이렇게 찾은 연결은 검토를 통과해야 쓸 수 있고, 확실하지 않은 것은 잇지 않고 물어봅니다.
+- **이어질 항목 찾기:** `link.py scan <이름>`이 다른 KB에서 같은 Jira 티켓, 위키 페이지, Figma 화면을 찾아 보여 줍니다. `--apply`를 붙이면 연결로 저장합니다. 이렇게 찾은 연결은 검토를 통과해야 쓸 수 있고, 확실하지 않은 것은 잇지 않고 물어봅니다. 맞는 짝이 없으면 `link.py none`으로 답하고, 같은 질문은 다시 나오지 않습니다.
+- **소스의 저장소 주소:** 소스를 등록하면 그 저장소의 주소를 로그인 정보 없이 함께 저장합니다. `private`이라고 적지 않은 KB에는 누구나 읽을 수 있는 저장소의 주소만 저장합니다. 이미 등록한 소스는 `add_source.py <이름> --address`로 저장하세요.
 - **이름으로 KB 고르기:** `--kb`에 폴더 대신 내 KB 목록의 이름을 쓸 수 있습니다. `anc default <이름>`으로 기본 KB를 정하면 어느 폴더에서든 `anc ask`로 물을 수 있고, 답의 첫 줄에 어느 KB가 왜 답했는지 나옵니다. KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.
 - **옮긴 KB 찾기:** 이름으로 부른 KB가 제자리에 없으면 이 컴퓨터의 어느 폴더에서 봤는지 알려 줍니다. `peers.py list --copies`로 본 KB를 모두 보고, `peers.py find <폴더>`로 찾을 수 있습니다. 알려 주기만 하고 저절로 바꾸지는 않습니다.
 - **버전 확인:** `anc doctor`가 이 컴퓨터의 AnchorWiki 버전들이 서로 맞는지 알려 줍니다. 프로그램, 터미널의 `anc`, 플러그인 파일, uv와 Python, 목록에 있는 KB를 비교하고, 맞지 않는 것마다 할 일을 한 줄로 보여 줍니다. `--json`과 종료코드 0·1이 있어 사람 없이도 돌릴 수 있습니다.
@@ -27,7 +28,8 @@
 ### 0.3.0 in English
 
 - **Link to an item of another KB:** an item of your KB can point to one of another KB. The answer says whether that item is unchanged, changed or gone. The link is stored in your KB only; the other one is read and never changed. A public KB stores no link to a private one. The command is `link.py`.
-- **Find items to link:** `link.py scan <name>` looks in another KB for the same Jira ticket, wiki page or Figma frame and shows what it finds; `--apply` stores the links. Such a link counts only after a review, and what is not certain is asked and not linked.
+- **Find items to link:** `link.py scan <name>` looks in another KB for the same Jira ticket, wiki page or Figma frame and shows what it finds; `--apply` stores the links. Such a link counts only after a review, and what is not certain is asked and not linked. `link.py none` answers that none of them fits, and the same question does not come again.
+- **The address of a source's repository:** registering a source also stores the address of its repository, without a login. A knowledge base that does not say it is `private` stores only the address of a repository that anyone can read. For a source that is registered already: `add_source.py <name> --address`.
 - **Choose a KB by name:** `--kb` takes a name from your list as well as a folder. After `anc default <name>` you can ask with `anc ask` from any folder; the first line of the answer says which KB answered and why. Commands that write to a KB never use the default.
 - **Find a KB that was moved:** when a named KB is not in its place, the message says in which folder of this computer it was seen. `peers.py list --copies` shows all that were seen, `peers.py find <folder>` looks for them. It only tells you and changes nothing by itself.
 - **Check the versions:** `anc doctor` says whether the versions of AnchorWiki on this computer fit together: the program, `anc` in your terminal, the plugin files, uv and Python, and the KBs on your list. For each mismatch it shows one line with what to do. `--json` and the exit codes 0 and 1 let it run unattended.

@@ -45,7 +45,7 @@ def _known(keys: Collection[str]) -> tuple[str, ...]:
     return tuple(sorted(set(keys)))
 
 
-def _reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
+def reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
     """A reason is written by hand into the dumps: what may stand in no row may not stand in it."""
     if not reason.strip():
         return "--reason must say why"
@@ -95,7 +95,7 @@ def delete_rows(
     state = codec.load(dump_dir)
     try:
         named = _known(keys)
-        if problem := _reason_problem(codec, state, reason):
+        if problem := reason_problem(codec, state, reason):
             return Removal(False, problem, named)
         back = back_in_force(state.rows, pack, named)
         given, blocked = sorted(set(reinstates or ()) - {NO_ID}), _format_problem(codec)

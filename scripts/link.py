@@ -1,6 +1,7 @@
 """CLI: uv run scripts/link.py find KB_NAME [WORDS ...]              look for an item in another knowledge base
      uv run scripts/link.py add NODE KB_NAME ITEM [--rel refers_to|same_as] [--as NAME] [--address URL] [--branch NAME] [--kb KB]
      uv run scripts/link.py scan KB_NAME [--apply] [--kb KB]        find links by equal keys: tickets, wiki pages, design frames
+     uv run scripts/link.py none KB_NAME KEY --reason WHY [--kb KB]  answer a gap of the scan: none of these are the same
      uv run scripts/link.py list [--kb KB]                          each link and what it leads to now
      uv run scripts/link.py remove NODE KB_NAME ITEM --reason TEXT [--kb KB]
 
@@ -22,7 +23,7 @@ from kagkit.adapters.peer_folder import PeerFolders  # noqa: E402
 from kagkit.adapters.peers import id_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.application.links_uc import Kept, add_link, all_states, find_items, remove_link  # noqa: E402
-from kagkit.application.link_scan_uc import open_gaps, scan_links  # noqa: E402
+from kagkit.application.link_scan_uc import answer_none, open_gaps, scan_links  # noqa: E402
 from kagkit.domain.disclosure import RESERVED, claims  # noqa: E402
 from kagkit.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
 from kagkit.domain.links import RELATIONS, REFERS_TO, quoted, stored_address  # noqa: E402
@@ -105,6 +106,7 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
         print(f"  {len(done.gaps) - args.limit} more gap(s); --limit {len(done.gaps)} shows all")
     if done.gaps:
         print(f"answer a gap with: uv run scripts/link.py add <item here> {peer} <item there> --rel same_as")
+        print(f"or, when none is the same: uv run scripts/link.py none {peer} <key> --reason <why>")
     if done.older:
         print(f"note: {done.older} link(s) were left alone: the copy of {peer} here is older than the one they were made from")
     counts = f"{len(done.added)} to link, {len(done.updated)} to update, {len(done.removed)} to remove, {len(done.gaps)} gap(s)"
@@ -114,6 +116,28 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     if done.added or done.updated:
         print("these links count only after a review: uv run scripts/review.py next --row-key '<edge>', then review.py add and promote.py")
     print(f"ok link scan {counts.replace(' to ', ' ')}; run build.py next")
+    return 0
+
+
+def _none(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
+    reading = _named(ctx.folders, peer)
+    address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
+    done = answer_none(
+        ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir), value=args.value,
+        reason=args.reason, ask_again=args.ask_again, name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec,
+    )
+    if done.error:
+        print(f"FAIL link none {done.error}", file=sys.stderr)
+        return 1
+    for mine, theirs in done.pairs:
+        print(f"not the same: {mine} and {peer} {quoted(theirs)}")
+    if done.named:
+        print(f"no scan links these or asks about them again; if two are the same after all: uv run scripts/restore.py '{done.named[0]}' --apply")
+    for kind, here, there in done.sites:
+        print(f"{'asked again' if args.ask_again else 'two systems'}: {quoted(here)} and {quoted(there)}, for every {kind}")
+    if done.sites and not args.ask_again:
+        print(f"if they are one after all: uv run scripts/link.py none {peer} {quoted(args.value)} --ask-again")
+    print(f"ok link none {len(done.pairs)} pair(s), {len(done.sites)} pair(s) of sites; run build.py next")
     return 0
 
 
@@ -148,7 +172,14 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--apply", action="store_true", help="store the links; without this only a preview")
     scan.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
     scan.add_argument("--limit", type=int, default=20, metavar="N", help="show at most N of each (20); all are counted")
-    for command in (add, remove, listing, scan):
+    none = commands.add_parser("none", help="answer a gap of the scan: none of its items are the same, or its two sites are two systems")
+    none.add_argument("peer", help="name on your list (peers.py list)")
+    none.add_argument("value", metavar="key", help="the key that the gap names, such as PAY-12")
+    why = none.add_mutually_exclusive_group(required=True)
+    why.add_argument("--reason", default="", help="why; it is kept with the answer")
+    why.add_argument("--ask-again", action="store_true", help="take back the answer that two sites are two systems")
+    none.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
+    for command in (add, remove, listing, scan, none):
         add_kb_option(command)
     args = parser.parse_args(argv)
     peer = getattr(args, "peer", "").removeprefix("@")
@@ -176,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
     if args.command == "scan":
         return _scan(ctx, args, peer)
+    if args.command == "none":
+        return _none(ctx, args, peer)
     if args.command == "remove":
         res = remove_link(ctx.codec, dumps, ctx.pack, ctx.clock, node=args.node, kb=peer, item_id=args.item, reason=args.reason, kb_id=_listed_id(peer))
     else:
