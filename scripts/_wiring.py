@@ -38,7 +38,7 @@ from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
-from kagkit.adapters.vcs.trust import Question
+from kagkit.adapters.vcs.trust import Question, spelled
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.code_rows import resolve_source
@@ -399,14 +399,14 @@ def make_connector(kind: str) -> Any:
     raise ValueError(f"unsupported connector: {kind!r}")
 
 
-def resolve_pack_path(pack_ref: str) -> Path:
-    p = Path(pack_ref)
-    if p.is_absolute():
-        return p.resolve()
-    cand = (REPO_ROOT / p).resolve()
-    if cand.exists():
-        return cand
-    return p.resolve()
+def resolve_pack_path(pack_ref: str, kb_dir: Path | None = None) -> Path:
+    """The folder that is meant: as seen from the program, from the KB, from the folder around it, or from here."""
+    tops = (REPO_ROOT, *((kb_dir, kb_dir.parent) if kb_dir else ()), Path.cwd())
+    for top in tops:
+        if (place := (top / pack_ref).resolve()).exists():
+            return place
+    looked = "" if Path(pack_ref).is_absolute() else f" (looked in {', '.join(spelled(top) for top in dict.fromkeys(tops))})"
+    raise FileNotFoundError(f"pack directory not found: {spelled(pack_ref)}{looked}")
 
 
 def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
@@ -416,7 +416,7 @@ def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
 
 
 def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
-    pack = resolve_pack_path(cfg.pack)
+    pack = resolve_pack_path(cfg.pack, kb_dir)
     packs = [] if pack.is_relative_to(REPO_ROOT) else [pack]
     return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
 
@@ -444,7 +444,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     clock = SystemClock()
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
-    pack_path = resolve_pack_path(cfg.pack)
+    pack_path = resolve_pack_path(cfg.pack, kb_dir)
     if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
