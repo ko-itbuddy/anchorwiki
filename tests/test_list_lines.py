@@ -58,6 +58,10 @@ class TestTheCutting(unittest.TestCase):
         self.assertEqual([(a, b, t.split("\n")[0]) for a, b, _, t in cut(text)], [
             (1, 3, "- one"), (4, 5, "- two"), (7, 8, "plain text"), (9, 9, "1. first"), (10, 10, "2) second")])
 
+    def test_a_heading_stands_below_the_bigger_ones_only(self) -> None:
+        text = "## A\n- a\n## B\n- b\n#### C\n- c\n### D\n- d\n# E\n- e\n"
+        self.assertEqual([c.locator["section"] for c in chunk_list_lines("log", DAY, text)], ["A", "B", "B > C", "B > D", "E"])
+
     def test_code_is_not_a_list(self) -> None:
         text = "- one\n```\n- no item\n# no heading\n\n- none either\n```\n- two\n"
         self.assertEqual([(a, b) for a, b, _, _ in cut(text)], [(1, 7), (8, 8)])

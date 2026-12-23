@@ -114,7 +114,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
     What stands below an item without an empty line between belongs to it, also a list of its own that is indented.
     The id of a block does not hold its line, so a new line above it leaves it as it is.
     """
-    headings: list[str] = []
+    headings: list[tuple[int, str]] = []
     chunks: list[RawChunk] = []
     block: list[str] = []
     start = indent = 0
@@ -126,7 +126,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
         block = []
         if not body:
             return
-        section = " > ".join(headings) if headings else "root"
+        section = " > ".join(title for _, title in headings) or "root"
         place: dict[str, Any] = {"doc_id": doc_id, "section": section, "line": start}
         if before - 1 > start:
             place["line_end"] = before - 1
@@ -148,7 +148,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
         if heading or not line.strip() or item and not (block and len(item[1]) > indent):
             flush(number)
         if heading:
-            headings = [*headings[: len(heading[1]) - 1], heading[2].strip()]
+            headings = [*(h for h in headings if h[0] < len(heading[1])), (len(heading[1]), heading[2].strip())]
         elif line.strip():
             if not block:
                 start, indent = number, len(item[1]) if item else 0

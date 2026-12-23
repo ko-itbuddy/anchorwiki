@@ -149,7 +149,7 @@ erDiagram
 - `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + `origin_url` + 키워드)
 - `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·`origin_url`·라벨 키워드)
 - `packs/jira-tickets` (Jira 티켓·ADF→Markdown·`/browse/<KEY>` `origin_url`·라벨/상태 키워드)
-- `packs/work-log` (한 일·결정·미룬 일·답 대기·교훈을 한 줄씩 적는 작업 일지)
+- `packs/work-log` (한 일·결정·미룬 일·답 대기·교훈을 한 줄씩 적는 작업 일지. 쓰는 법은 [작업 일지](work-log.md))
 
 ---
 

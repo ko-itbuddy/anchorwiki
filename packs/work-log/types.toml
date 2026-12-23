@@ -1,74 +1,74 @@
-# One line of a day's file is one row. `anc log index` writes the rows and nobody else does, so all of them are `tool-only`.
+# One line of a day's file is one row. `anc log index` writes the rows and nobody else does, so a tool is the writer of all of them.
 
 [types.project]
 label_ko = "프로젝트"
 fields = {}
-writer = "tool-only"
+writer = "tool"
 
 [types.done]
 label_ko = "한 일"
 fields = { done_on = "date", result = "text?", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
-writer = "tool-only"
+writer = "tool"
 
 [types.decision]
 label_ko = "결정"
 fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", why = "text?", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 role = "decision"
-writer = "tool-only"
+writer = "tool"
 
 [types.option]
 label_ko = "고르지 않은 안"
 fields = { rejected_because = "text?" }
-writer = "tool-only"
+writer = "tool"
 
 [types.todo]
 label_ko = "미룬 일"
 fields = { noted_on = "date", status = "text", due = "date?", remind_on = "date?", ended_on = "date?", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
-writer = "tool-only"
+writer = "tool"
 
 [types.waiting]
 label_ko = "답 대기"
 fields = { noted_on = "date", status = "text", whom = "text?", default = "text?", ended_on = "date?", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
-writer = "tool-only"
+writer = "tool"
 
 [types.lesson]
 label_ko = "교훈"
 fields = { learned_on = "date", happened = "text", next_time = "text", applies_when = "text?", check_on = "date?", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
-writer = "tool-only"
+writer = "tool"
 
 [rels.in_project]
 label_ko = "프로젝트"
 src = ["done", "decision", "todo", "waiting", "lesson"]
 dst = ["project"]
-writer = "tool-only"
+writer = "tool"
 
 [rels.follows]
 label_ko = "이어서"
 src = ["done", "decision", "todo", "waiting"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
-writer = "tool-only"
+writer = "tool"
 
 [rels.learned_from]
 label_ko = "얻은 곳"
 src = ["lesson"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
-writer = "tool-only"
+writer = "tool"
 
 [rels.replaces]
 label_ko = "대체"
 src = ["decision"]
 dst = ["decision"]
 role = "replaces"
-writer = "tool-only"
+writer = "tool"
 
 [rels.corrects]
 label_ko = "바로잡음"
 src = ["lesson"]
 dst = ["lesson"]
-writer = "tool-only"
+writer = "tool"
 
 [rels.option_of]
 label_ko = "선택지"
 src = ["option"]
 dst = ["decision"]
-writer = "tool-only"
+writer = "tool"
