@@ -17,15 +17,17 @@
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
 
-<!-- 0.2.0을 내기 전에 채울 곳: 결정 기록, 뜻으로 찾는 검색, 새 KB의 검사 결과 표시 -->
-
 ### 새로워진 점
 
 - **코드 지도:** 화면의 요청이 어느 서버의 어느 함수로 가고 어느 테이블을 읽고 쓰는지 이어 줍니다. 저장소가 서로 달라도 됩니다. 이름이 같다는 이유만으로는 잇지 않고, 확실하지 않으면 이유와 함께 빈 곳으로 남깁니다.
 - **빈 곳 채우기:** 에이전트에게 "지도 채워 줘"라고 하면 도구가 잇지 못한 곳을 코드를 읽고 채웁니다. 채운 내용은 다른 에이전트가 검토해야 확정됩니다.
 - **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
 - **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
-- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다.
+- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 사람들이 평소에 쓰는 말을 적어 두면 그 말로도 찾고, 검토를 통과한 말만 답에 씁니다. 맞는 내용이 없으면 관계없는 내용 대신 없다고 알려 줍니다. KB에 없는 것을 물어도 비슷한 내용이 나올 때가 많으니 인용된 원문이 질문에 답하는지는 읽어 봐야 합니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다.
+- **날짜:** 근거로 든 원본이 마지막으로 바뀐 날과 그 내용을 KB에 적은 날을 답에서 함께 보여 줍니다. 정확히 알 수 없으면 그렇다고 적습니다.
+- **결정:** 정해진 것, 아직 정하지 않은 것, 새 결정으로 바뀐 것을 구분해 적고 답에서도 따로 보여 줍니다. 옛 결정이 검색되면 그것을 바꾼 새 결정을 함께 보여 줍니다.
+- **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣고 아무것도 기록하지 않은 KB나 코드만 넣은 KB는 전처럼 종료코드 1로 끝납니다.
+- **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
@@ -39,15 +41,18 @@
 4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
-   uv run scripts/migrate.py --ids --kb <dir>
-   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --apply --kb <dir>
    uv run scripts/update.py --kb <dir>
    ```
 
-   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 두 저장소에 이름이 같은 함수가 있을 때 주로 생기고, 고를 수 있는 id가 괄호 안에 나옵니다. 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 `held` 줄마다 하나씩 붙이세요. 그대로 두면 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있고, 나중에 같은 명령으로 고를 수 있습니다.
+   - `held`로 나온 행은 옮길 곳을 하나로 정하지 못한 것입니다. 저장소 두 곳에 이름이 같은 함수가 있거나, 손으로 적은 행의 줄 번호가 함수의 위치와 다를 때 주로 생깁니다. 고를 수 있는 id가 괄호 안에 나옵니다. 고를 id가 없으면 `fn.api/src/order/OrderService.java::OrderService.place`처럼 새 id의 형식이 나오니, `<full name of ...>` 자리에 클래스 이름까지 붙인 이름을 넣으세요.
+   - 고르려면 두 번째 명령에 `--resolve '<행 이름>=<새 id>'`를 함수마다 하나씩 붙이세요. 함수 사이의 호출 관계는 함수에서 고른 대로 따라가므로 따로 고르지 않습니다. 관계 줄에 `held itself, choose there`가 아니라 id가 나올 때만 그 관계에도 붙입니다.
+   - 나중에 같은 명령으로 골라도 되고, 이미 고른 함수는 다시 묻지 않습니다. 고르지 않은 행은 옛 이름으로 남아 같은 함수가 답에 두 번 나올 수 있습니다. 남은 수는 `check.py`의 C2에 `held=`로 나옵니다.
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
    - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
-5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. `id-migration-*.json` 파일도 함께 커밋하세요. 어떤 id가 무엇으로 바뀌었는지 적혀 있어, 다른 브랜치의 옛 행을 옮기고 나중에 `held` 행을 고를 때 씁니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+   - 0.1.0에서 `kb.db`나 `.state` 폴더를 커밋했다면 이때 git에서만 뺍니다. 각자의 컴퓨터에서 다시 만드는 파일입니다. KB 폴더의 `.gitignore`에 `.state/`, `kb.db`, `kb.db-*`를 한 줄씩 적고, KB 폴더에서 `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'`를 실행한 뒤 함께 커밋하세요. 다른 사람의 `git pull`이 이 파일들 때문에 멈추면, 그 사람은 KB 폴더에서 멈춘 파일마다 `git checkout -- <파일>`을 실행하고 다시 받습니다.
 
 확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
 
@@ -62,7 +67,7 @@ C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 �
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
 - **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
-- **큰 저장소:** 회사 규모의 큰 저장소에서 걸리는 시간은 재지 않았습니다.
+- **큰 저장소:** 지어낸 KB로만 쟀습니다. 내용이 바뀐 뒤 첫 검색은 4만 4천 행에서 26초, 12만 9천 행에서 79초 걸렸고, 바뀐 것이 없으면 8~9초였습니다. `check.py`는 4만 4천 행에서 23초였습니다. 다른 일도 하던 Mac에서 한 번씩만 잰 값입니다. 회사 규모의 실제 코드로는 재지 않았습니다.
 
 ### 0.2.0 in English
 
@@ -87,7 +92,11 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Filling gaps:** tell your agent "fill the map" and it reads the code for the links the tools could not make. What it fills is confirmed only after another agent has reviewed it.
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
-- **Search:** finds words inside Korean compounds written without spaces. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
+- **Search:** finds words inside Korean compounds written without spaces. You can record the everyday words people use, and it finds rows by them too; only words that passed a review count in an answer. When nothing fits, it says so instead of showing unrelated rows. Similar rows often appear even when the KB does not hold what you ask for, so read whether the cited original answers your question. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
+- **Dates:** answers show when the cited original last changed and when the row was written into the KB. What cannot be known exactly is marked so.
+- **Decisions:** what is decided, what is still open and what a newer decision replaced are recorded apart and shown apart. When an old decision is found, the one that replaced it is shown with it.
+- **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. A KB with documents only and nothing recorded, or with code only, still ends with exit code 1.
+- **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
@@ -101,15 +110,18 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
 4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash
-   uv run scripts/migrate.py --ids --kb <dir>
-   uv run scripts/migrate.py --ids --apply --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --kb <dir>
+   uv run --extra map scripts/migrate.py --ids --apply --kb <dir>
    uv run scripts/update.py --kb <dir>
    ```
 
-   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name; the ids to choose from are shown in brackets. Add one `--resolve '<row name>=<new id>'` to the second command for each `held` line. Left alone, the row keeps its old name, so the same function can appear twice in an answer; you can still choose later with the same command.
+   - A row listed as `held` has no single new place. This mostly happens when two repositories have a function of the same name, or when the line of a hand-written row is not where the function is. The ids to choose from are shown in brackets. When there are none, the form of the new id is shown, such as `fn.api/src/order/OrderService.java::OrderService.place`: put the name with its class in the place of `<full name of ...>`.
+   - To choose, add one `--resolve '<row name>=<new id>'` for each function to the second command. The calls between functions follow what you chose for the functions. A relation needs a choice of its own only when its line shows ids instead of `held itself, choose there`.
+   - You can also choose later with the same command; functions you already chose are not asked about again. Left alone, a row keeps its old name, so the same function can appear twice in an answer. C2 of `check.py` shows how many are left as `held=`.
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
    - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
-5. The same person commits and pushes the changed KB. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+5. The same person commits and pushes the changed KB, together with the `id-migration-*.json` files. They say which id became which, and are needed to move old rows from other branches and to choose for `held` rows later. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+   - If `kb.db` or the `.state` folder was committed under 0.1.0, take it out of git now; every computer makes these files itself. Write `.state/`, `kb.db` and `kb.db-*` on a line each into `.gitignore` of the KB folder, run `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'` in the KB folder and commit that too. If someone's `git pull` stops because of these files, they run `git checkout -- <file>` in the KB folder for each file it names and pull again.
 
 Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
 
@@ -124,7 +136,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
 - **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
-- **Large repositories:** the time needed for a company-sized repository has not been measured.
+- **Large repositories:** measured only on made-up KBs. The first search after a change took 26 s at 44,000 rows and 79 s at 129,000, and 8 to 9 s when nothing had changed; `check.py` took 23 s at 44,000 rows. Each was measured once, on a Mac that was busy with other work. Real code of a company-sized repository has not been measured.
 
 ### 자세한 변경
 
@@ -207,7 +219,8 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - `scripts/ddl.py --kb <dir> --touched-by <함수>`는 화면 함수에서 라우트와 서버 함수를 지나 테이블까지 가는 길을 단계마다 파일과 줄 번호를 붙여 보여 줍니다.
 - 관련 있는 노드를 묶는 알고리즘을 끼울 자리를 만들었습니다(`kb.toml`의 `grouper`, 팩의 `cluster`·`groups`). 기본값은 묶지 않는 것이고, 묶은 결과를 저장하는 명령은 아직 없습니다. 더하는 방법은 `docs/grouper.md`에 있습니다.
 - 한국어 검색이 붙여 쓴 말 속의 낱말도 찾습니다(`자동환불처리`에서 `환불`). 제목에 있는 말은 본문보다 앞에 나옵니다. **이미 만든 `kb.db`는 `uv run scripts/build.py --kb <dir>`을 한 번 실행해야 합니다.**
-- `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다.
+- 질문의 한 글자 낱말이 다른 낱말의 일부로만 들어 있는 줄은(`비`와 `배송비`) 약한 결과로 표시합니다. 전에는 표시 없이 답처럼 나왔습니다.
+- `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다. `check.py`는 근거와 검토가 가리키는 줄도 표를 훑지 않고 바로 찾습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.
 - 언어 서버를 `anc install`로 깔고 `anc uninstall`로 지웁니다. 받기 전에 출처·크기·라이선스·체크섬을 보여 주고, `--yes`를 붙여야 받습니다. `~/.local/share/anchorwiki/`에만 깔리고 시스템에는 손대지 않습니다. 버전은 `lsp-servers.toml`에 고정합니다.
 - `anc list`는 깔린 서버와 파서를, `anc doctor`는 서버마다 답을 아는 질문을 던져 실제로 답하는지를 보여 줍니다.

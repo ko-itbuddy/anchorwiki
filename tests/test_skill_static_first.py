@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 import unittest
@@ -14,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from kagkit.domain.decision import _state_problem  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
 assert _spec and _spec.loader
@@ -156,20 +158,33 @@ class TestSkillStaticFirst(unittest.TestCase):
             with self.subTest(text=needed):
                 self.assertIn(needed, text)
 
+    def test_the_record_skill_gives_a_decision_what_the_gateway_asks_for(self) -> None:
+        text = (ROOT / "agent-src/skills/record/SKILL.md").read_text(encoding="utf-8")
+        forms = [json.loads(form) for form in re.findall(r"`(\{\"state\".*?\})`", text)]
+        self.assertEqual({form["state"] for form in forms}, {"open", "valid"})
+        for form in forms:
+            with self.subTest(state=form["state"]):
+                self.assertEqual(_state_problem(form, True), "")
+                for field in set(form) - {"state"}:
+                    self.assertIn(field, _state_problem({k: v for k, v in form.items() if k != field}, True))
+
     def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
         # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
         rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
         printed = "".join((ROOT / "kagkit" / name).read_text(encoding="utf-8")
-                          for name in ("application/query_uc.py", "application/answer_uc.py", "domain/answer_schema.py"))
+                          for name in ("application/query_uc.py", "application/answer_uc.py", "domain/answer_schema.py", "domain/decision.py"))
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
-        self.assertGreaterEqual(len(listed), 10)
+        self.assertGreaterEqual(len(listed), 16)
         for mark in listed:
             with self.subTest(mark=mark):
                 self.assertIn(mark, printed)
                 self.assertNotIn(mark, rules)
         for page in ("docs/guide/badges.md", "docs/guide/en/badges.md"):
-            for mark in (listed[0], listed[2], listed[6], listed[8]):
+            decisions = ("[valid since ", "[replaced by ", "[conflicts with ", "what holds now is not certain", "[state not recorded]")
+            self.assertLessEqual(set(decisions), set(listed))
+            for mark in ("[weak: 질문의 일부만 맞음]", "답이 아닌 단서", "위의 표에도 있음", "[undecided: 아직 정해지지 않음]", *decisions):
                 with self.subTest(page=page, mark=mark):
+                    self.assertIn(mark, printed)
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 
 

@@ -119,9 +119,12 @@ def latest_verdicts(rows: Rows) -> dict[str, dict[str, Any]]:
     for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
         found[str(review["row_key"])] = review
     current = {}
+    by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
     for key, review in found.items():
         table, pk = parse_row_key(key)
-        row = rows.get(table, pk)
+        if table not in by_key:
+            by_key[table] = rows.by_key(table)
+        row = by_key[table].get(pk)
         if row is not None and review["row_sha256"] == compute_row_sha256(table, row, evidence.get(key, [])):
             current[key] = review
     return current

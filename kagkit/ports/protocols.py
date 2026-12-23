@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Protocol
 
-from kagkit.domain.code_facts import FileFacts
+from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.model import (
@@ -118,10 +118,11 @@ class OpenOnce(Protocol):
 class WordHolders(Protocol):
     """Optional for a store that can tell how common a word is; without it no minimum applies."""
 
-    def holders(self, words: list[str], ids: list[str], said: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+    def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do)).
 
-        With `said`, a row also holds its unreviewed everyday words.
+        With `said`, a row also holds its unreviewed everyday words. With `whole`, a Korean word
+        of one syllable is held only where it is a word of its own, not a part of another.
         """
         ...
 
@@ -221,6 +222,20 @@ class CodeAnalyzer(Protocol):
     def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
         """One `FileFacts` per requested file, in order. Takes a whole source at once
         because resolving a reference may need any other file of it."""
+        ...
+
+
+class DefinitionReader(Protocol):
+    """The definitions the map would draw, of one file at one commit."""
+
+    def missing(self) -> str:
+        """The command prefix that brings the parsers; empty when they are installed."""
+        ...
+
+    def reads(self, rel_path: str) -> bool: ...
+
+    def definitions(self, src: Source, sha: str, rel_path: str) -> tuple[SymbolFact, ...]:
+        """Empty when the file cannot be read or parsed."""
         ...
 
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from kagkit.application.index_uc import INDEX, source_status, unaccounted_calls
 from kagkit.application.misread import misread_rows
-from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews
+from kagkit.application.migrate_uc import check_migrations, listed_held, listed_reviews, still_held
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
@@ -175,7 +175,7 @@ def run_checks(
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
-    stray, held = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
+    stray, _ = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
     if stray:
         mig_errs.append(
             f"{len(stray)} pre-0.2.0 id(s) to migrate, e.g. {', '.join(stray[:3])}; "
@@ -184,7 +184,8 @@ def run_checks(
     if mig_errs:
         results.append(CheckResult("C2_migrations", False, "; ".join(mig_errs)))
     else:
-        detail = f"{len(pack.migrations)}" + (f" (held={len(held)})" if held else "")
+        held = still_held(fs, kb_dir, rows, pack)
+        detail = f"{len(pack.migrations)}" + (f" (held={len(held)}: rows that wait for a choice)" if held else "")
         results.append(CheckResult("C2_migrations", True, detail))
 
     # C3: Inputs present
@@ -304,6 +305,7 @@ def run_checks(
                 count = sum(ev["source"] == name for ev in ev_rows)
                 c7_fails.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
 
+            by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
             for ev in ev_rows:
                 if ev["source"] in unreached:
                     continue
@@ -325,7 +327,9 @@ def run_checks(
                 conf = "heuristic"
                 try:
                     tname, pk_parts = parse_row_key(ev["row_key"])
-                    trow = rows.get(tname, pk_parts)
+                    if tname not in by_key:
+                        by_key[tname] = rows.by_key(tname)
+                    trow = by_key[tname].get(pk_parts)
                     if trow is not None:
                         conf = trow.get("confidence", "heuristic")
                 except ValueError:

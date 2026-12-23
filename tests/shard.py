@@ -2,9 +2,8 @@
 
 Every tests/test_*.py is listed from the disk, so a new file is always in one part.
 Files are dealt slowest first to the part with the least to do. shard_seconds.json holds what each
-file took on Windows (2026-12-23; test_id_migration, test_map_write and test_review_fixes are estimates
-after they became cheaper); for a file that is not in it, its size stands in. Every run prints the seconds
-of its files: copy them from the log of the four Windows jobs when the parts have drifted apart.
+file took on Windows (2026-12-23); for a file that is not in it, its size stands in. Every run prints
+the seconds of its files: copy them from the log of the four Windows jobs when the parts have drifted apart.
 """
 from __future__ import annotations
 

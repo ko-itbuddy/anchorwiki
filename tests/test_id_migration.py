@@ -217,7 +217,9 @@ class MigrationTest(_Case):
         result = self.applied(kb)
         rows = kb.rows()
         self.assertEqual(set(result.held), {key})
-        self.assertEqual(result.held[key], "ambiguous: fn.alpha/tools.py::purge, fn.beta/tools.py::purge")
+        self.assertEqual(
+            result.held[key], "its code fn.tools.purge: ambiguous: fn.alpha/tools.py::purge, fn.beta/tools.py::purge"
+        )
         self.assertEqual(
             [(r["node_id"], r["confidence"]) for r in rows.table("node_concept")], [("fn.tools.purge", "heuristic")]
         )
@@ -375,7 +377,9 @@ class MigrationTest(_Case):
         kb.codec.write(kb.dumps, rows)
         before = reviews(kb.rows(), key)
         result = self.applied(kb)
-        self.assertEqual(result.held[key], "definition-not-found")
+        self.assertEqual(
+            result.held[key], "definition-not-found at the recorded line: choose from fn.one/tools.py::purge"
+        )
         self.assertEqual(reviews(kb.rows(), key), before)
         rows = kb.rows()
         rows.upsert("evidence", good)
@@ -398,7 +402,9 @@ class MigrationTest(_Case):
     def test_a_moved_file_is_held_until_a_person_resolves_it(self) -> None:
         kb, key = self.moved_file(), "node_concept:fn.tools.run|mail"
         first = self.applied(kb)
-        self.assertEqual(first.held[key], "ambiguous: fn.one/jobs/tools.py::run, fn.one/tasks/tools.py::run")
+        self.assertEqual(
+            first.held[key], "its code fn.tools.run: ambiguous: fn.one/jobs/tools.py::run, fn.one/tasks/tools.py::run"
+        )
         files = kb.files()
         refused = kb.migrate(resolve={key: ["fn.one/nowhere.py::run"]})
         self.assertFalse(refused.ok)

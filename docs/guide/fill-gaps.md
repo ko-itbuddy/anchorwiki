@@ -36,7 +36,7 @@ uv run scripts/update.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
 ```
 
-`update.py`는 확정된 주소로 지도를 다시 그리고 검색에 반영한 뒤 검사합니다. 서점 예제에서는 `empty input` 하나 때문에 종료코드 1로 끝나는데, 새 지식 베이스에서는 정상입니다. `--status`의 마지막 줄은 이렇게 나옵니다.
+`update.py`는 확정된 주소로 지도를 다시 그리고 검색에 반영한 뒤 검사합니다. 서점 예제에서는 `NOT YET`이 하나 나오고 종료코드 0으로 끝납니다. 낱말 사이의 관계를 아직 적지 않아서 그 검사는 할 것이 없었다는 뜻입니다. `--status`의 마지막 줄은 이렇게 나옵니다.
 
 ```text
 relations drawn by tool=16 model=0 person=0, not reviewed 0 | open 0, for a model 0

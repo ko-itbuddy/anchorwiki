@@ -1,0 +1,108 @@
+# 새 버전 내기
+
+AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. AnchorWiki를 쓰기만 한다면 읽지 않아도 됩니다.
+
+사용자는 `main`에서 바로 `git pull`을 받습니다. 그래서 **바뀐 내용은 태그를 붙일 때가 아니라 `main`에 푸시할 때 이미 나갑니다.** 태그와 릴리스는 "여기까지가 X.Y.Z"라고 표시하고 알리는 일입니다.
+
+## 누가 하나
+
+| 할 일 | 누가 |
+|---|---|
+| 버전 번호 바꾸기, 변경 기록 쓰기, 검사, 릴리스 글 만들기 (1~4단계) | 관리자나 관리자의 에이전트 |
+| 태그 붙이기, 릴리스 공개 (5~6단계) | 저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다 |
+| 공개한 릴리스의 표시 바꾸기, 저장소 설정과 `main` 보호 규칙 바꾸기 | 저장소 주인 |
+
+푸시한 태그를 옮기거나 지우지 않고, `main`에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.
+
+## 1. 번호를 정하고 바꾸기
+
+번호를 정하는 기준은 [기여 가이드](../CONTRIBUTING.md#버전과-릴리스)에 있습니다. 이 페이지의 `X.Y.Z`는 새 번호로 바꿔 넣으세요.
+
+1. `kagkit/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 고칩니다.
+2. 나머지는 명령이 고칩니다.
+
+   ```bash
+   uv lock
+   uv run scripts/project.py
+   ```
+
+   `uv.lock`, `gemini-extension.json`, `.claude-plugin/plugin.json`, `plugins/anchorwiki/plugin.json`, `plugins/anchorwiki/.claude-plugin/plugin.json`이 바뀝니다.
+3. `CHANGELOG.md` 맨 위에 `## X.Y.Z` 항목을 씁니다. 이 항목이 그대로 릴리스 글이 됩니다. 사용자가 해야 할 일이 있으면 앞쪽에 적습니다.
+4. 빠진 곳이 없는지 확인합니다.
+
+   ```bash
+   uv run python -m unittest tests.test_version tests.test_release_notes
+   ```
+
+`packs/*/pack.toml`의 `version`은 팩의 번호라서 함께 올리지 않습니다.
+
+## 2. 검사하고 `main`에 푸시하기
+
+[기여 가이드의 검사 목록](../CONTRIBUTING.md#pr-전-필수-검증-체크리스트)을 macOS 컴퓨터에서 모두 돌리고, 기록까지 보는 보안 점검을 더합니다. 모두 종료코드 0이어야 합니다.
+
+```bash
+uv run scripts/security_audit.py --include-git-history
+git push origin main
+```
+
+보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요.
+
+## 3. 같은 커밋이 CI를 통과했는지 보기
+
+`main`에 푸시하면 Ubuntu와 Windows 검사가 저절로 돕니다. macOS 검사는 태그를 붙이면 돌지만, 그때 실패하면 이미 늦습니다. 태그를 붙이기 전에 직접 한 번 돌립니다.
+
+```bash
+gh workflow run macos.yml --ref main
+git fetch origin
+git rev-parse origin/main
+gh run list --commit "$(git rev-parse origin/main)" --json workflowName,event,status,conclusion
+```
+
+`CI`와 `macOS`가 둘 다 `completed`, `success`여야 합니다. 하나라도 실패했으면 고쳐서 새 커밋을 푸시하고 2단계부터 다시 합니다. GitHub가 macOS 컴퓨터를 배정하지 않아 시작도 못 했다면, 2단계를 macOS에서 통과한 것으로 충분한지 주인이 정합니다.
+
+## 4. 릴리스 글 만들기
+
+```bash
+uv run scripts/release_notes.py X.Y.Z --out ../release-X.Y.Z.md
+```
+
+`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
+
+## 5. 태그 붙이기 (저장소 주인)
+
+3단계에서 본 커밋 번호를 직접 적습니다. 그사이 `main`이 나아갔어도 검사한 커밋에 붙습니다.
+
+```bash
+git ls-remote --tags origin vX.Y.Z
+git tag -a vX.Y.Z <커밋> -m "AnchorWiki X.Y.Z"
+git push origin vX.Y.Z
+```
+
+첫 명령은 아무것도 나오지 않아야 합니다. 무언가 나오면 이미 쓴 번호입니다.
+
+태그를 푸시하면 macOS 검사(`macos.yml`)만 저절로 시작합니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
+
+## 6. 릴리스 공개하기 (저장소 주인)
+
+```bash
+gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md
+gh release edit vX.Y.Z --draft=false --latest
+```
+
+첫 명령은 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크를 확인한 뒤 둘째 명령으로 공개하세요.
+
+## 잘못된 릴리스를 되돌릴 때
+
+같은 번호를 다시 쓰지 않고 다음 번호로 고칩니다.
+
+1. 문제의 커밋을 `git revert <커밋>`으로 되돌리거나 고친 커밋을 만듭니다. 합친 커밋을 되돌릴 때는 `git revert -m 1 <커밋>`입니다.
+2. `PATCH`를 하나 올리고 1단계부터 다시 합니다. `CHANGELOG.md`에는 어느 버전에 무슨 문제가 있었고 사용자가 무엇을 해야 하는지 적습니다.
+3. 고친 버전이 나오기 전까지 주인이 잘못된 릴리스에 표시를 답니다. 글 맨 위에 문제와 피하는 방법을 적은 파일을 만들어 넣습니다.
+
+   ```bash
+   gh release edit vX.Y.Z --prerelease --notes-file <고친 글>
+   ```
+
+- **이미 받은 사람:** `main`을 고치면 다음 `git pull`에서 고친 것을 받습니다. 이전 버전의 코드로 돌아가라고 권하기 전에, 그 버전에 알려진 보안 문제가 없는지 변경 기록에서 확인하세요.
+- **새 버전이 KB의 형식을 바꿨다면:** AnchorWiki만 되돌리면 옮긴 KB를 이전 버전이 읽지 못할 수 있습니다. 옮긴 KB도 읽는 고친 버전을 내는 쪽이 안전합니다.
+- **비밀 값이 나갔다면:** 되돌려도 기록에 남습니다. 그 값을 먼저 못 쓰게 만들고 주인에게 알리세요.
