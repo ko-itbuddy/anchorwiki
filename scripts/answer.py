@@ -58,17 +58,17 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if args.validate_file:
         fp = Path(args.validate_file)
         if not fp.is_file():
-            print(f"FAIL answer validate file not found: {fp}", file=sys.stderr)
+            print(f"FAIL answer validate file not found: {one_line(fp)}", file=sys.stderr)
             return 2
         try:
             md_text = fp.read_text(encoding="utf-8")
         except (OSError, ValueError) as exc:
-            print(f"FAIL answer validate {fp} cannot be read as text: {one_line(exc)}", file=sys.stderr)
+            print(f"FAIL answer validate {one_line(fp)} cannot be read as text: {one_line(exc)}", file=sys.stderr)
             return 2
         if args.against:
             ap = Path(args.against)
             if not ap.is_file():
-                print(f"FAIL answer validate --against file not found: {ap}", file=sys.stderr)
+                print(f"FAIL answer validate --against file not found: {one_line(ap)}", file=sys.stderr)
                 return 2
             try:
                 pkt_data = json.loads(ap.read_text(encoding="utf-8"))
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
                     raise ValueError("it has no list of facts")
                 ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
             except (OSError, ValueError, RecursionError, AttributeError, KeyError, TypeError) as exc:
-                print(f"FAIL answer validate --against {ap} is no answer in JSON, as `answer.py --format json` writes it: {one_line(exc)}", file=sys.stderr)
+                print(f"FAIL answer validate the packet is no answer in JSON, as `answer.py --format json` writes it: {one_line(ap)}: {one_line(exc)}", file=sys.stderr)
                 return 2
         else:
             badge = "미확인"
