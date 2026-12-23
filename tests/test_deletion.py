@@ -251,6 +251,8 @@ class TestTools(_KB):
         for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"]):
             subprocess.run(["git", *args], cwd=code, check=True, capture_output=True)
         kb = ("--kb", str(self.kb))
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\ns = "a test without a language server"\n')
 
         def ok(command: Any, *args: str) -> None:
             code, out, err = run(command.main, *args, *kb)
