@@ -300,7 +300,9 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
     try:
         from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
 
-        adapters["design"] = DesignEvidenceAdapter()
+        config = kb_dir / "kb.toml" if kb_dir else None
+        dated = bool(config and config.is_file() and "note" in make_codec(LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)).codec).tables)
+        adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
     return adapters

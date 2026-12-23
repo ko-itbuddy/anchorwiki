@@ -297,6 +297,17 @@ class TestStamp(_Stamped):
         self.assertEqual((self.told("node:z"), self.told("edge:z|calls|b")), ((EARLY, self.LATER), (EARLY, EARLY)))
         self.assertEqual((self.told("node:a"), self.told("node:c")), (None, None))
 
+    def test_a_row_that_comes_back_has_the_times_it_is_given(self) -> None:
+        rows = self.codec.read(str(self.dumps))
+        for key in ("back", "dim", "new"):
+            rows.upsert("node", self.node(key))
+        self.codec.write(str(self.dumps), rows, restored={
+            "node:back": (EARLY, LATE), "node:dim": (EARLY, None), "node:a": (LATE, LATE), "node:absent": (LATE, LATE),
+        })
+        self.assertEqual({k: self.told(f"node:{k}") for k in ("back", "dim", "new", "a", "absent")}, {
+            "back": (EARLY, LATE), "dim": (EARLY, None), "new": (self.LATER, self.LATER), "a": (EARLY, EARLY), "absent": None,
+        })
+
     def test_a_refused_row_gets_no_line(self) -> None:
         rows = self.codec.read(str(self.dumps))
         rows.upsert("node", self.node("leaky", summary="key ghp_" + "Ab3" * 12))

@@ -36,7 +36,8 @@ class PackLoader(Protocol):
 
 class DumpCodec(Protocol):
     name: str
-    keeps_times: bool  # its format has lines beside the rows, for times and deletions
+    tables: tuple[str, ...]
+    """The tables of the format of this KB. Rows of another one cannot be written to it."""
 
     def locked(self, dump_dir: str) -> AbstractContextManager[None]: ...
     def read(self, dump_dir: str) -> Rows: ...
@@ -55,8 +56,13 @@ class DumpCodec(Protocol):
         deletions: Deletions | None = None,
     ) -> tuple[Refusal, ...]:
         """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
-        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before.
-        `restored` and `deletions` come from `removal_uc` alone; without them the stored deletions stay."""
+        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before;
+        `restored`: the key of a row that comes back -> when it was created and last changed.
+        `deletions` comes from `removal_uc` alone; without it the stored ones stay."""
+        ...
+
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
         ...
 
     def settled(self, state: DumpState) -> Deletions:

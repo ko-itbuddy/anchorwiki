@@ -17,6 +17,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.peers import VISIBILITIES, Identity, problem_with  # noqa: E402
 from scripts._wiring import make_codec, resolve_pack_path  # noqa: E402
 
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
     parser.add_argument("--kb", default="kb", help="KB directory to create/initialize")
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
-    parser.add_argument("--codec", default="sqldump-2", choices=["sqldump-2", "sqldump"])
+    parser.add_argument("--codec", default="sqldump-2", choices=list(DUMP_FORMATS))
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])
     parser.add_argument("--force", action="store_true", help="Empty an existing knowledge base and start over")
     parser.add_argument("--name", default=None, help="Name by which other knowledge bases know this one: a-z, 0-9 and -")

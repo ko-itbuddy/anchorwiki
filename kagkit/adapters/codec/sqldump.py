@@ -8,7 +8,7 @@ import re
 import shutil
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Deletions
-from kagkit.domain.row_time import by_key, line_problem, stamp
+from kagkit.domain.row_time import by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock
 
@@ -339,7 +339,6 @@ class SqlDumpCodec:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets."""
         self.tables = DUMP_FORMATS[dump_format]
-        self.keeps_times = "row_time" in self.tables
         self._clock = clock or SystemClock()
         self._guard = guard
 
@@ -400,18 +399,16 @@ class SqlDumpCodec:
 
         Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
         what this one may not say, are left out and returned. `by_hand` are rows that a person or
-        a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before.
-        `deletions`: the lines as `removal_uc` alone changes them.
+        a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
+        `restored`: the key of a row that comes back -> when it was created and last changed;
+        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay.
         """
-        def times(state: DumpState, kept: Rows) -> dict[str, dict[str, Any]]:
-            return stamp(state.rows, kept, state.times, self._clock.now(), moved, restored)
-
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             if deletions is None:
                 deletions = self.settled(state)
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
-            self._write_locked(Path(dump_dir), rows, state, times, deletions)
+            self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions)
         return refused
 
     def settled(self, state: DumpState) -> Deletions:
@@ -423,8 +420,11 @@ class SqlDumpCodec:
         return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
 
     def _write_locked(
-        self, base: Path, rows: Rows, state: DumpState, times: Callable[[DumpState, Rows], dict[str, dict[str, Any]]], deletions: Deletions
+        self, base: Path, rows: Rows, state: DumpState | None = None, moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
     ) -> None:
+        state = state or self.load(str(base))
+        deletions = deletions if deletions is not None else self.settled(state)
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
@@ -457,10 +457,21 @@ class SqlDumpCodec:
                 f"{line}\n" for line in _encoded(deleted.TABLE, SIDE_SPECS[deleted.TABLE][0], deletions.lines())).encode("utf-8")
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
-        if self.keeps_times:
-            contents["row_time"] = _times_file(times(state, rows))
+        if "row_time" in self.tables:
+            contents["row_time"] = _times_file(stamp(state.rows, rows, state.times, self._clock.now(), moved, restored))
             if differs("row_time"):
                 changed["row_time.sql"] = contents["row_time"]
+        self._replace(base, changed)
+
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
+        with self.locked(dump_dir):
+            state = self.load(dump_dir)
+            if state.times:
+                raise ValueError("this KB has times already")
+            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, known))})
+
+    def _replace(self, base: Path, changed: Mapping[str, bytes]) -> None:
         # All-or-nothing: stage every file, commit with one rename, then move them into place.
         # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
         journal = _journal_dir(base.resolve())

@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.row_hash import content_key, row_key_for_row
+from kagkit.domain.source_date import EXACT, UNKNOWN
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
 _SHAPE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
@@ -19,6 +20,17 @@ _SAID = re.compile(r"(?:\d+:)?[0-9a-f]{16}")  # a number in front: another way t
 
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
 MERGE_ATTRIBUTES = "".join(f"{table}.sql merge=union\n" for table in SIDE_SPECS)
+
+
+# Not the key of a row: `updated_at` of this line is the newest commit date that a migration wrote as a
+# time. Up to then a time is that of a commit, after it that of a write.
+SINCE = "kb:times_since"
+
+
+def with_merge_attributes(text: str) -> str:
+    """The content of a `.gitattributes` with what is missing of ours."""
+    lines = text.splitlines()
+    return "\n".join([*lines, *(line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines)]) + "\n"
 
 
 def as_text(moment: datetime) -> str:
@@ -58,6 +70,7 @@ def line_problem(table: str, row: dict[str, Any]) -> str:
 
 # Copies and pointers of an original have its time, reviews and migrations a time of their own.
 TIMED_TABLES = ("source", "node", "edge", "concept", "concept_rel", "term", "node_concept", "chunk_node")
+COMMIT_DATE = "commit_date"  # a third way to know a time, beside those of `source_date`
 Line = dict[str, Any]
 Lines = Mapping[str, list[Line]]  # row key -> its lines: one, or more after a merge
 
@@ -76,7 +89,7 @@ def said_by(table: str, row: Line, evidence: Iterable[Line]) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
-def settle(key: str, lines: Iterable[Line], said: str) -> Line:
+def settle(key: str, lines: Iterable[Line], said: str | None) -> Line:
     """The one line of a row that says `said`. Neither the order of the lines nor repeats matter.
 
     `updated_at` belongs to the content it was written for: that of another content is not known here.
@@ -87,7 +100,7 @@ def settle(key: str, lines: Iterable[Line], said: str) -> Line:
     return _line(key, min(created, default=None), max(updated, default=None), said)
 
 
-def _line(key: str, created: str | None, updated: str | None, said: str) -> Line:
+def _line(key: str, created: str | None, updated: str | None, said: str | None) -> Line:
     return {"row_key": key, "created_at": created, "updated_at": updated, "said": said}
 
 
@@ -106,6 +119,30 @@ def times_of(rows: Rows, times: Lines, keys: Collection[str] | None = None) -> d
         for table in TIMED_TABLES for row in rows.table(table)
         if (key := row_key_for_row(table, row)) in times and (keys is None or key in keys)
     }
+
+
+def timed_keys(rows: Rows) -> list[str]:
+    return [row_key_for_row(table, row) for table in TIMED_TABLES for row in rows.table(table)]
+
+
+def lines_from_history(rows: Rows, known: Mapping[str, tuple[str | None, str | None]]) -> dict[str, Line]:
+    """Lines for rows that never had one. `known`: row key -> when it was created and last changed, by commits."""
+    evidence = evidence_by_key(rows)
+    lines = {
+        key: _line(key, *known[key], said_by(table, row, evidence.get(key, ())))
+        for table in TIMED_TABLES for row in rows.table(table) if (key := row_key_for_row(table, row)) in known
+    }
+    if dates := [at for pair in known.values() for at in pair if at]:
+        lines[SINCE] = _line(SINCE, None, max(dates), None)
+    return lines
+
+
+def precision(at: str | None, times: Lines) -> str:
+    """How `at`, a time of a row, is known."""
+    if at is None:
+        return UNKNOWN
+    since = settle(SINCE, times.get(SINCE, ()), None)["updated_at"]
+    return COMMIT_DATE if since and at <= since else EXACT
 
 
 def stamp(
@@ -128,7 +165,7 @@ def stamp(
         """What is known of the stored row `key`, by the content it has there."""
         return [settle(key, times[key], said_by(*before[key], cited.get(key, ())))] if key in times else []
 
-    lines: dict[str, Line] = {}
+    lines: dict[str, Line] = {SINCE: settle(SINCE, times[SINCE], None)} if SINCE in times else {}
     for table in TIMED_TABLES:
         for row in new.table(table):
             key = row_key_for_row(table, row)

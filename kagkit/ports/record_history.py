@@ -33,6 +33,10 @@ class RecordHistory(Protocol):
         """
         ...
 
+    def uncommitted(self) -> bool:
+        """Do the dumps differ from the latest commit? False without a repository."""
+        ...
+
     def continues(self, commit: str) -> bool:
         """Does everything after this commit build on the dumps as they were in it?"""
         ...

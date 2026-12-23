@@ -52,7 +52,7 @@ def times_and_deletions(
     fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None
 ) -> tuple[bool, str, bool]:
     """(whether it holds, what is wrong or was counted, whether it is a warning)."""
-    if not codec.keeps_times:
+    if "row_time" not in codec.tables:
         return True, "0 (this format keeps no times)", False
     wrong = _wrong(state)
     path = fs.join_path(dump_dir, ".gitattributes")

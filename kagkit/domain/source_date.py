@@ -9,6 +9,8 @@ from datetime import date, datetime, timezone
 EXACT, OR_EARLIER, UNKNOWN = "exact", "or_earlier", "unknown"
 # What the date is the date of.
 CHANGED, IN_FORCE, TICKET = "lines_changed", "in_force_from", "ticket_updated"
+PAGE, FILE = "page_updated", "file_updated"  # Confluence, Figma: a date of the whole page or file, as for a ticket
+_WHOLE = {TICKET: ("ticket", "티켓"), PAGE: ("page", "페이지"), FILE: ("design file", "디자인 파일")}
 # Why there is no date.
 NO_GIT = "not in git"
 NOT_ON_BRANCH = "its commit is not on the branch this source reads"
@@ -87,6 +89,12 @@ def day_of(at: str) -> str:
     return found.date().isoformat() if found else ""
 
 
+def moment_of(at: object) -> str:
+    """`at` as a service gave it when that is a day with a time, else ""."""
+    text = at.strip() if isinstance(at, str) else ""
+    return text if "T" in text and _moment(text) else ""
+
+
 def in_future(at: str, now: datetime) -> bool:
     found = _moment(at)
     return found is not None and found > now
@@ -114,8 +122,8 @@ def describe(when: SourceDate, now: datetime) -> str:
     day = day_of(when.at)
     if when.precision == UNKNOWN or not day:
         return "source date unknown" + (f" ({when.reason})" if when.reason else "")
-    if when.meaning == TICKET:
-        return f"ticket updated {day}, this text then or earlier"
+    if when.meaning in _WHOLE:
+        return f"{_WHOLE[when.meaning][0]} updated {day}, this text then or earlier"
     if when.precision == OR_EARLIER:
         return f"in this repository since {day} or earlier"
     age = _age(when.at, now, (" y", " m", " d"), "today")
@@ -128,8 +136,8 @@ def describe_korean(when: SourceDate, now: datetime) -> str:
     if when.precision == UNKNOWN or not day:
         reason = KOREAN_REASONS.get(when.reason, when.reason)
         return "원본 날짜 알 수 없음" + (f" ({reason})" if reason else "")
-    if when.meaning == TICKET:
-        return f"티켓 수정일 {day}, 이 글은 그날 또는 그 이전"
+    if when.meaning in _WHOLE:
+        return f"{_WHOLE[when.meaning][1]} 수정일 {day}, 이 글은 그날 또는 그 이전"
     if when.precision == OR_EARLIER:
         return f"{day} 또는 그 이전부터 이 저장소에 있음"
     age = _age(when.at, now, ("년", "개월", "일"), "")

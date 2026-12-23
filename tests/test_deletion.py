@@ -28,8 +28,10 @@ from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, rest
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
-from scripts._wiring import make_codec  # noqa: E402
-from tests.test_removal import edge, ends, key_of, node, proof, rows_of  # noqa: E402
+from scripts import delete, restore  # noqa: E402
+from scripts._wiring import load_kb_context, make_codec  # noqa: E402
+from tests.test_map_kb import run  # noqa: E402
+from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -153,6 +155,34 @@ class TestCommands(_KB):
         self.purge(X)
         with self.assertRaisesRegex(ValueError, "for good"):
             self.put(rows_of("a g m x z"), (("node", ("x",)),))
+
+    def test_a_review_and_evidence_by_hand_belong_to_their_row(self) -> None:
+        self.start(edges="a>x a>m")
+        for of, by_hand in (("a>m", ("review", (key_of("a>m"), 1))), ("a>x", ("evidence", (key_of("a>x"), 1)))):
+            self.put(rows_of("a g m x z", "a>x a>m", **{by_hand[0]: [verdict(key_of(of), 1) if by_hand[0] == "review" else proof(key_of(of))]}), (by_hand,))
+        self.delete(X)
+        rows = rows_of("a g m z", "a>m", review=[verdict(X, 1)])
+        with self.assertRaisesRegex(ValueError, "node:x was deleted on"):
+            self.put(rows, (("review", (X, 1)),))
+
+    def test_the_commands_as_a_person_types_them(self) -> None:
+        self.start(edges="a>x")
+        kb = ("--kb", str(self.kb))
+        code, out, err = run(delete.main, X, "--reason", "why", *kb)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"would delete {X}\n  with it: {key_of('a>x')}\nok delete preview: nothing was written", out)
+        code, out, err = run(delete.main, X, "--reason", "why", "--apply", *kb)
+        self.assertEqual((code, err, self.nodes()), (0, "", "a g m z"))
+        self.assertIn("ok delete 1 written, store built", out)
+        store = load_kb_context(str(self.kb), sources="skip").store
+        self.assertNotIn("x", [n["id"] for n in store.load_all().table("node")])
+        self.assertIn(f"would restore {X}", run(restore.main, X, *kb)[1])
+        self.assertEqual((run(restore.main, X, "--apply", *kb)[0], self.edges()), (0, "a>x"))
+        self.assertEqual(run(restore.main, X, "--apply", *kb)[::2], (1, f"FAIL restore {X} is there already\n"))
+        run(delete.main, X, "--reason", "why", "--apply", *kb)
+        code, out, _ = run(delete.main, "--purge", X, "--apply", *kb)
+        self.assertEqual((code, "The text stays in the history of git" in out), (0, True))
+        self.assertEqual(run(delete.main, "node:nobody", "--reason", "why", *kb)[::2], (1, "FAIL delete row not found: node:nobody\n"))
 
     def test_a_reason_may_not_hold_what_no_row_may_hold(self) -> None:
         self.start()

@@ -21,7 +21,8 @@ from test_id_migration import _KB, CODE, _Case, commit, git, snapshot  # noqa: E
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, migrate_ids, still_held  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.migrate_uc import IdMigration, _new_table, migrate_ids, still_held  # noqa: E402
 from kagkit.domain.model import SIDE_SPECS  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
@@ -251,6 +252,30 @@ class TestUpgradeChoices(_Case):
             fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, kb_dir=str(kb.dir), dump_dir=kb.dumps,
         ) if r.name == "C2_migrations")
         self.assertEqual((c2.ok, c2.detail), (True, "1 (held=3: rows that wait for a choice)"))
+
+
+class TestTablesTellTheirOrder(_Case):
+    def test_each_names_those_before_it_and_a_way_back_hides_none(self) -> None:
+        folder = self.tmp / "tables"
+        folder.mkdir()
+        fs = LocalFS(ROOT)
+        names = []
+        for fingerprint in ("aa", "bb", "aa", "bb"):  # there, back, and both again: the dumps are the same as before
+            path, after = _new_table(fs, str(folder), fingerprint)
+            self.assertEqual(after, sorted(names))
+            fs.write_json(path, {"after": after})
+            names.append(Path(path).name)
+        self.assertEqual(names, ["id-migration-aa.json", "id-migration-bb.json", "id-migration-aa-2.json", "id-migration-bb-2.json"])
+        # The dumps were taken back from git and the same run made again: nothing came after it.
+        self.assertEqual(Path(_new_table(fs, str(folder), "bb")[0]).name, "id-migration-bb-2.json")
+
+    def test_a_run_writes_it(self) -> None:
+        kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
+        (kb.dir / "id-migration-00.json").write_text("{}", encoding="utf-8")  # of a program that did not say it
+        self.assertTrue(kb.migrate().ok)
+        told = {p.name: json.loads(p.read_text(encoding="utf-8")).get("after") for p in kb.dir.glob("id-migration-*.json")}
+        self.assertEqual(told.pop("id-migration-00.json"), None)
+        self.assertEqual(list(told.values()), [["id-migration-00.json"]])
 
 
 class TestTimesGoAlong(_Case):

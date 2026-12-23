@@ -22,6 +22,7 @@ from kagkit.domain.design_unit import (
     resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
+from kagkit.domain.source_date import moment_of
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -235,6 +236,7 @@ class FigmaConnector:
             title=title,
             unit_kind=unit_kind,
             version=ver,
+            changed_at=moment_of(meta.get("lastModified")),
             connector="figma",
             origin_url=origin_url,
             file_key=file_key,

@@ -20,7 +20,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Anchor, CachePolicy, Drift, DriftStatus, Locator, Source
-from kagkit.domain.source_date import NOT_STORED, OR_EARLIER, TICKET, SourceDate, day_of, unknown
+from kagkit.domain.source_date import FILE, NOT_STORED, OR_EARLIER, PAGE, TICKET, SourceDate, moment_of, unknown
 
 __all__ = ["DesignEvidenceAdapter", "DesignImageCache"]
 
@@ -32,6 +32,9 @@ _DESIGN_UNIT_RE = re.compile(r"^design:(?P<unit_id>.+)$")
 _PLAIN_FILE_UNIT_RE = re.compile(r"^(?P<file>[^#]+)#(?P<unit_id>.+)$")
 
 
+_SERVICE_DATES = {"confluence": PAGE, "figma": FILE}  # Jira's version is its date
+
+
 def _unit_snippet(spec: DesignUnitSpec) -> str:
     if spec.title:
         return f"# {spec.title}\n{spec.body}".strip()
@@ -40,6 +43,22 @@ def _unit_snippet(spec: DesignUnitSpec) -> str:
 
 class DesignEvidenceAdapter:
     kind = "design"
+
+    def __init__(self, service_dates: bool = False) -> None:
+        """`service_dates`: the format of the KB allows `changed_at` in an anchor."""
+        self.service_dates = service_dates
+
+    def _anchor(self, spec: DesignUnitSpec) -> Anchor:
+        data = {
+            "unit_id": spec.unit_id,
+            "version": spec.version,
+            "image_sha256": spec.image_sha256,
+            "sha256": sha256_text(_unit_snippet(spec)),
+            "origin_url": spec.origin_url,
+        }
+        if self.service_dates and spec.changed_at and spec.connector in _SERVICE_DATES:
+            data["changed_at"] = spec.changed_at
+        return Anchor(kind=self.kind, data=data)
 
     def parse(self, text: str) -> Locator:
         raw = text.strip()
@@ -215,20 +234,9 @@ class DesignEvidenceAdapter:
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         _, spec, _ = self._resolve_unit(src, loc)
-        snippet = _unit_snippet(spec)
-        return Anchor(
-            kind=self.kind,
-            data={
-                "unit_id": spec.unit_id,
-                "version": spec.version,
-                "image_sha256": spec.image_sha256,
-                "sha256": sha256_text(snippet),
-                "origin_url": spec.origin_url,
-            },
-        )
+        return self._anchor(spec)
 
     def _build_loc_anc(self, rel: str, spec: DesignUnitSpec) -> tuple[Locator, Anchor]:
-        snippet = _unit_snippet(spec)
         loc = Locator(
             kind=self.kind,
             data={
@@ -244,17 +252,7 @@ class DesignEvidenceAdapter:
                 "ticket_status": spec.ticket_status,
             },
         )
-        anc = Anchor(
-            kind=self.kind,
-            data={
-                "unit_id": spec.unit_id,
-                "version": spec.version,
-                "image_sha256": spec.image_sha256,
-                "sha256": sha256_text(snippet),
-                "origin_url": spec.origin_url,
-            },
-        )
-        return loc, anc
+        return loc, self._anchor(spec)
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
         expected_sha = str(anc.data.get("sha256") or "")
@@ -316,12 +314,13 @@ class DesignEvidenceAdapter:
         return Drift(status=DriftStatus.CHANGED, detail="spec text changed")
 
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
-        """Only Jira's version is a date: when anything in the ticket last changed."""
+        """The service's date of the whole ticket, page or file: this text is from then or earlier."""
         found = []
         for loc, anc in cited:
-            version = str(anc.data.get("version") or "")
-            is_date = loc.data.get("connector") == "jira" and "T" in version and day_of(version)
-            found.append(SourceDate(version, OR_EARLIER, meaning=TICKET) if is_date else unknown(NOT_STORED))
+            connector = str(loc.data.get("connector") or "")
+            at = moment_of(anc.data.get("version" if connector == "jira" else "changed_at"))
+            meaning = TICKET if connector == "jira" else _SERVICE_DATES.get(connector)
+            found.append(SourceDate(at, OR_EARLIER, meaning=meaning) if at and meaning else unknown(NOT_STORED))
         return found
 
     def is_servable(

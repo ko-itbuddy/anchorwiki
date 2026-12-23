@@ -25,6 +25,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Source
+from kagkit.domain.source_date import moment_of
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -250,6 +251,7 @@ class ConfluenceConnector:
             title=title,
             unit_kind="page",
             version=version,
+            changed_at=moment_of((data.get("version") or {}).get("when")),
             connector="confluence",
             origin_url=origin_url,
             page_id=page_id,

@@ -76,9 +76,10 @@ def moved_in(state: DumpState, clock: Clock) -> Deletions:
 def not_deleted(rows: Rows, deletions: Deletions, by_hand: Collection[tuple[str, tuple[Any, ...]]]) -> Rows:
     """`rows` without what is or hangs on a deleted key: a tool draws it in vain, a person is told."""
     left, dropped = take_out(rows, deletions.keys())
-    written = {format_row_key(table, pk) for table, pk in by_hand}
+    # Evidence and a review are written for the row whose key they begin with.
+    written = {str(pk[0]) if table in ("evidence", "review") else format_row_key(table, pk) for table, pk in by_hand}
     for key, content in sorted(dropped.items()):
-        if written.isdisjoint([*content.keys(), *(str(e["row_key"]) for e in content.rows.get("evidence", ()))]):
+        if written.isdisjoint([*content.keys(), *(str(r["row_key"]) for t in ("evidence", "review") for r in content.rows.get(t, ()))]):
             continue
         if deletions.status(key) == PURGED:
             raise ValueError(f"{key} was deleted for good (delete.py --purge); nothing on it can be written")
