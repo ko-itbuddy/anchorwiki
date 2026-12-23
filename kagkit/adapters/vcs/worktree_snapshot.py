@@ -6,7 +6,6 @@ this object are ever removed.
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_env import is_address, not_accepted, repository_at, run_git
+from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
@@ -163,16 +162,25 @@ class GitWorktreeSnapshotter:
             except SourceUnreachableError:
                 pass  # the same
 
+    def _known(self, repo: Path) -> _Repository | None:
+        """None too when the disk does not let it be looked at: closing goes on then. A refusal is no OSError and stands."""
+        try:
+            return repository_at(repo)
+        except OSError:
+            return None
+
     def _common_dir(self, repo: Path) -> str:
-        if known := repository_at(repo):
+        if known := self._known(repo):
             return str(known.common)
         out = self._git(repo, "rev-parse", "--git-common-dir").stdout.strip()
         return str((repo / out).resolve())
 
     def _setting(self, repo: Path, key: str) -> str | None:
         """What `git config --get` says, from the look at the repository."""
-        known = repository_at(repo)
-        return known.settings.get(key) if known else None
+        if known := self._known(repo):
+            return known.settings.get(key)
+        cp = self._git(repo, "config", "--get", key)  # it looks for itself, and does not start when that fails
+        return cp.stdout.removesuffix("\n") if cp.returncode == 0 else None
 
     def _has_origin(self, repo: Path) -> bool:
         return self._setting(repo, "remote.origin.url") is not None

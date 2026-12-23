@@ -9,6 +9,7 @@ import contextlib
 import io
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,8 +22,9 @@ for _p in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
-from kagkit.adapters.vcs import git_facts  # noqa: E402
+from kagkit.adapters.vcs import git_env, git_facts  # noqa: E402
 from kagkit.adapters.vcs.git_env import NotAccepted, repository_at  # noqa: E402
+from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
 from scripts import answer  # noqa: E402
 
 BAD = ("core.sshCommand", "touch started")
@@ -65,6 +67,22 @@ class LookTest(GitKBCase):
                 with self.assertRaises(NotAccepted) as caught:
                     repository_at(folder)
                 self.assertEqual(caught.exception.question.folder, inner)
+
+    def test_a_look_that_fails_does_not_stop_the_cleaning_up(self) -> None:
+        """The disk may say no for a moment. git is not started then, and the checkouts of this command still go."""
+        temporary = self.tmp / "temporary"
+        temporary.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(temporary)):
+            snapshotter = GitWorktreeSnapshotter(lambda message: None)
+            place = str(self.user / "code")
+            with git_facts.command_scope():
+                snapshotter.prepare(str(self.kb), [(place, "main")])
+                self.assertIsNotNone(snapshotter.snapshot("code", place, "main", kb_dir=str(self.kb), require_path=True))
+            self.assertTrue(list(temporary.iterdir()))
+            with git_facts.command_scope(), mock.patch.object(git_env, "_links_out", side_effect=PermissionError("no")), starts() as seen:
+                snapshotter.close()
+            self.assertEqual(list(temporary.iterdir()), [])
+            self.assertEqual([words for words in seen if words[0] not in ("rev-parse", "config")], [])
 
     def test_a_worktree_is_not_taken_for_its_main_checkout(self) -> None:
         side = self.tmp / "side"
