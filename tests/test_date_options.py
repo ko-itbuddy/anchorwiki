@@ -254,6 +254,12 @@ def without(command: str, option: str, seen: set[tuple[str, str]] | None = None)
     return mock.patch.object(git_env, "_prepared", prepared)
 
 
+def blame_follows_the_algorithm() -> bool:
+    """Git learned the setting and the option of `blame` together; 2.43 has neither."""
+    said = subprocess.run(["git", "blame", "-h"], capture_output=True, text=True, check=False, cwd=ROOT)
+    return "--diff-algorithm" in said.stdout + said.stderr
+
+
 class DateOptionsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -284,6 +290,8 @@ class DateOptionsTest(unittest.TestCase):
         right = {question: getattr(self.all, question)() for question in ("lines", "outdated", "records")}
         for (command, option), question in DECIDES.items():
             with self.subTest(f"{command} {option}"), without(command, option):
+                if option.startswith("diff.algorithm=") and not blame_follows_the_algorithm():
+                    self.skipTest("`blame` of this git does not follow diff.algorithm, so there is nothing to lose")
                 self.assertNotEqual(getattr(self.all, question)(), right[question])
 
     def test_every_option_was_looked_at(self) -> None:
