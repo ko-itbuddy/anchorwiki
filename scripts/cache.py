@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("cache")  # before an import that such a Python cannot do
+
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402

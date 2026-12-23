@@ -1,0 +1,21 @@
+"""Which Python AnchorWiki needs. Every command asks here before it loads anything of kagkit.
+
+This file runs on older ones too, so it imports nothing of ours and uses nothing newer than Python 3.9.
+"""
+
+from __future__ import annotations
+
+import sys
+
+_NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv/)."
+
+
+def python_too_old(version: tuple[int, ...]) -> str:
+    """What to say to an older Python, "" for one that will do."""
+    return "" if version >= (3, 11) else f"{_NEEDS} Found: Python {'.'.join(map(str, version[:3]))}."
+
+
+def stop_if_too_old(command: str = "") -> None:
+    if old := python_too_old(sys.version_info[:3]):
+        print(f"FAIL {command} {old}" if command else old, file=sys.stderr)
+        raise SystemExit(1)

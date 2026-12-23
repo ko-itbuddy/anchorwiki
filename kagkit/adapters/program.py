@@ -17,10 +17,8 @@ _PLUGINS = (
     ("GEMINI_CLI_HOME", "", ".gemini/extensions"), ("", "", ".gemini/config/plugins"),
 )
 
-
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # not in the files that 0.2.x wrote
-_NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv/)."
 
 
 def kind_of(root: Path) -> str:
@@ -42,11 +40,6 @@ def starter(root: Path) -> str:
 def program_line(root: Path) -> str:
     kind = kind_of(root)
     return f"AnchorWiki {__version__} ({f'copy at {root.resolve()}' if kind == 'copy' else kind})"
-
-
-def python_too_old(version: tuple[int, ...]) -> str:
-    """What to say to an older Python, "" for one that will do."""
-    return "" if version >= (3, 11) else f"{_NEEDS} Found: Python {'.'.join(map(str, version[:3]))}."
 
 
 def version_in(root: Path) -> str:

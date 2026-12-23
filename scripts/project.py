@@ -10,6 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("project")  # before an import that such a Python cannot do
+
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
 from scripts._output import plain_output  # noqa: E402

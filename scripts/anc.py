@@ -33,11 +33,16 @@ if str(ROOT) not in sys.path:
 # Before the first import of our own: nothing is written into the folder of the program, not even `__pycache__`.
 sys.pycache_prefix = os.path.join(os.environ.get("KAG_CACHE_DIR") or Path.home() / ".cache" / "kag-harness", "pycache")
 
+from scripts._python import python_too_old, stop_if_too_old  # noqa: E402
+
+if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help", "--version", "doctor"):
+    stop_if_too_old()  # before an import that such a Python cannot do; `doctor` tells it by itself
+
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.on_path import FULL_FOLDERS, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
-from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
+from kagkit.adapters.program import program_line  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
