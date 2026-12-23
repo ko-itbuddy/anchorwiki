@@ -78,7 +78,7 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
         return report_refused(res.refused)
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL migrate --ids {err}", file=sys.stderr)
+            print(one_line(f"FAIL migrate --ids {err}"), file=sys.stderr)
         return res.exit_code
     for key, reason in sorted(res.held.items()):
         print(one_line(f"held: {key} ({reason})"))
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         return report_refused(res.refused)
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL migrate {err}", file=sys.stderr)
+            print(one_line(f"FAIL migrate {err}"), file=sys.stderr)
         return 1
     print(f"ok migrate applied={len(res.applied)}")
     return 0
