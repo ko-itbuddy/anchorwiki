@@ -53,8 +53,6 @@ class TestWorkflows(unittest.TestCase):
         """Three systems are for a release; what each event starts is said in CONTRIBUTING.md."""
         jobs: dict[str, dict[str, str]] = {}
         for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
-            if path.name == "board.yml":  # it tests nothing: test_board.py
-                continue
             text = path.read_text(encoding="utf-8")
             events = re.findall(r"(?m)^  (\w+):", re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1))
             self.assertLessEqual(set(events), {"pull_request", "workflow_dispatch"}, path.name)
