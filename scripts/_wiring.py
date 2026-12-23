@@ -339,7 +339,11 @@ def make_grouper(name: str) -> Any:
         from kagkit.adapters.grouper.by_table import ByTable
 
         return ByTable()
-    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table'; see docs/grouper.md)")
+    if name == "by-calls":
+        from kagkit.adapters.grouper.by_calls import ByCalls
+
+        return ByCalls()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table', 'by-calls'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
