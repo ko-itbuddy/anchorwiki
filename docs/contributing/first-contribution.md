@@ -11,20 +11,21 @@ fork부터 draft PR까지의 순서입니다. 명령은 macOS, Linux, Windows(Po
 
 ## 2. 이슈 고르기
 
-1. [이슈 목록](https://github.com/ko-itbuddy/anchorwiki/issues)에서 고릅니다. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타나 작은 버그는 이슈 없이 해도 됩니다.
-2. 하겠다고 이슈에 댓글을 답니다. 같은 일을 두 사람이 하지 않게 하려는 것입니다.
-3. [어느 파일을 고치나](areas.md)에서 그 일에 속한 폴더를 봅니다. 다른 폴더도 고쳐야 하면 이슈에 먼저 적습니다.
+1. [이슈 목록](https://github.com/ko-itbuddy/anchorwiki/issues)에서 고릅니다. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타는 이슈 없이 해도 됩니다.
+2. 시작하기 전에 하겠다고 이슈에 댓글을 답니다. 같은 일을 두 사람이 하지 않게 하려는 것입니다. 관리자가 담당자로 정해 드립니다.
+3. 이슈의 마일스톤을 봅니다. `v0.4.0`이면 `release/0.4.0`에서 작업합니다. 아래의 `<버전>`에는 `0.4.0`을 넣습니다. 마일스톤이 없으면 관리자가 넣을 때까지 기다립니다. 규칙은 [기여 가이드](../../CONTRIBUTING.md#작업은-이슈에서-시작합니다)에 있습니다.
+4. [어느 파일을 고치나](areas.md)에서 그 일에 속한 폴더를 봅니다. 다른 폴더도 고쳐야 하면 이슈에 먼저 적습니다.
 
 ## 3. fork 하고 브랜치 만들기
 
-[저장소](https://github.com/ko-itbuddy/anchorwiki)에서 **Fork**를 누른 뒤 실행합니다.
+[저장소](https://github.com/ko-itbuddy/anchorwiki)에서 **Fork**를 누른 뒤 실행합니다. 저장소에 쓰기 권한이 있으면 fork 하지 않고 `<내 계정>` 자리에 `ko-itbuddy`를 넣습니다. 나머지는 모두 같습니다.
 
 ```bash
 git clone https://github.com/<내 계정>/anchorwiki.git
 cd anchorwiki
 git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
-git fetch upstream next
-git switch --no-track -c feat/<what-changes> upstream/next
+git fetch upstream release/<버전>
+git switch --no-track -c feat/<what-changes> upstream/release/<버전>
 ```
 
 브랜치 이름은 `feat/`, `fix/`, `perf/`, `docs/` 중 하나에 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 붙입니다. 예: `feat/group-by-calls`
@@ -63,7 +64,7 @@ AI와 함께 작업한다면 이제 이 폴더에서 AI를 열고 「12번 이�
 uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
-브랜치 이름, 최신 `next`, 서명, 토큰과 키, 바꾼 파일과 관련된 테스트를 봅니다. 아무것도 고치거나 보내지 않습니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 `git diff upstream/next...HEAD`로 직접 살펴보세요. `MISSING` 줄 아래의 `->`에 고치는 방법이 나옵니다. 마지막 줄이 `READY`가 될 때까지 고칩니다.
+브랜치 이름, 최신 `release/<버전>`, 서명, 토큰과 키, 바꾼 파일과 관련된 테스트를 봅니다. 아무것도 고치거나 보내지 않습니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 `git diff upstream/release/<버전>...HEAD`로 직접 살펴보세요. `MISSING` 줄 아래의 `->`에 고치는 방법이 나옵니다. 마지막 줄이 `READY`가 될 때까지 고칩니다. 어느 버전의 브랜치인지 알 수 없다고 하면 명령 끝에 `--base release/<버전>`을 붙입니다.
 
 다 만들기 전에도 PR을 열 수 있습니다. 그때는 무엇이 남았는지 PR에 적습니다.
 
@@ -71,24 +72,26 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 
 ```bash
 git push -u origin HEAD
-gh pr create --repo ko-itbuddy/anchorwiki --base next --draft
+gh pr create --repo ko-itbuddy/anchorwiki --base release/<버전> --draft
 ```
 
 `gh`가 없으면 푸시할 때 나온 주소를 웹에서 엽니다.
 
-1. **base**를 `main`에서 `next`로 바꿉니다.
+1. **base**를 `main`에서 `release/<버전>`으로 바꿉니다.
 2. 양식을 채웁니다. 사용자에게 달라지는 점을 한 문장으로 적어 주세요. 관리자가 `CHANGELOG.md`에 옮깁니다.
 3. **Create draft pull request**를 고릅니다.
 
 ## 7. 그다음
 
 - **검사:** 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다. `ready`는 5단계와 같은 것을 보고, `verify`는 Linux에서 모든 테스트를 돌립니다. 빨간색이면 기록을 읽고 고친 뒤 다시 푸시합니다.
-- **`next`가 바뀌었을 때:** 브랜치에 합치고 5단계를 다시 합니다. 충돌하면 두 쪽의 뜻을 모두 살립니다.
+- **`release/<버전>`이 바뀌었을 때:** 브랜치에 합치고 5단계를 다시 합니다. 충돌하면 두 쪽의 뜻을 모두 살립니다.
 
   ```bash
-  git fetch upstream next
+  git fetch upstream release/<버전>
   git merge --signoff FETCH_HEAD
   ```
+
+- **그 버전이 먼저 나왔을 때:** 관리자가 PR의 base를 다음 버전으로 옮기고 PR에 알립니다. 작업한 브랜치는 그대로 있습니다. 위 명령에 새 버전을 넣어 합치고, 5단계의 명령에는 `--base release/<새 버전>`을 붙입니다.
 
 - **다 됐을 때:** PR에서 **Ready for review**를 누릅니다.
 

@@ -1,10 +1,10 @@
 # A pull request: tests/ready_for_pr.py and one Linux job. By hand before a release: Windows. A push starts nothing:
-# whoever pushes to next has run tests/verify.py, and main only gets commits that passed for a release. The steps are in .github/actions/verify.
+# work reaches release/X.Y.Z by a pull request, and main only gets commits that passed for a release. The steps are in .github/actions/verify.
 name: CI
 
 on:
   pull_request:
-    branches: [next]
+    branches: ["release/**", next]
   workflow_dispatch:
 
 permissions:
@@ -30,10 +30,11 @@ jobs:
           ignore-nothing-to-cache: "true"
       - name: Sign-off, name of the branch, generated files, tokens and keys
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
-        run: uv run python tests/ready_for_pr.py --no-tests --next "$BASE_SHA" --commit "$HEAD_SHA" --branch="$BRANCH"
+        run: uv run python tests/ready_for_pr.py --no-tests --base="$BASE_REF" --base-commit "$BASE_SHA" --commit "$HEAD_SHA" --branch="$BRANCH"
 
   verify:
     name: verify (ubuntu-latest)

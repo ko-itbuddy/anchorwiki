@@ -21,6 +21,8 @@ import ready_for_pr  # noqa: E402
 
 CHECK = "import sys\nfrom pathlib import Path\nif Path({!r}).exists():\n    sys.exit('this is wrong here')\n"
 
+BASE = "release/1.2.0"
+
 
 class ReadyTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -28,7 +30,7 @@ class ReadyTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.repo = Path(folder.name).resolve() / "repo"
         self.repo.mkdir()
-        self.git("init", "-q", "-b", "next")
+        self.git("init", "-q", "-b", BASE)
         self.git("config", "user.name", "Example Person")
         self.git("config", "user.email", "person@example.org")
         self.git("config", "core.autocrlf", "false")
@@ -67,7 +69,7 @@ class ReadyTest(unittest.TestCase):
     def said(self, code: int, *args: str) -> str:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            got = ready_for_pr.main(["--next", "next", *args])
+            got = ready_for_pr.main(["--base", BASE, "--base-commit", BASE, *args])
         self.assertEqual(got, code, out.getvalue())
         return out.getvalue()
 
@@ -76,7 +78,7 @@ class ReadyTest(unittest.TestCase):
         before = self.git("status", "--porcelain", "--ignored"), self.git("for-each-ref"), self.git("config", "--local", "--list")
         out = self.said(0)
         self.assertNotIn("MISSING", out)
-        self.assertTrue(out.endswith("\nREADY for a pull request to next\n"), out)
+        self.assertTrue(out.endswith("\nREADY for a pull request to release/1.2.0\n"), out)
         self.assertIn("3 of 3 test files pass that belong to your change", out)  # test_other names nothing of it
         self.assertNotIn("test_other", out)
         self.assertEqual(before, (self.git("status", "--porcelain", "--ignored"), self.git("for-each-ref"), self.git("config", "--local", "--list")))
@@ -114,20 +116,70 @@ class ReadyTest(unittest.TestCase):
         self.git(*repair.split()[1:])
         self.said(0, "--no-tests")
 
-    def test_next_has_moved(self) -> None:
+    def test_the_base_has_moved(self) -> None:
         self.good()
-        self.git("switch", "-q", "next")
+        self.git("switch", "-q", BASE)
         self.write("README.md", "new\n")
         self.commit("docs: a page")  # not signed: it is no commit of this branch
         self.git("switch", "-q", "feat/group-by-calls")
-        self.assertIn("note    next has moved by 1; nothing collides", self.said(0, "--no-tests"))
-        self.git("switch", "-q", "next")
+        self.assertIn("note    release/1.2.0 has moved by 1; nothing collides", self.said(0, "--no-tests"))
+        self.git("switch", "-q", BASE)
         self.write("kagkit/adapters/grouper/calls.py", "NAME = 'others'\n")
         self.commit("feat: the same file")
         self.git("switch", "-q", "feat/group-by-calls")
-        self.assertRegex(self.said(1, "--no-tests"), r"next has moved by 2 and both changed: .*calls\.py")
-        self.git("merge", "-q", "--signoff", "-X", "ours", "-m", "Merge next", "next")
-        self.assertIn("it stands on the newest next", self.said(0, "--no-tests"))
+        self.assertRegex(self.said(1, "--no-tests"), r"release/1\.2\.0 has moved by 2 and both changed: .*calls\.py")
+        self.git("merge", "-q", "--signoff", "-X", "ours", "-m", "Merge the base", BASE)
+        self.assertIn("it stands on the newest release/1.2.0", self.said(0, "--no-tests"))
+
+    def asked(self, code: int, *args: str) -> str:
+        """Without a word on the base; the repository on GitHub is the made-up one."""
+        out = io.StringIO()
+        address = self.repo.parent / "github"
+        if not Path(f"{address}.git").exists():
+            self.git("clone", "-q", "--bare", str(self.repo), f"{address}.git")
+        with mock.patch.object(ready_for_pr, "REPO_URL", str(address)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(ready_for_pr.main(["--no-tests", *args]), code, out.getvalue())
+        return out.getvalue()
+
+    def test_the_base_is_the_branch_that_the_work_was_made_from(self) -> None:
+        self.git("branch", "release/1.3.0", BASE)
+        self.git("remote", "add", "upstream", str(self.repo))
+        self.git("fetch", "-q", "upstream")
+        self.git("switch", "-q", "--no-track", "-c", "feat/calls-by-name", "upstream/release/1.3.0")
+        self.good()
+        self.git("config", "branch.feat/calls-by-name.merge", "refs/heads/feat/calls-by-name")  # as after `git push -u origin HEAD`
+        self.git("branch", "-m", "feat/name-the-calls")
+        out = self.asked(0)
+        self.assertTrue(out.startswith("ok      compared with release/1.3.0, from which this branch was made\n"), out)
+        self.assertTrue(out.endswith("\nREADY for a pull request to release/1.3.0\n"), out)
+        self.assertTrue(self.asked(0, "--base", BASE).startswith("ok      compared with release/1.2.0, as asked for\n"))
+
+    def test_a_base_that_is_not_known_is_asked_for(self) -> None:
+        self.git("branch", "main", BASE)
+        self.git("branch", "release/old", BASE)
+        self.good()  # made from HEAD: git does not know the name
+        for made in ((), ("switch", "-q", "-c", "fix/from-the-start", "main"), ("switch", "-q", "--detach")):
+            if made:
+                self.git(*made)
+            out = self.asked(2)
+            self.assertIn("Run it again with --base release/X.Y.Z. Open now: release/1.2.0\n", out)
+        self.assertIn("--base takes release/X.Y.Z", self.asked(2, "--base", "feat/group-by-calls"))
+        self.assertIn("--base takes release/X.Y.Z", self.asked(2, "--base=--upload-pack=x"))
+
+    def test_a_version_that_is_out(self) -> None:
+        self.good()
+        self.assertIn("release/1.1.0 is not on GitHub; that version may be out already", self.asked(2, "--base", "release/1.1.0"))
+
+    def test_main_and_next_are_the_wrong_base(self) -> None:
+        self.good()
+        for base in ("main", "next"):
+            out = self.said(1, "--no-tests", "--base", base)
+            self.assertIn(f"MISSING the pull request goes to {base}; ", out)
+            self.assertIn("NOT READY: 1 thing(s) are missing", out)
+
+    def test_the_work_is_on_the_release_branch_itself(self) -> None:
+        self.git("switch", "-q", BASE)
+        self.assertIn("the work is on release/1.2.0; it needs a branch of its own", self.asked(1))
 
     def test_names_of_branches(self) -> None:
         self.good()
@@ -137,7 +189,7 @@ class ReadyTest(unittest.TestCase):
         for name in ("feat/group-by-calls", "docs/say-more", "fix/stale-fetch", "perf/fewer-git-starts"):
             self.git("branch", "-m", name)
             self.assertIn(f"ok      the branch is called {name}", self.said(0, "--no-tests"))
-        for name in ("patch-1", "main", "next", "-x"):  # the pull request is open: nobody can rename its branch
+        for name in ("patch-1", "main", "next", BASE, "-x"):  # the pull request is open: nobody can rename its branch
             self.assertIn(f"note    the branch is called {name}, which does not follow the rule", self.said(0, "--no-tests", f"--branch={name}"))
         self.git("switch", "-q", "--detach")
         self.assertIn("the work is on no branch; it needs a branch of its own", self.said(1, "--no-tests"))
@@ -169,7 +221,7 @@ class ReadyTest(unittest.TestCase):
         part = self.repo.parent / "part"
         self.git("clone", "-q", "--depth", "1", "--no-single-branch", self.repo.as_uri(), str(part))
         with mock.patch.object(ready_for_pr, "ROOT", part):
-            self.assertIn("git fetch --unshallow", self.said(2, "--no-tests", "--next", "origin/next"))
+            self.assertIn("git fetch --unshallow", self.said(2, "--no-tests", "--base-commit", f"origin/{BASE}"))
 
     def test_no_commit_yet(self) -> None:
         self.assertIn("there is no commit on this branch yet", self.said(1, "--no-tests"))
@@ -181,17 +233,17 @@ class ReadyTest(unittest.TestCase):
             self.said(0, "--no-tests")
 
     def test_it_says_when_it_could_not_look(self) -> None:
-        self.assertIn("could not look", self.said(2, "--next", "nowhere"))
+        self.assertIn("could not look", self.said(2, "--base-commit", "nowhere"))
         with mock.patch.object(ready_for_pr, "REPO_URL", str(self.repo.parent / "gone")):
             out = io.StringIO()
             with contextlib.redirect_stderr(out):
-                self.assertEqual(ready_for_pr.main(["--no-tests"]), 2)
-            self.assertIn("--next REF", out.getvalue())
+                self.assertEqual(ready_for_pr.main(["--no-tests", "--base", BASE]), 2)
+            self.assertIn("--base-commit REF", out.getvalue())
 
     def test_in_ci_the_same_words_stand_on_the_page_of_the_run(self) -> None:
         self.good()
         head = self.git("rev-parse", "HEAD").strip()
-        self.git("switch", "-q", "--detach", "next")
+        self.git("switch", "-q", "--detach", BASE)
         page = self.repo.parent / "page.md"
         with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(page)}):
             out = self.said(0, "--no-tests", "--commit", head, "--branch=feat/group-by-calls")

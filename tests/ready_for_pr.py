@@ -1,14 +1,17 @@
 """Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
-It looks at what is committed: the name of the branch, the newest `next`, the sign-off of every commit, files that
+It looks at what is committed: the name of the branch, the newest `release/X.Y.Z`, the sign-off of every commit, files that
 are generated or belong to the maintainers, tokens and keys, and the tests that belong to the changed files. Each line
 says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
-nothing; the only thing it asks the network for is the newest `next`.
+nothing; the only thing it asks the network for is the newest `release/X.Y.Z`.
+
+Which version? The one whose branch yours was made from; git remembers it, and the first line says it. When git does not
+know, it stops and asks for `--base release/X.Y.Z`. The milestone of the issue names it: v0.4.0 is release/0.4.0.
 
 The tests run in a copy of your commit, on macOS, Linux and Windows alike. When they would take much longer than a
 minute, the rest is named and left to the pull request, where every test runs.
 
-`--no-tests` leaves the tests out. `--next REF` compares with a commit that is here already, without the network.
+`--no-tests` leaves the tests out. `--base-commit REF` compares with a commit that is here already, without the network.
 In CI the job `ready` runs the same with `--no-tests`, because every test runs beside it.
 
 Exit codes: 0 ready, 1 something is missing, 2 it could not look.
@@ -33,6 +36,7 @@ import verify  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 
 NAME = re.compile(r"(?:feat|fix|perf|docs)/(?!.*\b(?:second|third|next|tip)\b)[a-z]+(?:-[a-z]+){1,3}")
+RELEASE = r"release/\d+\.\d+\.\d+"
 SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
@@ -59,50 +63,57 @@ def git(*args: str, cwd: Path | None = None, may_fail: bool = False) -> str:
 class Look:
     """What was seen, line by line, with the command that repairs it."""
 
-    def __init__(self, commit: str, next_: str, branch: str, open_already: bool = False) -> None:
-        self.commit, self.next, self.branch, self.open_already = commit, next_, branch, open_already
+    def __init__(self, commit: str, base: str, base_commit: str, branch: str, open_already: bool = False) -> None:
+        self.commit, self.base, self.base_commit, self.branch, self.open_already = commit, base, base_commit, branch, open_already
         self.lines: list[tuple[str, str, str]] = []
-        self.start = git("merge-base", next_, commit, may_fail=True).strip()
+        self.start = git("merge-base", base_commit, commit, may_fail=True).strip()
         if not self.start and git("rev-parse", "--is-shallow-repository").strip() == "true":
-            raise CannotLook(f"this clone holds only a part of the history. Run: git fetch --unshallow {REPO_URL}.git next")
+            raise CannotLook(f"this clone holds only a part of the history. Run: git fetch --unshallow {REPO_URL}.git {base}")
         if not self.start:
-            raise CannotLook("this branch and next have no commit in common; make a new branch from next, as docs/contributing/first-contribution.md says")
-        # What the branch brings. A commit of next that was merged into it is not among them.
-        self.changed = [name for name in git("diff", "--name-only", "--no-renames", "-z", f"{next_}...{commit}").split("\0") if name]
+            raise CannotLook(f"this branch and {base} have no commit in common; make a new branch from {base}, as docs/contributing/first-contribution.md says")
+        # What the branch brings. A commit of the base that was merged into it is not among them.
+        self.changed = [name for name in git("diff", "--name-only", "--no-renames", "-z", f"{base_commit}...{commit}").split("\0") if name]
 
     def say(self, how: str, what: str, repair: str = "") -> None:
         self.lines.append((how, what, repair))
+
+    def goes_to(self, how: str) -> None:
+        if re.fullmatch(RELEASE, self.base):
+            self.say("ok", f"compared with {self.base}, {how}")
+        else:
+            self.say("missing", f"the pull request goes to {self.base}; work goes to the branch that the milestone of its issue names, v0.4.0 is release/0.4.0",
+                     "press Edit beside the title of the pull request and change the base; not open yet? then run this again with --base release/X.Y.Z")
 
     def name(self) -> None:
         if NAME.fullmatch(self.branch):
             self.say("ok", f"the branch is called {self.branch}")
         elif self.open_already:  # GitHub itself calls an edit on the web page patch-1, and nobody can rename the branch of an open pull request
             self.say("note", f"the branch is called {self.branch}, which does not follow the rule. Leave it: whoever merges writes a name that does into the message")
-        elif self.branch in ("", "main", "next"):
+        elif self.branch in ("", "main", "next") or re.fullmatch(RELEASE, self.branch):
             self.say("missing", f"the work is on {self.branch or 'no branch'}; it needs a branch of its own", "git switch -c feat/say-what-changes")
         else:
             self.say("missing", f"the branch is called {self.branch}; wanted: feat/, fix/, perf/ or docs/ and two to four English words in small letters that say what changes, no numbers",
                      "git branch -m feat/say-what-changes   (is a pull request open already? then leave the name)")
 
     def newest(self) -> None:
-        behind = int(git("rev-list", "--count", f"{self.commit}..{self.next}").strip())
+        behind = int(git("rev-list", "--count", f"{self.commit}..{self.base_commit}").strip())
         if not behind:
-            self.say("ok", "it stands on the newest next")
+            self.say("ok", f"it stands on the newest {self.base}")
             return
-        merge = f"git fetch {REPO_URL} next, then: git merge --signoff FETCH_HEAD"
-        clash = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", self.commit, self.next], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+        merge = f"git fetch {REPO_URL} {self.base}, then: git merge --signoff FETCH_HEAD"
+        clash = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", self.commit, self.base_commit], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
         if clash.returncode == 1:
             files = ", ".join(clash.stdout.split("\n")[1:6]).strip(", ")
-            self.say("missing", f"next has moved by {behind} and both changed: {files}", merge + ", repair the files, git add, git commit -s")
+            self.say("missing", f"{self.base} has moved by {behind} and both changed: {files}", merge + ", repair the files, git add, git commit -s")
         else:
-            self.say("note", f"next has moved by {behind}; nothing collides" + ("" if clash.returncode == 0 else " as far as this git can tell"), merge)
+            self.say("note", f"{self.base} has moved by {behind}; nothing collides" + ("" if clash.returncode == 0 else " as far as this git can tell"), merge)
 
     def committed(self) -> None:
-        count = int(git("rev-list", "--count", "--no-merges", f"{self.next}..{self.commit}").strip())
+        count = int(git("rev-list", "--count", "--no-merges", f"{self.base_commit}..{self.commit}").strip())
         if not count:
             self.say("missing", "there is no commit on this branch yet", "git add <your files>, then: git commit -s")
             return
-        unsigned = [one for one in git("rev-list", "--no-merges", f"{self.next}..{self.commit}").split()
+        unsigned = [one for one in git("rev-list", "--no-merges", f"{self.base_commit}..{self.commit}").split()
                     if not git("log", "-1", "--format=%(trailers:key=Signed-off-by)", one).strip()]
         if unsigned:
             self.say("missing", f"no Signed-off-by in {', '.join(one[:9] for one in unsigned[:5])}" + (", ..." if len(unsigned) > 5 else ""),
@@ -205,19 +216,47 @@ def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
     return run, left
 
 
-def newest_next() -> str:
-    """The id of the newest `next` of the repository itself, whatever the remotes of this clone are called."""
+def open_releases() -> list[str]:
+    """The release branches of the repository itself; none when it cannot be asked."""
+    said = git("ls-remote", "--heads", f"{REPO_URL}.git", "refs/heads/release/*", may_fail=True)
+    return [name for line in said.splitlines() if re.fullmatch(RELEASE, name := line.split("refs/heads/")[-1])]
+
+
+def where_it_goes(asked: str | None, branch: str) -> tuple[str, str]:
+    """(the branch that the pull request goes to, how that is known). It is never guessed."""
+    if asked:
+        if not re.fullmatch(rf"{RELEASE}|main|next", asked):
+            raise CannotLook("--base takes release/X.Y.Z; the milestone of the issue names it: v0.4.0 is release/0.4.0")
+        return asked, "as asked for"
+    if re.fullmatch(RELEASE, branch):
+        return branch, "on which this folder stands"
+    # Git keeps this line on this computer, also after a push has made the branch follow the one of the fork.
+    for line in git("reflog", "show", "--format=%gs", f"refs/heads/{branch}", "--", may_fail=True).splitlines() if branch else ():
+        if made := re.match(r"branch: (?:Created from|Reset to) (.*)", line):
+            if found := re.fullmatch(rf"(?:\S+/)?({RELEASE})", made[1]):
+                return found[1], "from which this branch was made"
+            break
+    now = ", ".join(open_releases())
+    raise CannotLook("git does not know for which version this branch is. The milestone of your issue names it: v0.4.0 is release/0.4.0. Run it again with --base release/X.Y.Z" + (f". Open now: {now}" if now else ""))
+
+
+def newest(base: str) -> str:
+    """The id of the newest commit of this branch of the repository itself, whatever the remotes of this clone are called."""
     try:
-        git("fetch", "--quiet", "--no-tags", f"{REPO_URL}.git", "next")
+        git("fetch", "--quiet", "--no-tags", f"{REPO_URL}.git", f"refs/heads/{base}")
     except CannotLook as why:
-        raise CannotLook(f"the newest next could not be fetched ({why}). Without the network: --next REF, such as upstream/next") from None
+        now = open_releases()
+        if now and base not in now:
+            raise CannotLook(f"{base} is not on GitHub; that version may be out already. Look at the milestone of your issue, merge the branch that it names and run it again with --base. Open now: {', '.join(now)}") from None
+        raise CannotLook(f"the newest {base} could not be fetched ({why}). Without the network: --base-commit REF, such as upstream/{base}") from None
     return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Look whether this branch is ready for a pull request.")
     parser.add_argument("--no-tests", action="store_true", help="look at everything but the tests")
-    parser.add_argument("--next", metavar="REF", help="compare with this commit instead of fetching the newest next")
+    parser.add_argument("--base", metavar="release/X.Y.Z", help="the branch that the pull request goes to (default: the one that yours was made from)")
+    parser.add_argument("--base-commit", metavar="REF", help="compare with this commit instead of fetching the newest one of the base")
     parser.add_argument("--commit", default="HEAD", help="the last commit of the branch (default: HEAD)")
     parser.add_argument("--branch", help="the name of the branch of a pull request that is open already, as in CI")
     args = parser.parse_args(argv)
@@ -228,9 +267,12 @@ def main(argv: list[str] | None = None) -> int:
         print("could not look: the tests need the parsers. Run: uv run --extra map --extra ddl python tests/ready_for_pr.py", file=sys.stderr)
         return 2
     try:
-        next_ = git("rev-parse", "--verify", f"{args.next}^{{commit}}").strip() if args.next else newest_next()
+        branch = args.branch if args.branch is not None else git("branch", "--show-current").strip()
+        base, how = where_it_goes(args.base, branch)
+        base_commit = git("rev-parse", "--verify", f"{args.base_commit}^{{commit}}").strip() if args.base_commit else newest(base)
         commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}").strip()
-        look = Look(commit, next_, args.branch if args.branch is not None else git("branch", "--show-current").strip(), args.branch is not None)
+        look = Look(commit, base, base_commit, branch, args.branch is not None)
+        look.goes_to(how)
         look.name()
         look.newest()
         look.committed()
@@ -251,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     missing = sum(how == "missing" for how, _, _ in look.lines)
     text = "\n".join(f"{SAID[how]} {what}" + (f"\n        -> {repair}" if repair else "") for how, what, repair in look.lines)
-    text += f"\n\n{'READY for a pull request to next' if not missing else f'NOT READY: {missing} thing(s) are missing'}"
+    text += f"\n\n{f'READY for a pull request to {base}' if not missing else f'NOT READY: {missing} thing(s) are missing'}"
     print(text)
     if page := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(page, "a", encoding="utf-8") as file:

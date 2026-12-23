@@ -16,30 +16,32 @@ Contributions to `anchorwiki` are welcome.
 - **Translations (`docs/i18n/`)**: corrections and READMEs in new languages
 - **A native GUI in Rust**: a viewer for the graph of several repositories and for bundles, see `Agenda`
 
-## If you want to add a feature
+## Work begins with an issue
 
-1. Say in an [issue](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose) what you want to add and why. No code is needed yet.
-2. A maintainer answers whether and for which version it is wanted, which files are yours and which tests to run.
-3. Fork the repository and make a branch from the newest `next`. Commit with `git commit -s`.
-4. Open a draft pull request to `next` early, even if it is not finished. GitHub picks `main` first, so change the base to `next`. A maintainer has to approve the checks of a first pull request.
+Contributors and maintainers keep to the same order.
 
-What is not finished when a version comes out moves to the next one. A typo or a small bug needs no issue.
+1. **Issue:** Pick an [issue](https://github.com/ko-itbuddy/anchorwiki/issues) or [open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
+2. **Comment:** Before you start, comment on the issue that you take it. A maintainer assigns it to you and names your files and the tests to run. An issue without a milestone gets one from a maintainer before anybody starts.
+3. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`.
+4. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+
+A typo needs no issue. Send it to the open `release/X.Y.Z` with the lowest number.
+
+If your work is not finished when the version comes out, a maintainer moves the issue and the pull request to the next version and says so in the pull request. Your branch stays as it is: merge the new `release/X.Y.Z` into it and go on.
 
 ## Branches
 
 | Branch | What it holds |
 |---|---|
 | `main` | Released versions only. This is what users get |
-| `next` | Daily work. The base of every pull request |
-| `release/X.Y.Z` | What is being repaired or finished for the next version. It contains `next` and is pushed after every merged step. With the release it goes into `next` and `main` and is deleted |
+| `release/X.Y.Z` | The work of the milestone `vX.Y.Z`. All work starts here and comes back here. With the release it goes into `main` and is deleted |
 | `feat/`, `fix/`, `perf/`, `docs/` | One piece of work |
 
-- A version must be made in the open. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); the [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows what is under way.
-- Contributors still branch from `next` and open their pull requests to `next`.
-- Work happens on a branch from the newest `next`, named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
-- A pull request goes to `next` and is merged when CI passes. One to `main` only gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
-- Whoever pushes to `next` runs the whole check once on macOS or Linux. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
-- `main`, `next` and `release/X.Y.Z` are never pushed by force.
+- The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version.
+- Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
+- A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
+- A push starts no check on GitHub. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
+- `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
 
 ## Sign-off (DCO)
