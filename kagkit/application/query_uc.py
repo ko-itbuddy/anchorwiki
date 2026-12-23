@@ -354,7 +354,7 @@ def execute_query(
 
     # Auto-prune cache if fetch stamp is newer than last prune.
     if cache is not None:
-        stamp = load_fetch_stamp(fs, kb_dir)
+        stamp = load_fetch_stamp(fs, kb_dir, clock.now())
         if stamp:
             newest = max(stamp.values())
             last_p = cache.last_pruned()
@@ -506,7 +506,7 @@ def execute_query(
     def _check_fresh(src_names: list[str]) -> str | None:
         if not src_names:
             return None
-        stamp = load_fetch_stamp(fs, kb_dir)
+        stamp = load_fetch_stamp(fs, kb_dir, clock.now())
         fresh = require_fresh_fetch(sorted(set(src_names)), stamp, clock.now())
         return None if fresh.ok else fresh.message
 

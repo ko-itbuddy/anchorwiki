@@ -110,22 +110,9 @@ flowchart TB
 
 ## 4. 기본 제공 테이블 구조와 커스터마이징
 
-`kagkit/domain/model.py`의 `TABLE_SPECS`는 모든 도메인에서 공통으로 쓰는 **12개 정규 테이블**을 제공합니다.
+`kagkit/domain/model.py`는 모든 도메인에서 공통으로 쓰는 **15개 테이블**을 정합니다. 사실을 담는 12개(`TABLE_SPECS`)와, 시간과 삭제를 적는 3개(`SIDE_SPECS`)입니다.
 
-```mermaid
-erDiagram
-  SOURCE ||--o{ CHUNK : ingests
-  SOURCE ||--o{ EVIDENCE : anchors
-  NODE ||--o{ EDGE : src_dst
-  NODE ||--o{ CHUNK_NODE : links
-  CHUNK ||--o{ CHUNK_NODE : links
-  NODE ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ TERM : aliases
-  CONCEPT ||--o{ CONCEPT_REL : relates
-  NODE ||--o{ EVIDENCE : verified_by
-  NODE ||--o{ REVIEW : audited_by
-```
+모든 테이블과 열은 [테이블 구조 그림](reference.md#테이블-구조와-바꿔-쓰기)에 있습니다. 표는 역할만 추린 것입니다.
 
 | 구분 | 테이블 | 역할 |
 |---|---|---|
@@ -133,6 +120,7 @@ erDiagram
 | 지식 그래프 | `node`, `edge`, `evidence` | 개념/화면/페이지/함수 노드, 타입 검증 관계, 불변 근거 앵커 |
 | **키워드 스키마** | `concept`, `concept_rel`, `term`, `node_concept` | 동의어·상하위(`isA`, `partOf`, `causes`, `synonym`) 개념망과 일상어↔노드 정렬 |
 | 신뢰·이력 | `review`, `schema_migration` | 추가 전용(append-only) 독립 검토 판정(1~3라운드), 팩 마이그레이션 이력 |
+| 시간·삭제 | `row_time`, `note`, `deleted_row` | 행을 적고 고친 때, 원본이 바뀐 것을 알아챈 때, 지우고 되살린 기록. SQL 텍스트 파일에만 있음(`sqldump-3`) |
 | 파생 인덱스 (SQLite) | `node_fts`, `chunk_fts`, `term_rule`, `chunk_node_rule` | `build.py`가 재생성하는 FTS5 전문 검색(한글은 두 글자씩 끊어 색인, 제목과 본문은 따로)과 규칙 기반 키워드 인덱스 |
 
 ### 무코드 커스터마이징 (`packs/<이름>/`)

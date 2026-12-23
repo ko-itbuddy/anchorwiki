@@ -81,7 +81,8 @@ class KBContext:
     def age(self) -> str:
         """Which state of each source this command read, and how old that is."""
         names = [str(s["name"]) for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))]
-        return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir)), names, self.clock.now())
+        now = self.clock.now()
+        return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir), now), names, now)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
