@@ -27,8 +27,10 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_markdown,
 )
 from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_table, page_of, wants_deleted, where_of  # noqa: E402
+from kagkit.domain.shown_groups import list_table  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 
 
@@ -126,9 +128,10 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             if asked:
                 print(program_line(ROOT), file=beside)
             return 0
+        listing = wants_groups(args)
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
-        page = page_of(args, ctx.pack, where)
-        if not args.question and not args.plan and not where:
+        page = None if listing else page_of(args, ctx.pack, where)
+        if not listing and not args.question and not args.plan and not where:
             raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
         print(f"FAIL answer {exc}", file=sys.stderr)
@@ -154,10 +157,31 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         raw_mode = "always"
     with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
         stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+        if listing:
+            what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+            _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
+            view = None
+            if not errors:
+                view, errors = open_view(
+                    ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), **what, stores=stores,
+                    cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+            if view is None:
+                print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
+                return 1
+            try:
+                members = groups_of(args, ctx, view)
+            except FilterError as exc:
+                print(f"FAIL answer {exc}", file=sys.stderr)
+                return 2
+            print(json.dumps({"group_of": members.to_dict()}, ensure_ascii=False, indent=2) if as_json else list_table(members))
+            if asked:
+                print(program_line(ROOT), file=beside)
+            return 0
         res = produce_answer(
             include_stale=args.include_stale,
             where=where,
             page=page,
+            grouper=ctx.cfg.grouper,
             include_refuted=include_refuted,
             peers=ctx.peers,
             latest_sources=ctx.snapshotted,

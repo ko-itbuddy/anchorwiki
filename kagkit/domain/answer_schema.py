@@ -18,6 +18,7 @@ from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
+from kagkit.domain.shown_groups import Beside, lines_beside
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -127,6 +128,7 @@ class AnswerPacket:
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
+    beside: Beside = Beside()  # calculated groups that rows of the answer are in: no evidence, and nothing to cite
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
     def to_dict(self) -> dict[str, Any]:
@@ -158,6 +160,7 @@ class AnswerPacket:
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
+            **self.beside.to_dict(),
             "unverified_badge": self.unverified_badge,
         }
 
@@ -692,6 +695,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         if packet.gone:
             lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
 
+    if groups := lines_beside(packet.beside, korean=True):
+        lines.extend(["", "## 4c. 계산된 묶음 (근거 아님, calculated groups, not evidence)", *(f"- {line}" for line in groups)])
+
     dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
     if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
         lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
@@ -804,6 +810,11 @@ def validate_ai_response_against_packet(
     for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`((?:cluster|grouping)\.[^`]+)`", md_text):
         if nid.strip() not in facts_by_id:
             errors.append(f"{nid!r} is a calculated group and no evidence; cite its members")
+    listed = {str(e.get(end)) for e in packet_data.get("edges") or [] for end in ("src", "dst")} | set(facts_by_id)
+    grouped = {str(m) for g in packet_data.get("groups") or [] for m in g.get("members") or []} - listed
+    for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`([^`]+)`", md_text):
+        if nid.strip() in grouped:
+            errors.append(f"{nid.strip()!r}: only a calculated group names it, and that is no evidence; ask for it, then cite that answer")
     for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
         grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)

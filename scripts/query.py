@@ -18,7 +18,8 @@ from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_text, page_of, wants_deleted, where_of  # noqa: E402
+from kagkit.domain.shown_groups import list_text  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -64,9 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         if wants_deleted(args):
             print(deleted_text(deleted_of(args, ctx), args, ctx))
             return 0
+        listing = wants_groups(args)
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
-        page = page_of(args, ctx.pack, where)
-        if not args.question and not args.plan and not where:
+        page = None if listing else page_of(args, ctx.pack, where)
+        if not listing and not args.question and not args.plan and not where:
             raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
         print(f"FAIL query {exc}", file=sys.stderr)
@@ -110,10 +112,17 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"FAIL query {err}", file=sys.stderr)
             return 1
+        if listing:
+            try:
+                print(list_text(groups_of(args, ctx, view)))
+            except FilterError as exc:
+                print(f"FAIL query {exc}", file=sys.stderr)
+                return 2
+            return 0
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page, grouper=ctx.cfg.grouper,
         ).outcome
     if not res.ok:
         for err in res.errors:
