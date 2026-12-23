@@ -9,9 +9,10 @@ Blocks:
 
 3. Answers that only a person gives: declaring a knowledge base public, and leaving out or taking
    away the check of a push (see `_said_by_a_person`).
+4. The work log: making it, confirming its lines, and changing the file of a day by hand (see `_of_the_work_log`).
 
 Reports, never blocks (see `judge_agent_start`):
-4. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
+5. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
    `guard.py --replay <file>` runs the same rule over recorded tool calls and counts its hits.
 
 Fails closed on unparsable input.
@@ -486,6 +487,16 @@ def _answered(command: str, depth: int) -> str | None:
     return None
 
 
+def _of_the_work_log(tool_name: str, tool_input: dict[str, Any], cwd: str) -> str | None:
+    """The guard of the plugin finds by file and program what a call does; words in a text do not count. One rule for both."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)  # python -I leaves it out
+    from plugin_guard import work_log
+
+    return work_log(tool_name, tool_input, cwd)
+
+
 def _strings(value: Any) -> Iterator[str]:
     if isinstance(value, str):
         yield value
@@ -771,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
-        deny_reason = _evaluate(tool_name, tool_input)
+        deny_reason = _evaluate(tool_name, tool_input) or _of_the_work_log(tool_name, tool_input, str(data.get("cwd") or os.getcwd()))
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
