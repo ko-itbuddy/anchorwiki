@@ -3,7 +3,10 @@ name: figma-read
 description: Save Figma screens. "피그마 읽어", "시안 가져와", "read this figma".
 ---
 
-**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
 
 # figma-read
 
@@ -12,16 +15,16 @@ Accuracy first. Save tokens by not reading what is not needed, never by cutting,
 ## Rule 0: Never Dump Full Canvases
 - Never capture a full Figma page/canvas screenshot or dump a deep recursive node tree into context.
 - Map cheaply first with shallow metadata only (`Page -> Section -> top-level Frame / Component` names, `node-id`s, `width x height`), then pick targets and fetch one unit (`<= 4096px`) at a time.
-- Never commit binary images inside the repository or KB `dumps/`. `scripts/design_unit.py` stores images only in the external cache (`$KAG_CACHE_DIR/design-units/` or `~/.cache/kag-harness/design-units/`, `0700`/`0600`) and writes `.unit.md` specs with relative cache paths and SHA-256 hashes.
+- Never commit binary images inside the repository or KB `dumps/`. `anc design_unit` stores images only in the external cache (`$KAG_CACHE_DIR/design-units/` or `~/.cache/kag-harness/design-units/`, `0700`/`0600`) and writes `.unit.md` specs with relative cache paths and SHA-256 hashes.
 
 ## Step 1: Parse URL and Skip Unchanged Units
 1. Extract `file_key` and `node_id`. If `has_node_id` is `false`, map first (Rule 0).
    ```bash
-   uv run scripts/design_unit.py parse-url "<figma-url>"
+   anc design_unit parse-url "<figma-url>"
    ```
 2. Check the cache:
    ```bash
-   uv run scripts/design_unit.py status --kb <dir> --source <src> --unit-id <id> --version <ver> [--image <tmp-unit.png>]
+   anc design_unit status --kb <dir> --source <src> --unit-id <id> --version <ver> [--image <tmp-unit.png>]
    ```
 3. Do not trust metadata or version alone to prove a unit unchanged: text inside component instances may not show up in metadata, so a copy edit can be missed. Compare a hash of the node screenshot (`--image`) or of the extracted text (`hash` in Step 2B, against the one in the saved `.unit.md`). A screenshot does not show clipped, scrolled-out or hidden text, so use the text hash when wording matters. Skip the unit only when that comparison matches.
 
@@ -111,7 +114,7 @@ return { total: texts.length, excludedHidden, hash, from: FROM, next: i < texts.
 2. Build the text file from the chunk files with a script (do not retype text). Put the source text under `## 구성 및 문구` as `text_hash: <hash>` plus a fenced `json` block holding `ancestors` and `texts`. Your interpretation goes under `## 요약` / `## 상태 및 동작`; a summary never replaces source text.
 3. Save:
    ```bash
-   uv run scripts/design_unit.py save \
+   anc design_unit save \
      --kb <dir> --source <src> \
      --unit-id <id> --title "<title>" \
      --unit-kind screen|component|section \
@@ -127,19 +130,19 @@ return { total: texts.length, excludedHidden, hash, from: FROM, next: i < texts.
 
 If quota or permission blocks a read, say the original was not checked. Never present a cached copy as current.
 
-### REST path limit (`connect.py figma sync`)
+### REST path limit (`anc connect figma sync`)
 `_collect_text_snippets` in `kagkit/adapters/connectors/figma.py` stops at 30 entries (a node description, if present, takes one), does not exclude hidden layers, trims each string, and does not report what it left out. Until that is fixed, take exact wording from Step 2B.
 
 ## Local Exported Unit Image Folder
 When per-unit images are already exported (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg` with optional `<stem>.md` / `<stem>.txt` notes or `manifest.json` `{"units": {"<stem>": {...}}}`):
 ```bash
-uv run scripts/design_unit.py import-dir <export_dir> --kb <dir> --source <src> [--unit-kind screen] [--version v1]
+anc design_unit import-dir <export_dir> --kb <dir> --source <src> [--unit-kind screen] [--version v1]
 ```
 
 ## Step 4: Index into KB and Cite Evidence
 ```bash
-uv run scripts/update.py --kb <dir>
+anc update --kb <dir>
 ```
-A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `connect.py sync`, `design_unit.py save` / `import-dir` and the commands above.
+A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `anc connect sync`, `anc design_unit save` / `import-dir` and the commands above.
 
-When answering questions, cite the unit evidence returned by `uv run scripts/query.py` (`figma:<file_key>/<node_id>` or `design:<unit_id>@<version>`).
+When answering questions, cite the unit evidence returned by `anc query` (`figma:<file_key>/<node_id>` or `design:<unit_id>@<version>`).

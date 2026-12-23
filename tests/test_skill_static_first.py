@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import SKILL_START  # noqa: E402
 from kagkit.domain.decision import _state_problem  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
@@ -39,12 +40,14 @@ STARTS_AGENT = re.compile(
 def violation(name: str, text: str) -> str | None:
     """Return the words that come before the static step, or None."""
     _, body = parse_frontmatter(text)
+    body = body.replace(SKILL_START.strip(), "")  # how a command is written in the plugin; no step
     found = [m for m in (STARTS_AGENT.search(body), READS_CODE.search(body)) if m]
     if not found:
         return None
     first = min(found, key=lambda m: m.start())
     step = OTHER_STATIC_STEP.get(name, MAP_STEP)
-    command = re.search(rf"\buv run (?:--extra \w+ )?{re.escape(step)}", body)
+    in_plugin = "anc " + step.removeprefix("scripts/").replace(".py", "", 1)
+    command = re.search(rf"\buv run (?:--extra \w+ )?{re.escape(step)}|\b{re.escape(in_plugin)}(?!\w)", body)
     if command and command.start() < first.start():
         return None
     return f"{name}: {first.group(0)!r} comes before `uv run {step}`"
@@ -123,6 +126,7 @@ class TestSkillStaticFirst(unittest.TestCase):
             "agent only": "1. Spawn an agent for each repository.",
             "role before map": "1. Invoke `kb-reader`.\n2. Run `uv run scripts/map.py --source a=b`.",
             "code before map": "1. Read the source files of the client.\n2. `uv run scripts/map.py --source a=b`",
+            "agent before map in the plugin": "1. Invoke `kb-reader`.\n2. Run `anc map --source a=b`.",
             "other script first": "1. `uv run scripts/fetch.py`\n2. Inspect the code.",
             "named, not run": "1. Unlike scripts/map.py, start an agent.",
             "korean agent": "1. 에이전트를 띄운다.",
@@ -136,6 +140,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         good = {
             "map then agent": "1. `uv run scripts/map.py --source a=b`\n2. Give one agent the gap rows.",
             "map then code": "1. `uv run --extra map scripts/map.py`\n2. Read the code at each gap row.",
+            "map then agent in the plugin": "1. `anc map --source a=b`\n2. Give one agent the gap rows.",
             "neither": "1. `uv run scripts/answer.py`\n2. Explain the output.",
         }
         for label, body in good.items():
