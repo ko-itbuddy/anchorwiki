@@ -13,7 +13,7 @@ from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import hand_problem
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
 
@@ -48,6 +48,16 @@ def _rv_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
 
 def _rounds_on(revs: list[dict[str, Any]], row_sha256: str) -> int:
     return sum(1 for rv in revs if rv["row_sha256"] == row_sha256)
+
+
+def _unproven(table: str, row_key: str, evidence: Collection[dict[str, Any]], by_person: bool) -> str:
+    """Why a pass does not confirm this row: a model has nothing to check a fact against that cites nothing."""
+    if table not in FACT_TABLES or evidence or by_person:
+        return ""
+    return (
+        f"{row_key} has no evidence, so a model's review cannot confirm it: record its source with record.py --evidence and "
+        "have it reviewed, or a person confirms it with review.py add --by-person"
+    )
 
 
 def gap_fillers(rows: Rows) -> frozenset[str]:
@@ -157,6 +167,10 @@ def add_review_verdict(
             error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
         )
 
+    # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
+    if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
+        return ApplyResult(ok=False, error=problem)
+
     rev_row = {
         "row_key": row_key,
         "round": next_round,
@@ -210,6 +224,10 @@ def promote_row(
             ok=False,
             error=f"{row_key}: row_sha256 mismatch (reviewed {latest['row_sha256'][:12]}, current {cur_sha[:12]})",
         )
+
+    # Who passed it is looked up only for a row that cites nothing: that reads every review.
+    if problem := _unproven(table, row_key, evs, not evs and row_key in checked_by_person(rows)):
+        return ApplyResult(ok=False, error=problem)
 
     promoted = dict(target, confidence="confirmed")
     return record_row(

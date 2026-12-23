@@ -34,7 +34,6 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -49,6 +48,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -447,13 +447,13 @@ def run_steps(update: Update) -> int:
 def can_get_parsers() -> bool:
     if os.environ.get(_AGAIN) or parser_packages.missing(ROOT, "the map"):
         return False
-    return shutil.which("uv") is not None or parser_packages.environment(ROOT) is not None
+    return on_path("uv") is not None or parser_packages.environment(ROOT) is not None
 
 
 def _with_parsers(argv: list[str]) -> int:
     """Start again with the parser packages."""
     print("the map needs its parsers: starting again with them", flush=True)
-    command, env = parser_packages.start(ROOT, shutil.which("uv") or "", str(Path(__file__).resolve()))
+    command, env = parser_packages.start(ROOT, on_path("uv") or "", str(Path(__file__).resolve()))
     return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 

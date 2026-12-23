@@ -19,6 +19,7 @@ _PLUGINS = (
 
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
+SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # not in the files that 0.2.x wrote
 _NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv/)."
 
 
@@ -56,6 +57,13 @@ def version_in(root: Path) -> str:
         return ""
     found = re.search(r'^__version__ = "([0-9A-Za-z.]{1,40})"$', text, re.MULTILINE)
     return found[1] if found and (root / "scripts" / "anc.py").is_file() else ""
+
+
+def shim_is_safe(path: Path) -> bool:
+    try:
+        return SHIM_IS_SAFE in path.read_text(encoding="utf-8")[:300]
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def shim_target(path: Path) -> str | None:

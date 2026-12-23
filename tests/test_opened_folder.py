@@ -40,10 +40,6 @@ class OpenedFolderTest(unittest.TestCase):
         cls.settings = (cls.inner / NAMED).parent
         cls.settings.mkdir(parents=True)
         cls._plant(cls.outer)
-        for name in ("python", "python3", "py", "uv", "git"):
-            file = cls.outer / (f"{name}.cmd" if WINDOWS else name)
-            file.write_text(f'@echo x> "{cls.marker}"\r\n' if WINDOWS else f"#!/bin/sh\ntouch '{cls.marker}'\n", encoding="utf-8")
-            file.chmod(0o755)
 
     @classmethod
     def _plant(cls, folder: Path) -> None:
@@ -55,6 +51,10 @@ class OpenedFolderTest(unittest.TestCase):
         (folder / ".python-version").write_text(f"{python}\n", encoding="utf-8")
         (folder / "uv.toml").write_text('python-preference = "only-system"\n', encoding="utf-8")
         (folder / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.8"\ndependencies = ["not-there-xyz"]\n', encoding="utf-8")
+        for name in ("python", "python3", "py", "uv", "git"):
+            file = folder / (f"{name}.cmd" if WINDOWS else name)
+            file.write_text(f'@echo x> "{cls.marker}"\r\n' if WINDOWS else f"#!/bin/sh\ntouch '{cls.marker}'\n", encoding="utf-8")
+            file.chmod(0o755)
 
     def setUp(self) -> None:
         self.marker.unlink(missing_ok=True)
@@ -128,20 +128,14 @@ class OpenedFolderTest(unittest.TestCase):
 
     def test_the_lines_that_a_person_starts_in_any_folder(self) -> None:
         """What doctor prints, the command `anc`, and what the check of a push says to do."""
+        shim = self.top / ("anc.cmd" if WINDOWS else "anc")
+        shim.write_text(anc._shim_text(WINDOWS), encoding="utf-8", newline="")
+        shim.chmod(0o755)
         shell = ["powershell.exe", "-NoProfile", "-Command"] if WINDOWS else ["sh", "-c"]
-        lines = [("doctor", [*shell, f"{starter(ROOT)} --version"]), ("push", [*shell, f"{push_check._start()}anc.py --version"])]
-        folders = [self.outer, self.inner]
-        if WINDOWS:  # cmd.exe looks for a program in the current folder first; that is about the .cmd files, not about uv
-            folders = [self.top / "no-programs" / "inner"]
-            folders[0].mkdir(parents=True)
-            self._plant(folders[0].parent)
-        else:
-            shim = self.top / "anc"
-            shim.write_text(anc._shim_text(False), encoding="utf-8")
-            shim.chmod(0o755)
-            lines.append(("anc", [str(shim), "--version"]))
-        for name, line in lines:
-            for folder in folders:
+        for name, line in (
+            ("doctor", [*shell, f"{starter(ROOT)} --version"]), ("anc", [str(shim), "--version"]), ("push", [*shell, f"{push_check._start()}anc.py --version"]),
+        ):
+            for folder in (self.outer, self.inner):
                 with self.subTest(name, folder=folder.name):
                     self.marker.unlink(missing_ok=True)
                     done = self.start(line, folder)

@@ -28,7 +28,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401 - settings of its own
-from folders import remove_tree  # noqa: E402
+from folders import keep_dumps_in_git, remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
@@ -1061,6 +1061,7 @@ class TestJournal(Folder):
             self.codec.read(str(self.dumps))
 
     def test_a_write_that_was_committed_is_still_finished(self) -> None:
+        keep_dumps_in_git(self.kb)
         text = self.before["source.sql"].decode().replace("'s1'", "'s2'")
         self.journal("source.sql\nnode.sql", {"source.sql": text})  # node.sql had been moved already
         self.assertEqual([s["name"] for s in self.codec.read(str(self.dumps)).table("source")], ["s2"])

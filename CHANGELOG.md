@@ -27,10 +27,14 @@
   - 인용한 원문은 코드처럼 따로 친 칸 안에 한 글자도 바꾸지 않고 보여 줍니다. 그 안의 그림, 링크, HTML은 동작하지 않고, 원문이 칸을 벗어나 AnchorWiki의 말처럼 보일 수 없습니다. 칸 안의 글은 문서의 말이므로, 거기에 확인 표시처럼 적힌 글은 AnchorWiki가 붙인 것이 아닙니다. JSON에서는 원문, id, 위치가 적힌 그대로 나옵니다.
   - 달러 기호(`$`) 사이에 적힌 글은 보는 프로그램에 따라 수식으로 그려질 수 있습니다.
 - **정기 동기화 명령:** `sync.py schedule`은 폴더 이름에 퍼센트 기호(`%`)가 있으면 명령을 보여 주지 않고 이름을 바꾸라고 알려 줍니다. cron이 그 기호에서 명령을 끊기 때문입니다.
+- **열어 둔 폴더에 든 프로그램:** Windows에서 0.2.x의 `anc` 명령은 지금 열어 둔 폴더에 `uv`라는 이름의 프로그램 파일이 있으면 그것을 실행할 수 있었습니다. 모르는 사람에게 받은 폴더라면 위험합니다. 이제 AnchorWiki는 시작할 프로그램을 `PATH`에 전체 경로로 적힌 폴더에서만 찾습니다. Mac과 Linux에서도 `PATH`의 빈 칸이나 상대 경로는 보지 않습니다. `anc` 명령을 쓰고 있다면 [한 번 할 일](#02x에서-올릴-때)이 있습니다.
 - **모르는 사람이 만든 KB와 메시지:** 소스와 항목, 팩의 이름이 터미널 메시지에 거짓 줄을 넣을 수 있던 곳을 찾아 고쳤습니다. 0.2.2에서 남아 있다고 적은 오류 메시지 문제입니다. 모든 메시지를 확인한 것은 아닙니다. 마지막 동기화 시각은 시간대까지 적힌 제대로 된 시각일 때만 믿고, 아니면 한 번도 가져오지 않은 것으로 봅니다. `check.py`는 검색용 파일(`kb.db`)이 데이터베이스가 아니거나 소스 이름에 줄바꿈이 들어 있어도 긴 오류로 끝나지 않고, 무엇이 문제인지 알려 줍니다. 파일이 데이터베이스가 아니면 다시 만드는 명령도 보여 줍니다. 따로 할 일은 없습니다.
+- **근거 없는 내용은 모델이 확정하지 못함:** 출처가 하나도 없는 항목과 관계는 AI가 검토해도 확정되지 않습니다. 사람은 직접 확정할 수 있고, 그러면 답에 사람이 맞다고 했지만 출처는 없다고 나옵니다. 전에 AI의 검토만으로 이렇게 확정된 행은 `check.py`가 이름을 알려 주고, 답에는 미확인으로 나옵니다. 저장된 내용은 저절로 바뀌지 않습니다.
+- **받은 저장소의 `.state`:** 받은 저장소가 git에 `.state` 폴더를 넣어 두면 `dumps`에 없는 내용이나 가져온 시각을 끼워 넣을 수 있었습니다. 이제 git이 그 폴더를 추적하면 명령이 멈추고, 파일을 남긴 채 git에서만 빼는 방법을 한 줄로 알려 줍니다. git 없이 받은 KB에 끝나지 않은 쓰기가 있으면 옮기기 전에 묻습니다. `.state` 안에서 KB 밖으로 나가는 링크는 거절합니다.
 
 ### 0.2.x에서 올릴 때
 
+- `anc` 명령을 쓰고 있다면 올린 뒤에 `anc setup`을 한 번 더 실행하세요. AnchorWiki를 받아 둔 폴더에서 실행하면 됩니다. 이미 있는 `anc` 명령은 이렇게 해야 새것으로 바뀝니다. 바꾸지 않았으면 `anc doctor`가 알려 줍니다.
 - 플러그인을 설치해 두었다면 지웠다가 다시 깔 필요 없이 업데이트하면 됩니다. Claude Code에서는 `claude plugin marketplace update anchorwiki-marketplace`를 먼저, `claude plugin update anchorwiki@anchorwiki-marketplace`를 그다음에 실행하고 다시 시작하세요. 첫 명령을 빼면 옛 버전이 최신이라고 나옵니다. Codex에서는 `codex plugin marketplace upgrade anchorwiki-marketplace`를 실행하고, 새로 시작한 뒤 `/hooks`에서 보호 장치를 허락하세요.
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
 - 연결이 하나라도 있는 KB는 0.2.x에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
@@ -59,9 +63,14 @@
   - A quoted original stands in a block of its own, like code, and not a letter of it is changed. Pictures, links and HTML in it do nothing, and it cannot leave the block and look like the words of AnchorWiki. What stands in the block is what the document says, so a mark in there was not set by AnchorWiki. In JSON, originals, ids and places are given as they are written.
   - Text between dollar signs (`$`) may be drawn as a formula in some viewers.
 - **The command for a regular sync:** when the name of the folder holds a percent sign (`%`), `sync.py schedule` shows no command and asks you to rename the folder, because cron cuts a command at that sign.
+- **Programs that lie in the open folder:** on Windows, the command `anc` of 0.2.x could start a program file named `uv` that lies in the folder you have open. In a folder from someone you do not know, that is dangerous. AnchorWiki now looks for the programs it starts only in the folders that `PATH` names by their full path; on Mac and Linux, too, it skips empty and relative entries of `PATH`. If you use the command `anc`, there is one thing to do once; it stands below this list.
 - **Messages and KBs made by someone you do not know:** names of sources, items and packs no longer add a false line to the messages in the terminal where we found this. It is the problem with error messages that 0.2.2 named as still open; not every message was checked. The time of the last sync counts only when it is a real time with a time zone; anything else is taken as never fetched. When the file for searching (`kb.db`) is not a database, or the name of a source holds a line break, `check.py` no longer ends in a long error but says what is wrong. For such a file it also shows the command that makes it again. There is nothing for you to do.
+- **No model confirms what has no source:** an item or a relation without any evidence is not confirmed by an AI review any more. A person can still confirm it, and the answer then says that a person said so and that no source is given. Rows that only an AI review confirmed this way before are named by `check.py` and shown as unconfirmed; nothing stored is changed by itself.
+- **The `.state` folder of a repository you were given:** when git tracked that folder, it could slip in rows that `dumps` does not show, or the time of a fetch. Commands now stop and say on one line how to take it out of git and keep the files. In a KB without git, an unfinished write is asked about before it is moved. A link in `.state` that leads out of the KB is refused.
 
 When you upgrade from 0.2.x: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.x does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.x does not find such a pack.
+
+If you use the command `anc`, run `anc setup` once more after the upgrade, in the folder of AnchorWiki. Only that replaces the command you have. If you did not, `anc doctor` tells you.
 
 If you have the plugin, update it; you need not remove it first. In Claude Code run `claude plugin marketplace update anchorwiki-marketplace`, then `claude plugin update anchorwiki@anchorwiki-marketplace`, and restart. Without the first command it says that the old version is the latest. In Codex run `codex plugin marketplace upgrade anchorwiki-marketplace`, start it again and accept the guard in `/hooks`.
 

@@ -31,6 +31,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 6. Of decisions, only one in force is the answer. Replaced: name the one that replaced it. Two in conflict, or doubt about the newest: say so and do not choose. Open: say who decides and what is used until then.
 7. Explain the Python output to the user in plain Korean, keeping the provenance table intact:
    - Confidence badge (`[confirmed:model]`: another model checked it against the evidence, no person did; `[confirmed:person]`: a person confirmed it; `[tool-checked]`: found by a tool in the code, not reviewed; `[heuristic:미확인]`). Copy the badge exactly as printed, and keep a note such as `[address reviewed by a model only: ...]` or `[address not reviewed: ...]` beside its relation
+   - A row marked `근거 없음` or `[no source given: ...]` (`no_source` in JSON) cites nothing. Confirmed by a person: give it with its badge and say on the same line that no source is given ("출처는 적혀 있지 않음"). Only a model reviewed it: it counts as `미확인`.
    - Source repo/space + exact locator (`file:line`, article, `figma:<file_key>/<node_id>`, `confluence:<page_id>`)
    - Commit hash / document version (`git:<sha>`, `rev:<n>`, `effective:<date>`)
    - Dates as printed, when the user asks how old something is: beside the citation, when the original last changed; behind the summary, when the wiki got the row. "Or earlier" stays with the date.

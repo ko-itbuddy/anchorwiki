@@ -69,6 +69,7 @@ class CitedFact:
     confidence: str
     evidence: tuple[EvidencePin, ...] = ()
     confirmed_by: str = ""  # model | person, for a confirmed row
+    no_source: bool = False  # confirmed, and it cites nothing
     written: RecordDate = RecordDate()
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it (only for a lead)
     weak: bool = False  # it holds only a part of the question
@@ -94,6 +95,7 @@ class CitedFact:
             "summary": self.summary,
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
+            **({"no_source": True} if self.no_source else {}),
             **self.written.to_dict(),
             "found_by": list(self.found_by),
             "weak": self.weak,
@@ -364,8 +366,11 @@ def build_answer_packet(
             "confidence": str(erow.get("confidence") or "heuristic"),
             "origin": str(erow.get("origin") or ""),
         }
+        evs = ev_by_key.get(rk, [])
         if info["confidence"] == "confirmed":
             info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
+            if not evs:
+                info["no_source"] = True
         if erow.get("rests_on"):
             info["rests_on"] = list(erow["rests_on"])
         info |= records.get(rk, RecordDate()).to_dict()
@@ -373,7 +378,6 @@ def build_answer_packet(
             info["decisions"] = beside.strip()
         if undecided:
             info["undecided"] = list(undecided)
-        evs = ev_by_key.get(rk, [])
         if evs:
             ev0 = evs[0]
             ad_kind = adapter_by_kind.get(str(ev0["kind"]), str(ev0["kind"]))
@@ -426,6 +430,7 @@ def build_answer_packet(
             confidence=str(n.get("confidence") or "heuristic"),
             evidence=tuple(pins),
             confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
+            no_source=n.get("confidence") == "confirmed" and not pins,
             found_by=tuple(n.get("found_by") or ()),
             weak=bool(n.get("weak")),
             unknown=tuple(n.get("unknown") or ()),
@@ -550,16 +555,31 @@ def build_answer_packet(
 
 
 def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") -> str:
-    """The grade as shown; a confirmed row says who confirmed it, and without a record that is a model."""
+    """The grade as shown; a confirmed row says who confirmed it, and without a record that is a model.
+
+    A model had nothing to check a row against that cites nothing: that one is shown as unconfirmed.
+    """
     confidence = item.get("confidence")
+    if confidence == "confirmed" and item.get("no_source") and item.get("confirmed_by") != PERSON:
+        return f"[heuristic:{unverified_badge}]"
     if confidence == "confirmed":
         return f"[confirmed:{item.get('confirmed_by') or MODEL}]"
     return f"[{confidence}]" if confidence in (TOOL_CHECKED, REFUTED) else f"[heuristic:{unverified_badge}]"
 
 
+def _source_note(item: Mapping[str, Any]) -> str:
+    """Said of a confirmed row or relation that cites nothing."""
+    if not item.get("no_source"):
+        return ""
+    if item.get("confirmed_by") == PERSON:
+        return " **[근거 없음: 사람이 맞다고 했고, 출처는 적혀 있지 않음]**"
+    return " **[근거 없음: 모델의 검토만으로는 확인된 것이 아님]**"
+
+
 def _notes(fact: CitedFact) -> str:
-    """What a reader must know about how the row was found."""
-    out = f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
+    """What a reader must know about the row and how it was found."""
+    out = _source_note({"no_source": fact.no_source, "confirmed_by": fact.confirmed_by})
+    out += f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
     if fact.unknown:
         out += f" **[기록 안 됨: {_cell(', '.join(fact.unknown))}]**"
     if fact.found_by:
@@ -669,7 +689,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                     )
             else:
                 lines.append(
-                    f"| `{packet.unverified_badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
+                    f"| `{badge if f.no_source and f.confirmed_by == PERSON else packet.unverified_badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
                     f"{_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
 
@@ -692,7 +712,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
             undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
-            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
+            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
@@ -751,7 +771,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                 f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다."
             )
         confirmed = [x for x in (*(f.to_dict() for f in packet.facts), *packet.edges) if x.get("confidence") == "confirmed"]
-        if any(x.get("confirmed_by") != PERSON for x in confirmed):
+        bare = [x for x in confirmed if x.get("no_source")]
+        if any(x.get("confirmed_by") != PERSON and not x.get("no_source") for x in confirmed):
             lines.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
         if len({f.node_type == "chunk" for f in packet.facts}) > 1:
             lines.append("- `(chunk)` 행은 원본 문서의 구절을 그대로 옮긴 것이고, 검토한 사실이 아닙니다.")
@@ -759,11 +780,13 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append("- `[address ...]` 가 붙은 관계는 도구가 이었지만, 그 주소가 어느 서버인지는 사람이 확인하지 않았습니다.")
         if any(x.get("confirmed_by") == PERSON for x in confirmed):
             lines.append("- `[confirmed:person]` 행은 사람이 직접 확인한 것입니다.")
-        if grades - {"confirmed", TOOL_CHECKED}:
+        if any(x.get("confirmed_by") == PERSON for x in bare):
+            lines.append("- `[confirmed:person]` 가운데 \"근거 없음\"이 붙은 행은 사람이 맞다고 했지만 출처가 적혀 있지 않습니다. 인용할 때 그렇게 밝히세요.")
+        if grades - {"confirmed", TOOL_CHECKED} or any(x.get("confirmed_by") != PERSON for x in bare):
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
             )
-        elif TOOL_CHECKED not in grades:
+        elif TOOL_CHECKED not in grades and not bare:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
     if packet.leads:
         total = len(packet.leads) + packet.leads_left_out
@@ -834,7 +857,12 @@ def validate_ai_response_against_packet(
 ) -> tuple[bool, list[str]]:
     """Cross-check an AI Markdown response against the exact DB-first AnswerPacket JSON."""
     badge = str(packet_data.get("unverified_badge") or "미확인")
-    ok, errors = validate_ai_response_markdown(md_text, unverified_badge=badge)
+    stated = [*(packet_data.get("facts") or []), *(packet_data.get("edges") or [])]
+    # Nothing in this answer has a source, and a person confirmed some of it: there is no version or place to ask for.
+    unsourced = any(x.get("no_source") and x.get("confirmed_by") == PERSON for x in stated) and not any(
+        x.get("evidence") or x.get("version") for x in stated)
+    ok, errors = validate_ai_response_markdown(
+        md_text, unverified_badge=badge, require_locator=not unsourced, require_commit_or_version=not unsourced)
     facts_by_id = {str(f.get("id")): f for key in ("leads", "facts") for f in packet_data.get(key) or []}
     for nid, fact in facts_by_id.items():
         state = (fact.get("decision") or {}).get("state")
@@ -872,6 +900,12 @@ def validate_ai_response_against_packet(
             continue
         if by != (fact.get("confirmed_by") or by):
             errors.append(f"node {nid!r} is confirmed by a {fact['confirmed_by']} in AnswerPacket; write [confirmed:{fact['confirmed_by']}]")
+        if fact.get("no_source") and fact.get("confirmed_by") != PERSON:
+            errors.append(f"node {nid!r} has no source, and a model's review alone confirms nothing; write [heuristic:{badge}]")
+        elif fact.get("no_source") and not any(
+            nid in line and re.search(r"근거(?:가|는)? 없|출처(?:가|는)? (?:없|적혀 있지 않)|no source", line) for line in md_text.splitlines()
+        ):
+            errors.append(f"node {nid!r} was confirmed by a person without a source; say that no source is given where it is cited")
         evs = fact.get("evidence") or []
         if evs and not any(str(e.get("version") or "").split(" ")[0] in md_text for e in evs if e.get("version")):
             errors.append(f"node {nid!r} missing matching version pin from AnswerPacket")
