@@ -107,10 +107,10 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 ## 4. 릴리스 글 만들기
 
 ```bash
-uv run scripts/release_notes.py X.Y.Z --out ../release-X.Y.Z.md
+uv run scripts/release_notes.py X.Y.Z --commit <커밋> --out ../release-X.Y.Z.md
 ```
 
-`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
+`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글 아래에는 커밋의 전체 번호와, 받은 사람이 그 번호와 압축 파일을 비교하는 방법이 붙습니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
 
 ## 5. 태그를 붙이고 `main` 옮기기 (저장소 주인)
 
@@ -131,7 +131,7 @@ uv run python tests/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z
 git push origin refs/tags/vX.Y.Z
 ```
 
-`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. 세 운영체제, Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지를 봅니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다. `<비공개 낱말 파일>`은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.
+`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. 세 운영체제, Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 그 글에 커밋의 전체 번호가 있는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지를 봅니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다. `<비공개 낱말 파일>`은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.
 
 기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.
 
@@ -147,12 +147,17 @@ git push origin <커밋>:refs/heads/main
 
 ## 6. 릴리스 공개하기 (저장소 주인)
 
+릴리스에는 압축 파일과 그 SHA-256을 함께 올립니다. GitHub가 저절로 만드는 압축 파일은 내용이 같아도 나중에 바이트가 달라질 수 있어서, 값을 적어 두고 비교하기에 알맞지 않습니다. 파일은 저장소 밖의 빈 폴더에 만듭니다.
+
 ```bash
-gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md
+mkdir ../release-X.Y.Z-files
+git archive --format=tar --prefix=anchorwiki-X.Y.Z/ <커밋> | gzip -n -9 > ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz
+(cd ../release-X.Y.Z-files && shasum -a 256 anchorwiki-X.Y.Z.tar.gz > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/SHA256SUMS
 gh release edit vX.Y.Z --draft=false --latest
 ```
 
-첫 명령은 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크를 확인한 뒤 둘째 명령으로 공개하세요.
+`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. 압축 파일은 비교하고 보관하는 용도이고, 설치 방법은 그대로 `git clone`입니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
 
 ## 급하게 고칠 때
 
