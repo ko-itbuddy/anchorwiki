@@ -7,7 +7,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +50,28 @@ class TestVerify(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaisesRegex(verify.CannotRun, why) as told:
                     verify.private_words(file, ROOT)
                 self.assertNotIn("quillfeather", str(told.exception))
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_a_job_ends_at_its_limit_and_when_all_is_stopped(self) -> None:
+        sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
+        with tempfile.TemporaryDirectory() as tmp:
+            place, log = Path(tmp), Path(tmp) / "log"
+            self.assertEqual(verify.Processes().run(sleep, place, dict(os.environ), log, limit=0.2), 124)
+            self.assertIn(b"stopped after", log.read_bytes())
+            processes = verify.Processes()
+            other = subprocess.Popen(sleep)
+            try:
+                with ThreadPoolExecutor(1) as pool:
+                    job = pool.submit(processes.run, sleep, place, dict(os.environ), log)
+                    while not processes._running:
+                        time.sleep(0.01)
+                    processes.stop()
+                    self.assertEqual(job.result(10), -9)
+                self.assertEqual(processes.run(sleep, place, dict(os.environ), log), 130)
+                self.assertIsNone(other.poll())
+            finally:
+                other.kill()
+                other.wait()
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_an_unknown_commit_ends_with_2(self) -> None:

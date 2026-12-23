@@ -14,7 +14,7 @@ Each step must end with exit code 0. Otherwise stop there and show its output.
 
 1. `git fetch origin`, then `git merge-base --is-ancestor origin/main C`. If not, `main` has moved: merge it in and begin again with the new commit. Two good branches failed together after a merge twice in two days.
 2. `uv run scripts/security_audit.py --include-git-history`. It comes first because it takes seconds and a pushed commit cannot be taken back. It looks at every local branch: a login-like address once stayed in the history after the file was corrected. Then the commit is made anew, by its author, on every branch that holds it.
-3. `uv run python tests/verify.py C --private-words FILE`. FILE is the maintainer's own list outside the repository; without one, ask for it, or say in your report that private words were not compared. Wait for the last line. A result was once reported from a run that had not ended, and two tests in it had failed.
+3. `uv run python tests/verify.py C --private-words FILE`. FILE is the maintainer's own list outside the repository; without one, ask for it, or say in your report that private words were not compared. Wait for the last line. A result was once reported from a run that had not ended, and two tests in it had failed. To stop a run, end the process id in its first line and no other: somebody once ended "all test processes" by a name pattern and took five other sessions down with them.
 4. Go through the Windows list below for everything the commit changes. Nothing on this computer finds these.
 <!-- Open: whether a check branch has to pass CI before main. When decided, the step goes here. -->
 5. Repeat step 1. Then `git push origin C:refs/heads/main`. Never with force: people have already pulled what is there.

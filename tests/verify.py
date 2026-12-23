@@ -3,6 +3,7 @@
 Two fresh clones of the commit, so nothing uncommitted takes part: the tests run in one, the checks of
 .github/actions/verify/action.yml in the other. Git sees no settings of the user. Every test file is a
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
+To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 
 Exit codes: 0 all passed, 1 something failed (the clones and logs stay), 2 it could not run.
 It does not run on Windows: there the four jobs of ci.yml do this work.
@@ -19,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -43,6 +45,38 @@ print(json.dumps({f: sorted(ids(unittest.TestLoader().discover("tests", pattern=
 
 class CannotRun(Exception):
     pass
+
+
+class Processes:
+    """The jobs that run now, so that they can be ended by their ids and nothing else is."""
+
+    def __init__(self) -> None:
+        self._lock, self._running, self._stopped = threading.Lock(), set(), False
+
+    def run(self, command: list[str], cwd: Path, env: dict[str, str], log: Path, limit: float = LIMIT) -> int:
+        with log.open("ab") as out:
+            with self._lock:
+                if self._stopped:
+                    return 130
+                process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+                self._running.add(process)
+            try:
+                return process.wait(limit)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                out.write(f"\nstopped after {limit:.0f} s\n".encode())
+                return 124
+            finally:
+                with self._lock:
+                    self._running.discard(process)
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stopped = True
+            for process in self._running:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
 
 
 def ci_checks(action: str) -> list[str]:
@@ -104,18 +138,6 @@ def places_with(words: list[re.Pattern[str]], diff: str, messages: str) -> tuple
     return where, read
 
 
-def _run(command: list[str], cwd: Path, env: dict[str, str], log: Path) -> int:
-    with log.open("ab") as out:
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
-        try:
-            return process.wait(LIMIT)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-            out.write(f"\nstopped after {LIMIT} s\n".encode())
-            return 124
-
-
 def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
     done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode:
@@ -124,7 +146,7 @@ def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
 
 
 def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path) -> int:
-    start = time.monotonic()
+    start, processes = time.monotonic(), Processes()
     settings, logs = work / "gitconfig", work / "log"
     logs.mkdir()
     settings.write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")
@@ -139,7 +161,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         _ask(["git", "checkout", "--quiet", "-B", "main", sha], clone, env)
         _ask(["git", "remote", "set-url", "origin", f"{REPO_URL}.git"], clone, env)
         _ask(["uv", "sync", "--quiet", "--extra", "map", "--extra", "ddl"], clone, env)
-    print(f"commit {sha[:12]} in {work}", flush=True)
+    print(f"commit {sha[:12]} in {work}, process {os.getpid()}", flush=True)
 
     files = sorted(p.name for p in (tests / "tests").glob("test_*.py"))
     commands = ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
@@ -153,20 +175,25 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     def test_job(number: int, file: str, chosen: list[str]) -> tuple[str, int, Path]:
         log = logs / f"{number:03}-{file}.log"
         picks = [arg for name in chosen for arg in ("-k", f"*{name}")]
-        return file, _run([python, "-m", "unittest", "discover", "-s", "tests", "-p", file, *picks], tests, env, log), log
+        return file, processes.run([python, "-m", "unittest", "discover", "-s", "tests", "-p", file, *picks], tests, env, log), log
 
     def all_checks() -> list[tuple[str, int, Path]]:
         done = []
         for number, command in enumerate(commands):
             log = logs / f"check-{number:02}.log"
-            done.append((command, _run([python, *command.split()], checks, env, log), log))
+            done.append((command, processes.run([python, *command.split()], checks, env, log), log))
         return done
 
     with ThreadPoolExecutor(jobs + 1) as pool:
-        beside = pool.submit(all_checks)
-        running = [pool.submit(test_job, n, *job) for n, job in enumerate(plan(names, seconds))]
-        test_results = [r.result() for r in running]
-        results = test_results + beside.result()
+        try:
+            beside = pool.submit(all_checks)
+            running = [pool.submit(test_job, n, *job) for n, job in enumerate(plan(names, seconds))]
+            test_results = [r.result() for r in running]
+            results = test_results + beside.result()
+        except BaseException:
+            processes.stop()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
     ran = skipped = 0
     for _, _, log in test_results:
@@ -218,12 +245,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     jobs = args.jobs or default_jobs()
     os.nice(5)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     work = Path(tempfile.mkdtemp(prefix="anchorwiki-verify-")).resolve()
     code = 2
     try:
         code = verify(args.commit, args.base, args.private_words, max(1, jobs), work)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("FAILED stopped before the end; what it had started is ended", file=sys.stderr)
     finally:
         if code != 1:
             shutil.rmtree(work, ignore_errors=True)
