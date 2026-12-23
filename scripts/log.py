@@ -369,6 +369,17 @@ def _conditions(args: argparse.Namespace, today_is: date, status: str = "open") 
     return out
 
 
+@contextlib.contextmanager
+def _only_with(words: str, limit: int) -> Iterator[list[str]]:
+    """Options for answer.py that find what holds the words. Every line is tied to its project, so with the ties all of it would come."""
+    plan = {"question": words, "steps": [
+        {"op": "Seed", "args": {"text": words, "limit": limit}, "out": "s1"}, {"op": "Output", "args": {"vars": ["s1"]}, "out": "out"}]}
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "plan.json"
+        file.write_text(json.dumps(plan), encoding="utf-8")
+        yield ["--plan", str(file)]
+
+
 def _say_what_open_leaves_out(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
     """A decision has no status, and a line may have been ended by one that nobody confirmed."""
     asked = argparse.Namespace(**{**vars(args), "words": ""})
@@ -398,11 +409,16 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     given = _conditions(args, _today(ctx))
     if not args.words and not given:
         raise CannotIndex("ask for something: words, or one of --type, --project, --when, --since, --until, --open, --due-within")
+    if args.words and args.after:
+        raise CannotIndex("--after goes through a list without words; with words, --limit gives more")
     _say_not_indexed(ctx)
     if (args.open or args.due_within is not None) and args.type != (DECISION,):
         _say_what_open_leaves_out(ctx, kb, args)
-    more = [*(["--limit", str(args.limit)] if args.limit else []), *(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else [])]
-    return answer_script.main([*given, *more, "--kb", kb, *(["--", args.words] if args.words else [])], asked=True)
+    more = [*(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else []), "--kb", kb]
+    if args.words:
+        with _only_with(args.words, args.limit or 10) as plan:
+            return answer_script.main([*given, *plan, *more, "--", args.words], asked=True)
+    return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True)
 
 
 def _page(kb: str, given: list[str]) -> dict:
@@ -555,12 +571,8 @@ def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words
         print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
     found = None
     if words:
-        plan = {"question": words, "steps": [  # only what holds the words, without what is tied to it
-            {"op": "Seed", "args": {"text": words, "limit": ctx.pack.max_rows}, "out": "s1"}, {"op": "Output", "args": {"vars": ["s1"]}, "out": "out"}]}
-        with tempfile.TemporaryDirectory() as folder:
-            file = Path(folder) / "plan.json"
-            file.write_text(json.dumps(plan), encoding="utf-8")
-            packet = _page(kb, ["--type", LESSON, "--plan", str(file)])
+        with _only_with(words, ctx.pack.max_rows) as plan:
+            packet = _page(kb, ["--type", LESSON, *plan])
         found = [str(f["id"]) for f in packet["facts"]]
     chosen = fitting(lessons, project=project, files=files, found=found)
     now, own = _today(ctx).isoformat(), read_own_log()
@@ -663,7 +675,7 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--until", default=None, metavar="D", help="up to this day")
     ask.add_argument("--open", action="store_true", help="only what has not ended; open decisions: with --type decision")
     ask.add_argument("--due-within", type=_days_ahead, default=None, metavar="DAYS", help="open things due in so many days, and those overdue")
-    ask.add_argument("--limit", type=int, default=None)
+    ask.add_argument("--limit", type=_count, default=None)
     ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
     ask.add_argument("--json", action="store_true")
     add_kb_option(ask, preview=True, what=which)

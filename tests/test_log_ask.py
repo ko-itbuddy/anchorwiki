@@ -83,6 +83,16 @@ class TestAsk(AskCase):
             with self.subTest(args=args):
                 self.assertEqual(set(self.found(*args)), expected)
 
+    def test_words_bring_the_lines_that_hold_them_and_not_the_whole_project(self) -> None:
+        for args, expected in (
+            (("환불 기한",), {"a1", "d1", "d2"}), (("환불 기한", "--type", "decision"), {"d1", "d2"}), (("영수증 글꼴", "--open"), {"t2"}),
+            (("환불 기한", "--project", "library"), set()), (("환불 기한", "--when", "2026-12-17"), {"d2"}),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(set(self.found(*args)), expected)
+        self.assertEqual(len(self.found("환불 기한", "--limit", "1")), 1)
+        self.assertIn("--limit gives more", self.said("ask", "환불", "--after", "log.2026-12-14.a1", expected=1))
+
     def test_due_within_looks_ahead_and_shows_what_is_overdue(self) -> None:
         self.assertEqual(self.found("--due-within", "3"), ["t3", "t1"])
         self.assertEqual(self.found("--due-within", "7"), ["t3", "t1", "t2"])
