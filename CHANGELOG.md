@@ -12,6 +12,7 @@
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
 - 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. `uv run scripts/trust.py --kb <dir>`를 직접 실행하면 하나씩 보여 주고 묻습니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- Mac에 들어 있는 Apple의 git을 써도 첫 질문에서 멈추지 않습니다. 그 git에 딸린 설정 파일을 받은 폴더의 설정으로 잘못 알던 것을 고쳤습니다.
 - GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈춥니다.** 멈추면 필요한 것을 한 번에 모두 보여 주니, 같은 `trust.py` 명령으로 허락하세요. `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
@@ -94,6 +95,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
 - It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file, a signing program or the loading of another settings file into the settings of the repository itself, or when its address is a folder on your computer. Run `uv run scripts/trust.py --kb <dir>` yourself: it shows each one and asks. Your global git settings are used as before.
+- With Apple's own git on a Mac the first question no longer stops: the settings file that comes with that git was mistaken for a setting of the folder.
 - In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - A KB that names sources or packs outside its own repository and the folder that holds the KB has to be accepted once on each computer. **Such a KB stops with exit code 4 on the first run after the upgrade.** It then shows everything it needs at once; accept it with the same `trust.py` command. Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
