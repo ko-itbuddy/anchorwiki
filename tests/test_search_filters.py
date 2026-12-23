@@ -184,6 +184,14 @@ class SearchFiltersTest(unittest.TestCase):
             self.assertEqual((done.ok, done.exit_code), (False, 2))
             self.assertIn(message, done.errors[0])
 
+    def test_a_filter_holds_for_a_search_after_a_filter_step(self) -> None:
+        rows = small_kb([(f"rule.{i}", "gizmo", "gizmo") for i in "ab"])
+        work(rows, "rule.a", size=3)
+        steps = (PlanStep("Seed", {}, "s"), PlanStep("Filter", {"var": "s", "field": "size", "op": "==", "value": 9}, "f"), PlanStep("Seed", {}, "t"),
+                 PlanStep("Output", {"vars": ["t"]}, "o"))
+        done = self.ask(rows, read_where(WORK, types="option"), plan=QueryPlan("gizmo", steps))
+        self.assertEqual([n["id"] for n in done.bundle["t"]["items"]], ["rule.a"])
+
     def test_mistakes_name_what_is_allowed(self) -> None:
         for given, message in (
             ({"types": "optoin"}, "unknown type 'optoin'; there are: binding, "), ({"types": ","}, "unknown type ','"),

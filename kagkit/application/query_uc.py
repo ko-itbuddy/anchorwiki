@@ -648,16 +648,16 @@ def execute_query(
         elif op in ("Filter", "Sort", "Count"):
             var_data = env[str(argument(op, step.out, args, "var"))]
             items = var_data.get("items", [])
-            where = f"{op} {step.out!r}"
+            named_step = f"{op} {step.out!r}"
             field_name = str(args.get("by") or "") if op == "Count" else str(argument(op, step.out, args, "field"))
             if field_name and known_fields:
-                check_field(where, items, field_name, value, pack)
+                check_field(named_step, items, field_name, value, pack)
             if op == "Filter":
                 cmp_op, target = str(argument(op, step.out, args, "op")), argument(op, step.out, args, "value")
-                items = [r for r in items if matches(where, r, field_name, value(r, field_name), cmp_op, target, declared_for(r, field_name, pack))]
+                items = [r for r in items if matches(named_step, r, field_name, value(r, field_name), cmp_op, target, declared_for(r, field_name, pack))]
                 env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
             elif op == "Sort":
-                items = in_order_of(where, items, field_name, value, bool(args.get("desc", False)))
+                items = in_order_of(named_step, items, field_name, value, bool(args.get("desc", False)))
                 env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
             elif field_name:
                 counts: dict[str, int] = defaultdict(int)
