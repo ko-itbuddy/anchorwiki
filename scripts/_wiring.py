@@ -326,7 +326,7 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
         kb_dir, fs = Path(entry.path).resolve(), LocalFS(REPO_ROOT)
         try:
             sources = own_sources(folders.read(kb_id).sources.values())
-            pack_path = resolve_pack_path(fs.read_kb_config(str(kb_dir)).pack)
+            pack_path = resolve_pack_path(fs.read_kb_config(str(kb_dir)).pack, kb_dir)
             places = [(s, Path(fs.resolve_path(str(kb_dir), str(s["location"])))) for s in sources if not str(s["location"]).startswith(("http://", "https://"))]
             packs = [] if pack_path.is_relative_to(REPO_ROOT) else [pack_path]
             if linked_folders(kb_dir) or open_questions(kb_dir, [place for _, place in places], packs):
