@@ -72,6 +72,22 @@ def _command_windows(script: str, agent: str, *, blocks: bool) -> str:
     return f'{shell} -NoProfile -Command "{_powershell(script, agent, blocks=blocks)}"'
 
 
+def plugin_guard_command(agent: str, root: str) -> str:
+    """The guard for a session in any folder, from the folder of the plugin; `root` is what the program puts there.
+
+    It ends with 0 whatever happens, because the decision stands in the JSON: uv itself ends with 2 when it cannot
+    open its cache, and that would block every call; Gemini CLI blocks when a hook cannot start at all. Python is
+    named, or uv would take the version and the settings that the folder of the session asks for.
+    """
+    ask = f'-I "{root}/agent-src/hooks/guard.py" --plugin --agent {agent}'
+    uv = "uv run --no-project --no-config --no-python-downloads --python"
+    posix = f"{uv} '>=3.8' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null; exit 0"
+    # What PowerShell hands to a program with `$input` is the input of the hook.
+    call = ask.replace('"', "'")
+    windows = f"$said = $input | & uv run --no-project --no-config --no-python-downloads --python 3 python {call} 2>$null; if ($said) {{ [Console]::Out.WriteLine($said) }}; exit 0"
+    return _both(posix, windows) if agent in _START_FOLDER else posix
+
+
 def guard_command(agent: str) -> str:
     return _command("guard.py", agent, blocks=True)
 

@@ -61,6 +61,20 @@ class _Seen(_Settings):
 
 
 class TestNotes(_Seen):
+    @unittest.skipIf(os.name == "nt", "Windows has no umask for this")
+    def test_the_cache_folder_above_is_made_for_the_user_alone(self) -> None:
+        above = seen_kbs.default_cache_dir()
+        self.plain("kb")
+        before = os.umask(0o002)
+        try:
+            for make in (lambda: note(self.top / "kb"), lambda: seen_kbs.search(0)):
+                shutil.rmtree(above, ignore_errors=True)
+                make()
+                for folder in (above, above / "seen"):
+                    self.assertEqual(folder.stat().st_mode & 0o777, 0o700, folder)  # else the map refuses its readings there
+        finally:
+            os.umask(before)
+
     def test_a_command_notes_its_kb_and_the_ones_beside_its_repository(self) -> None:
         self.repository("work/mine")
         self.kb("work/mine/kb", "mine", listed=False)

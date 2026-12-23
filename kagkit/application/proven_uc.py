@@ -30,10 +30,13 @@ class Group:
 
 @dataclass(frozen=True)
 class Proven:
-    """`states` are the source states of that check, `parts` the digest and part state per group."""
+    """`states` are the source states of that check, `parts` the digest and part state per group.
+
+    `cut`: source -> its `cut_mark`, where cutting it into chunks again changed nothing."""
 
     states: dict[tuple[str, str], str]
     parts: dict[Key, tuple[str, str]]
+    cut: dict[str, str] = field(default_factory=dict)
 
 
 def key_of(adapter: EvidenceAdapter | None, name: str, table: str, record: dict[str, Any]) -> Key:
@@ -128,6 +131,7 @@ def read_note(meta: dict[str, Any] | None, rules: str) -> Proven | None:
         return Proven(
             {(str(n), str(a)): str(state) for n, a, state in meta["inputs"]},
             {(str(n), str(a), str(p), str(t)): (str(digest), str(state)) for n, a, p, t, digest, state in meta["same"]},
+            {str(n): str(mark) for n, mark in meta["cut"].items()},
         )
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, AttributeError):
         return None

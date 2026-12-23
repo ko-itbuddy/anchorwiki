@@ -7,11 +7,13 @@ import json
 from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.stated_links_uc import stated_links
 from kagkit.domain.alignment import (
     LEADS,
     LONGER,
@@ -290,6 +292,7 @@ def execute_query(
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
     with_dates: bool = False,
+    dates_of: Callable[[Collection[str], datetime], dict[str, RecordDate]] | None = None,
     drift: Mapping[Cited, str] | None = None,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
@@ -1037,6 +1040,7 @@ def execute_query(
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
     ]}}), refuted, by_person, addresses)["leads"]["items"]
     dates: dict[Cited, SourceDate] = {}
+    stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
     if with_dates:
         shown: list[Mapping[str, Any]] = []
@@ -1050,9 +1054,10 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
+        stated = stated_links(shown, chunk_by_id.values(), drift or {})
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
-        written = codec.record_dates(dump_dir, listed, clock.now())
+        written = dates_of(listed, clock.now()) if dates_of else codec.record_dates(dump_dir, listed, clock.now())
 
     def written_at(key: str) -> str:
         return f"; {describe_record(written[key])}" if key in written else ""
@@ -1125,6 +1130,8 @@ def execute_query(
     if led_rows:
         lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
         lines.extend(node_line(n) for n in led_rows)
+    for url in dict.fromkeys(stated.values()):
+        lines.append(f"link given in the document, not checked: {url} (for {', '.join(dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url))})")
     if any(d.meaning == CHANGED and d.at for d in dates.values()):
         lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 

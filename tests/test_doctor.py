@@ -1,0 +1,279 @@
+"""`anc doctor`: two versions side by side, KBs of a newer and an older one, and that it leaves nothing behind."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "tests")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+from kagkit import __version__  # noqa: E402
+from kagkit.adapters.program import python_too_old, shim_target, version_in  # noqa: E402
+from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
+from scripts import anc, default, doctor, lsp  # noqa: E402
+from test_which_kb import _Settings, run  # noqa: E402
+
+OLD, NEW = "0.2.0", "0.3.0"
+
+
+def program(folder: Path, version: str) -> Path:
+    """A copy of this program that calls itself another version, everywhere."""
+    for name in ("kagkit", "scripts", "packs", ".claude-plugin", "plugins", "agent-src/hooks"):
+        shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("pyproject.toml", "gemini-extension.json", "kag.yaml", "lsp-servers.toml"):
+        shutil.copy(ROOT / name, folder / name)
+    for name in ("kagkit/__init__.py", "pyproject.toml", *doctor._MANIFESTS):
+        file = folder / name
+        text = file.read_text(encoding="utf-8")
+        assert __version__ in text, name
+        file.write_text(text.replace(__version__, version), encoding="utf-8")
+    return folder.resolve()
+
+
+class JudgmentTest(unittest.TestCase):
+    def test_which_version_is_older(self) -> None:
+        for one, other, older in ((OLD, NEW, True), (NEW, OLD, False), ("0.3.0.dev0", NEW, True), (NEW, "0.3.0.dev0", False), ("0.9.0", "0.10.0", True),
+                                  (OLD, OLD, False), ("what", NEW, False)):
+            self.assertEqual(is_older(one, other), older, (one, other))
+
+    def test_the_command_in_the_terminal(self) -> None:
+        def judged(shim: Shim | None, version: str = NEW) -> Finding:
+            return judge_shim(shim, version, "/new", "ANC", "UPDATE")
+
+        for shim, state, do in (
+            (None, NOTE, "ANC setup"), (Shim("/bin/anc"), NOTE, "nothing"), (Shim("/bin/anc", "/gone"), WRONG, "ANC setup"),
+            (Shim("/bin/anc", "/old", OLD), WRONG, "ANC setup"), (Shim("/bin/anc", "/newer", "0.4.0"), WRONG, "UPDATE"),
+            (Shim("/bin/anc", "/new", NEW), "ok", ""), (Shim("/bin/anc", "/twin", NEW), "ok", ""),
+        ):
+            found = judged(shim)
+            self.assertEqual((found.state, do in found.do, bool(found.do)), (state, True, state != "ok"), found)
+        self.assertEqual(judged(Shim("/bin/anc", "/old", OLD)).said, "anc in the terminal is 0.2.0 (/old), this program is 0.3.0")
+
+    def test_the_plugin_files(self) -> None:
+        self.assertEqual(judge_manifests({"a": NEW, "b": NEW}, NEW, "clone", "/x").state, "ok")
+        found = judge_manifests({"a": NEW, "b": OLD, "c": ""}, NEW, "plugin", "/x")
+        self.assertEqual((found.state, found.said), (WRONG, "the program is 0.3.0, but b says 0.2.0, c says nothing"))
+        self.assertIn("install it again", found.do)
+
+    def test_a_kb_and_the_steps_of_its_pack(self) -> None:
+        pack = [("0001", "a"), ("0002", "b")]
+        for codec, applied, state, said, do in (
+            ("sqldump-3", {"0001": "a", "0002": "b"}, "ok", "fits", ""),
+            ("sqldump-9", {"0001": "a", "0002": "b"}, WRONG, "newer AnchorWiki.*sqldump-9", "UPDATE"),
+            ("sqldump-3", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer AnchorWiki.*0003", "UPDATE"),
+            ("sqldump-3", {"0001": "a", "0002": "other"}, WRONG, "0002 differs", "take the pack"),
+            ("sqldump-3", {"0001": "a"}, WRONG, "lacks step 0002", "ANC migrate --kb shop"),
+            ("sqldump-2", {"0001": "a", "0002": "b"}, NOTE, "older form.*read as it is", "ANC migrate --kb shop --times"),
+            ("sqldump", {"0001": "a", "0002": "b"}, NOTE, "older form", "ANC migrate --kb shop --ids"),
+        ):
+            with self.subTest(codec=codec, applied=applied):
+                found = judge_kb("shop", "shop", codec, applied, pack, "ANC", "UPDATE")
+                self.assertEqual(found.state, state)
+                self.assertRegex(found.said, said)
+                self.assertTrue(found.do.startswith(do), found.do)
+
+    def test_the_guard(self) -> None:
+        self.assertEqual(judge_guard(False, "/x", (), "").state, NOTE)
+        self.assertEqual(judge_guard(True, "/x", (), "").state, "ok")
+        self.assertEqual(judge_guard(True, "/x", (), "it broke").state, WRONG)
+        self.assertIn("Codex", judge_guard(True, "/x", ("Codex",), "").said)
+
+
+class ReadingTest(_Settings):
+    def test_what_setup_writes_is_read_back(self) -> None:
+        odd = self.top / "it's a folder"
+        for windows in (False, True):
+            with self.subTest(windows=windows), mock.patch.object(anc, "ROOT", odd):
+                file = self.top / f"anc-{windows}"
+                file.write_text(anc._shim_text(windows), encoding="utf-8", newline="")
+                self.assertEqual(shim_target(file), str(odd))
+        stranger = self.top / "other"
+        stranger.write_text("#!/bin/sh\nexec uv run --project /x\n", encoding="utf-8")
+        self.assertIsNone(shim_target(stranger))
+        self.assertIsNone(shim_target(self.top / "nothing"))
+
+    def test_the_version_of_another_folder_is_read_and_not_run(self) -> None:
+        self.assertEqual(version_in(ROOT), __version__)
+        folder = self.top / "x"
+        for name in ("kagkit", "scripts"):
+            (folder / name).mkdir(parents=True)
+        (folder / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        for text, version in ((f'__version__ = "{OLD}"\n', OLD), ('raise SystemExit("ran")\n', ""), ('__version__ = "0.2.0 \x1b[2J"\n', "")):
+            (folder / "kagkit" / "__init__.py").write_text(text, encoding="utf-8")
+            self.assertEqual(version_in(folder), version)
+        self.assertEqual(version_in(self.top / "gone"), "")
+
+    def test_an_old_python_is_told_what_is_needed(self) -> None:
+        self.assertEqual(python_too_old((3, 11, 0)), "")
+        self.assertRegex(python_too_old((3, 9, 6)), r"needs Python 3\.11 or newer, or uv .*Found: Python 3\.9\.6\.")
+        system = Path("/usr/bin/python3")
+        asked = subprocess.run([str(system), "-c", "import sys; print(sys.version_info[:2] < (3, 11))"], capture_output=True, text=True) if system.exists() else None
+        if not asked or asked.stdout.strip() != "True":
+            self.skipTest("no older Python here")
+        done = subprocess.run([str(system), "-B", str(ROOT / "scripts" / "anc.py"), "doctor", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual((done.returncode, json.loads(done.stdout)["ok"]), (1, False))
+        self.assertNotIn("Traceback", done.stderr)
+
+
+class DoctorTest(_Settings):
+    def setUp(self) -> None:
+        super().setUp()
+        self.found = {"uv": sys.executable}  # `python --version` ends with 0 as well
+        self.enterContext(mock.patch.object(doctor.shutil, "which", lambda name, *_, **__: self.found.get(name)))
+        self.enterContext(mock.patch.object(doctor.Doctor, "servers", lambda _: iter(())))
+
+    def asked(self) -> tuple[int, dict[str, dict[str, str]]]:
+        code, out, err = run(anc, "doctor", "--json")
+        said = json.loads(out)
+        self.assertEqual((said["ok"], said["wrong"] == 0), (code == 0, code == 0), err)
+        return code, {one["about"]: one for one in said["findings"]}
+
+    def test_all_fits(self) -> None:
+        self.kb("a/kb", "shop")
+        code, found = self.asked()
+        self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
+        self.assertEqual({name for name, one in found.items() if one["state"] == NOTE}, {"anc", "guard"})
+        code, out, _ = run(anc, "doctor")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
+
+    def test_every_listed_kb_and_the_one_of_this_folder(self) -> None:
+        newer, older, moved = self.kb("a/kb", "newer"), self.kb("b/kb", "older"), self.kb("c/kb", "moved")
+        for kb, form in ((newer, "sqldump-9"), (older, "sqldump-2")):
+            text = (kb / "kb.toml").read_text(encoding="utf-8")
+            (kb / "kb.toml").write_text(re.sub(r'codec = "[^"]+"', f'codec = "{form}"', text), encoding="utf-8")
+        for name in ("row_time", "note", "deleted_row"):  # they belong to the newest form only
+            (older / "dumps" / f"{name}.sql").unlink(missing_ok=True)
+        os.rename(moved, self.top / "c" / "elsewhere")
+        here = self.kb("work/kb", "here", listed=False)
+        self.go(here.parent)
+        code, found = self.asked()
+        self.assertEqual(code, 1)
+        self.assertEqual({name: one["state"] for name, one in found.items() if name.startswith("kb ")},
+                         {"kb newer": WRONG, "kb older": NOTE, "kb moved": WRONG, "kb kb": "ok"}, found)
+        self.assertIn("newer AnchorWiki", found["kb newer"]["said"])
+        self.assertIn("migrate --kb older --times", found["kb older"]["do"])
+        self.assertIn("peers add", found["kb moved"]["do"])
+        code, _, err = run(anc, "doctor")
+        self.assertEqual((code, err), (1, "FAIL doctor 2 of these do not fit\n"))
+
+    def test_dumps_of_a_newer_version(self) -> None:
+        shop = self.kb("a/kb", "shop")
+        (shop / "dumps" / "tomorrow.sql").write_text("", encoding="utf-8")
+        code, found = self.asked()
+        self.assertEqual(code, 1)
+        self.assertIn("shop was written by a newer AnchorWiki", found["kb shop"]["said"])
+        self.assertEqual(found["kb shop"]["do"], doctor.how_to_update(doctor.kind_of(ROOT), str(ROOT)))
+
+    def test_a_default_that_is_gone_and_a_list_that_cannot_be_read(self) -> None:
+        shop = self.kb("a/kb", "shop")
+        self.ok(default, "shop")
+        os.rename(shop, self.top / "a" / "elsewhere")
+        code, found = self.asked()
+        self.assertEqual((code, found["default"]["state"], found["kb shop"]["state"]), (1, WRONG, WRONG))
+        (self.top / "settings" / "knowledge-bases.toml").write_text("[", encoding="utf-8")
+        code, found = self.asked()
+        self.assertEqual((code, found["your list"]["state"]), (1, WRONG))
+
+    def test_uv_that_is_missing(self) -> None:
+        del self.found["uv"]
+        code, found = self.asked()
+        self.assertEqual((code, found["uv"]["state"]), (0, NOTE))
+        self.assertNotIn("uv run", found["anc"]["do"])
+        shim = self.top / "anc"
+        shim.write_text(f"#!/bin/sh\n# {anc._MARK}\nexec uv run --project '{ROOT}' 'x' \"$@\"\n", encoding="utf-8")
+        self.found["anc"] = str(shim)
+        code, found = self.asked()
+        self.assertEqual((code, found["uv"]["state"]), (1, WRONG), "the command anc starts uv")
+
+    def test_the_guard_is_tried_in_the_folder_of_the_program(self) -> None:
+        self.go(ROOT / "tests")
+        self.assertEqual(self.asked()[1]["guard"]["state"], "ok")
+        with mock.patch.dict(doctor._HOOKS, {"Codex": "no/such/file.json"}):
+            self.assertIn("not set up for Codex", self.asked()[1]["guard"]["said"])
+        with mock.patch.object(doctor, "_GUARD", "scripts/no_guard.py"):
+            code, found = self.asked()
+        self.assertEqual((code, found["guard"]["state"]), (1, WRONG))
+
+    def test_it_leaves_nothing_behind_and_asks_nobody(self) -> None:
+        shop = self.kb("a/kb", "shop")
+        shutil.rmtree(shop / ".state", ignore_errors=True)
+
+        def all_files() -> dict[str, tuple[int, int]]:
+            return {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in self.top.rglob("*")}
+
+        before = all_files()
+        with mock.patch.object(socket.socket, "connect", side_effect=AssertionError("network")), mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("network")):
+            self.assertEqual(self.asked()[0], 0)
+        self.assertEqual(all_files(), before)
+
+    def test_with_a_name_it_is_the_check_of_language_servers_as_before(self) -> None:
+        with mock.patch.object(lsp, "_doctor", return_value=0) as asked:
+            self.assertEqual(run(anc, "doctor", "java")[0], 0)
+            self.assertEqual([server.name for server in asked.call_args[0][0]], ["java"])
+
+
+class ServersTest(_Settings):
+    def test_one_that_is_not_installed_is_no_fault_and_one_that_fails_is(self) -> None:
+        names = list(lsp.load_catalog())[:2]
+        rows = [{"name": names[0], "installed": "1"}, {"name": names[1], "installed": ""}]
+        for ok, state in ((True, "ok"), (False, WRONG)):
+            with mock.patch.object(lsp, "_servers", return_value=rows), mock.patch.object(lsp, "_examine", return_value=(ok, f"{'ok' if ok else 'FAIL'} {names[0]} said")) as asked:
+                found = list(doctor.Doctor().servers())
+            self.assertEqual([one.state for one in found], [NOTE, state])
+            self.assertEqual((asked.call_count, found[1].said), (1, f"{names[0]} said"))
+
+
+@unittest.skipIf(os.name == "nt", "the command is a shell script here; Windows reads its own form in ReadingTest")
+class SideBySideTest(_Settings):
+    """Real copies of two versions, each started as its own program."""
+
+    def test_the_new_one_says_that_the_terminal_has_the_old_one_and_the_other_way_round(self) -> None:
+        if not (uv := shutil.which("uv")):
+            self.skipTest("no uv here")
+        old, new = program(self.top / "old", OLD), program(self.top / "new", NEW)
+        tools = self.top / "tools"
+        tools.mkdir()
+        (tools / "uv").symlink_to(uv)
+        shims = self.top / "home" / ".local" / "bin"
+        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{tools}", "ANCHORWIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
+
+        def start(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([sys.executable, str(root / "scripts" / "anc.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+
+        def about(root: Path, what: str) -> tuple[int, dict[str, str]]:
+            done = start(root, "doctor", "--json")
+            self.assertEqual(done.stderr, "")
+            return done.returncode, next(one for one in json.loads(done.stdout)["findings"] if one["about"] == what)
+
+        self.assertEqual(start(old, "setup").returncode, 0)
+        self.assertEqual(about(old, "anc")[0], 0)
+        code, said = about(new, "anc")
+        self.assertEqual((code, said["said"]), (1, f"anc in the terminal is {OLD} ({old}), this program is {NEW}"))
+        self.assertTrue(said["do"].endswith(f"{new / 'scripts' / 'anc.py'} setup"), said["do"])
+
+        self.assertEqual(start(new, "setup").returncode, 0)  # what it said to do
+        self.assertEqual(about(new, "anc")[0], 0)
+        code, said = about(old, "anc")
+        self.assertEqual((code, said["do"]), (1, f"take the newest release and put it in the place of {old}"))
+
+        os.rename(new, self.top / "moved")
+        self.assertIn("points to a folder that is gone", about(old, "anc")[1]["said"])
+
+        (old / "gemini-extension.json").write_text(json.dumps({"version": NEW}), encoding="utf-8")
+        self.assertIn(f"gemini-extension.json says {NEW}", about(old, "manifests")[1]["said"])
+
+
+if __name__ == "__main__":
+    unittest.main()

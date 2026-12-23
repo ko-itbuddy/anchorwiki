@@ -1,5 +1,41 @@
 # 변경 기록 (Changelog)
 
+## 0.3.0
+
+[English](#030-in-english)
+
+### 새로워진 점
+
+- **다른 KB의 항목과 잇기:** 내 KB의 항목에서 다른 KB의 항목으로 연결을 달 수 있습니다. 답에 그 항목이 지금도 그대로인지, 바뀌었는지, 없어졌는지가 함께 나옵니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 공개 KB에는 비공개 KB로 가는 연결을 저장하지 않습니다. 명령은 `link.py`이고, 쓰는 법은 [다른 KB의 항목과 잇기](docs/reference.md#다른-kb의-항목과-잇기)에 있습니다.
+- **이름으로 KB 고르기:** `--kb`에 폴더 대신 내 KB 목록의 이름을 쓸 수 있습니다. `anc default <이름>`으로 기본 KB를 정하면 어느 폴더에서든 `anc ask`로 물을 수 있고, 답의 첫 줄에 어느 KB가 왜 답했는지 나옵니다. KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.
+- **옮긴 KB 찾기:** 이름으로 부른 KB가 제자리에 없으면 이 컴퓨터의 어느 폴더에서 봤는지 알려 줍니다. `peers.py list --copies`로 본 KB를 모두 보고, `peers.py find <폴더>`로 찾을 수 있습니다. 알려 주기만 하고 저절로 바꾸지는 않습니다.
+- **버전 확인:** `anc doctor`가 이 컴퓨터의 AnchorWiki 버전들이 서로 맞는지 알려 줍니다. 프로그램, 터미널의 `anc`, 플러그인 파일, uv와 Python, 목록에 있는 KB를 비교하고, 맞지 않는 것마다 할 일을 한 줄로 보여 줍니다. `--json`과 종료코드 0·1이 있어 사람 없이도 돌릴 수 있습니다.
+- **어느 폴더에서나 시작:** `scripts/anc`로 AnchorWiki를 어느 폴더에서나 시작할 수 있습니다. uv가 없거나 실행되지 않으면 Python 3.11 이상으로 시작하고, 프로그램 폴더에는 아무것도 쓰지 않습니다. 코드 지도에 필요한 패키지는 `anc install parsers`로 한 번만 받습니다.
+- **문서에 적힌 링크:** 문서의 같은 제목 아래에 `원본: https://...` 같은 줄이 있으면, 답이 그 주소를 "문서에 적힌 링크 (확인 안 함)"로 함께 보여 줍니다. 주소가 둘이거나 로그인 정보가 들어 있으면 보여 주지 않습니다.
+- **KB 옆에 둔 팩:** 직접 만든 팩을 지식 베이스 옆에 두면 어느 컴퓨터에서든 찾습니다. `init.py`는 이런 팩을 짧은 경로로 적습니다.
+- **공개 저장소 푸시 확인:** 푸시 확인을 꺼 둔 저장소에 ID가 없는 지식 베이스가 새로 들어와도 한 번 알려 줍니다.
+- **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
+
+### 0.2.0에서 올릴 때
+
+- KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
+- 연결이 하나라도 있는 KB는 0.2.0에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
+- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0은 짧은 경로로 적은 팩을 찾지 못합니다.
+
+### 0.3.0 in English
+
+- **Link to an item of another KB:** an item of your KB can point to one of another KB. The answer says whether that item is unchanged, changed or gone. The link is stored in your KB only; the other one is read and never changed. A public KB stores no link to a private one. The command is `link.py`.
+- **Choose a KB by name:** `--kb` takes a name from your list as well as a folder. After `anc default <name>` you can ask with `anc ask` from any folder; the first line of the answer says which KB answered and why. Commands that write to a KB never use the default.
+- **Find a KB that was moved:** when a named KB is not in its place, the message says in which folder of this computer it was seen. `peers.py list --copies` shows all that were seen, `peers.py find <folder>` looks for them. It only tells you and changes nothing by itself.
+- **Check the versions:** `anc doctor` says whether the versions of AnchorWiki on this computer fit together: the program, `anc` in your terminal, the plugin files, uv and Python, and the KBs on your list. For each mismatch it shows one line with what to do. `--json` and the exit codes 0 and 1 let it run unattended.
+- **Start from any folder:** `scripts/anc` starts AnchorWiki from any folder. Without a working uv it uses Python 3.11 or newer, and it writes nothing into the program's folder. The packages for the code map are fetched once with `anc install parsers`.
+- **Links written in a document:** when a line such as `source: https://...` stands under the same heading, the answer shows the address as a link from the document that was not checked. It shows none when there are two addresses or one holds a login.
+- **A pack beside the KB:** a pack of your own beside the KB is found on every computer, and `init.py` writes it as a short path.
+- **Push check:** when a KB without an id comes into a repository whose push check is off, you are told once.
+- **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
+
+When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.
+
 ## 0.2.0
 
 [English](#020-in-english)

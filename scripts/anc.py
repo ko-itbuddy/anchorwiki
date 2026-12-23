@@ -1,8 +1,11 @@
 """CLI: anc <verb> ... — one short command for everything in scripts/.
 
   anc install NAME|all [--yes]   language servers (shows the download first)
+  anc install parsers [--yes]    the packages that `anc map`, `anc ddl` and `anc update` read code with
   anc uninstall NAME|all
-  anc list | anc doctor [NAME]
+  anc list                       what is installed
+  anc doctor [--json]            whether the versions on this computer fit together, and the language servers
+  anc doctor NAME|all            only the language servers
   anc update --kb DIR            brings a KB up to date with its sources, all steps in one
   anc trust --kb DIR             asks you what a KB may read on this machine
   anc ask "question"             asks the KB of this folder, else your default; --kb FOLDER|NAME another
@@ -11,7 +14,8 @@
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...
   anc setup [--remove]           puts the command `anc` into ~/.local/bin, or takes it out
 
-`uv run scripts/anc.py ...` does the same without the setup. scripts/install.py, which checks
+`uv run scripts/anc.py ...` does the same without the setup, and so does, from any folder and also without uv,
+`sh <folder of the program>/scripts/anc ...` (Windows: scripts/anc.cmd). scripts/install.py, which checks
 the harness itself, keeps its long form: `uv run scripts/install.py`.
 """
 
@@ -27,25 +31,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+# Before the first import of our own: nothing is written into the folder of the program, not even `__pycache__`.
+sys.pycache_prefix = os.path.join(os.environ.get("KAG_CACHE_DIR") or Path.home() / ".cache" / "kag-harness", "pycache")
 
-from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
+from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
-_EXTRAS = ("map", "ddl")  # scripts that need the parser packages of both; update.py asks for them itself
-_MARK = "anchorwiki shim, written by scripts/anc.py setup"
+_WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
 
 
 def _scripts() -> list[str]:
     return sorted(p.stem for p in (ROOT / "scripts").glob("[a-z]*.py") if p.stem not in ("anc", "install"))
 
 
-def _shim() -> tuple[Path, str]:
-    folder = Path.home() / ".local" / "bin"
+def _shim_text(windows: bool) -> str:
+    """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
     script = ROOT / "scripts" / "anc.py"
-    if os.name == "nt":
-        return folder / "anc.cmd", f'@rem {_MARK}\r\n@uv run --project "{ROOT}" "{script}" %*\r\n'
+    if windows:
+        return f'@rem {_MARK}\r\n@uv run --project "{ROOT}" "{script}" %*\r\n'
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    return folder / "anc", f"#!/bin/sh\n# {_MARK}\nexec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    return f"#!/bin/sh\n# {_MARK}\nexec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+
+
+def _shim() -> tuple[Path, str]:
+    windows = os.name == "nt"
+    return Path.home() / ".local" / "bin" / ("anc.cmd" if windows else "anc"), _shim_text(windows)
 
 
 def _is_ours(path: Path) -> bool:
@@ -81,6 +93,33 @@ def _setup(argv: list[str]) -> int:
     return 0
 
 
+def _install_parsers(yes: bool) -> int:
+    uv = shutil.which("uv")
+    if not uv:
+        print("FAIL parsers: uv fetches them; install it first: https://docs.astral.sh/uv/", file=sys.stderr)
+        return 1
+    print(f"parsers: {parser_packages.SIZE}, sha256 each")
+    print(f"  into {parser_packages.environment(ROOT) or ROOT / '.venv'}", flush=True)
+    if not yes:
+        print("nothing was downloaded; add --yes to install", file=sys.stderr)
+        return 3
+    command, env = parser_packages.fetch(ROOT, uv)
+    if code := subprocess.run(command, env=env, check=False).returncode:
+        print(f"FAIL parsers: uv ended with {code}", file=sys.stderr)
+        return 1
+    parser_packages.fetched(ROOT)
+    print("ok installed the parsers")
+    return 0
+
+
+def _python() -> list[str]:
+    """This Python, started the same way as it was started for us."""
+    return [
+        sys.executable, *(["-I"] if sys.flags.isolated else []), *(["-X", "utf8"] if sys.flags.utf8_mode else []),
+        "-X", f"pycache_prefix={sys.pycache_prefix}",
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
@@ -91,8 +130,18 @@ def main(argv: list[str] | None = None) -> int:
         print(program_line(ROOT))
         return 0
     verb, rest = args[0], args[1:]
+    versions = verb == "doctor" and all(word.startswith("-") for word in rest)  # it tells an older Python by itself
+    if (old := python_too_old(sys.version_info[:3])) and not versions:
+        print(old, file=sys.stderr)
+        return 1
     if verb == "setup":
         return _setup(rest)
+    if versions:
+        from scripts.doctor import main as doctor
+
+        return doctor(rest)
+    if verb == "install" and [word for word in rest if not word.startswith("-")] == ["parsers"]:
+        return _install_parsers("--yes" in rest)
     if verb in _LSP_VERBS:
         from scripts.lsp import main as lsp
 
@@ -101,10 +150,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"anc: unknown command {verb!r}; try `anc --help`", file=sys.stderr)
         return 2
     script = str(ROOT / "scripts" / f"{verb}.py")
-    command = [sys.executable, script]
-    if verb in _EXTRAS and (uv := shutil.which("uv")):
-        command = [uv, "run", "--project", str(ROOT), *(part for name in _EXTRAS for part in ("--extra", name)), script]
-    return subprocess.run([*command, *rest], check=False).returncode
+    command, env = [*_python(), script], None
+    if verb in _WITH_PARSERS and not {"-h", "--help"} & set(rest):
+        if why := parser_packages.missing(ROOT, verb):
+            print(why, file=sys.stderr)
+            return 4
+        if (uv := shutil.which("uv")) or parser_packages.environment(ROOT):
+            command, env = parser_packages.start(ROOT, uv or "", script)
+    return subprocess.run([*command, *rest], env=env, check=False).returncode
 
 
 if __name__ == "__main__":

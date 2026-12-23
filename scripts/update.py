@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -271,7 +272,7 @@ class Update:
         if any(importlib.util.find_spec(name) is None for name in _PARSERS):
             if can_get_parsers():
                 raise NeedsParsers
-            self.fail("map", "", "its parsers are missing")
+            self.fail("map", "", parser_packages.missing(ROOT, "the map") or "its parsers are missing")
             return why
         failed: list[tuple[str, str]] = []
         code = draw_into_kb(ctx, [], False, "auto", self.full, last=False, leave=self.out, failed=failed)
@@ -421,17 +422,16 @@ def run_steps(update: Update) -> int:
 
 
 def can_get_parsers() -> bool:
-    return shutil.which("uv") is not None and not os.environ.get(_AGAIN)
+    if os.environ.get(_AGAIN) or parser_packages.missing(ROOT, "the map"):
+        return False
+    return shutil.which("uv") is not None or parser_packages.environment(ROOT) is not None
 
 
 def _with_parsers(argv: list[str]) -> int:
     """Start again with the parser packages."""
     print("the map needs its parsers: starting again with them", flush=True)
-    command = [
-        str(shutil.which("uv")), "run", "--project", str(ROOT), "--extra", "map", "--extra", "ddl",
-        str(Path(__file__).resolve()), *argv,
-    ]
-    return subprocess.run(command, env={**os.environ, _AGAIN: "1"}, check=False).returncode
+    command, env = parser_packages.start(ROOT, shutil.which("uv") or "", str(Path(__file__).resolve()))
+    return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 
 @closes_snapshots("update")

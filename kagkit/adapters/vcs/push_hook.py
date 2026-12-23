@@ -8,6 +8,7 @@ import shlex
 import tomllib
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import quote
 
 from kagkit.adapters.vcs.git_env import NotAccepted, run_git
 from kagkit.adapters.vcs.trust import trust_file
@@ -84,11 +85,13 @@ def shared_git_folder(folder: Path) -> Path | None:
 
 def _id_in(config: dict | None) -> str:
     said = (config or {}).get("kb")
-    return NO_ID if identity_problems(said) else identity_of(said).id or NO_ID
+    return "" if identity_problems(said) else identity_of(said).id
 
 
 def by_id(kbs: Iterable[PushedKB]) -> dict[str, str]:
-    return {_id_in(kb.config): kb.folder or "." for kb in kbs}
+    """Id -> folder. The answers keep these names on one line, between commas and before a space."""
+    named = ((kb.config, kb.folder or ".") for kb in kbs)
+    return {_id_in(config) or NO_ID + quote(folder, errors="surrogateescape"): folder for config, folder in named}
 
 
 def _starts_ours(path: Path) -> bool:
