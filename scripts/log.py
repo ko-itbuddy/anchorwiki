@@ -4,6 +4,7 @@
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
+     uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks in a terminal
      uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
@@ -39,14 +40,14 @@ from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_aroun
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.own_clone import address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.application.log_add_uc import add_lines, confirm_line, to_confirm  # noqa: E402
+from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, to_confirm  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons  # noqa: E402
-from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, type_named  # noqa: E402
+from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
-from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
+from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
@@ -512,6 +513,38 @@ def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _share(ctx: KBContext, line_id: str, to: str) -> int:
+    """One lesson becomes a line of the log of another knowledge base, unconfirmed there until somebody of that one looks at it."""
+    line_id = line_id.removeprefix("^")
+    again = _command("share", line_id, "--to", to)
+    if not sys.stdin.isatty():
+        raise AskAPerson(f"only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(to)}: {again}")
+    _index(ctx)
+    asked = to_confirm(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), ids=[line_id])[0]
+    line = asked.lines[0]
+    if line.type != LESSON:
+        raise CannotIndex(f"^{line_id} is no lesson; only lessons are shared")
+    if len(asked.lines) > 1:
+        raise CannotIndex(f"^{line_id} was corrected by ^{asked.lines[1].line_id}; share that one")
+    if asked.grade == "refuted":
+        raise CannotIndex(f"^{line_id} was refuted")
+    other = load_kb_context(kb_or_exit("log", to), sources="skip")
+    if Path(other.kb_dir).resolve() == Path(ctx.kb_dir).resolve():
+        raise CannotIndex("the lesson is in this knowledge base already")
+    place = {"kb_dir": str(other.kb_dir), "dump_dir": str(other.dump_dir)}
+    if there := holds_already(other.fs, other.codec, other.pack, line, **place):
+        raise CannotIndex(f"the same lesson stands there already: {there}")
+    text = shared(line)
+    who = other.cfg.identity.visibility
+    readers = "누구나 읽는 KB입니다. Everybody can read it." if who == PUBLIC else "그 KB를 읽는 사람은 모두 이 줄을 읽습니다. Whoever reads that knowledge base reads this line."
+    if not agrees(
+        f"{shown(text, 2000)}\n\n{spelled(str(other.kb_dir))}\n이 줄을 그대로 위 KB에 넣을까요? {'' if who == PRIVATE else readers}\nPut exactly this line into that knowledge base?"):
+        raise AskAPerson("nothing was shared")
+    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given_line(LESSON, text)], by="", new_id=new_line_id)[0]
+    print(row)
+    return _tell(_index(other))
+
+
 def _comma(text: str) -> list[str]:
     return [part for one in text.split(",") if (part := one.strip())]
 
@@ -577,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
     more.add_argument("--ticket", action="append", default=[], metavar="SHOP", help="how the tickets in its subjects begin; may be repeated")
     repos.add_parser("list", help="show them")
     repos.add_parser("remove", help="take one away; its lines stay").add_argument("name", metavar="NAME")
+    share = verbs.add_parser("share", help="put one lesson into the log of another knowledge base; asks a person in a terminal")
+    share.add_argument("id", metavar="ID")
+    share.add_argument("--to", required=True, metavar="KB", help="folder or listed name of a knowledge base with the pack work-log")
+    add_kb_option(share, preview=True, what=which)
     report = verbs.add_parser("report", help="the lines of a day or a week by project, with their grade and place; writes nothing")
     period = report.add_mutually_exclusive_group()
     period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
@@ -606,6 +643,8 @@ def main(argv: list[str] | None = None) -> int:
                 return asks(ctx, kb, args)
             if args.verb == "add":
                 return _add(ctx, kb, args.type, args.lines, day)
+            if args.verb == "share":
+                return _share(ctx, args.id, args.to)
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)

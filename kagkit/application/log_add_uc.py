@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -107,9 +108,17 @@ def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, du
         if line is None or row is None:
             raise CannotIndex(f"^{line_id} is no readable line of this log; nothing was confirmed")
         proof = [e for e in stored.table("evidence") if e["row_key"] == f"node:{line.node}"]
-        ends = [x for x in lines if line_id in x.refs("ends")] if len(proof) > 1 else []
+        newer = json.loads(row["attrs_json"] or "{}").get("corrected_by")
+        ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
         asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
     return asked
+
+
+def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
+    """Where a log says the same as this line, "" for nowhere. Raises `CannotIndex` when it is no log."""
+    log = read_log(fs, resolve_source(source_of(codec.read(dump_dir), pack), kb_dir, fs).location, may_be_empty=True)
+    lines = (x for doc in sorted(log.texts) for x in read_day(doc, log.texts[doc]).lines)
+    return next((f"{x.doc}:{x.number}" for x in lines if (x.type, x.project, x.said) == (line.type, line.project, line.said)), "")
 
 
 def confirm_line(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, asked: Asked) -> str:

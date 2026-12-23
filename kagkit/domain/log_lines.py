@@ -335,11 +335,17 @@ def given_line(kind: str, given: str) -> Line:
     return _read(Line("", 1, kind, {}, text if _ITEM.match(text) else f"- {text}"))
 
 
+def shared(line: Line) -> str:
+    """A lesson as another knowledge base gets it: without who wrote it, its ties, tickets, commits and sessions."""
+    keys = [f"{key}: {', '.join(line.keys[key])}" for key in ("when", "files") if key in line.keys]
+    return f"[{line.project}] {line.said}" + (f" ({', '.join(keys)})" if keys else "")
+
+
 def completed(line: Line, by: str, line_id: str) -> str:
-    """The line as it goes into the file: with who wrote it, and with its id."""
+    """The line as it goes into the file: with who wrote it, if that is known, and with its id."""
     found = _ID.search(line.text)
     text = line.text[: found.start()].rstrip() if found else line.text
-    if not line.by:
+    if by and not line.by:
         text = f"{text[:-1].rstrip()}, by: {by})" if line.keys else f"{text} (by: {by})"
     return f"{text} ^{line_id}"
 

@@ -340,5 +340,47 @@ class TestConfirm(LogThere):
         self.assertIn("nothing to confirm", self.run_as(0, "confirm", "p1", typed=""))
 
 
+class TestShare(WriteCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_as(0, "init", typed="y\n")
+        self.team = self.tmp / "team"
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.team), command=init)
+        self.add("done", "[shop] 비밀 이야기 ^a1")
+        self.add("lesson", "[shop] 짧았다 -> 더한다 (when: 날짜 계산, files: refund.py, ticket: SHOP-1, commit: 1a2b3c4, from: ^a1) ^l1")
+
+    def shared(self) -> str:
+        return "".join(p.read_text(encoding="utf-8") for p in sorted((self.team / "log").glob("*.md")))
+
+    def test_only_a_person_after_seeing_the_exact_line(self) -> None:
+        self.assertIn("log.py share l1 --to", self.run_as(4, "share", "l1", "--to", str(self.team)))
+        self.run_as(4, "share", "l1", "--to", str(self.team), typed="n\n")
+        self.assertEqual(self.shared(), "")
+        out = self.run_as(0, "share", "^l1", "--to", str(self.team), typed="y\n")
+        self.assertIn("[shop] 짧았다 -> 더한다 (when: 날짜 계산, files: refund.py)", out)
+        self.assertIn("그 KB를 읽는 사람은 모두", out)
+
+    def test_it_is_unconfirmed_there_and_says_nothing_else_of_the_log(self) -> None:
+        self.run_as(0, "share", "l1", "--to", str(self.team), typed="y\n")
+        said = self.shared()
+        for private in ("SHOP-1", "1a2b3c4", "a1", "by:", "비밀"):
+            self.assertNotIn(private, said)
+        ctx = load_kb_context(str(self.team), sources="skip")
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        found = [n for n in rows.table("node") if n["type"] == "lesson"]
+        self.assertEqual([(n["confidence"], n["label"]) for n in found], [("heuristic", "더한다")])
+        self.assertTrue([e for e in rows.table("evidence") if e["row_key"] == f"node:{found[0]['id']}"])
+        self.assertIn("stands there already", self.run_as(1, "share", "l1", "--to", str(self.team), typed="y\n"))
+
+    def test_what_is_not_shared(self) -> None:
+        self.assertIn("no lesson", self.run_as(1, "share", "a1", "--to", str(self.team), typed="y\n"))
+        self.assertIn("already", self.run_as(1, "share", "l1", "--to", str(self.kb), typed="y\n"))
+        code = self.tmp / "code"
+        self.run_as(0, "--pack", "packs/code-repo", "--kb", str(code), command=init)
+        self.assertIn("work-log", self.run_as(1, "share", "l1", "--to", str(code), typed="y\n"))
+        self.add("lesson", "[shop] 틀렸다 -> 표를 읽는다 (corrects: ^l1, by: person) ^l2", typed="y\n")
+        self.assertIn("share that one", self.run_as(1, "share", "l1", "--to", str(self.team), typed="y\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
