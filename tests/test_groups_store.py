@@ -31,7 +31,7 @@ from kagkit.application.review_uc import add_review_verdict, count_review_items,
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
 from kagkit.domain.model import Change, canonical_json  # noqa: E402
-from kagkit.domain.node_id import place_of  # noqa: E402
+from kagkit.domain.node_id import new_id, place_of  # noqa: E402
 from kagkit.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import check as check_cli  # noqa: E402
@@ -527,6 +527,23 @@ class TestTheCommand(GroupCase):
         row = {**node("cluster.prod", "cluster", "heuristic", grouper="x", key="prod").row, "origin": "agent"}
         done = record_row(self.codec, self.dumps, pack, "node", row)
         self.assertTrue(done.ok, done.error)
+
+    def test_by_table_from_the_setting_to_the_stored_groups(self) -> None:
+        table, unread = "table.db/shop/orders", "table.db/shop/old"
+        self.tool(
+            *(node(t, "table", database="db", schema="shop") for t in (table, unread)),
+            edge(A, table, "reads"), edge(C, table, "writes"), edge(D, table, "reads", "heuristic"))
+        self.name_it("by-table")
+        code, said = self.cli(group_cli)
+        self.assertEqual(code, 0, said)
+        self.assertIn("by-table@1: 1 group(s), 3 member(s)", said)
+        held = {(e["src"], e["dst"]) for e in self.rows().table("edge") if e["rel"] == "groups"}
+        cluster = new_id("cluster", "by-table", table)
+        self.assertEqual(held, {(cluster, m) for m in (table, A, C)})  # a guess puts nobody into a group
+        self.assertEqual(self.rows().get("node", (cluster,))["label"], self.rows().get("node", (table,))["label"])
+        self.assertEqual(self.cli(build_cli)[0], 0)
+        self.assertIn("ok C21_groups by-table@1", self.cli(check_cli)[1])
+        self.assertIn("nothing to change", self.cli(group_cli)[1])
 
     def test_the_child_of_the_command_is_this_script(self) -> None:
         with mock.patch.object(group_cli, "ChildRun", side_effect=lambda script, name, limit: by_file) as made:

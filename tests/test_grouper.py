@@ -12,11 +12,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.grouper.by_table import ByTable  # noqa: E402
 from kagkit.adapters.grouper.none import NoGrouper  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.grouping import Group, GroupEdge  # noqa: E402
 from scripts._wiring import load_kb_context, make_grouper  # noqa: E402
-from tests.grouper_contract import NODES, GrouperContract  # noqa: E402
+from tests.grouper_contract import EDGES, NODES, GrouperContract  # noqa: E402
 
 
 class ByFile:
@@ -43,6 +44,24 @@ class TestByFile(GrouperContract, unittest.TestCase):
 
     def test_it_makes_groups(self) -> None:
         self.assertEqual(len(ByFile().group(NODES, [])), 4)
+
+
+class TestByTable(GrouperContract, unittest.TestCase):
+    make = staticmethod(ByTable)
+    table = "table.db/shop/orders"
+
+    def test_a_table_and_the_code_that_uses_it(self) -> None:
+        reader = "fn.app/orders.py::read"  # reads and writes it, and is in the group once
+        self.assertEqual(ByTable().group(NODES, EDGES), [Group(self.table, "orders", (self.table, reader))])
+
+    def test_the_key_stays_when_the_code_changes(self) -> None:
+        more = [*EDGES, GroupEdge("fn.app/users.py::read", "reads", self.table)]
+        found = ByTable().group(NODES, more)
+        self.assertEqual([(g.key, len(g.members)) for g in found], [(self.table, 3)])
+
+    def test_no_use_no_group(self) -> None:
+        calls = [e for e in EDGES if e.rel == "calls"]
+        self.assertEqual(ByTable().group(NODES, calls), [])
 
 
 def _bad(result):
@@ -86,6 +105,7 @@ class TestTheSetting(unittest.TestCase):
         self.assertIsInstance(make_grouper(load_kb_context(self.kb(""), sources="skip").cfg.grouper), NoGrouper)
 
     def test_an_unknown_name_stops_nothing_but_the_grouping(self) -> None:
+        self.assertIsInstance(make_grouper("by-table"), ByTable)
         with self.assertRaisesRegex(ValueError, "unknown grouper adapter: 'os:system'"):
             make_grouper("os:system")  # a name from a list, never code that a KB names
         self.assertEqual(load_kb_context(self.kb('grouper = "mine"\n'), sources="skip").cfg.grouper, "mine")
