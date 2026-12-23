@@ -81,6 +81,11 @@ def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
                 blob = item.split()[3].decode("ascii")
 
 
+def _asked_of(sha: str, full: str) -> tuple[list[str], list[str], list[str]]:
+    """What `show`, `blob_sha` and `exists` ask git about one file of a commit."""
+    return ["cat-file", "blob", f"{sha}:{full}"], ["rev-parse", f"{sha}:{full}"], ["ls-tree", "--name-only", sha, "--", full]
+
+
 class GitVersionControl:
     name = "git"
 
@@ -518,9 +523,15 @@ class GitVersionControl:
         try:
             repo_root, _ = self._repo_and_prefix(src)
             places = [(sha, self._path_at(src, sha, path)) for sha, paths in files.items() for path in sorted(set(paths))]
-            places = [(sha, full) for sha, full in places if "\n" not in full and "\n" not in sha]
+            places = [
+                (sha, full) for sha, full in places
+                if "\n" not in full and "\n" not in sha
+                and not all(git_facts.known(("answer", str(repo_root), *args)) for args in _asked_of(sha, full))
+            ]
+            if not places:
+                return  # this command has read them all
             asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
-            named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked) if places else b""
+            named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
             blobs = {}
             for place, line in zip(places, named.split(b"\n"), strict=False):
                 kind, _, blob = line.partition(b" ")
@@ -532,11 +543,7 @@ class GitVersionControl:
         # As `_spawn` decodes it: UTF-8, every line end as "\n".
         texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="replace").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
-            for args, out in (
-                (["cat-file", "blob", f"{sha}:{full}"], texts[blob]),
-                (["rev-parse", f"{sha}:{full}"], f"{blob.decode('ascii')}\n"),
-                (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
-            ):
+            for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:

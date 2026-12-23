@@ -44,6 +44,11 @@ def active() -> bool:
     return _FACTS.get() is not None
 
 
+def known(key: Hashable) -> bool:
+    facts = _FACTS.get()
+    return facts is not None and key in facts
+
+
 def know(key: Hashable, value: Any) -> None:
     """Put down an answer that was read together with others."""
     facts = _FACTS.get()
