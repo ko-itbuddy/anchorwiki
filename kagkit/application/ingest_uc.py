@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import (
     chunk_code_symbols,
@@ -40,6 +41,7 @@ class IngestOutcome:
     gone: int = 0  # texts that stood in the rows before and do not any more
     held: tuple[str, ...] = ()  # reviewed passages that no original has any more, and that stay
     without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
+    away: dict[str, int] = field(default_factory=dict)  # source whose folder cannot be read or was emptied -> pieces it had; they stay
     lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay, with `go_on` as many went
 
 
@@ -151,7 +153,11 @@ def chunk_rows(
     unread: dict[tuple[str, str], str] = {}
     of_text: set[str] = set()
 
+    # With nothing left in the folder nobody can tell a disk that is not connected from files that were deleted.
+    away = {name: sum(c["source"] == name for c in rows.table("chunk")) for name in folders_away(fs, sources, kb_dir, rows.table)}
     for raw in sources:
+        if raw["name"] in away:
+            continue
         src = resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
         adapter_name = kind_spec.adapter if kind_spec else src.kind
@@ -323,7 +329,7 @@ def chunk_rows(
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
     without_text, lost = [], {}
     if not only_if_changed:
-        gave = {str(c["source"]) for c in new_chunks} | refused_sources
+        gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)
         half_read = {source for source, _ in unread}
         for name in (str(s["name"]) for s in sources if s["name"] not in gave):
             had = [c for c in rows.table("chunk") if c["source"] == name]
@@ -348,9 +354,9 @@ def chunk_rows(
     # Replace chunks for ingested sources cleanly (preserving other sources).
     affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
     if go_on:
-        affected_sources = {str(s["name"]) for s in sources}
+        affected_sources = {str(s["name"]) for s in sources if s["name"] not in away}
     if only_if_changed:
-        affected_sources = {str(s["name"]) for s in sources}
+        affected_sources = {str(s["name"]) for s in sources if s["name"] not in away}
 
         def identity(chunks: list[dict[str, object]]) -> list[tuple[str, str]]:
             return sorted(
@@ -385,7 +391,7 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), lost=lost,
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), away=away, lost=lost,
                               held=tuple(str(c["chunk_id"]) for c in held))
 
 

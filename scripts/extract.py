@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
@@ -37,18 +38,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL extract {exc}", file=sys.stderr)
         return 1
 
-    res = extract_sources(
-        ctx.fs,
-        ctx.codec,
-        ctx.clock,
-        ctx.pack,
-        make_vcs_by_kind(),
-        make_evidence_adapters(ctx.kb_dir),
-        analyzers=make_code_analyzers(ctx.pack),
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        source_filter=args.source,
-    )
+    try:
+        res = extract_sources(
+            ctx.fs,
+            ctx.codec,
+            ctx.clock,
+            ctx.pack,
+            make_vcs_by_kind(),
+            make_evidence_adapters(ctx.kb_dir),
+            analyzers=make_code_analyzers(ctx.pack),
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            source_filter=args.source,
+        )
+    except SourceUnreachableError:
+        raise
+    except RuntimeError as exc:  # git cannot read the folder of a source
+        print(one_line(f"FAIL extract {exc}"), file=sys.stderr)
+        return 1
     if not res.ok:
         for err in res.errors:
             print(f"FAIL extract {err}", file=sys.stderr)

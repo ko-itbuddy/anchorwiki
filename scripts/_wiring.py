@@ -32,7 +32,7 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.evidence.folder_first import folder_first
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
-from kagkit.adapters.fs import LocalFS, is_closed, is_here
+from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
@@ -55,7 +55,7 @@ from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_a
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
-from kagkit.domain.not_seen import FOLDER_CLOSED
+from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.told import one_line
 from kagkit.ports.protocols import Clock
@@ -91,14 +91,21 @@ class KBContext:
     def away(self) -> dict[str, str]:
         """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
         sources, closed = own_sources(self.codec.read_table(str(self.dump_dir), "source")), self.closed()
-        names = folders_away(self.fs, sources, str(self.kb_dir), {name for name, _, _ in self.read})
+        names = folders_away(
+            self.fs, sources, str(self.kb_dir), lambda table: self.codec.read_table(str(self.dump_dir), table), {name for name, _, _ in self.read})
         places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
-        return {name: place for name, place in places.items() if name not in closed and not is_here(Path(place))}
+        return {name: place for name, place in places.items() if name not in closed and (not is_here(Path(place)) or is_empty(Path(place)))}
+
+    def unseen(self) -> dict[str, str]:
+        """Each source that nobody can look at now, with the reason."""
+        return {**self.closed(), **{name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self.away().items()}}
 
     def not_checked(self, name: str, reason: str, place: str = "") -> str:
         """The line about a source that nobody could look at; `place` is where its folder should be."""
         rows, passages = (sum(row["source"] == name for row in self.codec.read_table(str(self.dump_dir), table)) for table in ("evidence", "chunk"))
         advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
+        if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
+            advice += ". If its files were deleted for good, put any file there, an empty one too, and run update.py: then the passages go"
         return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"
 
     def age(self) -> tuple[str, str]:
