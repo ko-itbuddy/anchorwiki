@@ -52,15 +52,28 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.fit(1000, (900, {"a", "b"})), {"a", "b"})
 
     def test_one_word_of_a_longer_question_is_weak_unless_it_is_really_rare(self) -> None:
-        self.assertEqual(self.fit(40, (6, {"a"}), words=2), {"a"})
         self.assertEqual(self.fit(40, (6, {"a"}), words=4), set())
         self.assertEqual(self.weak, {"a": ["w0"]})
         self.assertEqual(self.fit(40, (1, {"a"}), words=4), {"a"})
         self.assertEqual(self.fit(40, (6, {"a"}), (6, {"a"}), words=4), {"a"})
 
     def test_a_row_of_a_named_concept_is_weak_and_not_gone(self) -> None:
-        self.assertEqual(self.judged(["x", "y"], 40, {"x": [(30, {"a", "b"})]}, {"a", "b"}, {"a"}), set())
+        self.assertEqual(self.judged(["x", "y", "z"], 40, {"x": [(30, {"a", "b"})]}, {"a", "b"}, {"a"}), set())
         self.assertEqual(self.weak, {"a": ["x"]})
+
+    def test_of_two_words_the_rare_one_alone_is_weak_and_so_is_the_common_one(self) -> None:
+        self.assertEqual(self.fit(40, (1, {"a"}), (30, {"b"})), set())
+        self.assertEqual(self.weak, {"a": ["w0"], "b": ["w1"]})
+        self.assertEqual(self.fit(40, (1, {"a"}), words=2), set())
+        self.assertEqual(self.judged(["x", "y"], 40, {"x": [(1, {"a"})]}, {"a"}, both=False), {"a"})
+
+    def test_a_row_with_both_words_leaves_the_others_as_they_were(self) -> None:
+        self.assertEqual(self.judged(["x", "y"], 40, {"x": [(2, {"a", "b"})], "y": [(30, {"a", "c"})]}, {"a", "b", "c"}), {"a", "b"})
+        self.assertEqual(self.weak, {})
+
+    def test_one_of_two_words_is_enough_when_a_concept_names_the_row(self) -> None:
+        self.assertEqual(self.judged(["x", "y"], 40, {"x": [(2, {"a", "b"})]}, {"a", "b"}, {"a"}), {"a"})
+        self.assertEqual(self.weak, {"b": ["x"]})
 
     def test_a_small_kb_asks_for_less(self) -> None:
         self.assertEqual(self.fit(2, (1, {"a"}), words=4), {"a"})

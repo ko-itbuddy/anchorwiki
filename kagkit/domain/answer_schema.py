@@ -65,6 +65,9 @@ class CitedFact:
     written: RecordDate = RecordDate()
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it (only for a lead)
     weak: bool = False  # it holds only a part of the question
+    holds: tuple[str, ...] = ()  # of a weak row: the words of the question that it holds
+    lacks: tuple[str, ...] = ()  # and those that it does not
+    same_heading: int = 0  # of a passage found by its heading alone: how many others below that heading are not shown
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
     undecided: tuple[str, ...] = ()  # for a passage: the open decisions that brought it
     kb: str = ""
@@ -86,6 +89,8 @@ class CitedFact:
             **self.written.to_dict(),
             "found_by": list(self.found_by),
             "weak": self.weak,
+            **({"same_heading": self.same_heading} if self.same_heading else {}),
+            **({"holds": list(self.holds), "lacks": list(self.lacks)} if self.holds else {}),
             "decision": {k: v for k, v in self.decision.items() if k != "authority"} if self.decision else None,
             **({"undecided": list(self.undecided)} if self.undecided else {}),
             **({"in_answer": True} if self.in_answer else {}),
@@ -393,6 +398,8 @@ def build_answer_packet(
             confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
             found_by=tuple(n.get("found_by") or ()),
             weak=bool(n.get("weak")),
+            holds=tuple(n.get("holds") or ()),
+            lacks=tuple(n.get("lacks") or ()),
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
@@ -442,6 +449,9 @@ def build_answer_packet(
                         node_type="chunk",
                         kb=home,
                         weak=bool(ch.get("weak")),
+                        holds=tuple(ch.get("holds") or ()),
+                        lacks=tuple(ch.get("lacks") or ()),
+                        same_heading=int(ch.get("same_heading") or 0),
                         undecided=tuple(ch.get("undecided") or ()),
                         label=str(ch.get("source") or ""),
                         summary=txt.splitlines()[0][:120] if txt else "",
@@ -499,6 +509,10 @@ def _notes(fact: CitedFact) -> str:
         out += f" **[검토 안 된 일상어로만 찾음: {_cell(', '.join(fact.found_by))}]**"
     if fact.in_answer:
         out += " **[위의 표에도 있음: 다른 행의 이웃으로]**"
+    if fact.same_heading:
+        out += f" **[제목으로 찾음: 같은 제목 아래 {fact.same_heading}개 더 있음]**"
+    if fact.holds:
+        return f"{out} **[weak: 질문의 일부만 맞음. {_cell(', '.join(fact.holds))} 있음, {_cell(', '.join(fact.lacks))} 없음]**"
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 

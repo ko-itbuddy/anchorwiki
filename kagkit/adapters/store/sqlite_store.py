@@ -335,10 +335,16 @@ class SqliteStore:
                 "ORDER BY rank ASC, c.chunk_id ASC LIMIT ?",
                 (expr, limit),
             ).fetchall()
+            told = {
+                r[0] for r in conn.execute(
+                    "SELECT k.chunk_id FROM chunk_fts JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid WHERE chunk_fts MATCH ?",
+                    (f"{{body}} : ({expr})",))
+            }
             out: list[dict[str, Any]] = []
             for r in rows:
                 d = dict(r)
                 d["score"] = round(-float(d.pop("rank")), 6)
+                d["by_title"] = d["chunk_id"] not in told  # only the heading above it holds a word
                 out.append(d)
             return out
 
