@@ -20,7 +20,7 @@
 - **열 수 없는 폴더:** git 저장소가 아닌 폴더에 읽을 권한이 전혀 없어도 다른 소스에 대한 답이 나옵니다. 답은 어느 소스에 권한이 없는지 알려 주고, `fetch.py`와 `check.py`는 실패로 끝납니다. 권한이 일부만 있으면 git 저장소인지 알 수 없어서 답을 멈추고 어느 소스인지 알려 줍니다. 이때 종료 코드는 1이 아니라 4입니다.
 - **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
-- **소스 안의 닫힌 폴더:** 소스 안에 열 권한이 없는 폴더가 있으면 `ingest.py`와 `update.py`가 그 안의 문서를 지워진 것으로 보고 문단을 빼던 것을 고쳤습니다. 이제 전에 읽은 문단은 그대로 두고, 나머지를 저장한 뒤 어느 폴더인지 알리고 실패로 끝납니다. git 저장소에서 읽는 원본에는 없던 문제입니다.
+- **소스 안의 닫힌 폴더:** 소스 안에 열 권한이 없는 폴더가 있으면 `ingest.py`와 `update.py`가 그 안의 문서를 지워진 것으로 보고 문단을 빼던 것을 고쳤습니다. 이제 전에 읽은 문단은 그대로 두고, 나머지를 저장한 뒤 어느 폴더인지 알리고 실패로 끝납니다.
 - **폴더가 없을 때의 새로고침:** 소스의 폴더가 잠시 없을 때 `refresh.py`가 확인된 사실을 미확인으로 낮춰 저장하던 것을 고쳤습니다. 이제 그대로 둡니다.
 - **git이 없는 컴퓨터:** git 저장소가 아닌 폴더의 원본이 바뀌었을 때, git이 없으면 답이 오류로 멈추던 것을 고쳤습니다. 이제 바뀐 내용을 그대로 보여 줍니다. 저장소 안의 원본은 git 없이 읽지 않고, git이 없다고 알려 줍니다.
 - **방금 읽은 원본:** 첫 답이 방금 읽은 원본을 `last checked never`라고 하던 것을 고쳤습니다.
@@ -50,7 +50,7 @@ This version is not released yet. Changes are written here as they are merged.
 - **A folder that cannot be opened:** when this user may not read a folder at all, questions about the other sources are answered. The answer names the source and says that the permission is missing, and `fetch.py` and `check.py` fail. When only a part is allowed, nobody can say whether it is a git repository, so the answer stops and names the source. The exit code is then 4 instead of 1.
 - **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
-- **A closed folder inside a source:** when a source had a folder in it that you may not open, `ingest.py` and `update.py` took its documents for deleted and dropped their passages. Now what was read before stays, the rest is stored, and the command names the folder and ends with a failure. Originals that are read from a git repository never had this fault.
+- **A closed folder inside a source:** when a source had a folder in it that you may not open, `ingest.py` and `update.py` took its documents for deleted and dropped their passages. Now what was read before stays, the rest is stored, and the command names the folder and ends with a failure.
 - **Refresh while a folder is away:** when the folder of a source was away for a while, `refresh.py` stored its confirmed facts as unconfirmed. Now they stay as they are.
 - **A computer without git:** when an original in a folder that is no git repository had changed and git was missing, an answer broke off with an error. It now shows the change. Originals in a repository are not read without git, and the message says that git is missing.
 - **Originals that were just read:** the first answer no longer says `last checked never` about originals that it has just read.
