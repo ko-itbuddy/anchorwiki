@@ -83,9 +83,10 @@ def _skill(rel: str, text: str) -> str:
 
 # The tools that agent-src/hooks/plugin_guard.py judges; all others start nothing. A test compares the two.
 GUARDED_TOOLS = (
-    "Bash", "Edit", "Grep", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "Write", "apply_patch", "edit_file", "exec_command",
-    "grep_search", "local_shell", "multi_replace_file_content", "read_file", "read_many_files", "replace", "replace_file_content", "run_command",
-    "run_shell_command", "shell", "view_file", "write_file", "write_to_file",
+    "Artifact", "Bash", "Edit", "Grep", "LSP", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "SendUserFile",
+    "Write", "apply_patch", "delete_file", "edit_file", "exec_command", "grep_search", "local_shell", "manage_task", "multi_replace_file_content",
+    "notebook_edit", "notebook_execution", "read_file", "read_many_files", "replace", "replace_file_content", "run_command", "run_shell_command",
+    "search_file_content", "sed_file", "send_command_input", "shell", "view_file", "write_file", "write_to_file",
 )
 
 

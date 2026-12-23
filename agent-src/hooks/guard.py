@@ -58,31 +58,18 @@ except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call th
         raise SystemExit(0) from None
     raise SystemExit(2) from None
 
-_WRITE_TOOLS = frozenset(
-    {
-        "Write",
-        "Edit",
-        "MultiEdit",
-        "NotebookEdit",
-        "write_file",
-        "edit_file",
-        "apply_patch",
-        "replace",
-    }
-)
-_READ_TOOLS = frozenset(
-    {
-        "Read",
-        "Grep",
-        "Glob",
-        "read_file",
-        "view_file",
-        "grep_search",
-        "glob",
-        "read_many_files",
-    }
-)
-_SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
+_WRITE_TOOLS = frozenset({
+    "Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace", "apply_patch", "write_to_file", "replace_file_content",
+    "multi_replace_file_content", "notebook_edit", "notebook_execution", "sed_file", "delete_file",
+})
+_READ_TOOLS = frozenset({
+    "Read", "Grep", "Glob", "glob", "NotebookRead", "LSP", "Artifact", "SendUserFile", "read_file", "read_many_files", "view_file", "grep_search",
+    "search_file_content",
+})
+_SHELL_TOOLS = frozenset({
+    "Bash", "PowerShell", "Monitor", "run_command", "shell", "local_shell", "exec_command", "run_shell_command", "manage_task",
+    "send_command_input",
+})
 _WINDOWS = os.name == "nt"
 _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
@@ -184,10 +171,12 @@ def _word_at(command: str, found: re.Match[str]) -> str:
 
 def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     # File path candidates across Claude, Codex, and Antigravity.
-    path_keys = ("file_path", "path", "Path", "TargetFile", "notebook_path", "dir_path", "pattern")
-    target_paths = [
-        str(tool_input[k]) for k in path_keys if k in tool_input and tool_input[k]
-    ]
+    path_keys = (
+        "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
+        "dir_path", "paths", "Paths", "files", "pattern",
+    )
+    named = [tool_input[k] for k in path_keys if tool_input.get(k)]
+    target_paths = [str(p) for one in named for p in (one if isinstance(one, list) else [one])]
 
     if tool_name in _WRITE_TOOLS:
         for p in target_paths:
@@ -197,15 +186,16 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
             sec = _is_secret_path(p)
             if sec:
                 return sec
-        patch_text = str(tool_input.get("patch", ""))
+        # Codex hands the patch over as `command`.
+        patch_text = "\n".join(_strings(tool_input)) if tool_name == "apply_patch" else str(tool_input.get("patch", ""))
         if patch_text:
             for line in patch_text.splitlines():
-                if line.startswith(("*** Update File:", "*** Add File:", "*** Delete File:")):
+                if line.startswith(("*** Update File:", "*** Add File:", "*** Delete File:", "*** Move to:")):
                     pp = line.split(":", 1)[1].strip()
                     reason = _is_protected_write_path(pp)
                     if reason:
                         return reason
-        return _written_for_a_person(target_paths, tool_input)
+        return _written_for_a_person(target_paths, tool_input, tool_name in _TOLD_IN_FULL)
 
     if tool_name in _READ_TOOLS:
         for p in target_paths:
@@ -219,6 +209,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
             tool_input.get("command")
             or tool_input.get("CommandLine")
             or tool_input.get("cmd")
+            or tool_input.get("Input")  # typed into a command that already runs
             or ""
         )
         if not cmd:
@@ -593,7 +584,10 @@ def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
     return before
 
 
-def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str | None:
+_TOLD_IN_FULL = frozenset({"write_to_file", "replace_file_content", "multi_replace_file_content"})  # what these do can be told, so no word is searched
+
+
+def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bool = False) -> str | None:
     """The same for a write tool: a kb.toml that comes to declare its KB public, the hook, or the list of a person's answers."""
     added: dict[str, list[str]] = {path: [] for path in paths}
     texts = list(_strings({k: v for k, v in tool_input.items() if str(v) not in paths}))
@@ -621,11 +615,14 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
         if _declares(before):
             continue  # a person has said so already
         try:
-            after = None if patched else _after_the_edit(before, tool_input)
+            ways = bounds.readings(tool_input, before)
+            if not (told and ways):
+                ways.append(None if patched else _after_the_edit(before, tool_input))
         except bounds.TooMuch:
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
-        if _declares(after) if after is not None else re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
+        by_word = bool(re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE))
+        if any(by_word if after is None else _declares(after) for after in ways):  # one bad way is enough
             return _ONLY_PUBLIC_BY_A_PERSON
     return None
 

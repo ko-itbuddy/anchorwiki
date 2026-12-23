@@ -30,7 +30,7 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 - 설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
 - 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
-- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Gemini CLI와 Antigravity용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
+- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Antigravity는 Mac에서 내려받은 폴더로 설치하고, 스킬과 에이전트, 규칙, 가드가 목록에 나오는 것까지 확인했습니다. Gemini CLI용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
 
 ## 다른 도구 연결하기
 
