@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -234,6 +235,29 @@ class OriginCheckTest(unittest.TestCase):
         self.one(snap)
         self.assertEqual((len(asked), snap.commits_read()["one"][0]), (2, tip))
         snap.close()
+
+    def test_a_script_without_the_decorator_leaves_no_worktree(self) -> None:
+        """`closes_snapshots` is ours; a script of someone else is cleaned up at the exit of the interpreter."""
+        temp = self.root / "temp"
+        temp.mkdir()
+        script = self.root / "theirs.py"
+        script.write_text(
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "from scripts._wiring import read_at_origin\n"
+            "for place in sys.argv[1:]:\n"
+            "    print(read_at_origin('s', place, None)[0])\n",
+            encoding="utf-8",
+        )
+        env = {**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temp))}
+        done = subprocess.run([sys.executable, str(script), *map(str, self.clones)], env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        read = done.stdout.splitlines()
+        self.assertEqual([Path(p).parent for p in read], [temp, temp])  # both were read in a worktree of their own
+        self.assertEqual(list(temp.glob("kag-snapshot-*")), [])
+        for clone in self.clones:
+            self.assertEqual(len(git(clone, "worktree", "list").splitlines()), 1)
 
 
 class AgeTest(unittest.TestCase):

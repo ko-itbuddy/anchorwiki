@@ -271,6 +271,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - `record.py show --row <행 이름>`이 저장된 행을 한 줄 JSON으로 보여 줍니다. 고쳐서 `record.py --json`에 그대로 넣을 수 있습니다. C16이 실패하면 이 명령도 함께 알려 줍니다. 비밀번호처럼 가려야 하는 값이 든 행은 출력하지 않고, 어느 항목 때문인지 이름만 알려 주며 종료코드 1로 끝납니다.
 - 코드만 등록했거나 문서만 등록하고 아직 아무것도 적지 않은 KB가 C3에서 실패하던 문제를 고쳤습니다. C3은 이제 등록한 소스에서 나와야 할 것만 봅니다. 코드만 있으면 텍스트 조각이 없어도 되고, 아직 적은 것이 없으면 `anc update`가 C3, C6, C7, C8도 `NOT YET`으로 보여 줍니다. 등록한 문서 소스에서 텍스트 조각이 하나도 나오지 않으면 다른 소스가 멀쩡해도 그 소스 이름과 함께 실패합니다.
 - 새 KB에서 `anc update`가 늘 종료코드 1로 끝나던 문제를 고쳤습니다. 아직 확정한 행이나 개념 관계를 한 번도 적지 않은 KB라면 해당 검사를 `NOT YET`과 다음 할 일로 보여 줍니다. 다른 실패가 없으면 0으로 끝나고, 있으면 그 실패만 `FAIL`로 나옵니다. 있던 것이 없어졌으면 전처럼 실패합니다. `check.py`는 그대로입니다.
+- AnchorWiki의 함수를 불러 쓰는 다른 스크립트가 끝날 때 `RuntimeError: cannot schedule new futures after interpreter shutdown`이 나오고 임시 작업 폴더와 git worktree가 남던 문제를 고쳤습니다. AnchorWiki의 명령에는 없던 문제입니다.
 
 ## 0.1.0
 
