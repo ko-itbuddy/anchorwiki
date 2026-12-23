@@ -160,7 +160,7 @@ def _end(process: subprocess.Popen[bytes]) -> None:
 
 # On Windows the last part has its temporary folders on C and the repository on D, as many people have them. C takes
 # more than twice as long, so only the tests about folders, programs and repositories in other places run there.
-TWO_DRIVES = frozenset({"test_on_path.py", "test_opened_folder.py", "test_public_push.py", "test_trust.py"})
+TWO_DRIVES = frozenset({"test_on_path.py", "test_opened_folder.py", "test_pack_beside_kb.py", "test_public_push.py", "test_trust.py"})
 
 
 class Processes:
