@@ -335,11 +335,17 @@ def given_line(kind: str, given: str) -> Line:
     return _read(Line("", 1, kind, {}, text if _ITEM.match(text) else f"- {text}"))
 
 
+def shared(line: Line) -> str:
+    """A lesson as another knowledge base gets it: without who wrote it, its ties, tickets, commits and sessions."""
+    keys = [f"{key}: {', '.join(line.keys[key])}" for key in ("when", "files") if key in line.keys]
+    return f"[{line.project}] {line.said}" + (f" ({', '.join(keys)})" if keys else "")
+
+
 def completed(line: Line, by: str, line_id: str) -> str:
-    """The line as it goes into the file: with who wrote it, and with its id."""
+    """The line as it goes into the file: with who wrote it, if that is known, and with its id."""
     found = _ID.search(line.text)
     text = line.text[: found.start()].rstrip() if found else line.text
-    if not line.by:
+    if by and not line.by:
         text = f"{text[:-1].rstrip()}, by: {by})" if line.keys else f"{text} (by: {by})"
     return f"{text} ^{line_id}"
 
@@ -434,11 +440,13 @@ def draw(
         if line.node not in refuted:
             for target in line.refs("ends"):
                 ended.setdefault(target, line)
+    # A lesson holds until a person says that another one corrects it; the last one that does counts.
+    corrected = {target: line for line in lines if good(line) and line.node not in refuted for target in line.refs("corrects")}
 
     projects: dict[str, list[Line]] = {}
     for line in lines:
         projects.setdefault(line.project, []).append(line)
-        end = ended.get(line.line_id)
+        end = ended.get(line.line_id) or corrected.get(line.line_id)
         label, summary, attrs = _said(line, end)
         add("node", {"id": line.node, "type": line.type, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)},
             [line, *([end] if end else [])], good(line) and (end is None or good(end)))
@@ -465,7 +473,7 @@ def draw(
 
 
 def _said(line: Line, end: Line | None) -> tuple[str, str, Row]:
-    """Label, summary and attributes."""
+    """Label, summary and attributes. `end`: the line that ended this one, or that corrects it."""
     attrs: Row = {"day": line.day, "line_id": line.line_id, "project": line.project}
     for key, values in line.keys.items():
         if key not in ("on", "rejected", *_REFS):
@@ -483,7 +491,10 @@ def _said(line: Line, end: Line | None) -> tuple[str, str, Row]:
             attrs["ended_on"] = end.day
     if line.type == LESSON and (both := _lesson(line.said)):
         attrs["happened"], attrs["next_time"] = both
-        label, more = both[1], [f"{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
+        if end:
+            attrs["corrected_by"] = end.node
+        mark = f"[corrected by {end.node}] " if end else ""
+        label, more = both[1], [f"{mark}{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
     more = [x for x in [*more, line.below] if x]
     # An answer shows the summary in place of the label, so it says both.
     return label, "; ".join(more if line.type == LESSON or not more else [label, *more]), attrs

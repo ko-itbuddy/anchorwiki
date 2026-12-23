@@ -34,7 +34,7 @@ writer = "tool"
 
 [types.lesson]
 label_ko = "교훈"
-fields = { learned_on = "date", happened = "text", next_time = "text", applies_when = "text?", check_on = "date?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
+fields = { learned_on = "date", happened = "text", next_time = "text", applies_when = "text?", check_on = "date?", corrected_by = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 [rels.in_project]

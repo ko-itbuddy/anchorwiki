@@ -1,4 +1,4 @@
-"""Which KB holds the work log of this user, and what they said about a repository around it."""
+"""Which KB holds the work log of this user, which clones it may look into, and what they said about a repository around it."""
 
 from __future__ import annotations
 
@@ -7,8 +7,11 @@ import json
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, time
 from pathlib import Path
+from typing import Any
 
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.push_hook import shared_git_folder
@@ -17,9 +20,27 @@ from kagkit.domain.peers import problem_with
 
 
 @dataclass(frozen=True)
+class OwnRepo:
+    """A clone that the user named: whose commits are their own, and how its tickets begin."""
+
+    name: str
+    folder: str
+    emails: tuple[str, ...] = ()
+    tickets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class OwnLog:
     kb: str = ""  # its name on the user's list
     remotes: str = ""  # `Remotes.mark` of those that the user agreed to
+    repos: tuple[OwnRepo, ...] = ()
+    rest: Mapping[str, Any] = field(default_factory=dict)  # what a later version wrote
+
+    def repo(self, name: str) -> OwnRepo | None:
+        return next((r for r in self.repos if r.name == name), None)
+
+
+_KNOWN = ("kb", "remotes", "repos")
 
 
 @dataclass(frozen=True)
@@ -49,7 +70,33 @@ def read_own_log() -> OwnLog:
     kb, remotes = data.get("kb"), data.get("remotes", "")
     if not isinstance(kb, str) or problem_with("name", kb) or not isinstance(remotes, str):
         raise ValueError(f'{file} needs kb = "<name>"; to write it again: uv run scripts/log.py init')
-    return OwnLog(kb, remotes)
+    return OwnLog(kb, remotes, tuple(_repo(r, file) for r in _tables(data, "repos", file)), {k: v for k, v in data.items() if k not in _KNOWN})
+
+
+def _tables(data: Mapping[str, Any], key: str, file: Path) -> list[dict[str, Any]]:
+    found = data.get(key, [])
+    if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
+        raise ValueError(f"{file}: {key} is a list of tables")
+    return found
+
+
+def _repo(one: Mapping[str, Any], file: Path) -> OwnRepo:
+    lists = [one.get(key, []) for key in ("emails", "tickets")]
+    if not all(isinstance(one.get(key), str) and one[key] for key in ("name", "folder")) or not all(
+        isinstance(many, list) and all(isinstance(x, str) for x in many) for many in lists
+    ):
+        raise ValueError(f'{file}: each of repos needs a name and a folder; emails and tickets are lists of texts')
+    return OwnRepo(one["name"], one["folder"], *map(tuple, lists))
+
+
+def _toml(value: Any) -> str:
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{json.dumps(k, ensure_ascii=False)} = {_toml(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(map(_toml, value)) + "]"
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def write_own_log(new: OwnLog) -> None:
@@ -57,6 +104,9 @@ def write_own_log(new: OwnLog) -> None:
     lines = ["# The knowledge base of your work log, written by `anc log init`.", f"kb = {json.dumps(new.kb)}"]
     if new.remotes:
         lines += ["# You agreed to the remotes that its repository had then.", f"remotes = {json.dumps(new.remotes)}"]
+    lines += [f"{json.dumps(key, ensure_ascii=False)} = {_toml(value)}" for key, value in new.rest.items()]
+    for repo in new.repos:
+        lines += ["", "[[repos]]", *(f"{key} = {_toml(getattr(repo, key))}" for key in ("name", "folder", "emails", "tickets"))]
     replace_file(own_log_file(), "\n".join(lines) + "\n", mode=0o600)
 
 

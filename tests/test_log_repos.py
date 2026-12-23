@@ -1,0 +1,133 @@
+"""The clones that a person named for the work log, and lessons whose files changed since they were learned."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+from kagkit.adapters.own_log import own_log_file, read_own_log
+from scripts import log
+from tests.test_log_write import DAY, WriteCase
+
+MAIL = "me@example.invalid"
+
+
+class RepoCase(WriteCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_as(0, "init", typed="y\n")
+        self.shop = self.clone("shop")
+
+    def git(self, at: Path, *args: str, day: str = DAY) -> str:
+        env = {**os.environ, "GIT_AUTHOR_DATE": f"{day}T10:00:00+0000", "GIT_COMMITTER_DATE": f"{day}T10:00:00+0000"}
+        return subprocess.run(["git", "-C", str(at), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+    def clone(self, name: str, parent: str = "code") -> Path:
+        at = self.tmp / parent / name
+        at.mkdir(parents=True)
+        self.git(at, "init", "-q", "-b", "main")
+        self.git(at, "config", "user.email", MAIL)
+        self.git(at, "config", "user.name", "me")
+        self.commit(at, "src/refund.py", "one", "2026-12-10")
+        return at
+
+    def commit(self, at: Path, file: str, text: str, day: str) -> str:
+        path = at / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        self.git(at, "add", "-A")
+        self.git(at, "commit", "-qm", text, day=day)
+        return self.git(at, "rev-parse", "HEAD")
+
+
+class TestRepos(RepoCase):
+    def test_nothing_without_a_yes(self) -> None:
+        before = own_log_file().read_bytes()
+        self.assertIn("log.py repos add", self.run_as(4, "repos", "add", str(self.shop)))
+        self.run_as(4, "repos", "add", str(self.shop), typed="n\n")
+        self.assertEqual(own_log_file().read_bytes(), before)
+
+    def test_add_list_remove(self) -> None:
+        out = self.run_as(0, "repos", "add", str(self.shop / "src"), "--ticket", "SHOP", "--email", "me@web.invalid", typed="y\n")
+        self.assertIn(MAIL, out)
+        repo = read_own_log().repos[0]
+        self.assertEqual((repo.name, repo.folder, repo.emails, repo.tickets), ("shop", str(self.shop), (MAIL, "me@web.invalid"), ("SHOP",)))
+        self.assertIn(str(self.shop), self.run_as(0, "repos", "list"))
+        self.run_as(1, "repos", "remove", "library")
+        self.run_as(0, "repos", "remove", "shop")
+        self.assertEqual(read_own_log().repos, ())
+
+    def test_a_name_belongs_to_one_folder(self) -> None:
+        other = self.clone("shop", "other")
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        self.assertIn("--name", self.run_as(1, "repos", "add", str(other), typed="y\n"))
+        self.run_as(0, "repos", "add", str(other), "--name", "shop-2", typed="y\n")
+        self.run_as(0, "repos", "add", str(self.shop), "--ticket", "SHOP", typed="y\n")  # the same folder again: changed, not doubled
+        self.assertEqual([(r.name, r.tickets) for r in read_own_log().repos], [("shop", ("SHOP",)), ("shop-2", ())])
+
+    def test_what_is_no_clone_or_has_no_address(self) -> None:
+        self.run_as(1, "repos", "add", str(self.home), typed="y\n")
+        self.git(self.shop, "config", "--unset", "user.email")
+        self.assertIn("--email", self.run_as(1, "repos", "add", str(self.shop), typed="y\n"))
+        self.run_as(1, "repos", "add", str(self.shop), "--name", "a, b: c", typed="y\n")
+
+    def test_what_it_does_not_know_stays(self) -> None:
+        file = own_log_file()
+        file.write_text(file.read_text(encoding="utf-8") + 'later = ["가", 1, true]\n[more]\nx = {y = "z"}\n', encoding="utf-8")
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        self.run_as(0, "init", typed="y\n")
+        self.assertEqual(dict(read_own_log().rest), {"later": ["가", 1, True], "more": {"x": {"y": "z"}}})
+        self.assertEqual([r.name for r in read_own_log().repos], ["shop"])
+
+
+class TestStillHolds(RepoCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+
+    def lesson(self, keys: str) -> str:
+        self.day.write_text(f"## 교훈\n- [shop] 짧았다 -> 더한다 ({keys}, by: person) ^l1\n", encoding="utf-8")
+        self.run_as(0, "index")
+        return self.run_as(0, "lessons", "--project", "shop")
+
+    def test_a_file_that_changed_since(self) -> None:
+        self.assertNotIn("주의", self.lesson("files: refund.py"))
+        self.commit(self.shop, "src/other.py", "two", "2026-12-20")
+        self.assertNotIn("주의", self.run_as(0, "lessons", "--project", "shop"))
+        self.commit(self.shop, "src/refund.py", "three", "2026-12-20")
+        out = self.run_as(0, "lessons", "--project", "shop")
+        self.assertIn("주의: 이 교훈을 적은 뒤 refund.py", out)
+
+    def test_the_commit_of_the_line_counts_more_than_the_day(self) -> None:
+        first = self.commit(self.shop, "src/refund.py", "two", DAY)
+        self.assertNotIn("주의", self.lesson(f"files: src/refund.py, commit: {first[:8]}"))
+        self.commit(self.shop, "src/refund.py", "three", DAY)
+        self.assertIn("주의", self.run_as(0, "lessons", "--project", "shop"))
+        self.assertNotIn("주의", self.lesson("files: src/refund.py, commit: 0000000"))  # unknown: the day says it
+
+    def test_a_file_that_is_gone(self) -> None:
+        self.assertIn("nowhere.py", self.lesson("files: nowhere.py"))
+
+    def test_nothing_is_said_without_a_clone(self) -> None:
+        self.assertNotIn("주의", self.lesson("files: nowhere.py, repo: library"))
+
+    def test_a_clone_that_is_away_or_not_accepted_does_not_stop_the_answer(self) -> None:
+        self.git(self.shop, "config", "core.sshCommand", "touch started")
+        out = self.lesson("files: refund.py")
+        self.assertIn("더한다", out)
+        self.assertIn("could not be compared", out)
+        self.shop.rename(self.tmp / "away")
+        self.assertIn("could not be compared", self.run_as(0, "lessons", "--project", "shop"))
+
+    def test_the_day_to_look_again(self) -> None:
+        with mock.patch.object(log, "_today", lambda ctx: date(2026, 12, 23)):
+            self.assertIn("주의: 2026-12-20", self.lesson("check_on: 2026-12-20"))
+            self.assertNotIn("주의", self.lesson("check_on: 2026-12-24"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,7 +47,7 @@ Exit 4 means that a person has to do something first, such as `init`: pass on th
 - Cite file and line for each thing and keep the marks. `tool-checked` says that the log says so, not that it is true.
 - When it names lines that are not in the index yet, run `index` and `build.py` as above and ask again.
 - No row: say that the log holds nothing on it. Do not fill the gap from memory or from git.
-- Before you begin a larger piece of work in a project, ask once for its lessons.
+- Before you change code, ask once what was learned about those files: `uv run scripts/log.py lessons --files <file>[,<file>]`.
 - The log is private: never carry its text into another knowledge base, a commit or a message to others unless the user says so for that text.
 
 ## Report

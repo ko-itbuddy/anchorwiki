@@ -10,6 +10,7 @@
 
 - **목록을 한 줄씩 인용하기:** 팩이 근거 어댑터 `doc_lines`와 나누는 방법 `list_lines`를 고르면, 목록의 항목 하나가 근거 하나가 되고 답에 줄 번호가 나옵니다. 옆줄을 고쳐도 그 줄의 근거는 그대로입니다. 지금 있는 팩과 KB는 바뀌지 않습니다.
 - **작업 일지:** 하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적고 `anc log index`를 실행하면, 한 줄이 KB의 행 하나가 됩니다. `anc log init`이 나만 읽을 수 있는 KB를 만들고, `anc log add`가 줄을 적고, `anc log confirm`으로 AI가 적은 줄을 사람이 확정합니다. `init`에 `y`로 답하기 전에는 아무것도 만들지 않습니다. 비공개 KB에만 쓸 수 있고, 원격 저장소가 있는 git 저장소 안에서는 멈추고 묻습니다. `anc log ask`로 기간·프로젝트·마감으로 찾고, `anc log report`로 하루나 한 주를 근거가 붙은 표로 봅니다. 읽지 못한 줄은 번호로 알려 주고 나머지는 넣습니다. AI가 적었거나 누가 적었는지 모르는 줄은 `미확인`으로 나옵니다. 쓰는 법은 [작업 일지](docs/work-log.md)에 있습니다.
+- **교훈 다시 쓰기:** `anc log lessons --files refund.py`가 지금 고칠 파일이나 낱말에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 바로잡은 교훈이 있으면 지금 맞는 것을 먼저 보여 줍니다. `anc log repos add`로 이 컴퓨터의 저장소를 등록하면, 교훈을 적은 뒤 그 파일이 바뀌었는지도 알려 줍니다. `anc log share`는 교훈 하나를 사람이 보고 `y`라고 답한 뒤에만 다른 KB에 넣습니다.
 - **더 빠른 답:** 질문에 더 빨리 답합니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인하고, git을 덜 실행합니다. 예제 상점에서는 질문 하나에 git을 54번 실행하던 것이 25번으로 줄었습니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
 
 ### 고친 점
@@ -25,6 +26,7 @@ This version is not released yet. Changes are written here as they are merged.
 
 - **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
 - **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. `anc log init` makes a knowledge base that only you can read, `anc log add` writes lines, and with `anc log confirm` a person confirms what an AI wrote. Nothing is made before you say yes to `init`. It works only in a private knowledge base, and inside a git repository with a remote it stops and asks. `anc log ask` finds lines by period, project and due date, and `anc log report` shows a day or a week as a table with evidence. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
+- **Use a lesson again:** `anc log lessons --files refund.py` shows at most three lessons that fit the files or words of the work at hand, in few lines. When a lesson was corrected, the one that holds now comes first. After `anc log repos add` has named a clone on this computer, it also says when those files changed since the lesson was learned. `anc log share` puts one lesson into another knowledge base, only after a person has seen the exact line and said yes.
 - **Faster answers:** questions are answered faster. When several folders of one repository are read, its settings are examined once for all of them, and git is started less often: 25 times instead of 54 for one question to the example shop. No safety check was left out, and the answers are the same.
 
 #### Fixed

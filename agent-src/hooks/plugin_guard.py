@@ -54,7 +54,7 @@ _TOO_LATE = "this call names something of a knowledge base or a file of keys and
 _LOG_BY_HAND = (
     "{} is a day of the user's work log; an AI does not change it by hand, because nobody could tell its lines from the user's own. "
     "Add a line with: anc log add TYPE '[project] text' (uv run scripts/log.py add in a clone). A line that is wrong is for the user to change")
-_LOG_PERSON = "a work log is made, confirmed and left to run by itself by a person only: ask the user to run this command in their own terminal window"
+_LOG_PERSON = "a work log is made, confirmed, shared, shown a clone and left to run by itself by a person only: ask the user to run this command in their own terminal window"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
 
@@ -911,7 +911,7 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _TRUST
     if command in ("peers", "init") and "public" in _option(given, "--visibility", 3):
         return _PUBLIC
-    if command == "log" and (given[:1] in (["init"], ["confirm"]) or given[:2] == ["auto", "on"]):
+    if command == "log" and (given[:1] in (["init"], ["confirm"], ["share"]) or given[:2] in (["auto", "on"], ["repos", "add"])):
         return _LOG_PERSON
     if command == "push_check" and ("--off" in given or _option(given, "--not-public", 5)):
         return _PUSH

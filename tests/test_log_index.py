@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import answer, build, check, init, log, peers, record, update  # noqa: E402
@@ -266,7 +267,7 @@ class TestTheRows(LogCase):
         self.write(FULL.replace(next(x for x in FULL.split("\n") if "^w8c4" in x) + "\n", ""))
         out = self.index()
         self.assertIn("w8c4", self.nodes())
-        self.assertIn("delete.py node:log.2026-12-14.w8c4", out)
+        self.assertIn("delete.py node:log.2026-12-14.w8c4 --reason", out)
 
 
 class TestIds(LogCase):
@@ -425,20 +426,24 @@ class TestStopping(LogCase):
         self.assertEqual(code, 1)
         self.assertIn("work-log", out)
 
-    def test_it_starts_no_program_but_asks_git_about_the_folder(self) -> None:
-        """As every command does: whether the repository brings a `.state` of its own. Nothing is changed or fetched."""
+    def test_it_needs_no_other_program(self) -> None:
         self.write(FULL)
-        started, real = [], subprocess.Popen
-
-        def popen(command: list[str], *args: object, **named: object) -> object:
-            started.append(command)
-            return real(command, *args, **named)
-
-        with mock.patch("subprocess.Popen", side_effect=popen), mock.patch("socket.socket", side_effect=AssertionError("the network was used")):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("a program was started")), \
+                mock.patch("socket.socket", side_effect=AssertionError("the network was used")), \
+                mock.patch.object(git_env, "on_path", lambda name: None):
             self.index()
-        for command in started:
-            self.assertEqual(Path(command[0]).stem, "git", command)
-            self.assertFalse({"add", "commit", "push", "fetch", "pull", "clone", "init", "checkout", "reset"} & set(command), command)
+
+    def test_where_there_is_git_it_is_only_asked_about_the_folder_of_the_kb(self) -> None:
+        self.write(FULL)
+        seen, real = [], subprocess.Popen.__init__
+
+        def counted(process, args, *rest, **how):
+            seen.append(next(str(a) for a in args[1:] if str(a) in ("config", "rev-parse") or not str(a).startswith("-") and "=" not in str(a)))
+            return real(process, args, *rest, **how)
+
+        with mock.patch.object(subprocess.Popen, "__init__", counted), mock.patch("socket.socket", side_effect=AssertionError("the network was used")):
+            self.index()
+        self.assertLessEqual(set(seen), {"config", "rev-parse"})
 
 
 if __name__ == "__main__":
