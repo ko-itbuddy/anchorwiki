@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -238,9 +239,9 @@ class TestAdd(LogThere):
         self.assertEqual({e["rel"] for e in self.rows().table("edge")}, {"in_project", "follows", "learned_from"})
 
     def test_a_day_is_today_unless_said(self) -> None:
-        with mock.patch.object(log, "today", lambda: "2026-12-20"):
+        with mock.patch.object(log, "_today", lambda _: date(2026, 12, 20)):
             self.run_as(0, "add", "done", "[shop] 고침")
-            self.run_as(2, "add", "done", "[shop] 고침", "--day", "2026-12-21")
+            self.run_as(1, "add", "done", "[shop] 고침", "--day", "2026-12-21")
             self.run_as(2, "add", "done", "[shop] 고침", "--day", "12/14")
         self.assertEqual([p.name for p in (self.kb / "log").iterdir()], ["2026-12-20.md"])
 

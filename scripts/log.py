@@ -50,6 +50,7 @@ from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
+from kagkit.domain.row_hash import passed_by_person  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
@@ -77,10 +78,6 @@ class AskAPerson(Exception):
 
 def new_line_id() -> str:
     return "".join(random.choices(_LETTERS, k=4))
-
-
-def today() -> str:
-    return date.today().isoformat()
 
 
 @contextlib.contextmanager
@@ -233,6 +230,8 @@ def _tell(done: Indexed) -> int:
         print(f"{doc}: cannot be read as UTF-8 text; left out", file=sys.stderr)
     for said in done.refused:
         print(said, file=sys.stderr)
+    for names in done.alike:
+        print(f"note projects {names}: they differ only in letter case, so --project finds one of them")
     for name in done.skipped:
         print(f"note {name} is no day like 2026-12-14.md; skipped")
     for node in done.gone:
@@ -252,8 +251,12 @@ def _tell(done: Indexed) -> int:
 # ---- add and confirm ----------------------------------------------------------------------------
 
 
-def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], day: str) -> int:
+def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
+    now = _today(ctx)
+    if on and on > now:
+        raise CannotIndex(f"{on} is still to come; nothing was written")
+    day = (on or now).isoformat()
     given = []
     for number, text in enumerate(texts, start=1):
         try:
@@ -338,7 +341,7 @@ def _say_not_indexed(ctx: KBContext) -> None:
         print(f"WARN log: {len(left)} line(s) are not in this answer yet ({', '.join(left[:5])}{', ...' if len(left) > 5 else ''}): {_command('index')}", file=sys.stderr)
 
 
-def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
+def _conditions(args: argparse.Namespace, today_is: date, status: str = "open") -> list[str]:
     """The options of `ask` as those of answer.py."""
     kinds, wheres = args.type or (), []
     if args.project:
@@ -356,7 +359,7 @@ def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
     if args.open and kinds == (DECISION,):
         out += ["--state", "open"]
     elif args.open or args.due_within is not None:
-        wheres.append("status = open")
+        wheres.append(f"status = {status}")
     if kinds:
         out += ["--type", ",".join(kinds)]
     for where in wheres:
@@ -366,11 +369,38 @@ def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
     return out
 
 
+def _say_what_open_leaves_out(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
+    """A decision has no status, and a line may have been ended by one that nobody confirmed."""
+    asked = argparse.Namespace(**{**vars(args), "words": ""})
+    now, rows = _today(ctx), ctx.codec.read(str(ctx.dump_dir))
+    nodes = {str(n["id"]): (n, json.loads(n["attrs_json"] or "{}")) for n in rows.table("node") if n["type"] in HEADINGS}
+
+    def ids(given: list[str]) -> list[str]:
+        return [str(f["id"]) for f in _packet(ctx, kb, given)["facts"] if f["id"] in nodes]
+
+    def say(what: str, left: list[str], command: str) -> None:
+        if left:
+            names = [f"^{nodes[i][1]['line_id']}" for i in left]
+            print(f"WARN log: {len(left)} {what} ({', '.join(names[:5])}{', ...' if len(left) > 5 else ''}): {command}", file=sys.stderr)
+
+    if args.open and args.due_within is None and args.type != (DECISION,) and (not args.type or DECISION in args.type):
+        asked.type = (DECISION,)
+        say("open decision(s) are not in this answer", [i for i in ids(_conditions(asked, now)) if nodes[i][0]["type"] == DECISION], _command("ask", "--type", DECISION, "--open"))
+        asked.type = args.type
+    passed = passed_by_person(rows)
+    left = [
+        i for i in ids(_conditions(asked, now, "ended"))
+        if nodes[i][1].get("status") == "ended" and nodes[i][0]["confidence"] == "heuristic" and (nodes[i][1].get("by") == PERSON or f"node:{i}" in passed)]
+    say("line(s) of a person were ended by a line that nobody confirmed and are not in this answer", left, _command("confirm", *(str(nodes[i][1]["line_id"]) for i in left[:5])))
+
+
 def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     given = _conditions(args, _today(ctx))
     if not args.words and not given:
         raise CannotIndex("ask for something: words, or one of --type, --project, --when, --since, --until, --open, --due-within")
     _say_not_indexed(ctx)
+    if (args.open or args.due_within is not None) and args.type != (DECISION,):
+        _say_what_open_leaves_out(ctx, kb, args)
     more = [*(["--limit", str(args.limit)] if args.limit else []), *(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else [])]
     return answer_script.main([*given, *more, "--kb", kb, *(["--", args.words] if args.words else [])], asked=True)
 
@@ -617,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     add = verbs.add_parser("add", help="write lines into the file of a day; index turns them into rows")
     add.add_argument("type", metavar="TYPE", type=type_named, help=f"{', '.join(HEADINGS)}, or the Korean heading")
     add.add_argument("lines", nargs="+", metavar="LINE", help='"[project] text (key: value, ...)"')
-    add.add_argument("--day", default=None, metavar="YYYY-MM-DD", help="another day than today")
+    add.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="another day than today")
     add_kb_option(add, preview=True, what=which)
     index = verbs.add_parser("index", help="turn the lines of log/YYYY-MM-DD.md into rows; needs neither git nor the network")
     add_kb_option(index, preview=True, what=which)
@@ -631,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, this-week, last-week, last-month, ...")
     ask.add_argument("--since", default=None, metavar="D", help="from this day on; 7d is seven days ago")
     ask.add_argument("--until", default=None, metavar="D", help="up to this day")
-    ask.add_argument("--open", action="store_true", help="only what has not ended, or decisions that are still open")
+    ask.add_argument("--open", action="store_true", help="only what has not ended; open decisions: with --type decision")
     ask.add_argument("--due-within", type=_days_ahead, default=None, metavar="DAYS", help="open things due in so many days, and those overdue")
     ask.add_argument("--limit", type=int, default=None)
     ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
@@ -671,11 +701,8 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(report, preview=True, what=which)
     args = parser.parse_args(argv)
     if args.verb == "add":
-        day = args.day or today()
         if not args.type:
             parser.error(f"TYPE is one of: {', '.join(HEADINGS)}")
-        if not is_day(f"{day}.md") or day > today():
-            parser.error("--day is a day like 2026-12-14, and not one to come")
 
     try:
         with _for_me_alone():
@@ -689,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
             if asks := {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb):
                 return asks(ctx, kb, args)
             if args.verb == "add":
-                return _add(ctx, kb, args.type, args.lines, day)
+                return _add(ctx, kb, args.type, args.lines, args.day)
             if args.verb == "collect":
                 return _collect(ctx, args)
             if args.verb == "share":

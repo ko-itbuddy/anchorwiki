@@ -56,6 +56,7 @@ class Indexed:
     gone: tuple[str, ...] = ()  # rows whose line is not there any more
     refused: tuple[str, ...] = ()
     moved: tuple[tuple[str, int, str], ...] = ()  # lines whose commit has another hash now
+    alike: tuple[str, ...] = ()  # projects whose names differ only in letter case
     kept: tuple[str, ...] = ()  # ties that a line does not say any more, but that were reviewed
 
     @property
@@ -79,6 +80,8 @@ def source_of(rows: Rows, pack: Pack) -> dict[str, Any]:
         raise CannotIndex(f"there is more than one log: {', '.join(sorted(str(s['name']) for s in found))}; one knowledge base holds one")
     if not found and rows.get("source", (SOURCE,)) is not None:
         raise CannotIndex(f"the source {SOURCE!r} is no log here")
+    if found and found[0]["location"] != SOURCE:  # only there is it guarded, and readable by this user alone
+        raise CannotIndex(f"a work log lies in the folder {SOURCE!r} of its own knowledge base, and the source {found[0]['name']!r} lies elsewhere")
     return found[0] if found else {"name": SOURCE, "kind": kinds[0], "location": SOURCE, "main_branch": None, "settings_json": "{}"}
 
 
@@ -282,7 +285,11 @@ def index_log(
 
     in_file = {f"log.{doc[:10]}.{i}" for doc, day in zip(docs, days, strict=True) for i in (*day.left_out, *(x.line_id for x in day.lines))}
     unread = tuple(f"log.{doc[:10]}." for doc in log.unread)
+    names: dict[str, set[str]] = {}
+    for line in lines:
+        names.setdefault(line.project.casefold(), set()).add(line.project)
     return Indexed(
+        alike=tuple(sorted(", ".join(sorted(same)) for same in names.values() if len(same) > 1)),
         lines=len(lines), rows=added, removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
         new_ids=tuple(new_ids), gone=tuple(sorted(i for i in in_kb - in_file if not i.startswith(unread))),
         refused=tuple(r.format() for r in refusals), kept=tuple(kept), moved=tuple(moved))

@@ -10,6 +10,7 @@ from unittest import mock
 from kagkit.adapters.clock import SystemClock
 from scripts import log
 from tests.test_log_index import DAY, LogCase
+from tests.test_log_write import Terminal
 
 NOW = datetime(2026, 12, 23, 3, 0, tzinfo=timezone.utc)  # a Wednesday
 OLD = """# 2026-12-14
@@ -86,6 +87,39 @@ class TestAsk(AskCase):
         self.assertEqual(self.found("--due-within", "3"), ["t3", "t1"])
         self.assertEqual(self.found("--due-within", "7"), ["t3", "t1", "t2"])
         self.assertEqual(self.found("--due-within", "0"), ["t3"])
+
+    def test_open_says_what_it_leaves_out(self) -> None:
+        self.write("## 한 일\n- [shop] 다 바꿨다고 함 (ends: ^t2, by: agent) ^z1\n- [library] 다 했음 (ends: ^t1, by: person) ^z2\n", "2026-12-18.md")
+        self.index()
+        out = self.said("ask", "--open")
+        self.assertIn("1 open decision(s) are not in this answer (^d3): ", out)
+        self.assertIn("confirmed and are not in this answer (^t2): ", out)
+        self.assertEqual(set(self.found("--open")), {"t3", "w1"})
+        self.assertIn("(^t2): ", self.said("ask", "--due-within", "7"))
+        self.assertIn("(^d3): ", self.said("ask", "--type", "decision,todo", "--open", "--project", "library"))
+        out = self.said("ask", "--type", "todo", "--open", "--project", "library")
+        self.assertNotIn("not in this answer", out)
+        self.assertNotIn("not in this answer", self.said("ask", "--type", "decision", "--open"))
+        with mock.patch("sys.stdin", Terminal("t2\n")):
+            self.said("confirm", "t2")  # the command that the answer names
+        self.assertNotIn("(^t2): ", self.said("ask", "--open"))
+        self.assertEqual(self.nodes()["t2"]["status"], "ended")
+
+    def test_a_decision_of_a_person_holds_until_a_person_confirms_the_next(self) -> None:
+        self.write("## 결정\n- [shop] 환불 기한은 3일로 한다 (replaces: ^d2, by: agent) ^z1\n- [shop] 표는 하나로 한다 (by: agent) ^z2\n- [shop] 표는 둘로 한다 (replaces: ^z2, by: agent) ^z3\n", "2026-12-18.md")
+        self.index()
+        valid = lambda: set(self.found("--type", "decision", "--project", "shop"))
+        ties = lambda: {(e["src"][-2:], e["dst"][-2:]) for e in self.rows().table("edge") if e["rel"] == "replaces"}
+        self.assertEqual(ties(), {("d2", "d1"), ("z3", "z2")})
+        self.assertIn("says that it replaces ^d2", self.said("ask", "--type", "decision", "--when", "2026-12-18"))
+        self.assertLessEqual({"d2", "z1"}, valid())
+        with mock.patch("sys.stdin", Terminal("z1\n")):
+            self.said("confirm", "z1")
+        self.assertEqual(ties(), {("d2", "d1"), ("z3", "z2"), ("z1", "d2")})
+        self.assertEqual(self.nodes()["z1"]["confidence"], "confirmed")
+        before = self.files()
+        self.index()
+        self.assertEqual({k: v for k, v in self.files().items() if "cache" not in k}, {k: v for k, v in before.items() if "cache" not in k})
 
     def test_the_decision_in_force_comes_before_the_one_it_replaced(self) -> None:
         found = self.found("환불 기한", "--type", "decision")

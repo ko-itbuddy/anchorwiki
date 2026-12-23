@@ -52,6 +52,8 @@ _FIELD = {"when": "applies_when"}
 _ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _BELOW = re.compile(r"^\s+(?:[-*+]|\d{1,9}[.)])[ \t]+|^\s*(?:`{3}|~{3})")
 _LOOKS = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[[^\]\s][^\]]*\](?![(\[:])[ \t]+\S")
+_TICKED = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[xX]\]")  # a list to tick off, in notes of any kind
+_FENCE = re.compile(r"^\s*(?:`{3}|~{3})")
 _PROJECT = re.compile(r"^\[([^\]]*)\](?![(\[])\s*")
 _ID = re.compile(r"(?:^|\s)\^([a-z0-9]{2,12})$")
 _NO_ID = re.compile(r"(?:^|\s)\^[^\s()]+$")
@@ -246,6 +248,19 @@ class Day:
     left_out: tuple[str, ...] = ()  # ids of wrong lines: they stand there, only not understood
 
 
+def _strays(kind: str, block: str) -> Iterable[tuple[int, str]]:
+    """Rows of a block that is no line of the log, but that look like one: somebody meant them. An example in a fence is none."""
+    fenced = False
+    for more, row in enumerate(block.split("\n")):
+        if _FENCE.match(row):
+            fenced = not fenced
+        elif not fenced and _LOOKS.match(row) and (more == 0 or _BELOW.match(row)):
+            if kind:
+                yield more, "a line of its own is not indented" if more else "a line starts with '- '"
+            elif not _TICKED.match(row) or _id_of(row):
+                yield more, f"it stands below no heading of the log; there are: {', '.join(HEADINGS.values())}"
+
+
 def read_day(doc: str, text: str) -> Day:
     lines: list[Line] = []
     wrong: list[Wrong] = []
@@ -258,13 +273,13 @@ def read_day(doc: str, text: str) -> Day:
             wrong.append(Wrong(doc, number, f"it looks like a value that must not be stored ({values[0].kind})", hidden=True))
             left_out.append(_id_of(block))
             continue
+        if not (kind and _ITEM.match(block)):
+            rows = block.split("\n")
+            for more, why in _strays(kind, block):
+                wrong.append(Wrong(doc, number + more, why))
+                left_out.append(_id_of(rows[more]))
+            continue
         try:
-            if not (kind and _ITEM.match(block)):
-                if _LOOKS.match(block) and (kind or _id_of(block)):
-                    raise WrongLine(
-                        "a line starts with '- '" if kind
-                        else "it stands below no heading of the log; there are: 한 일, 결정, 미룬 일, 답 대기, 교훈")
-                continue
             lines.append(_read(Line(doc, number, kind, chunk.locator, block)))
         except WrongLine as exc:
             wrong.append(Wrong(doc, number, str(exc)))
@@ -465,6 +480,8 @@ def draw(
             tie(line, "learned_from" if line.type == LESSON else "follows", by_id[other].node)
         for rel in ("replaces", "corrects"):
             for other in line.refs(rel):
+                if rel == "replaces" and good(by_id[other]) and not good(line):
+                    continue  # nobody confirmed it, so what a person decided stays in force
                 tie(line, rel, by_id[other].node)
         for number, given in enumerate(line.keys.get("rejected", ()), start=1):
             cut = _split_group(given) if given.endswith(")") else None
@@ -499,6 +516,9 @@ def said_by(line: Line, end: Line | None = None, mark: Row | None = None) -> tup
             attrs["corrected_by"] = end.node
         corrected = f"[corrected by {end.node}] " if end else ""
         label, more = both[1], [f"{corrected}{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
+    if line.type == DECISION and line.by != PERSON and line.refs("replaces"):
+        # The same before and after a person confirms it: their yes is to these words.
+        more.append(f"[says that it replaces {', '.join('^' + x for x in line.refs('replaces'))}]")
     more = [x for x in [*more, line.below] if x]
     if mark:
         attrs |= mark
