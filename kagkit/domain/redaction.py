@@ -183,22 +183,94 @@ def mask_values(text: str, *, code: bool = False) -> str:
 
 # In an output other rows and lines of ours follow. So a key block is its first line and what looks like the lines of a key
 # below it, and not all up to an end that may stand in another row, or up to the end of everything.
-# A line may carry a number, a quote sign, a diff sign or the quotes of code around it.
-_BEFORE = r"\+?[^A-Za-z0-9+/=\n]*(?:\d+[^A-Za-z0-9+/=\n]+)?"
-_AFTER = r"(?:\\n)?[^A-Za-z0-9+/=\n]*\+?[ \t\r]*(?=\n|$)"
-_KEY_END = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
-_SHORT = r"[A-Za-z0-9+/=]{1,15}" + _AFTER + r"\n" + _BEFORE
-# In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is, with the
-# headers above it and the short last line between it and the end.
-_LONG = r"[^\n]*(?<![A-Za-z0-9+/=])(?![0-9A-Fa-f]+(?![A-Za-z0-9+/=]))[A-Za-z0-9+/=]{48,}[^\n]*"
-_HEADER = r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):[^\n]*"
-_KEY_LINES = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[^\n]*"
-    r"(?:(?>\n[^\n]*?" + _HEADER + r")+(?:\n[^\n]*)?(?=\n" + _LONG + r"))?"
-    r"(?:\n" + _LONG + r"(?:(?:\n[^\n]*(?:\n[^\n]*=[A-Za-z0-9+/]{4}[^\n]*)?)?\n[^\n]*" + _KEY_END + r"[^\n]*)?"
-    r"|(?:\n[ \t\r|>+]*(?:\d+[:|\t ]*)?\r?(?=\n))*\n" + _BEFORE + r"(?:"
-    r"[A-Za-z0-9+/=]{16,}" + _AFTER + r"|" + _HEADER + r"|(?=(?:" + _SHORT + r"){1,2}" + _KEY_END + r")[A-Za-z0-9+/=]{1,15}" + _AFTER + r"|" + _KEY_END + _AFTER + r"))*"
-)
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_HEADER = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):")
+# In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is.
+_KEY_RUN = re.compile(r"(?<![A-Za-z0-9+/=])(?![0-9A-Fa-f]++(?![A-Za-z0-9+/=]))[A-Za-z0-9+/=]{48,}+")
+# Without such a run a line may carry only a number, a quote sign, a diff sign or the quotes of code around it.
+_BEFORE = r"\+?[^A-Za-z0-9+/=]*+(?:\d+[^A-Za-z0-9+/=]++)?"
+_AFTER = r"(?:\\n)?[^A-Za-z0-9+/=]*+(?:\+[ \t\r]*+)?"
+_KEY_LINE = re.compile(_BEFORE + r"(?:[A-Za-z0-9+/=]{16,}+" + _AFTER + "|" + _KEY_HEADER.pattern + r".*)", re.DOTALL)
+_KEY_REST = re.compile(_BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER)
+_KEY_FRONT, _KEY_BEHIND = re.compile(_BEFORE), re.compile(_AFTER)
+_KEY_CHECK = re.compile(r"=[A-Za-z0-9+/]{4}")
+_NO_TEXT = re.compile(r"[^\w]*+(?:\d++[^\w]*+)?")
+
+
+def _behind_empty(lines: list[str], at: int, front: str) -> int:
+    while at < len(lines) and _NO_TEXT.fullmatch(lines[at].removeprefix(front)):
+        at += 1
+    return at
+
+
+def _headers(lines: list[str], at: int, front: str) -> int:
+    """The line behind the headers of a key and what is empty below them, or `at` when no line of a key follows."""
+    end = at
+    while end < len(lines) and _KEY_HEADER.search(lines[end]) and not _KEY_BEGIN.search(lines[end]):
+        end += 1
+    if end > at:
+        for key in (_behind_empty(lines, end, front), end + 1):  # an empty line of a log holds what stands in front
+            if key < len(lines) and _KEY_RUN.search(lines[key]):
+                return key
+    return at
+
+
+def _of_key(lines: list[str], at: int, inside: bool) -> int:
+    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above."""
+    def there(n: int, what: re.Pattern[str]) -> bool:
+        return at + n < len(lines) and bool(what.search(lines[at + n]))
+
+    def alone(n: int, what: re.Pattern[str]) -> bool:
+        return at + n < len(lines) and bool(what.fullmatch(lines[at + n]))
+
+    def closes(n: int) -> bool:
+        end = _KEY_END.search(lines[at + n]) if at + n < len(lines) else None
+        return bool(end and _KEY_FRONT.fullmatch(lines[at + n], 0, end.start()) and _KEY_BEHIND.fullmatch(lines[at + n], end.end()))
+
+    if closes(0) or inside and there(0, _KEY_END):
+        return 1
+    if there(0, _KEY_RUN):  # the short last line and a checksum may stand between it and the end
+        for n in (3, 2, 1):
+            if there(n, _KEY_END) and not there(1, _KEY_RUN) and (n < 3 or there(2, _KEY_CHECK)):
+                return n + 1
+        return 1
+    if alone(0, _KEY_LINE):
+        return 1
+    if alone(0, _KEY_REST):
+        for n in (1, 2):
+            if closes(n):
+                return n + 1
+            if not alone(n, _KEY_REST):
+                break
+    return 0
+
+
+def _mask_key_blocks(text: str) -> str:
+    """Goes over the lines once. A pattern for the whole block had several ways to read one line, and tried them all."""
+    if not _KEY_BEGIN.search(text):
+        return text
+    lines, out, at = text.split("\n"), [], 0
+    while at < len(lines):
+        begin = _KEY_BEGIN.search(lines[at])
+        if not begin:
+            out.append(lines[at])
+            at += 1
+            continue
+        front = lines[at][: begin.start()]
+        out.append(front + MASK)
+        front = front.rstrip()
+        top = at + 1
+        at = _headers(lines, top, front)
+        while True:
+            key = _behind_empty(lines, at, front)  # these belong to the key only when a line of it follows
+            many = _of_key(lines, key, at > top) if key < len(lines) else 0
+            if not many:
+                break
+            at = key + many
+    return "\n".join(out)
+
+
 _JSON_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
@@ -215,7 +287,7 @@ def mask_output(text: str) -> str:
             pass
         else:
             return _JSON_TEXT.sub(_mask_json_text, text)
-    return mask_values(_KEY_LINES.sub(MASK, text), code=True)
+    return mask_values(_mask_key_blocks(text), code=True)
 
 
 def _mask_json_text(found: re.Match[str]) -> str:

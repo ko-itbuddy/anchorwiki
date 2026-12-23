@@ -252,7 +252,7 @@ class MaskOutputTest(unittest.TestCase):
 
     def test_odd_lines_below_a_key_take_no_time(self) -> None:
         head = "-----BEGIN PRIVATE" + " KEY-----"
-        for odd in ("+", "-", "1", "a", "G", "=", " ", "|", "\n", "\n1:", "\nab", "\n" + head, "a ", "\nVersion:", "Version:", "=abcd", "a" * 47 + " ", "G" * 48 + "\n", "-----END "):
+        for odd in ("+", "-", "1", "a", "G", "=", " ", "|", "\n", "\n1:", "\nab", "\n" + head, "a ", "\nVersion:", "Version:", "=abcd", "a" * 47 + " ", "G" * 48 + "\n", "-----END ", "\n\t\n\t\r", "\n1:\r\n\t\r", "\r\n", "\n\r", "\n|\r\n", "\r\n1\n\n", "\n" + "Z" * 48, "\nVersion: " + head):
             with self.subTest(odd[:12]):
                 begin = time.perf_counter()
                 mask_output(f"{head}\n{odd * (100_000 // len(odd))}!\nx y")
