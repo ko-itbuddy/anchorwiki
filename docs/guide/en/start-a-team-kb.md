@@ -35,7 +35,7 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.
 
-These SQL files contain the full text of registered documents, split into pieces. For code, function bodies are not included. Only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents.
+These SQL files contain the full text of registered documents, split into pieces. Python code goes in too, with the bodies of functions and classes. For code in other languages, bodies are not included: only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents or that code.
 
 ## 3. Add a document
 
@@ -51,7 +51,7 @@ Create a `team-wiki/docs/orders.md` file and put the content below in it.
 
 The example is in Korean. It is titled "Order rules", has a section "Cancellation", and says "An order can be cancelled only until it is shipped."
 
-Register the document folder and read it.
+Register the document folder and read it. What goes in and who sees it is decided by the person who puts it in, and is their responsibility ([disclaimer](../../i18n/README.en.md#disclaimer)).
 
 ```bash
 uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb

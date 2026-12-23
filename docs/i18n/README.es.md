@@ -136,6 +136,12 @@ De aquí en adelante tengo previsto mejorar el rendimiento y seguir reduciendo e
 
 En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../rag-vs-cag-vs-kag.md). Su nombre anterior es KAG Wiki Harness.
 
+## Descargo de responsabilidad
+
+AnchorWiki se ofrece tal cual. Una base de conocimiento guarda, literalmente y dividido en fragmentos, el texto de los documentos y el código Python que registras. Se omiten los fragmentos con un valor reconocido como contraseña o clave, pero no se reconocen todos, y no se filtran nombres, datos de contacto ni otra información confidencial. Quien usa AnchorWiki decide qué se guarda y quién lo ve, y responde de ello. La comprobación que detiene un push a un repositorio público reduce los errores, pero no garantiza que no haya filtraciones.
+
+En la medida en que la ley lo permita, el autor no responde de los daños derivados del uso de AnchorWiki, incluida la filtración de información confidencial. Las condiciones exactas están en "No Liability", en el archivo [LICENSE](../../LICENSE).
+
 ## Licencia
 
 - Licencia de este repositorio: **[Elastic License 2.0](../../LICENSE)**. Puede usarlo, modificarlo y distribuirlo gratis, también en el trabajo y en empresas. El código fuente está disponible, pero no es una licencia de código abierto. Los términos exactos son los del archivo `LICENSE`.

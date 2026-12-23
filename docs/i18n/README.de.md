@@ -136,6 +136,12 @@ Künftig möchte ich die Leistung steigern und den Tokenverbrauch sowie Halluzin
 
 Worin es sich von RAG und CAG unterscheidet, steht im [Vergleichsdokument](../rag-vs-cag-vs-kag.md). Der frühere Name ist KAG Wiki Harness.
 
+## Haftungsausschluss
+
+AnchorWiki wird so bereitgestellt, wie es ist. Eine Wissensbasis enthält den Text der Dokumente und den Python-Code, die du registrierst, wörtlich und in Stücke geteilt. Stücke mit einem Wert, der als Passwort oder Schlüssel erkannt wird, werden ausgelassen, aber nicht jeder solche Wert wird erkannt, und Namen, Kontaktdaten und andere vertrauliche Inhalte werden nicht gefiltert. Was hineinkommt und wer es sieht, entscheidet und verantwortet, wer AnchorWiki benutzt. Die Prüfung, die einen Push in ein öffentliches Repository stoppt, verringert Fehler, garantiert aber keinen Schutz vor einem Leck.
+
+Soweit das Gesetz es erlaubt, haftet der Autor nicht für Schäden aus der Nutzung von AnchorWiki, auch nicht für den Abfluss vertraulicher Informationen. Die genauen Bedingungen stehen unter "No Liability" in der [LICENSE](../../LICENSE).
+
 ## Lizenz
 
 - Lizenz dieses Repositorys: **[Elastic License 2.0](../../LICENSE)**. Sie dürfen AnchorWiki kostenlos nutzen, ändern und weitergeben, auch bei der Arbeit und in Unternehmen. Der Quellcode ist einsehbar, es ist aber keine Open-Source-Lizenz. Maßgeblich ist die Datei `LICENSE`.

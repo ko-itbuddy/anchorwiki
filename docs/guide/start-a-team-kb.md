@@ -35,7 +35,7 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 원본은 `kb/dumps/`의 SQL 파일입니다. `kb.db`는 그 파일로 언제든 다시 만들 수 있으니 올리지 않습니다. `init.py`가 만든 `kb/.gitignore`가 `kb.db`와 이 컴퓨터에서만 쓰는 `.state/` 폴더를 빼 줍니다.
 
-이 SQL 파일에는 등록한 문서의 본문 전체가 조각으로 들어갑니다. 코드는 함수 본문이 들어가지 않습니다. 파일 경로, 줄 번호, 함수·API·테이블·컬럼 이름, 짧은 요약, 커밋 번호만 들어갑니다. 그 문서를 읽으면 안 되는 사람에게는 `team-wiki` 접근 권한을 주지 마세요.
+이 SQL 파일에는 등록한 문서의 본문 전체가 조각으로 들어갑니다. Python 코드도 함수와 클래스의 본문까지 들어갑니다. 다른 언어의 코드는 본문이 들어가지 않고, 파일 경로, 줄 번호, 함수·API·테이블·컬럼 이름, 짧은 요약, 커밋 번호만 들어갑니다. 그 문서와 코드를 읽으면 안 되는 사람에게는 `team-wiki` 접근 권한을 주지 마세요.
 
 ## 3. 문서 넣기
 
@@ -49,7 +49,7 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 주문은 출고 전까지만 취소할 수 있다.
 ```
 
-문서 폴더를 등록하고 읽습니다.
+문서 폴더를 등록하고 읽습니다. 무엇을 넣고 누구에게 보여 줄지는 넣는 사람이 정하고 책임집니다([면책](../../README.md#면책)).
 
 ```bash
 uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb

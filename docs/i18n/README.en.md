@@ -243,6 +243,12 @@ From here on I plan to keep improving performance, and to keep reducing token us
 
 How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
 
+## Disclaimer
+
+AnchorWiki comes as is. A knowledge base holds the text of the documents and the Python code you register, word for word, split into pieces. Pieces with a value recognized as a password or key are left out, but not every such value is recognized, and names, contact details and other confidential content are not filtered. What goes in and who sees it is decided by the person who uses AnchorWiki, and is their responsibility. The check that stops a push to a public repository lowers the number of mistakes; it is no guarantee against a leak.
+
+As far as the law allows, the maker is not liable for damages from the use of AnchorWiki, leaks of confidential information included. The exact terms are under "No Liability" in the [LICENSE](../../LICENSE).
+
 ## License
 
 - License of this repository: **[Elastic License 2.0](../../LICENSE)**. You may use it, change it and pass it on free of charge, also at work and in companies. The source is available, but this is not an open source license. The `LICENSE` file has the exact terms.
