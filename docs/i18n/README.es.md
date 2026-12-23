@@ -126,7 +126,7 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.
 
-Mientras buscaba una solución, investigaba y probaba distintos métodos, el resultado acabó pareciéndose a [KAG (generación aumentada con conocimiento)](https://github.com/openspg/kag). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki.
+Investigo este tema desde agosto de 2026. Mientras probaba distintos métodos, el resultado acabó pareciéndose a [KAG (generación aumentada con conocimiento)](https://github.com/openspg/kag). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki. La construyo reuniendo lo que ha resultado bueno en el uso real.
 
 El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
 
