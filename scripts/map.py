@@ -71,7 +71,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
@@ -179,7 +179,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
                 lines.append(f"    {h.side} sites: text search {h.sites}, parsed {h.found} ({h.status})")
     lines.append("language servers")
     lines += [f"  {server_line(u)}" for u in found.servers]
-    return "\n".join(lines)
+    return "\n".join(told(one_line(line)) for line in lines)  # a path in the code can hold a line end and a grade
 
 
 def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -274,8 +274,8 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         request = " ".join(str(g[k]) for k in ("method", "path", "base", "raw") if g.get(k))
         candidates = ", ".join(json.loads(g["candidates"])) if g.get("candidates") else ""
         print(
-            f"  [{g['reason']}] {g['at']} {request} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
-            + (f" candidates: {candidates}" if candidates else "")
+            f"  [{g['reason']}] {told(one_line(g['at']))} {told(one_line(request))} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
+            + (f" candidates: {told(one_line(candidates))}" if candidates else "")
         )
         print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
     return 0

@@ -23,9 +23,9 @@
 - **미래로 적힌 확인 시각:** 원본을 마지막으로 확인한 시각이 지금보다 5분 넘게 뒤로 적혀 있으면 확인한 적이 없는 것으로 봅니다. 전에는 확인하지 않은 원본도 방금 확인했다고 나올 수 있었습니다.
 - **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다. 뺀 폴더가 다시 생기면 허락할지 새로 묻습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
-- **모르는 사람이 만든 KB와 답:** 0.2.2에서 남아 있다고 적은 두 가지를 막았습니다. 답에서 KB 글에 든 그림과 주소를 숨긴 링크는, 인용한 원문을 빼고 글자로만 나옵니다. JSON 출력에서는 이름, 요약, 경고에 든 글이 AnchorWiki의 확인 표시처럼 보이지 않습니다. 그래도 알아 둘 점이 있습니다.
+- **모르는 사람이 만든 KB와 답:** 0.2.2에서 남아 있다고 적은 두 가지를 막았습니다. 답에서 KB 글에 든 그림과 주소를 숨긴 링크는 글자로만 나옵니다. JSON 출력에서는 이름, 요약, 경고에 든 글이 AnchorWiki의 확인 표시처럼 보이지 않습니다. 그래도 알아 둘 점이 있습니다.
   - 그냥 적힌 웹 주소는 보는 프로그램에 따라 링크가 될 수 있습니다. 이때는 어디로 가는지 주소가 그대로 보입니다.
-  - 인용한 원문은 원본 그대로 보여 줍니다. 그래서 원문에 든 그림과 주소를 숨긴 링크는 답에서 여전히 그림과 링크로 나올 수 있고, JSON에서도 원문에 확인 표시처럼 보이는 글이 있을 수 있습니다. 다만 원문이 다른 글의 링크 주소를 정하지는 못합니다. JSON의 id와 위치도 그대로입니다.
+  - 인용한 원문은 코드처럼 따로 친 칸 안에 한 글자도 바꾸지 않고 보여 줍니다. 그 안의 그림, 링크, HTML은 동작하지 않고, 원문이 칸을 벗어나 AnchorWiki의 말처럼 보일 수 없습니다. 칸 안의 글은 문서의 말이므로, 거기에 확인 표시처럼 적힌 글은 AnchorWiki가 붙인 것이 아닙니다. JSON에서는 원문, id, 위치가 적힌 그대로 나옵니다.
   - 달러 기호(`$`) 사이에 적힌 글은 보는 프로그램에 따라 수식으로 그려질 수 있습니다.
 - **정기 동기화 명령:** `sync.py schedule`은 폴더 이름에 퍼센트 기호(`%`)가 있으면 명령을 보여 주지 않고 이름을 바꾸라고 알려 줍니다. cron이 그 기호에서 명령을 끊기 때문입니다.
 - **열어 둔 폴더에 든 프로그램:** Windows에서 0.2.x의 `anc` 명령은 지금 열어 둔 폴더에 `uv`라는 이름의 프로그램 파일이 있으면 그것을 실행할 수 있었습니다. 모르는 사람에게 받은 폴더라면 위험합니다. 이제 AnchorWiki는 시작할 프로그램을 `PATH`에 전체 경로로 적힌 폴더에서만 찾습니다. Mac과 Linux에서도 `PATH`의 빈 칸이나 상대 경로는 보지 않습니다. `anc` 명령을 쓰고 있다면 [한 번 할 일](#02x에서-올릴-때)이 있습니다.
@@ -60,9 +60,9 @@
 - **A check that is still to come:** when the time of the last check of a source is more than five minutes in the future, it counts as never checked. Before, a source that nobody had checked could be shown as checked just now.
 - **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`. If such a folder comes back, you are asked about it anew.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
-- **Answers and KBs made by someone you do not know:** two things that 0.2.2 named as still open are closed. In an answer, pictures and links with a hidden address that stand in the text of a KB are shown as plain text, except in quoted originals. In JSON output, the text in names, summaries and warnings no longer looks like a mark of AnchorWiki that says "confirmed". Some things to know:
+- **Answers and KBs made by someone you do not know:** two things that 0.2.2 named as still open are closed. In an answer, pictures and links with a hidden address that stand in the text of a KB are shown as plain text. In JSON output, the text in names, summaries and warnings no longer looks like a mark of AnchorWiki that says "confirmed". Some things to know:
   - A bare web address may still become a link in some viewers; you then see where it leads.
-  - Quoted originals are shown as they are, so a picture or a link with a hidden address in one can still appear in an answer, and in JSON an original can still hold text that looks like the mark. They can no longer set the address of a link elsewhere in the answer. Ids and places in JSON are unchanged too.
+  - A quoted original stands in a block of its own, like code, and not a letter of it is changed. Pictures, links and HTML in it do nothing, and it cannot leave the block and look like the words of AnchorWiki. What stands in the block is what the document says, so a mark in there was not set by AnchorWiki. In JSON, originals, ids and places are given as they are written.
   - Text between dollar signs (`$`) may be drawn as a formula in some viewers.
 - **The command for a regular sync:** when the name of the folder holds a percent sign (`%`), `sync.py schedule` shows no command and asks you to rename the folder, because cron cuts a command at that sign.
 - **Programs that lie in the open folder:** on Windows, the command `anc` of 0.2.x could start a program file named `uv` that lies in the folder you have open. In a folder from someone you do not know, that is dangerous. AnchorWiki now looks for the programs it starts only in the folders that `PATH` names by their full path; on Mac and Linux, too, it skips empty and relative entries of `PATH`. If you use the command `anc`, there is one thing to do once; it stands below this list.

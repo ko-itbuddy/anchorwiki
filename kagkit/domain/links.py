@@ -19,7 +19,7 @@ from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec,
 from kagkit.domain.peer_items import PeerItem, PeerReading, compared, quoted
 from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import row_key_for_row
-from kagkit.domain.told import address, plain, span
+from kagkit.domain.told import address, one_line, plain, span
 
 OTHER_SYSTEMS = "other_systems"  # in the row of the other KB, see `two_systems`
 RELATIONS = (REFERS_TO, SAME_AS)
@@ -299,4 +299,4 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
             lines.append("  - 이 연결은 아직 검토 전 (the link itself is not reviewed)")
     if left_out:
         lines.append(f"- 이 밖에 {left_out}개 더 (more links)")
-    return lines
+    return list(map(one_line, lines))

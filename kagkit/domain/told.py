@@ -23,6 +23,7 @@ _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end th
 _INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK, "[": "&#91;", "(": "&#40;"}
 # "[name]: address" at the start of a line, or its end when the name began on the line before.
 _DEFINES = re.compile(r"((?:(?:\s|>|[-*+]\s|\d+[.)]\s)*\[)?(?:[^\[\]\\]|\\.)*\]):")
+_HEADING = re.compile(r"\A((?:\s|>|[-*+]\s|\d+[.)]\s)*)#")
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 
@@ -50,6 +51,15 @@ def plain(text: object) -> str:
     return inert(told(text))
 
 
+def in_text(text: object) -> str:
+    """A value of the KB in a text that a terminal shows and that somebody may paste into Markdown.
+
+    As it is; between backticks when Markdown would act on it, so that `GET /users/<id>` keeps its letters in both.
+    """
+    said = told(text)
+    return said if starts_line(said) == said else f"`{span(said)}`"
+
+
 def to_copy(option: str, value: str, instead: str) -> str:
     """An option with its value as a piece of code in Markdown, the value as it is, or the words `instead`.
 
@@ -59,6 +69,16 @@ def to_copy(option: str, value: str, instead: str) -> str:
     if "`" in value or not value.isprintable():
         return instead
     return f"`{option} {quoted(value)}`{in_powershell(value)}"
+
+
+def option_in_text(option: str, value: str, instead: str) -> str:
+    """The same for a text that a terminal shows, like `in_text`, at the end of an entry.
+
+    A backtick alone does nothing there, and without marks round it the command is right for a shell.
+    """
+    said = f"{option} {quoted(value)}{in_powershell(value)}"
+    bare = said.replace("`", "")
+    return said if inert(bare) == bare else to_copy(option, value, instead)
 
 
 def one_line(text: object) -> str:
@@ -91,9 +111,21 @@ def web_address(url: str) -> str:
     return url if _ADDRESS.fullmatch(url) else ""
 
 
-def original(line: str) -> str:
-    """A line of a quoted original, as it is, but it defines no link that a text elsewhere in the answer could use."""
+def starts_line(text: object) -> str:
+    """A value of the KB that a line begins with: no heading, and no link defined that a text elsewhere in the answer could use."""
+    line = _HEADING.sub(r"\1&#35;", plain(text), count=1)
     return _DEFINES.sub(r"\1&#58;", line, count=1) if _DEFINES.match(line) else line
+
+
+def quotation(text: str, most: int, indent: str) -> list[str]:
+    """The first lines of an original, word for word, so that a person can compare them.
+
+    Nothing in them is Markdown or HTML: they stand in a fence that is longer than every row of backticks they hold.
+    Each line has the mark of a quote as well, for whoever reads the text as it is: a terminal, or a model.
+    """
+    lines = text.splitlines()[:most]
+    fence = "`" * max([3, *(len(row) + 1 for line in lines for row in re.findall("`+", line))])
+    return [f"{indent}> {line}" for line in (fence, *lines, fence)]
 
 
 def address(url: str) -> str:
@@ -101,6 +133,7 @@ def address(url: str) -> str:
     return web_address(url).replace("(", "%28").replace(")", "%29")
 
 
+NEXT_IN_JSON = "after the value of next in the JSON answer"
 _WORDS = frozenset({"label", "summary", "name", "name_when_linked", "says", "question", "owner", "default", "detail", "read_error", "warnings", "about", "found_by"})
 
 
