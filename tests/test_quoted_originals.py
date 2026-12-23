@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
@@ -179,6 +180,27 @@ class TestByTheCommands(unittest.TestCase):
         if shutil.which("pandoc"):
             page = subprocess.run(["pandoc", "-f", "gfm", "-t", "html"], input=said, capture_output=True, text=True, encoding="utf-8", check=True).stdout
             self.assertNotRegex(re.sub(r"<(pre|code).*?</\1>", "", page, flags=re.DOTALL), r"a\.invalid|<img|<b>|int:id")
+
+    def test_marks_beside_a_row_and_words_that_were_searched(self) -> None:
+        """Who decides, what replaces a decision and the words of a concept come from the KB too."""
+        bad = "![p](https://a.invalid/p.png) <b>x</b>"
+        codec = SqlDumpCodec("sqldump-3")
+        rows = codec.read(str(self.kb / "dumps"))
+        for name, attrs in (
+            ("decision.open", {"state": "open", "question": "q", "owner": bad, "default": bad}), (f"decision.new {bad}", {"state": "valid", "decided_on": "2026-02-05", "decided_by": "lead"}),
+            ("decision.old", {"state": "valid", "decided_on": "2026-01-05", "decided_by": "lead"}),
+        ):
+            rows.upsert("node", {"id": name, "type": "decision", "label": "voucher", "summary": "", "attrs_json": json.dumps(attrs), "origin": "agent", "confidence": "heuristic"})
+        rows.upsert("edge", {"src": f"decision.new {bad}", "rel": "replaces", "dst": "decision.old", "origin": "agent", "confidence": "heuristic"})
+        rows.upsert("concept", {"key": "voucher", "phrase": "voucher", "confidence": "heuristic"})
+        rows.upsert("term", {"term": bad, "concept": "voucher", "origin": "owner", "evidence": "", "confidence": "heuristic"})
+        codec.write(str(self.kb / "dumps"), rows)
+        self.run_it(build)
+        self.run_it(answer, "voucher")
+        said = self.run_it(query, "voucher")
+        for ours in ("decides", "replaced", "searched"):
+            self.assertIn(ours, said)
+        self.assertEqual([x for x in re.sub("`[^`\n]+`", "", said).splitlines() if "![p](" in x or "<b>" in x], [])
 
     def test_a_value_that_begins_a_line_of_a_text(self) -> None:
         for bad in ("# H", "> - # H", "[x]: https://a.invalid/"):

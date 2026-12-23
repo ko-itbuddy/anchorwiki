@@ -138,7 +138,7 @@ def rows_in(groups: StoredGroups | None, named: str, asked: str, include_stale: 
     """(key, members) of the group that `--group` means."""
     there = usable(groups, named, include_stale)
     if not (group := there.named(asked)):
-        some = ", ".join(repr(key) for key, _ in list(there.titles.values())[:5])
+        some = ", ".join(in_text(repr(key)) for key, _ in list(there.titles.values())[:5])
         raise FilterError(f"there is no group {asked!r} (its key, its id, or a label that only one has); there are {len(there.titles)}, such as {some or 'none'}")
     return there.titles[group][0], frozenset(there.members[group])
 
@@ -207,7 +207,7 @@ def lines_beside(found: Beside, korean: bool) -> list[str]:
 
 
 def list_text(found: GroupList) -> str:
-    lines = [f"[groups] calculated groups, not evidence: {len(found.groups)} for {found.asked}, {len(found.members)} of {found.total} member(s)"]
+    lines = [f"[groups] calculated groups, not evidence: {len(found.groups)} for {in_text(found.asked)}, {len(found.members)} of {found.total} member(s)"]
     shown = ""
     titles = {g["id"]: _title(g, False) for g in found.groups}
     for one in found.members:

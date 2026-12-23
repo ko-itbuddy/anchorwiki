@@ -70,7 +70,7 @@ from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
-from kagkit.domain.told import NEXT_IN_JSON, in_text, option_in_text, quotation, told
+from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, option_in_text, quotation, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -420,7 +420,7 @@ def execute_query(
     if where and not hasattr(store, "matching"):
         raise FilterError("the store of this KB cannot filter")
     if wrong := [s for s in where.sources if s not in src_map]:
-        raise FilterError(f"unknown source {', '.join(map(repr, wrong))}; there are: {', '.join(sorted(src_map)) or 'none'}")
+        raise FilterError(f"unknown source {', '.join(map(repr, wrong))}; there are: {', '.join(map(in_text, sorted(src_map))) or 'none'}")
     done: list[Filtered] = []
 
     def held(nid: str) -> Any:
@@ -1011,7 +1011,7 @@ def execute_query(
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
     for one in done:
-        lines.append(f"filter: {one.said} (matched: {one.matched})")
+        lines.append(f"filter: {in_text(one.said)} (matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
@@ -1021,7 +1021,7 @@ def execute_query(
         result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
-            lines.append(f"  known words that look alike: {told(', '.join(near))}; ask again with one of them" if near
+            lines.append(f"  known words that look alike: {', '.join(map(in_text, near))}; ask again with one of them" if near
                          else "  no known word looks alike")
     elif seeds and not any(key not in weak for d in seeds for key in (*(n["id"] for n in d["items"]), *(c["chunk_id"] for c in d["chunk_hits"]))):
         result = WEAK
@@ -1034,7 +1034,7 @@ def execute_query(
     widened = _widened(named_words, rows)
     if nowhere:
         lines.append(f"not in this knowledge base: {', '.join(nowhere)}")
-    lines.extend(f"searched {told(w)}" for w in widened)
+    lines.extend(f"searched {in_text(w)}" for w in widened)
     marks = dict(item_labels or {})
     for one, item in known.items():
         key = format_row_key("node", (one,))
@@ -1084,7 +1084,7 @@ def execute_query(
     def node_line(n: dict[str, Any]) -> str:
         rk = format_row_key("node", (n["id"],))
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
-        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{_marks(n, said)}{marks.get(rk, '')}"
+        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{inert(_marks(n, said) + marks.get(rk, ''))}"
 
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
@@ -1107,7 +1107,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 key = s.get("row_key") or s["id"]
-                lines.append(f"  - {grade_badge(s)} {in_text(s['citation'])}{when(key, s.get('seq', 0))} ({in_text(s['label'])}){_marks(s, said)}{marks.get(key, '')}")
+                lines.append(f"  - {grade_badge(s)} {in_text(s['citation'])}{when(key, s.get('seq', 0))} ({in_text(s['label'])}){inert(_marks(s, said) + marks.get(key, ''))}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {in_text(s['read_error'])}>")
                 else:
@@ -1126,17 +1126,17 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {in_text(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {in_text(first_line[:100])}")
+                lines.append(f"  - {in_text(cite)}{when(ch['chunk_id'], 0)}{inert(marks.get(ch['chunk_id'], '') + _marks(ch, said))}: {in_text(first_line[:100])}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
-                extra = f" -> {d['new_anchor']}" if d["new_anchor"] else ""
-                lines.append(f"  - {d['status']} {in_text(d['citation'])}{told(extra)} ({in_text(d['detail'])})")
+                extra = f" -> {in_text(d['new_anchor'])}" if d["new_anchor"] else ""
+                lines.append(f"  - {d['status']} {in_text(d['citation'])}{extra} ({in_text(d['detail'])})")
         elif kind == "edges":
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
+                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])} {grade_badge(e)}{inert(address_note(e) + stands_beside(e, known) + mark + _marks(e))}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {in_text(items)}")
 
