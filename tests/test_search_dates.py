@@ -231,8 +231,10 @@ class DateCommandsTest(unittest.TestCase):
         code, out, _ = self.run_command(query, "--deleted-since", "7d", "--tz", "+09:00")
         self.assertEqual((code, len(out.splitlines())), (0, 2), out)  # the line end in the reason made no line
         self.assertIn("deleted >= 2026-12-16T00:00:00+09:00 (asked 7d)", out)
-        self.assertIn("node:fn.old: gizmo — 2026-12-20T00:00:00Z; restorable", out)
-        self.assertIn("no longer \\| used", self.run_command(answer, "--deleted")[1])
+        self.assertIn("node:fn.old: gizmo — 2026-12-20 09:00 +09:00; restorable", out)
+        table = self.run_command(answer, "--deleted", "--tz=-10:00")[1]
+        self.assertIn("no longer \\| used", table)
+        self.assertIn("| 2026-12-19 14:00 -10:00 |", table)
         self.assertIn("--after 'node:fn.old'", self.run_command(query, "--deleted", "--limit", "1")[1])
         self.assertNotIn("fn.old", self.run_command(query, "gizmo")[1])
 

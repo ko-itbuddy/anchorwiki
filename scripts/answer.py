@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         if wants_deleted(args):
             gone = deleted_of(args, ctx)
             as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
-            print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone))
+            print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone, args, ctx))
             return 0
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)

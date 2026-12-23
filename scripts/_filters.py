@@ -13,6 +13,7 @@ from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_time import shown
 from scripts._wiring import KBContext, make_records
 
 
@@ -34,7 +35,7 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--deleted", action="store_true", help="List what was deleted, when and why, instead of rows; goes with --tz, --limit and --after only")
     for way, side in (("since", "from D on"), ("until", "up to the end of D")):
         group.add_argument(f"--deleted-{way}", metavar="D", default=None, help=f"The same, only what was deleted {side}")
-    group.add_argument("--tz", metavar="ZONE", default=None, help="Whose days are meant, such as Asia/Seoul or +09:00 (default: timezone under [kb] in kb.toml, else this computer's)")
+    group.add_argument("--tz", metavar="ZONE", default=None, help="Whose days are meant, such as Asia/Seoul, +09:00 or, with =, --tz=-10:00 (default: timezone under [kb] in kb.toml, else this computer's)")
     group.add_argument("--include-unknown", action="store_true", help="List rows without a value for a field or date that is asked for too, marked")
     group.add_argument("--sort", metavar="FIELD", default=None, help="rank (for a question), created, updated or an attribute of the pack; rows without a value come last. Without a question: updated")
     direction = group.add_mutually_exclusive_group()
@@ -61,11 +62,17 @@ def deleted_of(args: argparse.Namespace, ctx: KBContext) -> DeletedList:
         {"since": args.deleted_since, "until": args.deleted_until}, args.limit, args.after, ctx.pack.max_rows)
 
 
-def deleted_text(found: DeletedList) -> str:
+def _zone(args: argparse.Namespace, ctx: KBContext) -> tzinfo | None:
+    name = args.tz or ctx.cfg.timezone
+    return zone_of(name) if name else None
+
+
+def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -> str:
+    zone = _zone(args, ctx)
     lines = [f"[deleted] {len(found.items)} of {found.total} deletion(s), the newest first{''.join(f'; {a}' for a in found.asked)}"]
     for one in found.items:
         label, more = f": {one['label']}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
-        lines.append(f"  - {one['row_key']}{label} — {one['deleted_at'] or 'unknown day'}; {one['state']}{more}; reason: {one['reason'] or 'none is kept'}")
+        lines.append(f"  - {one['row_key']}{label} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {one['reason'] or 'none is kept'}")
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
@@ -73,7 +80,9 @@ def deleted_text(found: DeletedList) -> str:
     return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
 
 
-def deleted_table(found: DeletedList) -> str:
+def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -> str:
+    zone = _zone(args, ctx)
+
     def cell(text: object) -> str:
         return " ".join(str(text or "-").replace("|", "\\|").split())
 
@@ -83,7 +92,7 @@ def deleted_table(found: DeletedList) -> str:
     if found.items:
         lines += ["", "| 지운 시각 | 항목 | 이름 | 이유 | 함께 지운 행 | 상태 |", "|---|---|---|---|---|---|"]
         lines += [
-            f"| {cell(one['deleted_at'] or '모름')} | `{cell(one['row_key'])}` | {cell(one['label'])} | {cell(one['reason'])} "
+            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell(one['row_key'])}` | {cell(one['label'])} | {cell(one['reason'])} "
             f"| {one['with_it']} | {cell(states.get(one['state'], one['state']))} |" for one in found.items]
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
