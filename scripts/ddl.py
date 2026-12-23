@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping
 from collections import Counter
@@ -263,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         head, *settings = item.split(",")
         name, _, folder = head.partition("=")
         pairs = dict(s.partition("=")[::2] for s in settings)
-        if not name or not folder or not Path(folder).is_dir():
+        if not name or not folder or not os.path.isdir(folder):
             parser.error(f"--source needs NAME=DIR with an existing directory: {item}")
         if set(pairs) - {"group", "schema", "dialect"} or not all(pairs.values()):
             parser.error(f"--source takes only group=<name>, schema=<name> and dialect=<name>: {item}")

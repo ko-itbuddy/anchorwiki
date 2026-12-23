@@ -9,6 +9,7 @@ import tempfile
 import threading
 import tomllib
 from collections.abc import Callable
+from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,15 @@ def is_here(place: Path) -> bool:
     return within_reach(place) and (place.is_dir() or place.is_file())
 
 
+def is_empty(place: Path) -> bool:
+    """A folder that can be listed and holds nothing at all: what is left of a disk that is not connected looks like this."""
+    try:
+        with os.scandir(place) as entries:
+            return next(entries, None) is None
+    except (OSError, ValueError):
+        return False
+
+
 class LocalFS:
     def __init__(self, repo_root: Path | None = None, redirects: dict[str, str] | None = None) -> None:
         self.redirects = redirects or {}
@@ -67,10 +77,13 @@ class LocalFS:
         target.write_text(normalized, encoding="utf-8", newline="\n")
 
     def exists(self, path: str) -> bool:
-        return Path(path).exists()
+        return exists(path)
 
     def is_dir(self, path: str) -> bool:
-        return Path(path).is_dir()
+        return isdir(path)
+
+    def is_empty(self, path: str) -> bool:
+        return is_empty(Path(path))
 
     def can_be_read(self, path: str) -> bool:
         """A folder that can be listed, or a file that can be opened. Nothing else is opened: a named pipe would wait for ever."""
@@ -88,9 +101,9 @@ class LocalFS:
 
     def list_files(self, root: str, pattern: str = "*") -> list[str]:
         base = Path(root)
-        if not base.exists():
+        if not exists(base):
             return []
-        if base.is_file():
+        if isfile(base):
             return [str(base)]
         return sorted(
             str(p)

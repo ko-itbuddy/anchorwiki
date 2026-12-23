@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from os.path import exists, isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import run_git
@@ -26,10 +27,10 @@ def last_fetched(kb_dir: Path, places: Iterable[tuple[str, Path, str | None, boo
     pinned: dict[str, str] = {}
     closed: dict[str, str] = {}
     for name, place, branch, through_git in places:
-        if not place.exists():
+        if not exists(place):
             closed[name] = "it is not on this machine"
             continue
-        folder = place if place.is_dir() else place.parent
+        folder = place if isdir(place) else place.parent
         root = _said(folder, "rev-parse", "--show-toplevel")
         if not root or root == own or not _said(folder, "config", "--get", "remote.origin.url"):
             continue
