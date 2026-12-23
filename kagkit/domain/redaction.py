@@ -49,8 +49,9 @@ _QUOTED = re.compile(
     r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:(?!(?P=quote))[^\n]){4,})"""
 )
 # yaml / properties / env lines: the rest of the line is one bare word.
+# One sign each time round: with `\#+` in here a line of 40 `#` can be cut in 2^39 ways and takes days.
 _UNQUOTED_LINE = re.compile(
-    r"(?im)^[ \t]*(?P<lead>(?:(?:[-*+>]|\#+|//)[ \t]*)*)(?:(?:export|set)[ \t]+)?" + _KEY
+    r"(?im)^[ \t]*(?P<lead>(?:(?:[-*+>\#]|//)[ \t]*)*)(?:(?:export|set)[ \t]+)?" + _KEY
     + r"""[ \t]*[:=][ \t]*(?P<value>[^\s"'`#]+)[ \t]*(?:[ \t]\#.*)?\r?$"""
 )
 # `PASSWORD=abc123` inside a command line or query string.
