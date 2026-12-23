@@ -59,13 +59,13 @@ class Indexed:
 
 
 @dataclass
-class _Log:
+class LogFiles:
     texts: dict[str, str] = field(default_factory=dict)
     unread: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
 
 
-def _source_of(rows: Rows, pack: Pack) -> dict[str, Any]:
+def source_of(rows: Rows, pack: Pack) -> dict[str, Any]:
     kinds = [key for key, spec in pack.evidence_kinds.items() if spec.adapter == LINES]
     if not kinds or not {*TYPES, "project", "option"} <= pack.node_types.keys() or not set(RELATIONS) <= pack.rels.keys():
         raise CannotIndex(f"the pack {pack.name!r} has no place for a work log; make a knowledge base of its own with --pack packs/work-log")
@@ -77,8 +77,8 @@ def _source_of(rows: Rows, pack: Pack) -> dict[str, Any]:
     return found[0] if found else {"name": SOURCE, "kind": kinds[0], "location": SOURCE, "main_branch": None, "settings_json": "{}"}
 
 
-def _read_log(fs: WorkspaceFS, folder: str) -> _Log:
-    log = _Log()
+def read_log(fs: WorkspaceFS, folder: str, *, may_be_empty: bool = False) -> LogFiles:
+    log = LogFiles()
     for path in fs.list_files(folder) if fs.is_dir(folder) else []:
         name = path.replace("\\", "/").removeprefix(folder.replace("\\", "/").rstrip("/") + "/")
         if name.rpartition("/")[2].startswith("."):
@@ -94,7 +94,7 @@ def _read_log(fs: WorkspaceFS, folder: str) -> _Log:
         if number := conflict_line(text):
             raise CannotIndex(f"{name}:{number}: a merge left a conflict there; keep the lines of both sides, take its marks out and run this again")
         log.texts[name] = text
-    if not log.texts and not log.unread:
+    if not (log.texts or log.unread or may_be_empty):
         raise CannotIndex(f"there is no day in {folder}; a day is a file like 2026-12-14.md")
     return log
 
@@ -168,9 +168,9 @@ def index_log(
         name = torn[0].replace("\\", "/").rpartition("/")[2]
         raise CannotIndex(f"a merge left a conflict in dumps/{name}; nothing was touched. Settle it in git, then run this again")
     stored = codec.read(dump_dir)
-    source = _source_of(stored, pack)
+    source = source_of(stored, pack)
     folder = resolve_source(source, kb_dir, fs).location
-    log = _read_log(fs, folder)
+    log = read_log(fs, folder)
     docs = sorted(log.texts)
 
     def read() -> tuple[list[Day], list[Line], list[Wrong]]:

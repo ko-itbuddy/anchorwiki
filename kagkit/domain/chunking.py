@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -108,6 +109,24 @@ _ITEM_RE = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
+def headings_of(lines: Sequence[str]) -> Iterator[str]:
+    """For each line the heading it is, or "". What stands in a block of code is none."""
+    fence = ""
+    for number, line in enumerate(lines):
+        line = line.removeprefix("\ufeff") if number == 0 else line
+        mark = _FENCE_RE.match(line)
+        heading = None if fence or mark else _HEADING_RE.match(line)
+        yield heading[2].strip() if heading else ""
+        if mark and not fence:
+            fence = mark[1]
+        elif mark and _closes(line, mark[1], fence):
+            fence = ""
+
+
+def _closes(line: str, mark: str, fence: str) -> bool:
+    return mark.startswith(fence) and not line.strip().strip(fence[0])
+
+
 def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
     """Like `chunk_markdown_sections`, but one item of a list is one block, and a block is named by its first line.
 
@@ -141,7 +160,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
             block.append(line)
             if not fence:
                 fence = mark[1] if mark else ""
-            elif mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
+            elif mark and _closes(line, mark[1], fence):
                 fence = ""
             continue
         heading, item = _HEADING_RE.match(line), _ITEM_RE.match(line)

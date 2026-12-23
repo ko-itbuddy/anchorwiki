@@ -7,12 +7,12 @@
 ### 새로워진 점
 
 - **목록을 한 줄씩 인용하기:** 팩이 근거 어댑터 `doc_lines`와 나누는 방법 `list_lines`를 고르면, 목록의 항목 하나가 근거 하나가 되고 답에 줄 번호가 나옵니다. 옆줄을 고쳐도 그 줄의 근거는 그대로입니다. 지금 있는 팩과 KB는 바뀌지 않습니다.
-- **작업 일지:** 하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적고 `anc log index`를 실행하면, 한 줄이 KB의 행 하나가 됩니다. 비공개 KB에만 쓸 수 있습니다. 읽지 못한 줄은 번호로 알려 주고 나머지는 넣습니다. AI가 적었거나 누가 적었는지 모르는 줄은 `미확인`으로 나옵니다. 쓰는 법은 [작업 일지](docs/work-log.md)에 있습니다.
+- **작업 일지:** 하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적고 `anc log index`를 실행하면, 한 줄이 KB의 행 하나가 됩니다. `anc log init`이 나만 읽을 수 있는 KB를 만들고, `anc log add`가 줄을 적고, `anc log confirm`으로 AI가 적은 줄을 사람이 확정합니다. `init`에 `y`로 답하기 전에는 아무것도 만들지 않습니다. 비공개 KB에만 쓸 수 있고, 원격 저장소가 있는 git 저장소 안에서는 멈추고 묻습니다. 읽지 못한 줄은 번호로 알려 주고 나머지는 넣습니다. AI가 적었거나 누가 적었는지 모르는 줄은 `미확인`으로 나옵니다. 쓰는 법은 [작업 일지](docs/work-log.md)에 있습니다.
 
 ### 0.4.0 in English
 
 - **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
-- **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. It works only in a private knowledge base. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
+- **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. `anc log init` makes a knowledge base that only you can read, `anc log add` writes lines, and with `anc log confirm` a person confirms what an AI wrote. Nothing is made before you say yes to `init`. It works only in a private knowledge base, and inside a git repository with a remote it stops and asks. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
 
 ## 0.3.0
 

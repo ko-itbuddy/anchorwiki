@@ -1,0 +1,344 @@
+"""`anc log init`, `add` and `confirm`: nothing before a person's yes, and only a person makes a line more than unconfirmed."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
+from kagkit.adapters.which_kb import read_defaults  # noqa: E402
+from kagkit.domain.log_lines import placed  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from scripts import init, log, peers  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+
+DAY = "2026-12-14"
+
+
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class WriteCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "USERPROFILE": str(self.home), "KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache"),
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}))
+        self.kb = self.home / "anchorwiki" / "work"
+        self.day = self.kb / "log" / f"{DAY}.md"
+
+    def call(self, *args: str, typed: str | None = None, command=log) -> tuple[int, str]:
+        """`typed`: what a person answers in a terminal; None = nobody sits there."""
+        out = io.StringIO()
+        given = io.StringIO() if typed is None else Terminal(typed)
+        with mock.patch.object(sys, "stdin", given), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = command.main(list(args))
+            except SystemExit as stopped:
+                code = int(stopped.code or 0)
+        return code, out.getvalue()
+
+    def run_as(self, expected: int, *args: str, typed: str | None = None, command=log) -> str:
+        code, out = self.call(*args, typed=typed, command=command)
+        self.assertEqual(code, expected, out)
+        return out
+
+    def add(self, kind: str, *lines: str, expected: int = 0, typed: str | None = None) -> str:
+        return self.run_as(expected, "add", kind, *lines, "--day", DAY, typed=typed)
+
+    def rows(self) -> Rows:
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        return ctx.codec.read(str(ctx.dump_dir))
+
+    def grades(self) -> dict[str, str]:
+        return {n["id"].rpartition(".")[2]: n["confidence"] for n in self.rows().table("node") if n["id"].startswith("log.")}
+
+    def everything(self) -> dict[str, bytes]:
+        return {str(p.relative_to(self.tmp)): p.read_bytes() for p in sorted(self.tmp.rglob("*")) if p.is_file() and p.name != "dumps.lock"}
+
+
+class TestInit(WriteCase):
+    def test_nothing_happens_before_a_yes(self) -> None:
+        for args in (("add", "done", "[shop] 고침"), ("index",), ("confirm", "k3f9")):
+            out = self.run_as(4, *args)
+            self.assertIn("uv run scripts/log.py init", out)
+            out = self.run_as(4, *args, typed="y\ny\n")
+            self.assertIn("uv run scripts/log.py init", out)
+        self.assertIn("uv run scripts/log.py init", self.run_as(4, "init"))
+        self.run_as(4, "init", typed="n\n")
+        self.run_as(4, "init", typed="")
+        self.assertEqual(self.everything(), {})
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_a_yes_makes_a_private_kb_of_its_own(self) -> None:
+        out = self.run_as(0, "init", typed="y\n")
+        self.assertIn(str(self.kb), out)
+        who = read_identity(self.kb)
+        self.assertEqual((who.name, who.visibility), ("work", "private"))
+        self.assertEqual([(kb.name, kb.path) for kb in read_list()], [("work", str(self.kb))])
+        self.assertEqual(read_defaults().everywhere, "")  # which KB answers is not changed
+        self.add("done", "[shop] 고침 ^a1")
+        self.run_as(0, "index")
+        self.assertEqual(self.grades(), {"a1": "heuristic"})
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such modes")
+    def test_nobody_else_can_read_it(self) -> None:
+        before = os.umask(0o022)
+        try:
+            self.run_as(0, "init", typed="y\n")
+            self.add("done", "[shop] 고침")
+            self.run_as(0, "index")
+        finally:
+            self.assertEqual(os.umask(before), 0o022)  # the commands put it back
+        for place in (self.kb.parent, self.kb, *self.kb.rglob("*")):
+            self.assertEqual(place.stat().st_mode & 0o077, 0, place)
+
+    def test_a_repository_with_a_remote_is_asked_about(self) -> None:
+        repository = self.tmp / "repository"
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        self.kb = repository / "work"
+        where = ("--kb", str(self.kb))
+        subprocess.run(["git", "-C", str(repository), "remote", "add", "origin", "https://user:" + "word@example.com/x.git"], check=True)
+        before = self.everything()
+        out = self.run_as(4, "init", *where, typed="y\nn\n")
+        self.assertIn("origin", out)
+        self.assertNotIn("user:word", out)
+        self.assertEqual(self.everything(), before)
+        self.run_as(0, "init", *where, typed="y\ny\n")
+        self.add("done", "[shop] 고침 ^a1")
+        self.run_as(0, "index")
+        subprocess.run(["git", "-C", str(repository), "remote", "add", "second", "https://example.com/y.git"], check=True)
+        day = self.kb / "log" / f"{DAY}.md"
+        text = day.read_bytes()
+        self.assertIn("log.py init --kb", self.add("done", "[shop] 또 고침", expected=4))
+        self.run_as(4, "index")
+        self.assertEqual(day.read_bytes(), text)
+        self.run_as(0, "init", *where, typed="y\ny\n")
+        self.run_as(0, "index")
+
+    def test_a_kb_made_by_hand_in_such_a_repository_stops_too(self) -> None:
+        repository = self.tmp / "repository"
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        kb = repository / "kb"
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(kb), "--name", "mine", "--visibility", "private", command=init)
+        self.run_as(1, "index", "--kb", str(kb))  # no day yet: it got that far
+        subprocess.run(["git", "-C", str(repository), "remote", "add", "origin", "https://example.com/x.git"], check=True)
+        self.assertIn("remote", self.run_as(4, "index", "--kb", str(kb)))
+
+    def test_a_log_that_is_there_is_taken_up_again(self) -> None:
+        self.run_as(0, "init", typed="y\n")
+        self.add("done", "[shop] 고침 ^a1")
+        self.run_as(0, "index")
+        before = {k: v for k, v in self.everything().items() if k.startswith("home")}
+        for file in (self.tmp / "settings").iterdir():
+            file.unlink()
+        self.run_as(4, "index")
+        self.run_as(0, "init", typed="y\n")
+        self.assertEqual({k: v for k, v in self.everything().items() if k.startswith("home")}, before)
+        self.assertIn("nothing to change", self.run_as(0, "index"))
+
+    def test_a_folder_or_kb_that_does_not_fit_is_left_alone(self) -> None:
+        full = self.tmp / "full"
+        full.mkdir()
+        (full / "a.txt").write_text("x", encoding="utf-8")
+        code, team = self.tmp / "code", self.tmp / "team"
+        self.run_as(0, "--pack", "packs/code-repo", "--kb", str(code), "--name", "code", "--visibility", "private", command=init)
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(team), "--name", "team", command=init)
+        before = self.everything()
+        for folder in (full, code, team):
+            self.run_as(1, "init", "--kb", str(folder), typed="y\ny\n")
+        self.assertEqual(self.everything(), before)
+
+    def test_the_name_may_be_taken(self) -> None:
+        other = self.tmp / "other"
+        self.run_as(0, "--pack", "packs/code-repo", "--kb", str(other), "--name", "work", command=init)
+        self.run_as(0, "add", str(other), command=peers)
+        self.assertIn("--name", self.run_as(1, "init", typed="y\n"))
+        self.assertFalse(self.kb.exists())
+        self.run_as(0, "init", "--name", "my-log", typed="y\n")
+        self.add("done", "[shop] 고침")
+        self.assertTrue(self.day.exists())
+
+
+class LogThere(WriteCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_as(0, "init", typed="y\n")
+
+
+class TestAdd(LogThere):
+    def test_outside_a_terminal_a_line_is_by_an_agent(self) -> None:
+        self.add("done", "[shop] 고침 (result: 됨)", "- [shop] 또 고침", "[shop] 셋 (by: agent)")
+        self.assertRegex(self.day.read_text(encoding="utf-8"), (
+            r"^# 2026-12-14\n\n## 한 일\n- \[shop\] 고침 \(result: 됨, by: agent\) \^[a-z0-9]{4}\n"
+            r"- \[shop\] 또 고침 \(by: agent\) \^[a-z0-9]{4}\n- \[shop\] 셋 \(by: agent\) \^[a-z0-9]{4}\n$"))
+        self.run_as(0, "index")
+        self.assertEqual(set(self.grades().values()), {"heuristic"})
+
+    def test_nobody_else_can_say_it_was_a_person_or_git(self) -> None:
+        self.assertIn("terminal", self.add("done", "[shop] 고침 (by: person)", expected=4))
+        for typed in (None, "y\n"):
+            self.add("done", "[shop] 고침 (repo: shop, commit: 1a2b3c4, by: git)", expected=1, typed=typed)
+        self.assertFalse(self.day.exists())
+
+    def test_no_other_spelling_makes_it_a_person(self) -> None:
+        for line in (
+            "[shop] 하나 (by: agent) (by: person)", "[shop] 둘 (by: person) (by: agent)", "[shop] 셋 (result: 됨 (by: person))", "[shop] 넷 (BY: person)",
+            "[shop] 다섯 \uff08by: person\uff09", "[shop] 여섯 (by:person)", "[shop] 일곱 (by: Person)", "[shop] 여덟 (by: person",
+        ):
+            self.call("add", "done", line, "--day", DAY)
+        self.run_as(0, "index")
+        self.assertEqual(list(self.grades().values()), ["heuristic"] * 3)
+
+    def test_a_person_in_a_terminal_is_asked(self) -> None:
+        out = self.add("done", "[shop] 고침", expected=4, typed="n\n")
+        self.assertIn("[shop] 고침", out)
+        self.assertFalse(self.day.exists())
+        self.add("done", "[shop] 고침 ^a1", typed="y\n")
+        self.add("done", "[shop] 기계가 적음 (by: agent) ^a2", typed="")  # says so by itself: nobody is asked
+        self.assertIn("고침 (by: person) ^a1\n", self.day.read_text(encoding="utf-8"))
+        self.run_as(0, "index")
+        self.assertEqual(self.grades(), {"a1": "tool-checked", "a2": "heuristic"})
+
+    def test_a_wrong_line_is_not_written(self) -> None:
+        self.add("todo", "[shop] 다듬기 ^t1")
+        before = self.everything()
+        value = "ghp_" + "Zk3" * 12
+        for kind, line in (
+            ("done", "프로젝트 없음"), ("done", "[shop] 고침 (due: 2026-12-18)"), ("done", "[shop] 고침 (ends: ^nope)"), ("done", "[shop] 고침 ^t1"),
+            ("lesson", "[shop] 한쪽만"), ("done", f"[shop] 열쇠 {value}"), ("done", "[shop] 하나\n[shop] 둘"),
+        ):
+            out = self.add(kind, "[shop] 맞는 줄 -> 이어짐" if kind == "lesson" else "[shop] 맞는 줄", line, expected=1)
+            self.assertNotIn(value, out)
+            self.assertEqual(self.everything(), before, line)
+        self.assertNotIn(value, self.add("done", f"[shop] 열쇠 {value}", expected=1, typed="y\n"))  # nobody is asked with it either
+
+    def test_a_line_may_name_one_that_is_there_or_comes_with_it(self) -> None:
+        self.add("todo", "[shop] 다듬기 ^t1")
+        self.add("done", "[shop] 다듬음 (ends: ^t1) ^a1", "[shop] 살펴봄 (from: ^a1)")
+        self.add("교훈", "[shop] 늦었다 -> 먼저 한다 (from: ^a1)")
+        self.run_as(0, "index")
+        self.assertEqual({e["rel"] for e in self.rows().table("edge")}, {"in_project", "follows", "learned_from"})
+
+    def test_a_day_is_today_unless_said(self) -> None:
+        with mock.patch.object(log, "today", lambda: "2026-12-20"):
+            self.run_as(0, "add", "done", "[shop] 고침")
+            self.run_as(2, "add", "done", "[shop] 고침", "--day", "2026-12-21")
+            self.run_as(2, "add", "done", "[shop] 고침", "--day", "12/14")
+        self.assertEqual([p.name for p in (self.kb / "log").iterdir()], ["2026-12-20.md"])
+
+    def test_what_somebody_writes_meanwhile_stays(self) -> None:
+        self.day.write_text("## 한 일\n- [shop] 하나 ^a1\n", encoding="utf-8")
+        real, times = LocalFS.exchange_bytes, []
+
+        def slow(fs: LocalFS, path: str, before: bytes, after: bytes) -> bool:
+            if not times:
+                self.day.write_text("## 한 일\n- [shop] 하나 ^a1\n- [shop] 그 사이 ^a2\n", encoding="utf-8")
+            times.append(1)
+            return real(fs, path, before, after)
+
+        with mock.patch.object(LocalFS, "exchange_bytes", slow):
+            self.add("done", "[shop] 셋 ^a3")
+        self.assertEqual(self.day.read_text(encoding="utf-8"), "## 한 일\n- [shop] 하나 ^a1\n- [shop] 그 사이 ^a2\n- [shop] 셋 (by: agent) ^a3\n")
+
+    def test_a_day_that_somebody_begins_meanwhile_stays(self) -> None:
+        real, times = LocalFS.create_private, []
+
+        def slow(fs: LocalFS, path: str, data: bytes) -> bool:
+            if not times:
+                self.day.write_text("## 한 일\n- [shop] 그 사이 ^a1\n", encoding="utf-8")
+            times.append(1)
+            return real(fs, path, data)
+
+        with mock.patch.object(LocalFS, "create_private", slow):
+            self.add("done", "[shop] 둘 ^a2")
+        self.assertEqual(self.day.read_text(encoding="utf-8"), "## 한 일\n- [shop] 그 사이 ^a1\n- [shop] 둘 (by: agent) ^a2\n")
+
+    def test_a_place_that_would_swallow_the_line_is_refused(self) -> None:
+        text = "## 한 일\n- [shop] 하나 ^a1\n```\n열어 둔 코드\n"
+        self.day.write_text(text, encoding="utf-8")
+        self.add("done", "[shop] 둘", expected=1)
+        self.assertEqual(self.day.read_text(encoding="utf-8"), text)
+
+
+class TestThePlace(unittest.TestCase):
+    def test_below_its_heading_and_nothing_else_moves(self) -> None:
+        new = ["- NEW"]
+        for before, after in (
+            ("", "# 2026-12-14\n\n## 한 일\n- NEW\n"),
+            ("# x\n\n## 한 일\n- a\n  more\n\n## 결정\n- b\n", "# x\n\n## 한 일\n- a\n  more\n- NEW\n\n## 결정\n- b\n"),
+            ("# x\n\n## 결정\n- b", "# x\n\n## 결정\n- b\n\n## 한 일\n- NEW\n"),
+            ("## 한 일\n\n## 결정\n- b\n", "## 한 일\n- NEW\n\n## 결정\n- b\n"),
+            ("## 한 일\n- a\n### 메모\n글\n", "## 한 일\n- a\n- NEW\n### 메모\n글\n"),
+            ("\ufeff## 한 일\r\n- a\r\n", "\ufeff## 한 일\r\n- a\r\n- NEW\r\n"),
+            ("## Done:\n- a\n```\n## 한 일\n```\n", "## Done:\n- a\n```\n## 한 일\n```\n- NEW\n"),
+            ("## 한 일\n- a\n```\n## 결정\n```\n- b\n", "## 한 일\n- a\n```\n## 결정\n```\n- b\n- NEW\n"),
+        ):
+            self.assertEqual(placed(before, f"{DAY}.md", "done", new), after)
+
+
+class TestConfirm(LogThere):
+    def setUp(self) -> None:
+        super().setUp()
+        self.add("done", "[shop] 고침 ^a1", "[shop] 또 고침 (from: ^a1) ^a2")
+        self.run_as(0, "index")
+
+    def ties(self, line_id: str) -> set[str]:
+        return {e["confidence"] for e in self.rows().table("edge") if e["src"].endswith(line_id)}
+
+    def test_only_a_person_who_types_the_id_confirms(self) -> None:
+        before = self.everything()
+        self.assertIn("terminal", self.run_as(4, "confirm", "a1"))
+        for typed in ("", "y\n", "a2\n"):
+            self.assertIn("[shop] 고침", self.run_as(4, "confirm", "a1", typed=typed))
+        self.assertEqual(self.everything(), before)
+        self.run_as(0, "confirm", "^a1", typed="a1\n")
+        self.assertEqual(self.grades(), {"a1": "confirmed", "a2": "heuristic"})
+        self.assertEqual((self.ties("a1"), self.ties("a2")), ({"tool-checked"}, {"heuristic"}))
+        self.assertIn("nothing to change", self.run_as(0, "index"))
+
+    def test_several_at_once_each_for_itself(self) -> None:
+        self.run_as(4, "confirm", "a1", "a2", typed="a1\nno\n")
+        self.assertEqual(self.grades(), {"a1": "confirmed", "a2": "heuristic"})
+
+    def test_what_is_asked_about_is_the_line_as_it_is_now(self) -> None:
+        self.day.write_text(self.day.read_text(encoding="utf-8").replace("또 고침", "새로 씀"), encoding="utf-8")
+        self.assertIn("새로 씀", self.run_as(0, "confirm", "a2", typed="a2\n"))
+        self.assertEqual(self.grades()["a2"], "confirmed")
+        self.day.write_text(self.day.read_text(encoding="utf-8").replace("새로 씀", "아주 새로 씀"), encoding="utf-8")
+        self.run_as(0, "index")
+        self.assertEqual(self.grades()["a2"], "heuristic")
+
+    def test_an_item_that_a_model_ended_shows_that_line_too(self) -> None:
+        self.add("todo", "[shop] 다듬기 (by: person) ^t1", typed="y\n")
+        self.add("done", "[shop] 다듬음 (ends: ^t1) ^a3")
+        out = self.run_as(0, "confirm", "t1", typed="t1\n")
+        self.assertIn("다듬음", out)
+        node = self.rows().get("node", (f"log.{DAY}.t1",))
+        self.assertEqual((node["confidence"], json.loads(node["attrs_json"])["status"]), ("confirmed", "ended"))
+
+    def test_an_id_that_is_not_there_or_needs_nothing(self) -> None:
+        self.run_as(1, "confirm", "zz9", typed="zz9\n")
+        self.add("done", "[shop] 내가 함 ^p1", typed="y\n")
+        self.assertIn("nothing to confirm", self.run_as(0, "confirm", "p1", typed=""))
+
+
+if __name__ == "__main__":
+    unittest.main()

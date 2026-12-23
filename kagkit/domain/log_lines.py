@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
-from kagkit.domain.chunking import chunk_list_lines
+from kagkit.domain.chunking import chunk_list_lines, headings_of
 from kagkit.domain.decision import NOT_RECORDED, OPEN, VALID
 from kagkit.domain.model import TOOL_CHECKED, canonical_json
 from kagkit.domain.redaction import find_values
@@ -28,6 +28,7 @@ SECTIONS = {
     "미룬 일": TODO, "todo": TODO, "to do": TODO, "답 대기": WAITING, "waiting": WAITING,
     "교훈": LESSON, "lesson": LESSON, "lessons": LESSON,
 }
+HEADINGS = {DONE: "한 일", DECISION: "결정", TODO: "미룬 일", WAITING: "답 대기", LESSON: "교훈"}
 TYPES = (DONE, DECISION, TODO, WAITING, LESSON)
 RELATIONS = ("in_project", "follows", "learned_from", "replaces", "corrects", "option_of")
 PERSON, AGENT, GIT = "person", "agent", "git"
@@ -122,11 +123,13 @@ def conflict_line(text: str) -> int:
 # ---- one line -----------------------------------------------------------------------------------
 
 
+def type_named(heading: str) -> str:
+    """The type of the lines below a heading; "" when it is none of the log."""
+    return SECTIONS.get(unicodedata.normalize("NFC", heading).strip().rstrip(":").casefold(), "")
+
+
 def _section(place: Mapping[str, Any]) -> str:
-    for part in reversed(str(place["section"]).split(" > ")):
-        if found := SECTIONS.get(unicodedata.normalize("NFC", part).strip().rstrip(":").casefold()):
-            return found
-    return ""
+    return next((found for part in reversed(str(place["section"]).split(" > ")) if (found := type_named(part))), "")
 
 
 def _split_group(text: str) -> tuple[str, str] | None:
@@ -315,6 +318,47 @@ def _reference_problem(at: int, line: Line, known: Mapping[str, tuple[int, Line]
             if key == "ends" and line.day < target.day:
                 return f"it ends ^{other} before that was noted"
     return ""
+
+
+# ---- writing a line ------------------------------------------------------------------------------
+
+
+def given_line(kind: str, given: str) -> Line:
+    """A line that somebody wants to add, with or without its dash. Raises `WrongLine`."""
+    if "\n" in given.strip() or "\r" in given.strip():
+        raise WrongLine("one line at a time")
+    text = " ".join(given.split())
+    if not text.isprintable():
+        raise WrongLine("it has characters that cannot be shown")
+    if values := find_values(text):
+        raise WrongLine(f"it looks like a value that must not be stored ({values[0].kind})")
+    return _read(Line("", 1, kind, {}, text if _ITEM.match(text) else f"- {text}"))
+
+
+def completed(line: Line, by: str, line_id: str) -> str:
+    """The line as it goes into the file: with who wrote it, and with its id."""
+    found = _ID.search(line.text)
+    text = line.text[: found.start()].rstrip() if found else line.text
+    if not line.by:
+        text = f"{text[:-1].rstrip()}, by: {by})" if line.keys else f"{text} (by: {by})"
+    return f"{text} ^{line_id}"
+
+
+def placed(text: str, doc: str, kind: str, rows: Sequence[str]) -> str:
+    """The text of a day with these rows as the last below their heading, and every other byte as it was."""
+    text = text or f"# {doc[:10]}\n"
+    end = "\r\n" if "\r\n" in text else "\n"
+    text += "" if text.endswith("\n") else end
+    lines = text.split("\n")
+    spot, inside = 0, False
+    for number, (line, heading) in enumerate(zip(lines, headings_of(lines), strict=True), start=1):
+        if heading:
+            inside = type_named(heading) == kind
+        if inside and line.strip():
+            spot = number
+    if not spot:
+        return text + ("" if not lines[-2].strip() else end) + end.join([f"## {HEADINGS[kind]}", *rows, ""])
+    return "\n".join([*lines[:spot], *(row + end[:-1] for row in rows), *lines[spot:]])
 
 
 def with_ids(text: str, new: Mapping[int, str]) -> str:

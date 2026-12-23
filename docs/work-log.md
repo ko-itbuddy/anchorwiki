@@ -4,20 +4,30 @@
 
 ## 시작하기
 
-일지는 비공개 KB에만 적을 수 있습니다. 팀 KB와 따로 만드세요.
+터미널에서 한 번 실행하고 물음에 `y`로 답합니다. 그 전에는 다른 명령이 아무것도 만들지 않고 종료코드 4로 끝납니다.
 
 ```bash
-uv run scripts/init.py --pack packs/work-log --kb ~/anchorwiki/work
-uv run scripts/peers.py name --name work --visibility private --kb ~/anchorwiki/work
-mkdir ~/anchorwiki/work/log
+uv run scripts/log.py init
 ```
 
-`log` 폴더에 `2026-12-14.md`처럼 날짜로 된 파일을 만들고 적은 뒤 실행합니다.
+`~/anchorwiki/work`에 `work`라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 다른 자리나 이름을 쓰려면 `--kb <폴더>`와 `--name <이름>`을 붙입니다. 이미 있는 일지 폴더를 `--kb`로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.
+
+한 줄을 적고 KB에 넣습니다.
 
 ```bash
-uv run scripts/log.py index --kb ~/anchorwiki/work
-uv run scripts/build.py --kb ~/anchorwiki/work
+uv run scripts/log.py add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)"
+uv run scripts/log.py index
+uv run scripts/build.py --kb @work
 ```
+
+- `add` 뒤에는 `done`(한 일), `decision`(결정), `todo`(미룬 일), `waiting`(답 대기), `lesson`(교훈) 가운데 하나를 씁니다. 한국어 제목을 그대로 써도 됩니다.
+- 오늘이 아닌 날에 적으려면 `--day 2026-12-14`를 붙입니다.
+- 여러 줄을 한 번에 적을 수 있습니다. 한 줄이라도 틀리면 아무것도 적지 않습니다.
+- `log` 폴더의 `2026-12-14.md` 같은 파일을 편집기로 직접 고쳐도 됩니다.
+
+### git 저장소 안에 둘 때
+
+일지 폴더가 원격 저장소가 있는 git 저장소 안에 있으면 모든 명령이 멈춥니다. push하면 그 저장소를 읽는 사람이 일지도 읽기 때문입니다. 그래도 두려면 터미널에서 `init --kb <폴더>`를 다시 실행해 한 번 더 `y`로 답합니다. 원격 저장소가 늘거나 주소가 바뀌면 다시 묻습니다.
 
 ## 한 줄 적는 법
 
@@ -58,14 +68,26 @@ uv run scripts/build.py --kb ~/anchorwiki/work
 
 ## 누가 적었는지와 신뢰도
 
+`add`는 줄에 `by`가 없으면 `by: agent`를 붙입니다. 터미널에서 실행하면 직접 적은 줄인지 묻고, `y`라고 답한 때만 `by: person`을 붙입니다. 터미널이 아닌 곳에서 `by: person`을 적으면 종료코드 4로 끝나고, `by: git`은 `add`로 적을 수 없습니다.
+
 | `by` | 답에 나오는 표시 |
 |---|---|
 | `person` | `tool-checked` |
 | `git` | `미확인`. `repo`와 `commits`를 함께 적어야 합니다. 그 커밋이 정말 있는지 아직 아무도 확인하지 않았기 때문입니다 |
-| `agent` | `미확인`. 사람이 검토해 확정하기 전까지 그대로입니다 |
+| `agent` | `미확인`. 사람이 `confirm`으로 확정하기 전까지 그대로입니다 |
 | 없음 | `미확인` |
 
-`tool-checked`는 행이 그 줄에 적힌 대로라는 뜻이지, 적힌 내용이 사실이라는 뜻이 아닙니다. 누가 `by: person`이라고 적었는지도 프로그램은 알 수 없습니다. AI가 끝냈다고 적은 일은, 사람이 적은 일이었더라도 `미확인`이 됩니다.
+AI가 적은 줄이 맞으면 터미널에서 확정합니다. 줄을 보여 주고, 번호를 그대로 입력하면 `confirmed`가 됩니다. 나중에 그 줄을 고치면 다시 `미확인`이 됩니다.
+
+```bash
+uv run scripts/log.py confirm k3f9
+```
+
+`tool-checked`는 행이 그 줄에 적힌 대로라는 뜻이지, 적힌 내용이 사실이라는 뜻이 아닙니다. AI가 끝냈다고 적은 일은, 사람이 적은 일이었더라도 `미확인`이 됩니다.
+
+### 막지 못하는 것
+
+파일에 직접 적은 `by: person`은 누가 적었는지 프로그램이 알 수 없어서 그대로 `tool-checked`가 됩니다. 터미널을 흉내 내는 프로그램이 물음에 대신 답해도 사람의 답과 구별하지 못합니다. AI에게는 `add`만 쓰게 하고, 날짜 파일을 직접 고치지 않게 하세요.
 
 ## 읽지 못한 줄
 
@@ -75,6 +97,7 @@ uv run scripts/build.py --kb ~/anchorwiki/work
 |---|---|
 | 0 | 모든 줄이 들어감 |
 | 5 | 일부 줄이 빠지고 나머지는 들어감 |
+| 4 | 사람이 터미널에서 먼저 답해야 함(`init` 전, 원격 저장소가 있는 git 저장소 안, `by: person`, `confirm`) |
 | 1 | KB에 아무것도 쓰지 않음(비공개가 아닌 KB, 합치다 생긴 충돌 표시, 날짜 파일 없음, 읽는 동안 바뀐 파일) |
 
 - 비밀번호나 토큰처럼 보이는 값이 있는 줄은 뺍니다. 값은 일지 파일에 그대로 남아 있으니 직접 지우세요.
