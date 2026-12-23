@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -100,6 +101,28 @@ class TestTrackedState(Case):
         self.assertIn("an unfinished write waits", self.refused())  # not committed yet
         git(self.kb, "commit", "-qm", "out of git")
         self.assertIn("an unfinished write waits", self.refused())  # only the history tells where it came from
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no such name")
+    def test_the_name_of_the_folder_runs_nothing_and_the_command_works(self) -> None:
+        for name in ("plain", "x`;touch PWNED;`y", "it's $(touch PWNED) \"z"):
+            with self.subTest(name):
+                kb = self.tmp / name
+                (kb / ".state").mkdir(parents=True)
+                (kb / ".state" / "note").write_text("x", encoding="utf-8")
+                git(kb, "init", "-q")
+                git(kb, "add", "-f", ".")
+                with self.assertRaises(ValueError) as raised:
+                    refuse_foreign_state(kb)
+                said = str(raised.exception)
+                self.assertNotIn("\n", said)
+                command = said[said.index("git -C "):]  # to the end of the line, as it is copied
+                empty = self.tmp / f"empty-{len(name)}"
+                empty.mkdir()
+                for line in (f"echo {command}", f"echo {said}", command):
+                    subprocess.run(["sh", "-c", line], cwd=str(empty), capture_output=True, check=line == command, timeout=20)
+                    self.assertEqual(list(empty.iterdir()), [], line)
+                self.assertTrue((kb / ".state" / "note").exists())
+                self.assertEqual(git(kb, "ls-files"), "")
 
     def test_other_ways_to_write_the_name(self) -> None:
         for name in (".State", ".STATE", ".\u017ftate", ".st\u200cate"):
