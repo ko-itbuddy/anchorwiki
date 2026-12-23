@@ -7,14 +7,22 @@ the text brings itself would undo that.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
-_MARKS = "*_~`\\\\\u00ad\u200c\u200d"  # nobody sees these in a rendered word, or nobody sees them at all
+from kagkit.domain.shell_words import in_powershell, quoted
+
+# Characters that are printed and that nobody sees, and the marks of Markdown that vanish from a rendered word.
+_UNSEEN = "\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e0fff"
+_MARKS = "*_~`\\\\" + _UNSEEN
 _GRADES = "|".join(f"[{_MARKS}]*".join(map(re.escape, grade)) for grade in ("confirmed", "tool-checked", "heuristic", "refuted"))
 _GRADE = re.compile(rf"\[(?=[\s{_MARKS}]*(?:{_GRADES}))", re.IGNORECASE)
 _CODE = re.compile(r"(?<![`\\])`[^`]+`(?!`)")
-_ACTIVE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[0-9A-Za-z]+;)|`")
+_ACTIVE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[0-9A-Za-z]+;)|`|(?<=!)\[|(?<=\])[(\[]")
 _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end the quotes of a command that holds the value
-_INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK}
+_INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK, "[": "&#91;", "(": "&#40;"}
+# "[name]: address" at the start of a line, or its end when the name began on the line before.
+_DEFINES = re.compile(r"((?:(?:\s|>|[-*+]\s|\d+[.)]\s)*\[)?(?:[^\[\]\\]|\\.)*\]):")
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 
@@ -29,7 +37,7 @@ def span(text: object) -> str:
 
 
 def inert(text: str) -> str:
-    """For Markdown outside backticks: no HTML and no character reference. A piece of code stays one, any other backtick could open one."""
+    """For Markdown outside backticks: no HTML, no character reference, no picture and no link. A piece of code stays one, any other backtick could open one."""
     out, at = [], 0
     for code in _CODE.finditer(text):
         out += [_ACTIVE.sub(lambda m: _INSTEAD[m[0]], text[at:code.start()]), code[0]]
@@ -42,6 +50,59 @@ def plain(text: object) -> str:
     return inert(told(text))
 
 
+def to_copy(option: str, value: str, instead: str) -> str:
+    """An option with its value as a piece of code in Markdown, the value as it is, or the words `instead`.
+
+    Some copy the marks too, and a shell runs what stands between backticks: a backtick in the value would end
+    that, inside quotes as well, and the rest of the value would run. A line end would end the piece of code.
+    """
+    if "`" in value or not value.isprintable():
+        return instead
+    return f"`{option} {quoted(value)}`{in_powershell(value)}"
+
+
+def _one_line(text: str) -> str:
+    # A backslash that the value has before the sign would undo ours.
+    return re.sub(r"\\*\|", r"\\|", " ".join(text.splitlines())).strip()
+
+
+def cell(text: object) -> str:
+    """A value of the KB in a cell of a table or in a line."""
+    return _one_line(plain(text))
+
+
+def cell_code(text: object) -> str:
+    """The same between backticks."""
+    return _one_line(span(text))
+
+
+def cell_note(text: str) -> str:
+    """The same for a note of ours, whose values went through `told` when it was made."""
+    return _one_line(inert(text))
+
+
+def web_address(url: str) -> str:
+    """"" for what could end a link or a cell, or is no address of the web."""
+    return url if _ADDRESS.fullmatch(url) else ""
+
+
+def original(line: str) -> str:
+    """A line of a quoted original, as it is, but it defines no link that a text elsewhere in the answer could use."""
+    return _DEFINES.sub(r"\1&#58;", line, count=1) if _DEFINES.match(line) else line
+
+
 def address(url: str) -> str:
-    """For a Markdown link; "" for what could end the link or is no address of the web."""
-    return url.replace("(", "%28").replace(")", "%29") if _ADDRESS.fullmatch(url) else ""
+    """For a Markdown link."""
+    return web_address(url).replace("(", "%28").replace(")", "%29")
+
+
+_WORDS = frozenset({"label", "summary", "name", "name_when_linked", "says", "question", "owner", "default", "detail", "read_error", "warnings", "about", "found_by"})
+
+
+def told_in_json(value: Any, words: bool = False) -> Any:
+    """What a KB says in words forges no grade in JSON either. Ids, places, addresses and quoted originals stay as they are."""
+    if isinstance(value, Mapping):
+        return {key: told_in_json(one, key in _WORDS) for key, one in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(told_in_json(one, words) for one in value)
+    return told(value) if words and isinstance(value, str) else value
