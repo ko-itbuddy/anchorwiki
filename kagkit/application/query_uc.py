@@ -67,6 +67,7 @@ from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
+from kagkit.domain.told import told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -208,18 +209,18 @@ def _known_words(rows: Rows) -> set[str]:
 NO_TIMES = "this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells"
 
 
-def _marks(item: Mapping[str, Any], told: set[str] | None = None) -> str:
+def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     """What a reader must know of a row, a passage, an excerpt or a relation before using it.
 
-    Which words a sound row holds is said once, `told` are the rows of which it was said.
+    Which words a sound row holds is said once, `said` are the rows of which it was said.
     """
     out = " [undecided]" if is_open(item.get("decision")) else ""
     if item.get("undecided"):  # it goes to such a row
-        out += f" [undecided: {', '.join(item['undecided'])}]"
+        out += f" [undecided: {told(', '.join(item['undecided']))}]"
     if item.get("found_by"):
-        out += f" [found only through unreviewed everyday words: {', '.join(item['found_by'])}]"
+        out += f" [found only through unreviewed everyday words: {told(', '.join(item['found_by']))}]"
     if item.get("unknown"):
-        out += f" [not recorded: {', '.join(item['unknown'])}]"
+        out += f" [not recorded: {told(', '.join(item['unknown']))}]"
     if item.get("in_answer"):
         out += " [also in the answer, beside another row]"
     if item.get("same_heading"):
@@ -227,9 +228,9 @@ def _marks(item: Mapping[str, Any], told: set[str] | None = None) -> str:
     if held := ", ".join(item.get("holds") or ()):
         if not item.get("weak"):
             key = str(item.get("id") or item.get("chunk_id"))
-            if told is None or key in told:
+            if said is None or key in said:
                 return out
-            told.add(key)
+            said.add(key)
             return f"{out} [holds {held}]"
         rest = f", not {item['lacks'][0]}" if len(item["holds"]) + len(item["lacks"]) == 2 else ""
         return f"{out} [weak: holds {'' if rest else 'only '}{held}{rest}]"
@@ -1022,7 +1023,7 @@ def execute_query(
         result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
-            lines.append(f"  known words that look alike: {', '.join(near)}; ask again with one of them" if near
+            lines.append(f"  known words that look alike: {told(', '.join(near))}; ask again with one of them" if near
                          else "  no known word looks alike")
     elif seeds and not any(key not in weak for d in seeds for key in (*(n["id"] for n in d["items"]), *(c["chunk_id"] for c in d["chunk_hits"]))):
         result = WEAK
@@ -1035,7 +1036,7 @@ def execute_query(
     widened = _widened(named_words, rows)
     if nowhere:
         lines.append(f"not in this knowledge base: {', '.join(nowhere)}")
-    lines.extend(f"searched {w}" for w in widened)
+    lines.extend(f"searched {told(w)}" for w in widened)
     marks = dict(item_labels or {})
     for one, item in known.items():
         key = format_row_key("node", (one,))
@@ -1078,12 +1079,12 @@ def execute_query(
     def when(key: str, seq: int) -> str:
         return f" · {describe(dates[key, seq], clock.now())}" if (key, seq) in dates else ""
 
-    told: set[str] = set()
+    said: set[str] = set()
 
     def node_line(n: dict[str, Any]) -> str:
         rk = format_row_key("node", (n["id"],))
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
-        return f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {', '.join(cites) or '미확인'}{written_at(rk)}{_marks(n, told)}{marks.get(rk, '')}"
+        return f"  - {grade_badge(n)} {told(n['id'])} ({told(n['type'])}): {told(n['label'])} — {told(', '.join(cites)) or '미확인'}{written_at(rk)}{_marks(n, said)}{marks.get(rk, '')}"
 
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
@@ -1106,9 +1107,9 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 key = s.get("row_key") or s["id"]
-                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(key, s.get('seq', 0))} ({s['label']}){_marks(s, told)}{marks.get(key, '')}")
+                lines.append(f"  - {grade_badge(s)} {told(s['citation'])}{when(key, s.get('seq', 0))} ({told(s['label'])}){_marks(s, said)}{marks.get(key, '')}")
                 if s.get("read_error"):
-                    lines.append(f"      <read error: {s['read_error']}>")
+                    lines.append(f"      <read error: {told(s['read_error'])}>")
                 else:
                     for ln in str(s["text"]).splitlines()[:4]:
                         lines.append(f"      {ln}")
@@ -1126,19 +1127,19 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, told)}: {first_line[:100]}")
+                lines.append(f"  - {told(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {told(first_line[:100])}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
                 extra = f" -> {d['new_anchor']}" if d["new_anchor"] else ""
-                lines.append(f"  - {d['status']} {d['citation']}{extra} ({d['detail']})")
+                lines.append(f"  - {d['status']} {told(d['citation'])}{told(extra)} ({told(d['detail'])})")
         elif kind == "edges":
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {e['src']} --{e['rel']}--> {e['dst']} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
+                lines.append(f"  - {told(e['src'])} --{told(e['rel'])}--> {told(e['dst'])} {grade_badge(e)}{address_note(e)}{stands_beside(e, known)}{mark}{_marks(e)}")
         elif kind == "counts":
-            lines.append(f"[{vname}] counts: {items}")
+            lines.append(f"[{vname}] counts: {told(items)}")
 
     if led_rows:
         lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
