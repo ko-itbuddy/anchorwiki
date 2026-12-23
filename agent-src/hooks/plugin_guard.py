@@ -559,7 +559,8 @@ class _Shell:
             if _is_push_hook(path, self.cwd):
                 return _PUSH
             place = _both_ways(path, self.cwd)[-1]
-            if place.name == "kb.toml" and _is_ours(place.parent) and not _declares(_text(place)) and _SAYS_PUBLIC.search(text):
+            if place.name == "kb.toml" and _is_ours(place.parent) and not _is_public(before := _text(place)) and (
+                _SAYS_PUBLIC.search(text) or _is_public(_substituted(name, rest, text, before))):
                 return _PUBLIC
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else [])]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
@@ -839,15 +840,65 @@ def _declares(text: str) -> bool:
     return any(_SAYS_PUBLIC.search(line.partition("#")[0]) for line in text.splitlines())
 
 
-def _written(path: str, cwd: str, added: str) -> str | None:
-    """`added`: the text that comes into the file."""
+def _is_public(text: str) -> bool:
+    """Whether a kb.toml with this text declares its knowledge base public."""
+    try:
+        import tomllib  # from Python 3.11 on
+
+        table = tomllib.loads(text).get("kb")
+    except (ImportError, ValueError):
+        return _declares(text)
+    return isinstance(table, dict) and table.get("visibility") == "public"
+
+
+_SED = re.compile(r"(?:^|(?<=[;{}/$,\d\s]))s([^\w\s\\;])((?:\\.|(?!\1).)*)\1((?:\\.|(?!\1).)*)\1(\w*)")
+_REPLACE = re.compile(r"""(-[ic]?replace|\.Replace)\s*\(?\s*(['"])(.*?)\2\s*,\s*(['"])(.*?)\4""", re.IGNORECASE)
+
+
+def _substituted(name: str, words: list[str], text: str, before: str) -> str:
+    """The file after every `s/old/new/` of sed or perl and every `-replace 'old', 'new'` of PowerShell, whatever lines they are for."""
+    basic = name in ("sed", "gsed") and not any(re.match(r"-[a-zA-Z]*[Er]|--regexp-extended", word) for word in words)
+    steps = [(old, new, "i" in flags.lower()) for word in words for _, old, new, flags in _SED.findall(word.replace(_LITERAL, "$"))] if name in ("sed", "gsed", "perl") else []
+    if basic:  # there `(` is a letter and `\\(` begins a group
+        steps = [(re.sub(r"\\?[(){}|+?]", lambda sign: sign[0][1:] or "\\" + sign[0], old), new, small) for old, new, small in steps]
+    steps += [(re.escape(old) if how[0] == "." else old, new, how[0] != ".") for how, _, old, _, new in _REPLACE.findall(text)]
+    for old, new, small in steps:
+        def given(found: re.Match[str], new: str = new) -> str:
+            return re.sub(r"[\\$](\d)|\\(.)|&", lambda part: (found[int(part[1])] or "") if part[1] else part[2] or found[0], new)
+
+        try:
+            before = re.sub(old.replace("[:space:]", r"\s").replace("[:blank:]", r" \t"), given, before, flags=re.MULTILINE | (re.IGNORECASE if small else 0))
+        except (re.error, IndexError):
+            continue  # not read
+    return before
+
+
+def _edited(given: dict[str, Any], before: str) -> str | None:
+    """The file as Write, Edit and the tools like them leave it; None when that cannot be told."""
+    for key in ("content", "CodeContent"):
+        if isinstance(given.get(key), str):
+            return given[key]
+    edits = given.get("edits") or given.get("ReplacementChunks") or [given]
+    for edit in edits if isinstance(edits, list) else [None]:
+        said = edit if isinstance(edit, dict) else {}
+        old, new = said.get("old_string", said.get("TargetContent")), said.get("new_string", said.get("ReplacementContent"))
+        if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
+            return None
+        before = before.replace(old, new)  # when it stands there more than once, the tool changes all or none
+    return before
+
+
+def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = None) -> str | None:
+    """`added`: the text that comes into the file; `given`: what the tool was told, when the whole file can be told from it."""
     if why := _by_hand(path, cwd):
         return why
     if _is_push_hook(path, cwd):
         return _PUSH
     place = _both_ways(path, cwd)[-1]
-    if place.name == "kb.toml" and _declares(added) and not _declares(_text(place)):
-        return _PUBLIC
+    if place.name == "kb.toml" and not _is_public(before := _text(place)):
+        after = _edited(given, before) if given else None
+        if _declares(added) if after is None else _is_public(after):
+            return _PUBLIC
     return None
 
 
@@ -890,7 +941,7 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     if tool == "apply_patch":
         return _patched(_new_text(given), cwd)
     if tool in _WRITE_TOOLS:
-        return next((why for path in _paths(given) if (why := _written(path, cwd, _new_text(given)))), None)
+        return next((why for path in _paths(given) if (why := _written(path, cwd, _new_text(given), given))), None)
     if tool in _READ_TOOLS:
         return next((why for path in _paths(given) if (why := _keys(path, cwd))), None)
     return None

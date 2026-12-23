@@ -7,8 +7,9 @@ Blocks:
    `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`,
    `.netrc`, `.npmrc`, `.pypirc`, and filenames containing `secret` or `credential`).
 
-3. Answers that only a person gives: declaring a knowledge base public, and leaving out or taking
-   away the check of a push (see `_said_by_a_person`).
+3. Answers that only a person gives: declaring a knowledge base public, saying that the user trusts one,
+   and leaving out or taking away the check of a push (see `_said_by_a_person`); and writes by hand to
+   the user's own lists.
 
 Reports, never blocks (see `judge_agent_start`):
 4. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
@@ -39,6 +40,7 @@ if __name__ == "__main__" and "--plugin" in sys.argv:
     raise SystemExit(0)
 
 try:
+    import fnmatch
     import json
     import os
     import re
@@ -298,6 +300,18 @@ _ONLY_PUSHED_BY_A_PERSON = (
     "Show the user the message of the check and let them run the command themselves"
 )
 
+_ONLY_TRUSTED_BY_A_PERSON = (
+    "--trust says that the user or their team writes that knowledge base; only they know that. Add it without --trust, or ask the "
+    "user to run it themselves in a terminal window: uv run scripts/peers.py add <folder> --trust"
+)
+_ONLY_BY_COMMAND = (
+    "this file holds what the user of this computer has chosen; it is changed with the commands (scripts/peers.py, scripts/default.py), never by hand"
+)
+
+# The user's own lists: their knowledge bases and whom they trust, what may be read and searched, which one answers.
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml"})
+_COPIERS = frozenset({"cp", "install", "rsync", "ln", "copy-item", "copy", "cpi"})
+
 # The hook of the check, and the file with what a person answered.
 _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate", "install", "rsync", "dd", "touch"})
 _CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
@@ -444,6 +458,33 @@ def _behind_a_starter(words: list[str]) -> list[str]:
     return words[next((i for i, word in enumerate(words) if _basename(word) in known), 0):]
 
 
+def _is_settings_folder(path: str) -> bool:
+    place = path.strip().strip("'\"").replace("\\", "/").rstrip("/")
+    own = os.environ.get("KAG_CONFIG_DIR") or "~/.config/anchorwiki"
+    return place.endswith("/.config/anchorwiki") or bool(place) and _whole(place) == _whole(own)
+
+
+def _whole(path: str) -> str:
+    return os.path.normcase(os.path.abspath(os.path.expandvars(os.path.expanduser(path))))
+
+
+def _is_own_list(path: str) -> bool:
+    """One of the user's lists, or a star that takes one along."""
+    folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
+    return any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
+
+
+def _changes_a_list(done: str, to: list[str], changed: set[str]) -> bool:
+    """Whether a command writes one of the user's lists or takes it away. `chmod` stays allowed: the program itself asks for it."""
+    plain = [word.removeprefix("of=") for word in to if not word.startswith("-")]
+    if done in _COPIERS:
+        folders = [place for place in plain if _is_settings_folder(place)]
+        return any(map(_is_own_list, {*changed, *plain[-1:], *(f"{place}/{_basename(other)}" for place in folders for other in plain if other != place)}))
+    if done in _FILE_CHANGERS - {"chmod"} or done in _CHANGERS_OF_POWERSHELL:
+        return any(_is_own_list(place) or _is_settings_folder(place) for place in plain)
+    return any(map(_is_own_list, changed))
+
+
 def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     """Why a shell text is refused that answers what only a person answers."""
     try:
@@ -475,6 +516,8 @@ def _answered(command: str, depth: int) -> str | None:
             changed |= set(to)
         if any(map(_CHECK_FILE_RE.search, changed | set(to if done in _FILE_CHANGERS else ()))):
             return _ONLY_PUSHED_BY_A_PERSON
+        if _changes_a_list(done.lower() if of_powershell else done, to, changed):
+            return _ONLY_BY_COMMAND
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
         if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)):
@@ -492,6 +535,9 @@ def _answered(command: str, depth: int) -> str | None:
             return _ONLY_PUSHED_BY_A_PERSON
         if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
             return _ONLY_PUBLIC_BY_A_PERSON
+        given = _started(words, "peers") or []
+        if given[:1] == ["add"] and any(len(word) > 2 and "--trust".startswith(word) for word in given):
+            return _ONLY_TRUSTED_BY_A_PERSON
         given = _started(words, "push_check") or []
         if any(word == "--off" or word.split("=", 1)[0] == "--not-public" for word in given):
             return _ONLY_PUSHED_BY_A_PERSON
@@ -557,6 +603,8 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
         name = _basename(path.strip().strip("'\""))
         if _CHECK_FILE_RE.search(path.strip().strip("'\"")):
             return _ONLY_PUSHED_BY_A_PERSON
+        if _is_own_list(path):
+            return _ONLY_BY_COMMAND
         if name != "kb.toml":
             continue
         try:
