@@ -23,7 +23,7 @@
 - **빈 곳 채우기:** 에이전트에게 "지도 채워 줘"라고 하면 도구가 잇지 못한 곳을 코드를 읽고 채웁니다. 채운 내용은 다른 에이전트가 검토해야 확정됩니다.
 - **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
 - **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
-- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 사람들이 평소에 쓰는 말을 적어 두면 그 말로도 찾고, 검토를 통과한 말만 답에 씁니다. 맞는 내용이 없으면 관계없는 내용 대신 없다고 알려 줍니다. KB에 없는 것을 물어도 비슷한 내용이 나올 때가 많으니 인용된 원문이 질문에 답하는지는 읽어 봐야 합니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다.
+- **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 사람들이 평소에 쓰는 말을 적어 두면 그 말로도 찾고, 검토를 통과한 말만 답에 씁니다. 맞는 내용이 없으면 관계없는 내용 대신 없다고 알려 줍니다. KB에 없는 것을 물어도 비슷한 내용이 나올 때가 많으니 인용된 원문이 질문에 답하는지는 읽어 봐야 합니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다. `---` 같은 구분선은 이제 답에 나오지 않습니다. 두 낱말로 물었는데 둘을 함께 담은 내용이 없으면, 낱말마다 찾은 행을 보여 주고 어느 낱말이 있고 없는지 표시합니다. 제목에만 낱말이 있는 문단은 제목마다 하나만 나옵니다.
 - **날짜:** 근거로 든 원본이 마지막으로 바뀐 날과 그 내용을 KB에 적은 날을 답에서 함께 보여 줍니다. 정확히 알 수 없으면 그렇다고 적습니다.
 - **결정:** 정해진 것, 아직 정하지 않은 것, 새 결정으로 바뀐 것을 구분해 적고 답에서도 따로 보여 줍니다. 옛 결정이 검색되면 그것을 바꾼 새 결정을 함께 보여 줍니다.
 - **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣고 아무것도 기록하지 않은 KB나 코드만 넣은 KB는 전처럼 종료코드 1로 끝납니다.
@@ -92,7 +92,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Filling gaps:** tell your agent "fill the map" and it reads the code for the links the tools could not make. What it fills is confirmed only after another agent has reviewed it.
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
-- **Search:** finds words inside Korean compounds written without spaces. You can record the everyday words people use, and it finds rows by them too; only words that passed a review count in an answer. When nothing fits, it says so instead of showing unrelated rows. Similar rows often appear even when the KB does not hold what you ask for, so read whether the cited original answers your question. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run.
+- **Search:** finds words inside Korean compounds written without spaces. You can record the everyday words people use, and it finds rows by them too; only words that passed a review count in an answer. When nothing fits, it says so instead of showing unrelated rows. Similar rows often appear even when the KB does not hold what you ask for, so read whether the cited original answers your question. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run. Rules such as `---` no longer appear in answers. When you ask with two words and nothing holds both, you see rows for each word, marked with the words they hold and lack. Paragraphs found only by their heading give one row for each heading.
 - **Dates:** answers show when the cited original last changed and when the row was written into the KB. What cannot be known exactly is marked so.
 - **Decisions:** what is decided, what is still open and what a newer decision replaced are recorded apart and shown apart. When an old decision is found, the one that replaced it is shown with it.
 - **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. A KB with documents only and nothing recorded, or with code only, still ends with exit code 1.
@@ -168,7 +168,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - Python 코드는 표준 라이브러리 `ast`로 읽고, 모듈 요약은 docstring에서 가져옵니다.
 - 0.1.0에서 만든 행이 git 병합으로 노드 없이 들어오면 `check.py`가 알려 주고 `migrate.py --ids`가 옮김 표를 보고 새 id로 옮깁니다. 표에 없으면 해당 행을 알려 주고 멈춥니다.
 - 현재 Python이 읽지 못하는 파일의 행은 옮기지 않고 그대로 둡니다.
-- `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다.
+- `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다. 이 버전이 읽지 못하는 KB라면 `--force`를 붙여도 아무것도 바꾸지 않고 멈춥니다.
 - 화면의 HTTP 호출을 Spring·Laravel 서버 라우트에 잇는 `scripts/map.py`를 더했습니다. 못 이은 호출은 이유와 함께 목록으로 냅니다. `--source <이름>=<폴더>`로 실행하면 미리 보기만 하고 아무것도 쓰지 않습니다.
 - `map.py --kb <dir>`은 등록한 소스를 읽어 라우트·연결·못 이은 곳을 KB에 저장합니다. `--dry-run`은 쓰지 않고 바뀔 내용만, `--status`는 소스별 상태를, `--gaps`는 못 이은 곳을 보여 줍니다.
 - KB에서는 바인딩을 `binding` 행으로 적습니다(`record.py node --gap <id>`). 검토를 통과하지 않은 바인딩으로 이은 연결은 미확인입니다.
@@ -271,7 +271,10 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - 새 결정을 `replaces` 관계로 옛 결정에 이으면 옛 결정은 `[replaced by ...]`로 표시되고 늘 새 결정 뒤에 나옵니다. 옛 결정만 검색돼도 새 결정을 함께 가져옵니다. 새 결정이 반박됐거나 인용한 원문이 바뀌었으면 그렇다고 알려 주고, 옛 결정을 다시 유효한 것처럼 보여 주지 않습니다.
 - 같은 주제로 이은(`same_subject`) 유효한 결정 둘이 어긋나면 둘 다 보여 주고 경고합니다. 팩이 정한 근거 순위(`authority`: 회의록, 문서·티켓, 메모 순)가 높은 쪽을 먼저 보여 줍니다.
 - `check.py`에 C17을 더했습니다. 빠진 항목이 있는 결정과 서로 돌아가며 대체하는 결정은 실패, 상태가 없는 예전 `decision` 행과 이메일 주소로 보이는 담당자는 경고입니다. 팩이 바뀌었으므로 KB마다 `build.py`를 한 번 실행해야 합니다.
-- 새 KB에서 `anc update`가 늘 종료코드 1로 끝나던 문제를 고쳤습니다. 아직 확정한 행이나 개념 관계를 한 번도 적지 않은 KB라면 해당 검사를 `NOT YET`과 다음 할 일로 보여 주고 0으로 끝납니다. 있던 것이 없어졌거나 다른 실패가 있으면 전처럼 실패합니다. `check.py`는 그대로입니다.
+- `record.py show --row <행 이름>`이 저장된 행을 한 줄 JSON으로 보여 줍니다. 고쳐서 `record.py --json`에 그대로 넣을 수 있습니다. C16이 실패하면 이 명령도 함께 알려 줍니다. 비밀번호처럼 가려야 하는 값이 든 행은 출력하지 않고, 어느 항목 때문인지 이름만 알려 주며 종료코드 1로 끝납니다.
+- 코드만 등록했거나 문서만 등록하고 아직 아무것도 적지 않은 KB가 C3에서 실패하던 문제를 고쳤습니다. C3은 이제 등록한 소스에서 나와야 할 것만 봅니다. 코드만 있으면 텍스트 조각이 없어도 되고, 아직 적은 것이 없으면 `anc update`가 C3, C6, C7, C8도 `NOT YET`으로 보여 줍니다. 등록한 문서 소스에서 텍스트 조각이 하나도 나오지 않으면 다른 소스가 멀쩡해도 그 소스 이름과 함께 실패합니다.
+- 새 KB에서 `anc update`가 늘 종료코드 1로 끝나던 문제를 고쳤습니다. 아직 확정한 행이나 개념 관계를 한 번도 적지 않은 KB라면 해당 검사를 `NOT YET`과 다음 할 일로 보여 줍니다. 다른 실패가 없으면 0으로 끝나고, 있으면 그 실패만 `FAIL`로 나옵니다. 있던 것이 없어졌으면 전처럼 실패합니다. `check.py`는 그대로입니다.
+- AnchorWiki의 함수를 불러 쓰는 다른 스크립트가 끝날 때 `RuntimeError: cannot schedule new futures after interpreter shutdown`이 나오고 임시 작업 폴더와 git worktree가 남던 문제를 고쳤습니다. AnchorWiki의 명령에는 없던 문제입니다.
 
 ## 0.1.0
 

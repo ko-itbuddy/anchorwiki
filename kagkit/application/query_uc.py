@@ -13,12 +13,14 @@ from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.record_dates_uc import date_records
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import (
-    OWN_WORDS,
     LEADS,
-    Expansion,
+    LONGER,
+    OWN_WORDS,
     WEAK,
     WEAK_ROWS,
+    Expansion,
     Named,
+    all_sides,
     content_words,
     expand,
     expand_terms,
@@ -52,6 +54,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
+from kagkit.domain.passages import best_first, one_for_each_heading
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
@@ -208,6 +211,10 @@ def _marks(item: Mapping[str, Any]) -> str:
         out += f" [not recorded: {', '.join(item['unknown'])}]"
     if item.get("in_answer"):
         out += " [also in the answer, beside another row]"
+    if item.get("same_heading"):
+        out += f" [found by its heading, like {item['same_heading']} more below it]"
+    if item.get("holds"):
+        return f"{out} [weak: holds {', '.join(item['holds'])}, not {', '.join(item['lacks'])}]"
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
@@ -354,6 +361,8 @@ def execute_query(
     leads: dict[str, tuple[float, list[str]]] = {}  # row that only unreviewed everyday words lead to -> its fit, the words
     weak: dict[str, list[str]] = {}  # row or chunk that holds too little to be an answer -> the words it holds
     answers: set[str] = set()  # what some search of this plan found to hold enough of its question
+    same_heading: dict[str, list[str]] = {}  # passage found by its heading alone -> the others below that heading
+    parts: dict[str, tuple[list[str], list[str]]] = {}  # weak row or passage -> the words of the question that it holds, and the others
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that hold too little of the question
 
@@ -522,7 +531,7 @@ def execute_query(
             def may(nid: str) -> bool:
                 return nid in node_by_id and (not types or node_by_id[nid]["type"] in types) and (allowed is None or nid in allowed)
 
-            chunk_hits = store.search_chunks([*words.typed, *words.added], limit=limit, **filters)
+            chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
             if allowed is not None:
                 chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in chunk_to_nodes.get(c["chunk_id"], ()))]
             named_words += words.named
@@ -564,7 +573,7 @@ def execute_query(
                     for nid, phrases in words.said.items():
                         for word in (w for phrase in phrases for w in standing_for(subject, phrase)):
                             ways.setdefault(word, []).append((max(1, held.get(word, (0, ()))[0]), {nid}))  # no rarer than the word is
-                return judge(subject, total, ways, ids, named)
+                return judge(subject, total, ways, ids, named, both=not said)
 
             def word_scores(terms: list[str]) -> dict[str, float]:
                 """Rows found by their own words, or by a chunk that is linked to them."""
@@ -609,9 +618,15 @@ def execute_query(
                 weak.pop(key, None)
             order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in strong, -scored[nid], nid))
             shown = [nid for nid in order if nid in strong]
-            shown += [nid for nid in order if nid not in strong][: max(0, WEAK_ROWS - len(shown))]
-            chunk_hits = [c for c in chunk_hits if c["chunk_id"] in strong] or chunk_hits[:WEAK_ROWS]
-            left_out |= offered - set(shown) - set(strong) - {c["chunk_id"] for c in chunk_hits}
+            sides = faint if len(subject) < LONGER else {}
+            shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))
+            chunk_hits, below = one_for_each_heading(best_first(chunk_hits, strong))
+            same_heading.update(below)
+            by_id = {c["chunk_id"]: c for c in chunk_hits}
+            chunk_hits = [c for c in chunk_hits if c["chunk_id"] in strong][:limit] or [by_id[i] for i in all_sides(list(by_id), sides, WEAK_ROWS)]
+            for key in faint:
+                parts.setdefault(key, (faint[key], [w for w in subject if w not in faint[key]]))
+            left_out |= offered - set(shown) - set(strong) - {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))}
             others: set[str] = set()  # they have a place on another page
             if page:
                 following = ""
@@ -871,11 +886,17 @@ def execute_query(
             bundle = {v: env[v] for v in out_vars if v in env}
             env[step.out] = {"kind": "bundle", "bundle": bundle}
 
+    def found_how(key: str) -> dict[str, Any]:
+        """Which words of the question a weak row holds and which not, and how many more its heading alone brought."""
+        out: dict[str, Any] = {"same_heading": len(same_heading[key])} if key in same_heading else {}
+        holds, lacks = parts.get(key, ([], [])) if key in weak else ([], [])
+        return {**out, "holds": holds, "lacks": lacks} if holds and lacks else out
+
     for data in env.values():
         if data.get("kind") in ("nodes", "graph"):
             data["items"] = [
                 dict(n, found_by=[], weak=n["id"] in weak, decision=decision_of(n["id"]), unknown=[
-                    c.field for c in where.conditions if where.include_unknown and n["type"] in c.types and recorded(n, c.field) is None])
+                    c.field for c in where.conditions if where.include_unknown and n["type"] in c.types and recorded(n, c.field) is None], **found_how(n["id"]))
                 for n in data["items"]
             ]
             if "edges" in data:
@@ -883,10 +904,10 @@ def execute_query(
         elif data.get("kind") == "edges":
             data["items"] = [to_undecided(e) for e in data["items"]]
         elif data.get("kind") == "chunks":
-            data["items"] = [dict(c, weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
+            data["items"] = [dict(c, **found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
                                   undecided=sorted(undecided & linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
         elif data.get("kind") == "sources":
-            data["items"] = [dict(s, weak=s["id"] in weak, decision=decision_of(s["id"]),
+            data["items"] = [dict(s, **found_how(s["id"]), weak=s["id"] in weak, decision=decision_of(s["id"]),
                                   undecided=sorted(undecided & linked_by.get(s["id"], set()))) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.

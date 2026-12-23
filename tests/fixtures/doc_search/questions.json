@@ -1,0 +1,758 @@
+[
+ {
+  "id": "d01",
+  "question": "연필마트",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "연필마트는 가격이 HTML에 없고 뒤늦게 스크립트로 채워진다"
+   },
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "브라우저를 쓰면 한 페이지에 4초쯤 걸려서"
+   }
+  ],
+  "why": "특정 쇼핑몰의 수집 방식"
+ },
+ {
+  "id": "d02",
+  "question": "모래상점",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "쇼핑몰 '모래상점'의 화면 개편 뒤"
+   },
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "모래상점 파서는 `.price` 클래스를 가진"
+   }
+  ],
+  "why": "사고가 난 쇼핑몰 이름"
+ },
+ {
+  "id": "d03",
+  "question": "held",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "직전보다 50% 넘게 바뀐 가격은 바로 반영하지 않고"
+   },
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "50% 넘게 바뀐 가격은 상품 종류와 상관없이"
+   }
+  ],
+  "why": "보류 상태의 뜻과 기준"
+ },
+ {
+  "id": "d04",
+  "question": "rollback",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "`crawler rollback`으로 직전 버전에 돌아간다"
+   }
+  ],
+  "why": "되돌리는 명령"
+ },
+ {
+  "id": "d05",
+  "question": "robots.txt",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "`robots.txt`에서 막은 경로는"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "새 쇼핑몰은 `robots.txt`와 이용약관을"
+   }
+  ],
+  "why": "수집 금지 규칙 처리"
+ },
+ {
+  "id": "d06",
+  "question": "인수인계",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "교대할 때는 세 가지만 넘긴다"
+   }
+  ],
+  "why": "당번 교대 때 넘길 것"
+ },
+ {
+  "id": "d07",
+  "question": "정산",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "월말 정산이 11시간 걸려 마감일을 넘기던"
+   },
+   {
+    "file": "career-profile.md",
+    "quote": "- 거래처별로 나눠 병렬 처리"
+   }
+  ],
+  "why": "정산 배치 경력"
+ },
+ {
+  "id": "d08",
+  "question": "발표",
+  "kind": "keyword1",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "2024년 사내 기술 공유회에서"
+   }
+  ],
+  "why": "발표 이력"
+ },
+ {
+  "id": "d09",
+  "question": "백업 보관",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "데이터베이스는 매일 6시에 백업하고 14일 동안 보관한다"
+   }
+  ],
+  "why": "백업 보관 기간"
+ },
+ {
+  "id": "d10",
+  "question": "429 알림",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "429 응답이 오면 그 쇼핑몰만 10분 쉰다"
+   }
+  ],
+  "why": "429일 때 언제 알림이 오는지"
+ },
+ {
+  "id": "d11",
+  "question": "바코드 제조사",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "바코드가 있으면 바코드로 묶고, 없으면 제조사와 모델명으로"
+   }
+  ],
+  "why": "중복 상품 묶는 기준"
+ },
+ {
+  "id": "d12",
+  "question": "트랜잭션 저장",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "상품 하나마다 트랜잭션을 열고 있었다"
+   }
+  ],
+  "why": "저장 성능 개선"
+ },
+ {
+  "id": "d13",
+  "question": "금요일 배포",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "금요일 오후에는 배포하지 않는다"
+   }
+  ],
+  "why": "배포 금지 시간"
+ },
+ {
+  "id": "d14",
+  "question": "회원가 로그인",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "회원가는 로그인해야 확정되는 값이고"
+   }
+  ],
+  "why": "회원가를 저장하지 않는 이유"
+ },
+ {
+  "id": "d15",
+  "question": "문자 재시도",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "실패한 문자는 30분 간격으로 최대 3번 재시도"
+   }
+  ],
+  "why": "문자 재시도 규칙"
+ },
+ {
+  "id": "d16",
+  "question": "되돌리기 버전",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "`crawler rollback`으로 직전 버전에 돌아간다"
+   }
+  ],
+  "why": "이전 버전 복귀 방법"
+ },
+ {
+  "id": "d17",
+  "question": "인수인계 보류",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "꺼 둔 쇼핑몰, 보류 중인 가격, 아직 답을 못 받은 질문"
+   }
+  ],
+  "why": "교대 때 보류 건 전달"
+ },
+ {
+  "id": "d18",
+  "question": "권한 비밀값",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "설정 파일의 비밀값은 저장소에 넣지 않고"
+   }
+  ],
+  "why": "비밀값 관리 위치"
+ },
+ {
+  "id": "d19",
+  "question": "원인 클래스",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "모래상점 파서는 `.price` 클래스를 가진"
+   }
+  ],
+  "why": "사고의 직접 원인"
+ },
+ {
+  "id": "d20",
+  "question": "위험 옵션",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "특히 묶음 상품과 옵션별 가격이 있는 상품은"
+   }
+  ],
+  "why": "옵션 가격의 남은 위험"
+ },
+ {
+  "id": "d21",
+  "question": "정산 병렬",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "- 거래처별로 나눠 병렬 처리"
+   }
+  ],
+  "why": "정산 배치 병렬화"
+ },
+ {
+  "id": "d22",
+  "question": "크롤러 비용",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "크롤러에 쓰는 돈은 한 달 6만 원 안쪽을"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "매월 첫 당번이 지난달 AWS 청구액을"
+   }
+  ],
+  "why": "문자 발송 비용이 아닌 크롤러 비용"
+ },
+ {
+  "id": "d23",
+  "question": "크롤러 배포",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "크롤러 배포는 낮 시간에만 한다"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "팀 채팅방에 배포 시작을 알린다"
+   }
+  ],
+  "why": "사내 배포 도구가 아닌 크롤러 배포"
+ },
+ {
+  "id": "d24",
+  "question": "크롤러 권한",
+  "kind": "keyword2",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "크롤러 서버에 접속하는 권한은 개발 담당과 당번에게만"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "데이터베이스 쓰기 권한은 크롤러 프로세스만"
+   }
+  ],
+  "why": "창고 API 조회 권한이 아닌 크롤러 권한"
+ },
+ {
+  "id": "d25",
+  "question": "rollback 백업",
+  "kind": "split",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "`crawler rollback`으로 직전 버전에 돌아간다"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "데이터베이스는 매일 6시에 백업하고"
+   }
+  ],
+  "why": "버전 복귀와 데이터 백업을 함께 확인"
+ },
+ {
+  "id": "d26",
+  "question": "2초 403",
+  "kind": "split",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "한 쇼핑몰에는 2초에 한 번"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "403이 계속 오면 크롤러가 차단된 것일 수 있다"
+   }
+  ],
+  "why": "요청 속도와 차단 대응"
+ },
+ {
+  "id": "d27",
+  "question": "held 150건",
+  "kind": "split",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "50% 넘게 바뀐 가격은 상품 종류와 상관없이"
+   },
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "알림이 평소의 3배, 또는 150건을 넘으면"
+   }
+  ],
+  "why": "가격 보류와 알림 상한 두 기준"
+ },
+ {
+  "id": "d28",
+  "question": "last_checked_at invalid",
+  "kind": "split",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "그래서 상품마다 `last_checked_at`을 따로 둔다"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "해당 시간대의 줄을 `invalid`로 표시하는 일은"
+   }
+  ],
+  "why": "확인 시각 칸과 무효 표시"
+ },
+ {
+  "id": "d29",
+  "question": "연필마트 백업",
+  "kind": "split",
+  "answerable": false,
+  "right": [],
+  "why": "연필마트와 백업을 잇는 내용 없음"
+ },
+ {
+  "id": "d30",
+  "question": "회원가 보류",
+  "kind": "split",
+  "answerable": false,
+  "right": [],
+  "why": "회원가 보류 규칙은 없음"
+ },
+ {
+  "id": "d31",
+  "question": "바코드 알림",
+  "kind": "split",
+  "answerable": false,
+  "right": [],
+  "why": "바코드와 알림의 관계 설명 없음"
+ },
+ {
+  "id": "d32",
+  "question": "검증용 인수인계",
+  "kind": "split",
+  "answerable": false,
+  "right": [],
+  "why": "인수인계 항목에 검증용 상품 없음"
+ },
+ {
+  "id": "d33",
+  "question": "그때 엉뚱한 알림을 받은 사람이 몇 명이었지?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "잘못 나간 알림: 412건, 받은 사람 97명"
+   }
+  ],
+  "why": "사고 영향 인원"
+ },
+ {
+  "id": "d34",
+  "question": "파서가 틀린 값을 가져왔는데 왜 아무 경고 없이 지나간 거야?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "우리는 실패를 \"값을 못 뽑음\"으로만 정의했다"
+   },
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "파서는 숫자를 찾았으니 성공이라고 보고했다"
+   }
+  ],
+  "why": "감지 실패 이유"
+ },
+ {
+  "id": "d35",
+  "question": "발송을 자동으로 끊는 기준을 100이 아니라 150으로 잡은 이유가 뭐였어?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "상한은 처음에 100건으로 하려 했다"
+   }
+  ],
+  "why": "상한 값 근거"
+ },
+ {
+  "id": "d36",
+  "question": "남이 모은 시세 자료를 돈 주고 쓰는 방법은 왜 접었어?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "우리가 보는 14곳 중 5곳만 제공해서"
+   }
+  ],
+  "why": "외부 데이터 구매 기각 이유"
+ },
+ {
+  "id": "d37",
+  "question": "사고 수습할 때 쇼핑몰을 다시 긁지 않고 어떻게 값을 바로잡았지?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-incident-review.md",
+    "quote": "받아 둔 페이지 원본이 남아 있어서"
+   }
+  ],
+  "why": "원본 재처리"
+ },
+ {
+  "id": "d38",
+  "question": "아침에 보니 성공률이 93%인데 뭘 해야 해?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "95% 아래면 어느 쇼핑몰이 빠졌는지 본다"
+   }
+  ],
+  "why": "당번의 아침 점검"
+ },
+ {
+  "id": "d39",
+  "question": "쌓인 작업이 한참 동안 안 줄어들면 어떻게 살려?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "큐에 남은 일이 30분 넘게 그대로면"
+   }
+  ],
+  "why": "fetcher 재시작"
+ },
+ {
+  "id": "d40",
+  "question": "사이트가 우리를 막은 것 같은데 어떻게든 뚫고 가져와도 돼?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "차단된 것일 수 있다. 우회하려고 하지 않는다"
+   },
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "팀장에게 알린다. 다시 켤지는 팀장이 정한다"
+   }
+  ],
+  "why": "차단 시 대응 원칙"
+ },
+ {
+  "id": "d41",
+  "question": "수집 시간표를 고쳤는데 반영이 안 돼. 뭘 더 해야 하지?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "바꾼 뒤에는 `planner`를 다시 띄워야 적용된다"
+   }
+  ],
+  "why": "일정 변경 적용"
+ },
+ {
+  "id": "d42",
+  "question": "새로운 몰 하나 붙이려면 기간을 얼마나 잡아야 해?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-operations.md",
+    "quote": "파서 작성에는 보통 하루, 시험 수집에 사흘을 잡는다"
+   }
+  ],
+  "why": "신규 쇼핑몰 소요 기간"
+ },
+ {
+  "id": "d43",
+  "question": "값이 안 변한 상품도 DB에 날마다 새로 기록해?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "가격은 바뀔 때만 새 줄을 쓴다"
+   }
+  ],
+  "why": "저장 방식"
+ },
+ {
+  "id": "d44",
+  "question": "얼마나 싸져야 사용자한테 알려 줘?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "직전 가격보다 10% 이상 내렸을 때만 보낸다"
+   }
+  ],
+  "why": "알림 발송 조건"
+ },
+ {
+  "id": "d45",
+  "question": "테스트 돌릴 때 실제 사이트에 접속해도 되나?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "price-crawler-worklog.md",
+    "quote": "테스트가 실제 쇼핑몰에 요청을 보내면 안 된다"
+   }
+  ],
+  "why": "테스트 원칙"
+ },
+ {
+  "id": "d46",
+  "question": "병원 문자 작업을 고친 뒤에 노쇼가 얼마나 줄었어?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "예약 부도율이 14%에서 9%로 감소"
+   }
+  ],
+  "why": "예약 알림 성과"
+ },
+ {
+  "id": "d47",
+  "question": "도서관 검색 화면이 느리던 걸 몇 초까지 당겼지?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "평균 응답 0.9초, 앱 평점 3.1에서 4.0"
+   }
+  ],
+  "why": "도서관 앱 성과"
+ },
+ {
+  "id": "d48",
+  "question": "앞으로 팀장 같은 관리자 쪽으로 갈 생각이 있다고 적어 놨나?",
+  "kind": "sentence",
+  "answerable": true,
+  "right": [
+   {
+    "file": "career-profile.md",
+    "quote": "사람을 이끄는 역할은 당장은 생각이 없다"
+   }
+  ],
+  "why": "향후 계획"
+ },
+ {
+  "id": "d49",
+  "question": "크롤러 라이선스",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "라이선스 언급 없음"
+ },
+ {
+  "id": "d50",
+  "question": "당번 수당",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "당번 보상 언급 없음"
+ },
+ {
+  "id": "d51",
+  "question": "쿠폰 적용",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "쿠폰 할인 처리 언급 없음"
+ },
+ {
+  "id": "d52",
+  "question": "연봉 희망",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "경력 문서에 연봉 없음"
+ },
+ {
+  "id": "d53",
+  "question": "프록시 설정",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "프록시 사용 설정 없음"
+ },
+ {
+  "id": "d54",
+  "question": "알림 이메일",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "알림 전달 수단 언급 없음"
+ },
+ {
+  "id": "d55",
+  "question": "가격 변동 이력을 사용자한테 그래프로 보여 주는 기능은 언제 나와?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "그래프 기능 계획 없음"
+ },
+ {
+  "id": "d56",
+  "question": "당번이 휴가를 가면 누가 대신 서?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "대체 당번 규칙 없음"
+ },
+ {
+  "id": "d57",
+  "question": "크롤러 서버는 AWS 어느 리전에 있어?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "리전 언급 없음"
+ },
+ {
+  "id": "d58",
+  "question": "사고 때 알림을 꺼 버린 사람들한테 따로 보상을 해 줬어?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "정정 안내만 있고 보상 언급 없음"
+ },
+ {
+  "id": "d59",
+  "question": "도서관 앱 개선은 몇 명이 같이 했어?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "참여 인원 언급 없음"
+ },
+ {
+  "id": "d60",
+  "question": "모아 둔 가격 기록은 몇 년이 지나면 지워?",
+  "kind": "none",
+  "answerable": false,
+  "right": [],
+  "why": "가격 기록 삭제 주기 없음"
+ }
+]

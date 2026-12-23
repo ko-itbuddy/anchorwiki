@@ -190,6 +190,7 @@ def judge(
     holders: Mapping[str, Sequence[tuple[int, Collection[str]]]],
     ids: Collection[str],
     named: Collection[str] = (),
+    both: bool = True,
 ) -> tuple[dict[str, float], dict[str, list[str]]]:
     """(those of `ids` that hold enough of the question to be an answer -> how much, the weak ones -> the words they hold).
 
@@ -200,6 +201,10 @@ def judge(
     enough only when it is really rare: `order` alone does not make a row an answer about lunch.
     A row is weak when it misses that and still holds one fairly rare word, or a concept of the
     question names it (`named`). All others are left out.
+    Of a question of two words the rare one says little about which one is meant: in a KB about one
+    subject that subject is the common word. So when no row holds both, each row that holds one is
+    weak, unless a concept of the question names it: then somebody has said what the word means.
+    `both=False` leaves that rule out: a lead is not part of the answer and says itself what led to it.
     """
     if not total:
         return {}, {}
@@ -213,6 +218,9 @@ def judge(
                 mine[word] = max(mine.get(word, 0.0), math.log(1 + total / (count + 0.5)))
     strong: dict[str, float] = {}
     weak: dict[str, list[str]] = {}
+    if both and 1 < len(words) < LONGER and not any(len(held.get(key, ())) == len(words) for key in ids):
+        strong = {key: much for key in ids if key in named and (much := sum(held.get(key, {}).values())) >= alone}
+        return strong, {key: list(held.get(key, ())) for key in ids if key not in strong and (key in held or key in named)}
     for key in ids:
         mine = held.get(key, {})
         weight = sum(mine.values())
@@ -221,6 +229,17 @@ def judge(
         elif key in named or weight >= enough:
             weak[key] = list(mine)
     return strong, weak
+
+
+def all_sides(order: Sequence[str], held: Mapping[str, Collection[str]], limit: int) -> list[str]:
+    """The first `limit` of `order`, and among them the first row for each word, or it would seem that nothing holds it."""
+    first: dict[str, str] = {}
+    for key in order:
+        for word in held.get(key, ()):
+            first.setdefault(word, key)
+    must = list(dict.fromkeys(first.values()))[:limit]
+    chosen = {*must, *[key for key in order if key not in must][: max(0, limit - len(must))]}
+    return [key for key in order if key in chosen]
 
 
 def standing_for(words: list[str], typed: str) -> list[str]:

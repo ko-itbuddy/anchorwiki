@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.check_uc import C9, C10, CheckResult
+from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
@@ -177,20 +177,18 @@ def _had(records: RecordHistory, table: str, value: str = "") -> bool:
 def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHistory) -> dict[str, str]:
     """Checks that fail only because this KB has not come that far yet -> the next step.
 
-    Empty unless these are the only failures. Where there was something once (a review that passed,
-    a relation between concepts), now or in the git history of the KB, nothing to check is a loss
+    Each check is judged by itself, whatever else fails. Where there was something once (evidence, a review that
+    passed, a relation between concepts), now or in the git history of the KB, nothing to check is a loss
     and stays a failure.
     """
-    failed = {r.name for r in results if not r.ok}
-    if not failed or not failed <= {C9, C10} or not all(r.empty for r in results if not r.ok):
-        return {}
+    empty = {r.name for r in results if not r.ok and r.empty}
     steps = {}
-    if C9 in failed:
-        if any(review["verdict"] == "pass" for review in rows.table("review")) or _had(records, "review", "pass"):
-            return {}
+    if empty & {C3, C6, C7, C8} and not rows.table("evidence") and not _had(records, "evidence"):
+        for name in (C3, C6, C7, C8):
+            if name in empty:
+                steps[name] = "no fact with evidence was recorded yet: uv run scripts/record.py"
+    if C9 in empty and not any(r["verdict"] == "pass" for r in rows.table("review")) and not _had(records, "review", "pass"):
         steps[C9] = "no row was reviewed and confirmed yet: uv run scripts/review.py add, then uv run scripts/promote.py"
-    if C10 in failed:
-        if rows.table("concept_rel") or _had(records, "concept_rel"):
-            return {}
+    if C10 in empty and not rows.table("concept_rel") and not _had(records, "concept_rel"):
         steps[C10] = "no relation between concepts was recorded yet: uv run scripts/record.py concept_rel"
     return steps
