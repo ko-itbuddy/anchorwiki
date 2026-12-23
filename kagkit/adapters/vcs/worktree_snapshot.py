@@ -16,6 +16,7 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import NoReturn
 
+from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
@@ -85,7 +86,10 @@ class GitWorktreeSnapshotter:
     def _repo_root(self, name: str, location: Path) -> Path | None:
         try:
             return self._repo_of(name, location)
-        except PermissionError:  # it may be a repository with an origin: nobody can say, so it is not read as a plain folder
+        except PermissionError:
+            if not within_reach(location):  # nothing in it can be read, so nothing can be taken for the state of an origin
+                return None
+            # It may be a repository with an origin: nobody can say, so it is not read as a plain folder
             raise SourceUnreachableError(f"source {name!r}: this computer does not allow opening its folder {str(location)!r}. Check the permissions of the folder") from None
 
     def _repo_of(self, name: str, location: Path) -> Path | None:

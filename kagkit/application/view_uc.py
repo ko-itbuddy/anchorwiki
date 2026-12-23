@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
@@ -112,10 +113,15 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    names = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source"))]
+    sources = own_sources(codec.read_table(dump_dir, "source"))
+    # A folder that is away cannot be looked at again, and must not end a question about the others.
+    away = folders_away(fs, sources, kb_dir)
+    names = [str(s["name"]) for s in sources if s["name"] not in away]
+    if away and not names:
+        return [], []
     if not needs_fetch(names, load_fetch_stamp(fs, kb_dir, clock.now()), clock.now(), mode, ttl_seconds):
         return [], []
-    outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
+    outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir, leave=away)
     return sorted(outcome.fetched), list(outcome.errors)
 
 

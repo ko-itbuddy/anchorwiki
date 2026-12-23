@@ -26,6 +26,7 @@ _PARSE_RE = re.compile(r"^(?P<url>https?://[^#]+)#(?P<fragment>.+)$")
 
 
 class WebEvidenceAdapter:
+    reads_folder = False  # but the pages kept in the knowledge base
     kind = "web"
 
     def __init__(self, snapshots_dir: str | None = None) -> None:

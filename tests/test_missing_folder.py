@@ -99,15 +99,40 @@ class MovedAwayTest(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid(), "the rights of a folder keep nobody out here")
     def test_a_folder_that_may_not_be_opened_is_named_with_its_source(self) -> None:
+        """Questions are answered from the others; what looks at the sources themselves never says that all is well."""
         (self.top / "notes").chmod(0)
         self.addCleanup((self.top / "notes").chmod, 0o700)
-        for script, *args in (("query", "refund"), ("answer", "refund"), ("fetch",), ("sync", "plan")):
+        for script, code, *args in (
+            ("query", 0, "refund"), ("answer", 0, "refund"), ("fetch", 1), ("sync", 4, "plan"), ("check", 1), ("update", 4), ("answer", 0, "refund"),
+        ):
             with self.subTest(script=script):
-                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8")
                 said = done.stdout + done.stderr
                 self.assertNotIn("Errno", said)
+                self.assertNotIn("Traceback", said)
                 self.assertRegex(said, r"notes\b.*this computer does not allow opening its folder")
-                self.assertEqual(done.returncode, 4, said)
+                self.assertEqual(done.returncode, code, said)
+
+    def test_check_is_red_about_a_closed_folder_without_any_recorded_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            top = Path(tmp).resolve()
+            (top / "memo").mkdir()
+            (top / "memo" / "a.md").write_text("# Harbour\n\nThe harbour opens at six.\n", encoding="utf-8")
+
+            def run(script: str, *args: str) -> tuple[int, str]:
+                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(top / "kb")], capture_output=True, text=True, encoding="utf-8")
+                return done.returncode, done.stdout + done.stderr
+
+            for script, *args in (("init", "--pack", "packs/policy-docs", "--name", "memo", "--visibility", "private"), ("add_source", "memo", "../memo", "--kind", "doc"), ("update",)):
+                code, said = run(script, *args)
+                self.assertEqual(code, 0, said)
+            (top / "memo").chmod(0)
+            try:
+                code, said = run("check")
+            finally:
+                (top / "memo").chmod(0o700)
+            self.assertEqual(code, 1, said)
+            self.assertRegex(said, "FAIL C7_evidence_current.*'memo' was not checked: this computer does not allow opening its folder")
 
 
 if __name__ == "__main__":

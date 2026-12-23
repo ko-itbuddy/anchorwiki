@@ -20,6 +20,7 @@ def _id_of(src: Source) -> str:
 
 
 class KbItemEvidence:
+    reads_folder = False  # but another knowledge base
     kind = "kb"
 
     def __init__(self, peers: PeerKB) -> None:

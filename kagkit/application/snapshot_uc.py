@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
@@ -50,13 +51,22 @@ def age_of_read(
     return one_line("; ".join(parts))
 
 
-def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime) -> str:
-    """One line: when each source that cannot be read now was last read, "" without such a source."""
+def folders_away(fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, at_origin: Collection[str] = ()) -> list[str]:
+    """The sources whose folder cannot be read on this computer. `at_origin` were read from the state of their origin."""
+    return [
+        str(s["name"]) for s in sources
+        if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+        and not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"])))]
+
+
+def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None) -> str:
+    """One line: when each source that cannot be read now was last read, "" without such a source. `closed`: why, for those that are not gone."""
     parts = []
     for name in sorted(unread):
         at = (stamp or {}).get(name)
         ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
-        parts.append(f"{name}, last read {ago}" if ago else f"{name}, not known when it was last read")
+        said = f"{name} ({closed[name]})" if closed and name in closed else name
+        parts.append(f"{said}, last read {ago}" if ago else f"{said}, not known when it was last read")
     return one_line("; ".join(parts))
 
 
