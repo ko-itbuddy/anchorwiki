@@ -48,7 +48,6 @@ class Content:
     filled: dict[str, str] = field(default_factory=dict)  # gap that stayed and is open since -> the taken row that had filled it
     times: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)  # of the rows that hung on the key
     applied: list[str] = field(default_factory=list)  # migrations of the pack that the rows have seen
-    rounds: dict[str, int] = field(default_factory=dict)  # of a restore: row key -> its highest review round then
 
     def __bool__(self) -> bool:
         return bool(self.rows or self.filled)
@@ -63,7 +62,7 @@ class Content:
     def to_json(self) -> str:
         said = {
             "rows": {t: self.rows[t] for t in TABLE_ORDER if self.rows.get(t)}, "filled": self.filled,
-            "times": {k: list(v) for k, v in self.times.items()}, "applied": self.applied, "rounds": self.rounds,
+            "times": {k: list(v) for k, v in self.times.items()}, "applied": self.applied,
         }
         return canonical_json({name: value for name, value in said.items() if value})
 
@@ -72,7 +71,7 @@ class Content:
         said = json.loads(text or "{}")
         return cls(
             {t: [dict(r) for r in rows] for t, rows in said.get("rows", {}).items()}, dict(said.get("filled", {})),
-            {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())), dict(said.get("rounds", {})))
+            {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())))
 
 
 # ---- what hangs on a key --------------------------------------------------------------------------
@@ -235,8 +234,7 @@ def _moved_content(content: Content, new: NewId) -> Content:
     return Content(
         {t: [_moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
         {new(gap): _moved_key(by, new) for gap, by in content.filled.items()},
-        {_moved_key(k, new): v for k, v in content.times.items()}, content.applied,
-        {_moved_key(k, new): v for k, v in content.rounds.items()})
+        {_moved_key(k, new): v for k, v in content.times.items()}, content.applied)
 
 
 # ---- the lines ------------------------------------------------------------------------------------
@@ -313,14 +311,6 @@ class Deletions:
             if self.status(key) != PURGED:
                 yield from ((key, str(e.line[c])) for e in entries for c in ("reason", "content") if e.line[c])
 
-    def passed_before(self) -> dict[str, int]:
-        """Row key -> the review round up to which a pass no longer counts: the row was away since."""
-        found: dict[str, int] = {}
-        for entry in (e for entries in self.entries.values() for e in entries):
-            for key, number in entry.content.rounds.items():
-                found[key] = max(number, found.get(key, 0))
-        return found
-
     # -- new lines
 
     def _with(self, lines: Iterable[Line]) -> Deletions:
@@ -390,7 +380,7 @@ class Deletions:
         back = _PutBack(self, rows, frozenset(keys), pack, upgrade)
         after = back.run()
         lines = [
-            self._line(key, self.top(key) + 2 - self.top(key) % 2, Content(rounds=back.rounds()), restored_at=now) for key in sorted(keys)]
+            self._line(key, self.top(key) + 2 - self.top(key) % 2, restored_at=now) for key in sorted(keys)]
         return Restored(after, self._with(lines), back.times, tuple(sorted(back.came)), dict(sorted(back.behind.items())))
 
 
@@ -535,7 +525,8 @@ class _PutBack:
                     new.setdefault("evidence", []).append(row)
                 else:
                     self.behind[f"evidence {row['seq']} of {key}"] = f"the source {row['source']} is gone"
-            new.setdefault("review", []).extend(self.review.get(key, ()))
+            # What was passed before a deletion is not passed now: the row is read anew. A refutation still says why.
+            new.setdefault("review", []).extend(r for r in self.review.get(key, ()) if r["verdict"] != "pass")
         self.times = {k: v for k, v in self.times.items() if k in self.came}
         after = self.live.copy()
         for table, rows in new.items():
@@ -565,6 +556,3 @@ class _PutBack:
             nodes.append(node)
         if changed:
             after.set_table("node", nodes)
-
-    def rounds(self) -> dict[str, int]:
-        return {key: max(int(r["round"]) for r in self.review[key]) for key in sorted(self.came) if self.review.get(key)}

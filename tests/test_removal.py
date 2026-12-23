@@ -130,7 +130,7 @@ class RemovalTest(unittest.TestCase):
             chunk=[{"chunk_id": "c1", "source": "s", "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "t"}],
             chunk_node=[{"chunk_id": "c1", "node_id": "x", "origin": "agent", **concept}, {"chunk_id": "c1", "node_id": "m", "origin": "agent", **concept}],
             evidence=[proof(e), proof(r), proof(r, 2), proof("term:cash|say.x"), proof(key_of("a>m"))],
-            review=[verdict(e, 1), verdict(e, 2), verdict(r, 1), verdict("node:m", 1)])
+            review=[verdict(e, 1), verdict(r, 1, "refuted"), verdict(r, 2), verdict("node:m", 1)])
 
     def test_all_that_hangs_on_a_node_goes_with_it_and_comes_back(self) -> None:
         kb = KB(self.everything())
@@ -143,11 +143,13 @@ class RemovalTest(unittest.TestCase):
                          [1, 0, 1, 1, 1, 1, 1, 1])
         self.assertEqual(json.loads(kb.rows.get("node", ("gap.1",))["attrs_json"])["state"], "open")
         kb.restore("node:x")
-        self.assertEqual((bare(kb.rows), kb.behind), (before, {}))
+        passed = [v for v in before["review"] if v["verdict"] == "pass" and v["row_key"] != "node:m"]
+        before["review"] = [v for v in before["review"] if v not in passed]
+        self.assertEqual((bare(kb.rows), kb.behind, len(passed)), (before, {}, 2))
+        self.assertTrue(all(json.dumps(v["row_key"]) in kb.deleted.lines()[0]["content"] for v in passed))  # they stay in the line
         for key in kb.came:
             table = key.split(":")[0]
             self.assertEqual({r["confidence"] for r in kb.rows.table(table) if row_key_for_row(table, r) == key}, {"heuristic"})
-        self.assertEqual(kb.deleted.passed_before(), {key_of("a>x"): 2, "node:x": 1})
 
     def test_only_nodes_and_relations_are_deleted_and_only_ones_that_are_there(self) -> None:
         kb = KB(self.everything())
@@ -283,13 +285,13 @@ class RemovalTest(unittest.TestCase):
 
     def test_the_version_a_person_kept_wins(self) -> None:  # T4
         a = KB(rows_of(evidence=[proof("node:x"), proof("node:x", 2)], review=[verdict("node:x", 1, "refuted")])).delete("node:x", now="2026-09")
-        kept = rows_of("a m z", node=[node("x", "text of the other")], evidence=[proof("node:x")], review=[verdict("node:x", 1)])
+        kept = rows_of("a m z", node=[node("x", "text of the other")], evidence=[proof("node:x")], review=[verdict("node:x", 1, "unresolved")])
         kb = a.with_(KB(rows_of()), kept)
         self.assertEqual(ids(kb.shown()), "a m z")
         kb.write(now="2026-05").restore("node:x")
         self.assertEqual(kb.rows.get("node", ("x",))["summary"], "text of the other")
         self.assertEqual([e["seq"] for e in kb.rows.table("evidence")], [1])  # its own evidence, not that of the other text
-        self.assertEqual([(r["round"], r["verdict"]) for r in kb.rows.table("review")], [(1, "refuted"), (2, "pass")])  # none is lost
+        self.assertEqual([(r["round"], r["verdict"]) for r in kb.rows.table("review")], [(1, "refuted"), (2, "unresolved")])  # none is lost
 
     def test_two_deletions_that_need_each_other_come_back_together(self) -> None:  # T5
         base = rows_of("a m x", "a>x")
