@@ -16,6 +16,7 @@ for folder in (str(ROOT), str(ROOT / "tests")):
     if folder not in sys.path:
         sys.path.insert(0, folder)
 
+import tests  # noqa: E402, F401 - settings of its own
 from test_id_migration import _KB, CODE, _Case, commit, git, snapshot  # noqa: E402
 
 from kagkit.adapters.clock import FixedClock  # noqa: E402

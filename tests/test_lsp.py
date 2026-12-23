@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.lsp import catalog as catalog_module  # noqa: E402
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.client import LspClient  # noqa: E402

@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import tests  # noqa: E402, F401 - settings of its own
 from first_search_case import FirstSearchCase, checked_view  # noqa: E402
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402

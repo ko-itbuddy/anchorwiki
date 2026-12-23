@@ -17,6 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402

@@ -6,6 +6,8 @@ import importlib.util
 import textwrap
 import unittest
 
+import tests  # noqa: F401 - settings of its own
+
 HAS_PARSERS = importlib.util.find_spec("sqlglot") is not None
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the ddl extra (uv run --extra ddl)")
 

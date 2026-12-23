@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tests  # noqa: F401 - settings of its own
+
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
 GAP = "gap.web/src/kites.ts::loadAny#http:0a1b2c3d"

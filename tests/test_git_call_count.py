@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push
 
 from kagkit.adapters.vcs import git_facts

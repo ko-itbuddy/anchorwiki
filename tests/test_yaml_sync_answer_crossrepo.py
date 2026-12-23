@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
 from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
 from kagkit.domain.yaml_config import (  # noqa: E402

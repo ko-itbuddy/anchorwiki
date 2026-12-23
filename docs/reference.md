@@ -93,6 +93,7 @@ KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에
 uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
+uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 
 `y`라고 답한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.

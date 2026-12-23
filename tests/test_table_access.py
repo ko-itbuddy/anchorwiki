@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.db_schema import TableName  # noqa: E402
 from kagkit.domain.table_access import READ, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
 

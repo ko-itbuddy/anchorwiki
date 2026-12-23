@@ -20,6 +20,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests")]
 
+import tests  # noqa: E402, F401 - settings of its own
 import verify  # noqa: E402
 
 
@@ -239,6 +240,17 @@ class TestVerify(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as told:
             self.assertEqual(run("HEAD", "--files", "test_new")[0], 2)
         self.assertIn("no such test file: test_new.py", told.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_a_test_that_writes_into_the_users_settings_fails_the_run(self) -> None:
+        """Tests once left 542 accepted folders in the list of the person who ran them."""
+        _, _, commit, run = self.small_repository()
+        for name in ("KAG_CONFIG_DIR", "KAG_CACHE_DIR"):
+            commit("good", f"        import os, pathlib\n        place = pathlib.Path(os.environ[{name!r}])\n"
+                           "        place.mkdir()\n        (place / 'list.txt').write_text('a line')\n")
+            with self.subTest(name):
+                code, said = run()
+                self.assertEqual((code, "tests=1/1" in said, "list.txt: b'a line'" in said), (1, True, True), said)
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_it_does_not_start_inside_itself(self) -> None:
