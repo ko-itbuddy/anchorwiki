@@ -112,7 +112,7 @@ class TestTablesInKb(unittest.TestCase):
         return done[1] + done[2]
 
     def rows(self):
-        return SqlDumpCodec().read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
 
     def bytes(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir()}
@@ -146,7 +146,7 @@ class TestTablesInKb(unittest.TestCase):
             commit(self.root / name, {"UNRELATED.txt": "x\n"})
         self.ddl()
         after = self.bytes()
-        self.assertEqual({name for name in after if after[name] != before[name]}, {"node.sql"})
+        self.assertEqual({name for name in after if after[name] != before[name]}, {"node.sql", "row_time.sql"})
         new = set(after["node.sql"].splitlines()) - set(before["node.sql"].splitlines())
         self.assertTrue(new and all(b"source_index" in line for line in new), new)
 

@@ -558,7 +558,7 @@ class TestTellingOfAPrivateKB(NamingCase):
                 rows = ctx.codec.read(str(ctx.dump_dir))
                 rows.upsert("concept", {"key": "k", "phrase": "one", "confidence": "heuristic"})
                 rows.upsert("evidence", {**evidence, "row_key": "concept:k", "seq": 1})
-                SqlDumpCodec().write(str(ctx.dump_dir), rows)
+                SqlDumpCodec("sqldump-3").write(str(ctx.dump_dir), rows)
                 line = next(line for line in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in line)
                 self.assertIn("evidence:concept:k|1 tells", line)
                 told = f"as in app/refunds.py at {PRIVATE_COMMIT[:8]}"
@@ -611,7 +611,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         home = self.new_kb("home", "--visibility", "public")
         rows = Rows.empty()
         rows.upsert("node", a_node("fn.store-api/x::plain", label="approve_refund_now", origin="extract"))
-        codec = SqlDumpCodec()
+        codec = SqlDumpCodec("sqldump-3")
         merged = codec.read(str(home / "dumps"))
         merged.upsert("node", rows.table("node")[0])
         self.assertFalse(codec.write(str(home / "dumps"), merged))  # no guard there
@@ -882,7 +882,7 @@ class TestCheck(NamingCase):
 
     def test_a_private_name_in_the_history_fails(self) -> None:
         shop_id = self.listed_shop()
-        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
         self.replace_rows(self.link("private", shop_id))
         bad = self.save()
         self.replace_rows(clean)
@@ -906,7 +906,7 @@ class TestCheck(NamingCase):
         self.assertIn("git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", line)
 
     def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
-        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
         self.git("checkout", "-q", "-b", "other")
         self.save()
         self.git("checkout", "-q", "main")
@@ -920,7 +920,7 @@ class TestCheck(NamingCase):
         self.assertIn("names the knowledge base shop", self.c18()[1])
 
     def test_a_public_kb_that_was_linked_once_and_common_words_pass(self) -> None:
-        clean = SqlDumpCodec().read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
         self.replace_rows(self.link("public"))
         self.save()
         rows = self.rule("rule.mine", "see ext.kb.<name>/ and kb.toml of app")

@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -16,11 +17,14 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
+from kagkit.domain.model import SIDE_SPECS  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import add_source, build, check, extract, fetch, ingest, init, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -30,6 +34,7 @@ from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import CLOCK, PACK, commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
+SIDE_FILES = [f"{table}.sql" for table in SIDE_SPECS]
 TOOL = "def rate(x):\n    return x\n\n\ndef total(x):\n    return rate(x)\n"
 GUIDE = "# Guide\n\nThe window is thirty days.\n"
 STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build", "check")
@@ -40,6 +45,8 @@ class TestUpdate(KbCase):
     def setUp(self) -> None:
         super().setUp()
         self.states.clear()  # every language server answers
+        now = FixedClock(datetime.now(timezone.utc))  # two ways to the same rows are compared, their times too
+        self.enterContext(mock.patch("scripts._wiring.SystemClock", lambda: now))
         (self.root / "tool").mkdir()
         git(self.root / "tool", "init", "-b", "main")
         commit(self.root / "tool", {"rates.py": TOOL})
@@ -86,6 +93,21 @@ class TestUpdate(KbCase):
         self.assertEqual({p: p.stat().st_mtime_ns for p in files}, files)
         self.assertFalse([s for s in self.started[started:] if s.account])  # no language server was started
 
+    def test_a_kb_of_an_older_format_hears_once_how_to_get_dates(self) -> None:
+        self.assertNotIn("--times", self.update()[0])
+        for path in (Path(self.dumps) / name for name in SIDE_FILES):
+            path.unlink(missing_ok=True)
+        config = self.kb / "kb.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace('"sqldump-3"', '"sqldump-2"'), encoding="utf-8")
+        with mock.patch("scripts.update.ingest_sources", side_effect=OSError("away")):
+            self.assertNotIn("--times", self.update("--full", code=1)[0])  # first what failed
+        told = [line for line in self.update()[0].splitlines() if "--times" in line]
+        self.assertEqual(len(told), 1, told)
+        self.assertIn(f"scripts/migrate.py --times --kb {quoted(str(self.kb.resolve()))}", told[0])
+        self.assertNotIn("--times", self.update()[0])
+        with mock.patch("kagkit.adapters.cache.reading_cache.program_id", lambda: "a newer program"):
+            self.assertNotIn("--times", self.update()[0])
+
     def begun(self, name: str) -> tuple[str, str]:
         """The line of one check, when it is called alone and in an update."""
         alone = next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if name in x)
@@ -110,7 +132,7 @@ class TestUpdate(KbCase):
         (self.kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
         commit(self.kb, {})
         self.assertIn("NOT YET", self.update()[0])
-        codec = SqlDumpCodec()
+        codec = SqlDumpCodec("sqldump-3")
         new = codec.read(self.dumps)
         relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
         review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
@@ -132,7 +154,7 @@ class TestUpdate(KbCase):
 
     def test_what_was_lost_is_a_failure(self) -> None:
         self.update()
-        codec = SqlDumpCodec()
+        codec = SqlDumpCodec("sqldump-3")
         kept = codec.read(self.dumps)
         empty = {name: CheckResult(name, False, "empty input", empty=True) for name in (C9, C10)}
         key = row_key_for_row("node", next(n for n in kept.table("node") if n["type"] == "function"))
@@ -202,7 +224,7 @@ class TestUpdate(KbCase):
 
     def test_rows_that_came_another_way_are_read_again(self) -> None:
         self.update()
-        codec = SqlDumpCodec()
+        codec = SqlDumpCodec("sqldump-3")
         rows = codec.read(self.dumps)
         rows.set_table("chunk", [c for c in rows.table("chunk") if c["source"] != "docs"])  # as a merge may leave them
         rows.set_table("chunk_node", [])
@@ -346,8 +368,8 @@ class TestUpdate(KbCase):
         self.update()
         keys = [f"node:fn.tool/rates.py::{name}" for name in ("rate", "total")]
         for key in keys:
-            self.assertTrue(add_review_verdict(SqlDumpCodec(), CLOCK, self.dumps, PACK, row_key=key, verdict="pass", reason="x").ok)
-            self.assertTrue(promote_row(SqlDumpCodec(), self.dumps, PACK, key).ok)
+            self.assertTrue(add_review_verdict(SqlDumpCodec("sqldump-3"), CLOCK, self.dumps, PACK, row_key=key, verdict="pass", reason="x").ok)
+            self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, key).ok)
         own = {"id": "mod.own", "type": "module", "label": "Own", "summary": "mine", "attrs_json": '{"path": "own"}', "origin": "owner"}
         self.assertEqual(self.record("node", own)[2], "")
         reviews, mine = self.rows().table("review"), self.rows().get("node", ("mod.own",))
@@ -362,7 +384,7 @@ class TestUpdate(KbCase):
     def test_only_a_kb_with_a_map_gets_one(self) -> None:
         done = run(add_source.main, "tool", "../tool", "--kb", str(self.kb), "--kind", "code", "--branch", "main")
         self.assertEqual(done[0], 0, done)
-        codec, rows = SqlDumpCodec(), self.rows()
+        codec, rows = SqlDumpCodec("sqldump-3"), self.rows()
         rows.set_table("source", [s for s in rows.table("source") if s["name"] in ("tool", "docs")])
         codec.write(self.dumps, rows)
         self.assertIn("not needed", self.step(self.update()[0], "map"))
@@ -385,7 +407,7 @@ class TestUpdate(KbCase):
             self.assertIn("parsers are missing", self.failed(out)["the KB (map)"])  # and the other steps ran
 
     def test_a_kb_without_sources(self) -> None:
-        SqlDumpCodec().write(self.dumps, SqlDumpCodec().read(self.dumps).empty())
+        SqlDumpCodec("sqldump-3").write(self.dumps, SqlDumpCodec("sqldump-3").read(self.dumps).empty())
         self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
 
 
@@ -418,7 +440,7 @@ class TestBeginnings(unittest.TestCase):
         self.assertEqual(run(check.main, "--kb", str(kb))[0], 1)  # check.py stays as it is
         git(kb.parent, "init", "-b", "main")
         (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
-        codec, dumps = SqlDumpCodec(), str(kb / "dumps")
+        codec, dumps = SqlDumpCodec("sqldump-3"), str(kb / "dumps")
         new = codec.read(dumps)
         rows = new.copy()
         rows.set_table("evidence", [{"row_key": "concept:x", "seq": 1, "kind": "doc", "source": "rules", "locator_json": "{}", "anchor_json": "{}"}])

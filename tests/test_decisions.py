@@ -215,7 +215,7 @@ class DecisionKbTest(unittest.TestCase):
     def quote(self, word: str) -> tuple[str, ...]:
         if not word:
             return ()
-        chunks = SqlDumpCodec().read(str(self.kb / "dumps")).table("chunk")
+        chunks = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk")
         chunk = next(c for c in chunks if word in c["text"] and json.loads(c["locator_json"])["section"] != "root")
         kind = {"minutes": "minutes", "chat": "note"}[chunk["source"]]
         return ("--evidence", json.dumps({"kind": kind, **{k: chunk[k] for k in ("source", "locator_json", "anchor_json")}}))
@@ -254,7 +254,7 @@ class DecisionKbTest(unittest.TestCase):
     def test_a_section_of_a_document_is_cited_by_its_name(self) -> None:
         row = json.dumps(valid(OLD, "2026-01-05"))
         self.ok(record, "node", "--json", row, "--evidence", "minutes:seven.md:Refunds")
-        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
         own, = (e for e in rows.table("evidence") if e["row_key"] == f"node:{OLD}")
         chunk = next(c for c in rows.table("chunk") if "seven" in c["text"])
         self.assertEqual((own["kind"], own["locator_json"], own["anchor_json"]), ("minutes", chunk["locator_json"], chunk["anchor_json"]))

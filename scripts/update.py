@@ -53,6 +53,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
+    first_time,
     load_states,
     map_reason,
     not_begun,
@@ -368,6 +369,12 @@ class Update:
             source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
             shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
             yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir)}: uv run {shows}"
+        if not self.failures and "row_time" not in ctx.codec.tables and first_time(self.readings, "dates"):
+            yield (
+                "note, said once: this KB does not store when its rows were written and changed, so answers cannot say it."
+                f" To add it, commit the KB, then{in_powershell(self.kb_dir)}: uv run scripts/migrate.py --times --kb {quoted(self.kb_dir)}"
+                " (shows what it would do; --apply does it). From then on everyone who uses this KB needs version 0.2.0 or later"
+            )
 
 
 STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build")

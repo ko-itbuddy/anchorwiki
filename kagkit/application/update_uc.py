@@ -122,6 +122,16 @@ def save_states(readings: Readings | None, states: Mapping[str, tuple[str, str]]
         readings.put("", _STATES, readings.program, {name: list(state) for name, state in states.items()})
 
 
+def first_time(readings: Readings | None, what: str) -> bool:
+    """Whether this computer was not told `what` of this KB before. Without a cache it is told each time."""
+    if readings is None:
+        return True
+    if readings.get("", f"told {what}", "1") is not None:  # not by the version of the program: a new one says it no more
+        return False
+    readings.put("", f"told {what}", "1", {})
+    return True
+
+
 def map_reason(
     rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, reads: Callable[[str], bool],
     leave: Collection[str] = (),

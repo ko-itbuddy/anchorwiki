@@ -572,7 +572,7 @@ class TestDesignUnit(unittest.TestCase):
             self.assertIn("figma:ShopUI/12:34", q.stdout)
 
             # Verify parent->child contains edge and extracted keyword schema exist in dump
-            rows = SqlDumpCodec().read(str(kb / "dumps"))
+            rows = SqlDumpCodec("sqldump-3").read(str(kb / "dumps"))
             self.assertTrue(
                 any(
                     e["src"] == "screen.checkout-screen" and e["rel"] == "contains" and e["dst"] == "component.refund-modal"
