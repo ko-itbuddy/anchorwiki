@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.same_name_uc import SEVERAL, names_with_several
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.application.sources import own_sources, resolve_source
@@ -110,6 +111,7 @@ class QueryOutcome:
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
     leads_left_out: int = 0
+    several_unread: int = 0  # files where nobody could look for several definitions of a name: no parser
 
 
 def _shortest_path(
@@ -228,6 +230,8 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
         out += f" [not recorded: {told(', '.join(item['unknown']))}]"
     if item.get("in_answer"):
         out += " [also in the answer, beside another row]"
+    if item.get(SEVERAL):
+        out += f" [{item[SEVERAL]}]"
     if item.get("same_heading"):
         out += f" [found by its heading, like {item['same_heading']} more below it]"
     if item.get("same_file"):
@@ -1196,6 +1200,16 @@ def execute_query(
     led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
     ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
+    listed_nodes = [n for v in (*bundle.values(), {"kind": "nodes", "items": led_rows}) if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    listed_edges = [e for v in bundle.values() for e in (v.get("items", []) if v.get("kind") == "edges" else v.get("edges", []))]
+    several, several_unread = names_with_several(
+        [str(n["id"]) for n in listed_nodes] + [str(e["dst"]) for e in listed_edges],
+        node_by_id, rows, pack, src_map, evidence_adapters, ev_by_key)
+    for item, end in (*((n, "id") for n in listed_nodes), *((e, "dst") for e in listed_edges)):
+        if item[end] in several:
+            item[SEVERAL] = several[item[end]]
+    if several_unread:
+        lines.append(f"not checked in {several_unread} file(s): whether a name has several definitions there; the parser packages (extra `map`) are missing")
     dates: dict[Cited, SourceDate] = {}
     stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
@@ -1279,7 +1293,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])} {grade_badge(e)}{inert(address_note(e) + stands_beside(e, known) + mark + _marks(e))}")
+                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(address_note(e) + stands_beside(e, known) + mark + _marks(e))}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {in_text(items)}")
 
@@ -1310,5 +1324,6 @@ def execute_query(
         only_parts=only_parts,
         leads=led_rows,
         leads_left_out=len(behind) - len(led_rows),
+        several_unread=several_unread,
         filtered=done,
     )

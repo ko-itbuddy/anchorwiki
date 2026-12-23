@@ -82,6 +82,7 @@ class CitedFact:
     unknown: tuple[str, ...] = ()  # fields of the filter that this row has no value for
     kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
+    several_definitions: str = ""  # its name has several in the file, and their callers are listed together
 
     @property
     def is_open(self) -> bool:
@@ -107,6 +108,7 @@ class CitedFact:
             **({"undecided": list(self.undecided)} if self.undecided else {}),
             **({"unknown": list(self.unknown)} if self.unknown else {}),
             **({"in_answer": True} if self.in_answer else {}),
+            **({"several_definitions": self.several_definitions} if self.several_definitions else {}),
             "evidence": [e.to_dict() for e in self.evidence],
         }
 
@@ -358,7 +360,7 @@ def build_answer_packet(
     counts: list[dict[str, Any]] = []
     drifts_out: list[dict[str, Any]] = []
 
-    def _enrich_edge(src: str, rel: str, dst: str, undecided: Sequence[str] = ()) -> dict[str, Any]:
+    def _enrich_edge(src: str, rel: str, dst: str, undecided: Sequence[str] = (), several: str = "") -> dict[str, Any]:
         ekey = (src, rel, dst)
         erow = edges_lookup.get(ekey) or {}
         rk = f"edge:{src}|{rel}|{dst}"
@@ -382,6 +384,8 @@ def build_answer_packet(
             info["decisions"] = beside.strip()
         if undecided:
             info["undecided"] = list(undecided)
+        if several:
+            info["several_definitions"] = several
         if evs:
             ev0 = evs[0]
             ad_kind = adapter_by_kind.get(str(ev0["kind"]), str(ev0["kind"]))
@@ -443,6 +447,7 @@ def build_answer_packet(
             decision=(decisions or {}).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
+            several_definitions=str(n.get("several_definitions") or ""),
             kb=home,
         )
 
@@ -462,13 +467,13 @@ def build_answer_packet(
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append(_enrich_edge(*key, e.get("undecided") or ()))
+                    edges.append(_enrich_edge(*key, e.get("undecided") or (), str(e.get("several_definitions") or "")))
         elif vkind == "edges":
             for e in vdata.get("items", []):
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
                     seen_edges.add(key)
-                    edges.append(_enrich_edge(*key, e.get("undecided") or ()))
+                    edges.append(_enrich_edge(*key, e.get("undecided") or (), str(e.get("several_definitions") or "")))
         elif vkind == "counts":
             counts.extend(dict(c) for c in vdata.get("items", []))
         elif vkind == "drifts":
@@ -586,6 +591,7 @@ def _notes(fact: CitedFact) -> str:
     """What a reader must know about the row and how it was found."""
     out = _source_note({"no_source": fact.no_source, "confirmed_by": fact.confirmed_by})
     out += f" **[undecided: {_cell(', '.join(fact.undecided))}]**" if fact.undecided else ""
+    out += f" **[{_cell(fact.several_definitions)}]**" if fact.several_definitions else ""
     if fact.unknown:
         out += f" **[기록 안 됨: {_cell(', '.join(fact.unknown))}]**"
     if fact.found_by:
@@ -720,7 +726,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
             undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
-            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
+            several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
+            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
