@@ -31,20 +31,73 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 AI 에이전트도 이 `anchorwiki` 폴더에서 열면 바로 물어볼 수 있습니다. 다른 폴더에서도 쓰려면 [플러그인으로 설치](docs/reference.md#플러그인으로-설치하기)하세요.
 
-`examples/shop`은 지어낸 쇼핑몰입니다. 마지막 명령은 아래와 같은 표와 원문을 보여 줍니다. 관련된 다른 행도 함께 나오는데, 여기에는 맨 위 두 행만 옮기고 열도 줄였습니다.
-
-| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
-|---|---|---|---|
-| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
-| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
-
-규칙이 적힌 문서와 그 규칙을 검사하는 코드가 함께 나왔습니다. `[confirmed:model]`은 AI가 따로 검토해 통과시켰다는 뜻입니다.
-
 AI에게 설치를 맡기려면 아래 문장을 그대로 붙여 넣으세요.
 
 ```text
 https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify` 를 실행해 검증 결과를 한국어로 알려줘.
 ```
+
+`examples/shop`은 지어낸 쇼핑몰입니다.
+
+### 도구가 먼저 찾아 보여 줍니다
+
+위에서 실행한 `answer.py`는 AI를 쓰지 않습니다. 프로그램이 질문에 맞는 기록과 원문을 찾아 다섯 부분으로 보여 줍니다. 아래는 그 명령의 실제 출력입니다. 길어서 `…`이 있는 곳은 줄였습니다.
+
+````text
+## 1. 핵심 결과 (DB Query Summary)
+…
+- 조회 건수: 근거 사실 **16건**, 관계 경로 **20건**, …
+…
+## 2. 근거 명세표 (Provenance Table)
+| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |
+…
+| `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | - | `git:e50ad5b5f4f6 …` … | Allow refunds only within 7 days after payment. … |
+…
+## 3. 관계 경로 (Cross-Repo / Graph Edges)
+…
+## 4. 원문 발췌 (Verified Excerpts)
+- **`refunds.py:12-14`** (`git:e50ad5b5f4f6 …`) …:
+  > ```
+  > def check_refund_window(order: Order) -> bool:
+  >     """Allow refunds only within 7 days after payment."""
+  >     return 0 <= order.paid_days_ago <= REFUND_WINDOW_DAYS
+  > ```
+…
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.
+…
+````
+
+표 한 줄에 얼마나 믿을 수 있는지, 이름, 저장소, 파일과 줄 번호, 커밋, 요약이 들어 있습니다. 4번에는 그 자리에 적힌 코드나 글이 그대로 나옵니다. `[confirmed:model]`은 다른 AI가 검토해 통과시켰고 사람은 보지 않았다는 뜻입니다.
+
+### AI는 이것을 읽고 정해진 형식으로 답합니다
+
+같은 질문을 Claude Code에 했을 때 실제로 받은 답입니다(Claude Sonnet 5.6, 2026년 12월 23일). 여기서도 `…`이 있는 곳만 줄였습니다. AI의 답은 물을 때마다 문장이 달라집니다.
+
+> 환불 가능 기간은 `shop-code`의 `check_refund_window` 함수(`refunds.py:12-14`)에서 검사합니다. 결제 후 7일 이내면 통과합니다.
+>
+> | 신뢰도 | ID (타입) | 출처 | 위치 | 버전·커밋 | 내용 |
+> |---|---|---|---|---|---|
+> | `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | `git:e50ad5b5f4f6 blob:9edfa2a3b61c` | 결제 후 7일 이내에만 환불 허용 |
+> | `[confirmed:model]` | `rule.refund_window` (policy_rule) | `shop-docs` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불 정책 원문 |
+> | `[heuristic:미확인]` | `fn.shop-code/refunds.py::request_refund` (function) | `shop-code` | `refunds.py:24-29` | `git:fe6f574d64b9 blob:9edfa2a3b61c` | 위 검사를 호출하는 환불 처리 |
+>
+> …
+>
+> **주의할 점**
+> - `check_refund_window`가 `rule.refund_window`를 구현한다는 **연결 자체**는 `[heuristic:미확인]`입니다. …
+> - …
+
+AI는 답할 때 이렇게 하라는 지침을 받습니다.
+
+- 신뢰도 표시는 도구가 보여 준 그대로 옮깁니다.
+- 근거마다 파일과 줄 번호, 커밋이나 문서 버전을 적습니다.
+- 근거가 없는 말에는 `미확인`이라고 적습니다.
+- 기록이 없으면 지어내지 않고 없다고 말합니다.
+
+근거를 찾아 보여 주는 것은 프로그램이고, 이 형식은 AI에게 지침으로 시키는 것입니다. **AI가 지침을 지켰는지 저절로 검사하지는 않습니다.** 저장한 답은 `answer.py --validate-file <파일>`로 형식을 볼 수 있습니다. `--against`로 도구의 결과까지 주면 표시와 버전도 비교합니다. 문장의 내용이 맞는지는 이 검사로 알 수 없으니, 중요한 답은 적힌 파일과 줄을 열어 비교하세요.
+
+각 부분의 자세한 설명은 [물어보기](docs/guide/ask.md#명령으로-묻기)에, 표시의 뜻은 [답에 붙는 표시 읽기](docs/guide/badges.md)에 있습니다.
 
 ## 하고 싶은 일별 안내
 

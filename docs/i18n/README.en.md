@@ -33,22 +33,75 @@ The example knowledge base is in Korean; the question in the last command means 
 
 Open your AI agent in this `anchorwiki` folder too and you can ask right away. To use it in other folders, [install the plugin](../reference.md#플러그인으로-설치하기) (Korean).
 
-`examples/shop` is a made-up online shop. The last command shows a table and original text like the following. Other related rows appear too; only the top two rows are copied here, with fewer columns.
-
-| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
-|---|---|---|---|
-| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
-| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
-
-The column headings mean confidence, location, version or commit hash, and summary. The first row points to the "refund period" section of the refund policy, and its summary says that a refund can be requested only within 7 days after payment.
-
-The document that states the rule and the code that checks it came out together. `[confirmed:model]` means an AI reviewed it separately and passed it.
-
 To have an AI do the installation, paste the sentence below as it is.
 
 ```text
 Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
 ```
+
+`examples/shop` is a made-up online shop.
+
+### The tool looks first and shows what it found
+
+The command `answer.py` above uses no AI. The program finds the records and the original text that fit the question and shows them in five parts. This is the real output of that command, shortened wherever you see `…`.
+
+````text
+## 1. 핵심 결과 (DB Query Summary)
+…
+- 조회 건수: 근거 사실 **16건**, 관계 경로 **20건**, …
+…
+## 2. 근거 명세표 (Provenance Table)
+| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |
+…
+| `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | - | `git:e50ad5b5f4f6 …` … | Allow refunds only within 7 days after payment. … |
+…
+## 3. 관계 경로 (Cross-Repo / Graph Edges)
+…
+## 4. 원문 발췌 (Verified Excerpts)
+- **`refunds.py:12-14`** (`git:e50ad5b5f4f6 …`) …:
+  > ```
+  > def check_refund_window(order: Order) -> bool:
+  >     """Allow refunds only within 7 days after payment."""
+  >     return 0 <= order.paid_days_ago <= REFUND_WINDOW_DAYS
+  > ```
+…
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.
+…
+````
+
+The five headings mean key results, table of evidence, relations, quoted originals, and what is unconfirmed or needs care. A row of the table holds how far you can trust it, its name, the repository, the file and lines, the commit, and a summary. Part 4 quotes the code or text at that place as it is. `[confirmed:model]` means that another AI checked it and passed it, and that no person did.
+
+### The AI reads this and answers in a set form
+
+This is a real answer from Claude Code (Claude Sonnet 5.6, 23 December 2026) to the same question asked in English, again shortened only where you see `…`. The wording of an AI's answer changes from one time to the next.
+
+> The refund period is checked in **`check_refund_window`, at `refunds.py:12-14`** in `shop-code`:
+>
+> …
+>
+> | Confidence | Item | Source and location | Version |
+> |---|---|---|---|
+> | `[confirmed:model]` **weak** | `check_refund_window` | `shop-code`, `refunds.py:12-14` | `git:e50ad5b5f4f6 blob:9edfa2a3b61c` |
+> | `[confirmed:model]` **weak** | `rule.refund_window` | `shop-docs`, `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
+> | `[heuristic:미확인]` | `check_refund_window` implements `rule.refund_window` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
+> | … | … | … | … |
+>
+> - **Partial match:** the knowledge base marked these rows as matching only part of the question (it matched on "refund"). …
+> - **Confidence:** `[confirmed:model]` means another model checked the row against the evidence, but no person did. …
+
+`미확인` means unconfirmed. The rows are marked weak because the knowledge base is in Korean and the question was in English.
+
+The AI is told to answer like this:
+
+- Copy the mark of confidence exactly as the tool printed it.
+- Give the file and lines, and the commit or version of the document, for each piece of evidence.
+- Write `미확인` where nothing proves a statement.
+- When there is no record, say so and make nothing up.
+
+The program finds and shows the evidence; the form is an instruction to the AI. **Nothing checks by itself whether the AI followed it.** For an answer that you saved, `answer.py --validate-file <file>` looks at the form, and with the tool's result given as `--against` it compares the marks and versions too. It cannot tell whether a sentence is right, so for an answer that matters, open the file and lines it names and compare.
+
+The parts are explained in [Ask questions](../guide/en/ask.md), the marks in [Read the marks on an answer](../guide/en/badges.md).
 
 ## Guides by Task
 
