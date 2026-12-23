@@ -29,7 +29,7 @@ from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
@@ -53,6 +53,18 @@ def _cited(ctx, values: list[str]) -> list[dict]:
     return found
 
 
+def _masked_fields(row: dict) -> list[str]:
+    """Names of the fields that an output would mask, never their values."""
+    found = []
+    for name, value in mask_tree(row).items():
+        if value == row[name]:
+            continue
+        attrs = json.loads(row[name]) if name in JSON_COLUMNS else None
+        inner = [f"{name}.{k}" for k, v in mask_tree(attrs).items() if v != attrs[k]] if isinstance(attrs, dict) else []
+        found += [mask_values(n) for n in inner] or [name]
+    return found
+
+
 def _show(key: str, kb: str) -> int:
     try:
         ctx = load_kb_context(kb, sources="skip")
@@ -66,7 +78,12 @@ def _show(key: str, kb: str) -> int:
         return 1
     if "confidence" in row:
         row = {**row, "confidence": "heuristic"}  # a row is written unconfirmed, and confirmed by a review
-    print(json.dumps(mask_tree(row), ensure_ascii=False))
+    if hidden := _masked_fields(row):
+        # Given back, the mask would be stored in place of the value.
+        print(f"FAIL record show nothing printed: {', '.join(hidden)} of this row would be masked, so what is printed could not be"
+              " given back; write the whole row by hand with record.py --json, without that value", file=sys.stderr)
+        return 1
+    print(json.dumps(row, ensure_ascii=False))
     return 0
 
 
