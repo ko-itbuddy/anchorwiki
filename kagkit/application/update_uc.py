@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.review_uc import count_review_items
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Rows, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
@@ -63,7 +63,7 @@ def _own_index(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _stored(rows: Rows) -> dict[str, list[Any]]:
     """source -> every row of the KB that was drawn from it, with its evidence and reviews."""
-    found: dict[str, list[Any]] = {str(s["name"]): [s] for s in rows.table("source")}
+    found: dict[str, list[Any]] = {str(s["name"]): [s] for s in own_sources(rows.table("source"))}
     of_key: dict[str, set[str]] = {}
     for name in found:
         of_key[f"node:{new_id(INDEX, name, '')}"] = {name}
@@ -94,7 +94,7 @@ def source_states(
     Sources in `leave` are not opened; one that cannot be read is put into `broken` with the reason."""
     stored = _stored(rows)
     found = {}
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         name = str(raw["name"])
         if name in leave:
             continue
@@ -142,7 +142,7 @@ def map_reason(
     """
     if INDEX not in pack.node_types or not pack.gap_reasons:
         return ""
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         kind = pack.evidence_kinds.get(str(raw["kind"]))
         if kind is None or kind.adapter != "code":
             continue

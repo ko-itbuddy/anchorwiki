@@ -13,7 +13,7 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
-from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl
 
 _BUILT_IN_KINDS = frozenset({"function", "class", "module"})
 
@@ -40,18 +40,6 @@ class CodeRows:
     downgraded: list[str] = field(default_factory=list)
     stranded: list[str] = field(default_factory=list)
     read: list[SourceRead] = field(default_factory=list)
-
-
-def resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-        settings_json=str(raw["settings_json"]),
-    )
 
 
 def analyze_source(src: Source, sha: str, files: list[str], analyzers: dict[str, CodeAnalyzer]) -> list[FileFacts]:

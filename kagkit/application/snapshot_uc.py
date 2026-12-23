@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
 from kagkit.ports.protocols import DumpCodec, SourceSnapshotter, WorkspaceFS
 
@@ -61,7 +62,7 @@ def snapshot_sources(
     reason is put there, and its place is `nowhere`, so that its local content is not read by mistake."""
     redirects: dict[str, str] = {}
     names: set[str] = set()
-    rows = codec.read_table(dump_dir, "source")
+    rows = own_sources(codec.read_table(dump_dir, "source"))
     places = [
         (str(raw["name"]), str(raw["location"]), fs.resolve_path(kb_dir, str(raw["location"])),
          str(raw["main_branch"]) if raw.get("main_branch") is not None else None)

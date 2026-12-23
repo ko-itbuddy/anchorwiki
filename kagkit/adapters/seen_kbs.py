@@ -23,6 +23,7 @@ from pathlib import Path
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
+from kagkit.domain.links import stored_address
 from kagkit.domain.peers import Identity, identity_of
 
 RAN, FOUND, BESIDE = "ran", "found", "beside"  # a command ran in it, a search met it, it lies beside such a one
@@ -246,15 +247,60 @@ def seen_or_searched() -> list[SeenKB]:
 # --- What tells copies apart ---
 
 
+def _repository(kb: Path) -> tuple[Path, Path, Path]:
+    """Its top, the git folder of this checkout, and the one that all its worktrees share."""
+    top = next(place for place in (kb, *kb.parents) if (place / ".git").exists())
+    git = shared = top / ".git"
+    if git.is_file():
+        git = shared = (top / _first_line(git).removeprefix("gitdir: ")).resolve()
+        if (git / "commondir").is_file():
+            shared = (git / _first_line(git / "commondir")).resolve()
+    return top, git, shared
+
+
+def repository_of(kb: Path) -> tuple[str, str | None]:
+    """(where the repository of a KB can be fetched, the folder of the KB in it or None without a repository), read from files.
+
+    The address is "" when there is none or it is of no use to others, such as a folder of this computer.
+    """
+    try:
+        top, _, shared = _repository(kb.resolve())
+    except (*_PROBLEMS, StopIteration):
+        return "", None
+    folder = kb.resolve().relative_to(top).as_posix()
+    try:
+        config = shared / "config"
+        info = config.stat()
+        url = _origin(config.read_text(encoding="utf-8")) if stat.S_ISREG(info.st_mode) and info.st_size <= _LARGEST else ""
+    except _PROBLEMS:
+        url = ""
+    return stored_address(url), "" if folder == "." else folder
+
+
+_SECTION = re.compile(r"\s*\[(.*?)\]\s*(?:[;#].*)?")
+_URL_LINE = re.compile(r"""\s*url\s*=\s*(?:"([^"\\]*)"|([^"\\;#]*?))\s*(?:[;#].*)?""", re.IGNORECASE)
+
+
+def _origin(config: str) -> str:
+    """The first address of `origin`. A way of writing it that is not read here gives none."""
+    inside = goes_on = False
+    for line in config.splitlines():
+        goes_on, continued = line.endswith("\\"), goes_on
+        if continued:
+            continue
+        if line.lstrip().startswith("["):
+            section = _SECTION.fullmatch(line)
+            inside = section is not None and re.fullmatch(r'(?i:remote)\s+"origin"', section[1]) is not None
+        elif inside and re.match(r"\s*url\s*=", line, re.IGNORECASE):
+            found = _URL_LINE.fullmatch(line)
+            return (found[1] or found[2] or "") if found else ""
+    return ""
+
+
 def commit_of(kb: Path) -> str:
     """The commit that is checked out, read from files; "" when it cannot be told."""
     try:
-        top = next(place for place in (kb, *kb.parents) if (place / ".git").exists())
-        git = shared = top / ".git"
-        if git.is_file():
-            git = shared = (top / _first_line(git).removeprefix("gitdir: ")).resolve()
-            if (git / "commondir").is_file():
-                shared = (git / _first_line(git / "commondir")).resolve()
+        _, git, shared = _repository(kb)
         head = _first_line(git / "HEAD")
         if ref := head.removeprefix("ref: ") if head.startswith("ref: refs/") else "":
             if ".." in ref:

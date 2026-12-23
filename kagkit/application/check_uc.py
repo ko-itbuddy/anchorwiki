@@ -1,4 +1,4 @@
-"""Verification checks C1-C19. Every check fails on empty input; C15 to C19 may have nothing to check."""
+"""Verification checks C1-C20. Every check fails on empty input; C15 to C20 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -16,17 +16,19 @@ from kagkit.application.migrate_uc import check_migrations, listed_held, listed_
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
+from kagkit.application.links_uc import all_states
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
+from kagkit.domain.links import without_links
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Anchor,
     Drift,
     DriftStatus,
     Locator,
-    Source,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
@@ -40,6 +42,7 @@ from kagkit.ports.protocols import (
     EvidenceAdapter,
     KnowledgeStore,
     PeerGuard,
+    PeerKB,
     Projection,
     VersionControl,
     WorkspaceFS,
@@ -97,31 +100,19 @@ def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _source_obj(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = raw["location"]
-    resolved = fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=raw["name"],
-        kind=raw["kind"],
-        location=resolved,
-        main_branch=raw["main_branch"],
-        settings_json=raw["settings_json"],
-    )
-
-
 def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Collection[str] = ()) -> list[str]:
     """What the registered sources should have given and did not. Only a source of text is expected to give chunks.
 
     A code source without nodes is named by C15; here it counts when no code source gave any.
     """
-    if not rows.table("source"):
+    if not own_sources(rows.table("source")):
         return ["sources=0"]
     kinds = pack.evidence_kinds if pack else {}
-    adapter = {str(s["name"]): kinds[s["kind"]].adapter if s["kind"] in kinds else str(s["kind"]) for s in rows.table("source")}
+    adapter = {str(s["name"]): kinds[s["kind"]].adapter if s["kind"] in kinds else str(s["kind"]) for s in own_sources(rows.table("source"))}
     split = {rule.source_kind for rule in pack.chunkers} if pack else set()
     chunked = {str(c["source"]) for c in rows.table("chunk")}
     silent = [
-        str(s["name"]) for s in rows.table("source")
+        str(s["name"]) for s in own_sources(rows.table("source"))
         if adapter[s["name"]] != "code" and {s["kind"], adapter[s["name"]]} & split and s["name"] not in chunked and s["name"] not in unreached]
     missing = [f"chunks=0 from {', '.join(silent)}"] if silent else []
     code = [name for name, kind in adapter.items() if kind == "code"]
@@ -154,6 +145,7 @@ def run_checks(
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
     peers: PeerGuard | None = None,
     now: datetime | None = None,
+    folders: PeerKB | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     unreached = unreached or {}
@@ -179,6 +171,8 @@ def run_checks(
     deletions = codec.settled(dumps)
     in_deletions = list(deletions.held())  # C14 and C18 look at what is deleted as well, it is in the files
 
+    own = without_links(rows)  # a link has a check of its own: C20
+
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
     stray, _ = pending_old_ids(rows, pack, listed_held(fs, kb_dir), listed_reviews(fs, kb_dir))
@@ -195,13 +189,13 @@ def run_checks(
         results.append(CheckResult("C2_migrations", True, detail))
 
     # C3: Inputs present
-    n_sources = len(rows.table("source"))
-    n_nodes = len(rows.table("node"))
+    n_sources = len(own.table("source"))
+    n_nodes = len(own.table("node"))
     n_chunks = len(rows.table("chunk"))
-    n_ev = len(rows.table("evidence"))
+    n_ev = len(own.table("evidence"))
     term_rules = store.term_rules() if store is not None else []
     n_tr = len(term_rules)
-    missing = missing_inputs(rows, pack, n_tr, unreached)
+    missing = missing_inputs(own, pack, n_tr, unreached)
     if missing or not n_ev:
         if missing and n_sources:
             fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
@@ -277,7 +271,7 @@ def run_checks(
 
     # C7 & C8: Evidence current & servable (enabled from Step 3)
     if enable_evidence_checks:
-        ev_rows = rows.table("evidence")
+        ev_rows = own.table("evidence")
         if not ev_rows:
             results.append(
                 CheckResult(
@@ -298,7 +292,7 @@ def run_checks(
         else:
             adapters = evidence_adapters or {}
             src_map = {
-                s["name"]: _source_obj(s, kb_dir, fs) for s in rows.table("source")
+                s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))
             }
             if code_vcs is not None and pack is not None:
                 code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
@@ -498,11 +492,11 @@ def run_checks(
             results.append(CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed)))
 
     # C16: a relation that tools draw was written by hand only to fill a gap, or on a person's word
-    unpaired, n_hand = unpaired_hand_rows(rows, pack)
+    unpaired, n_hand = unpaired_hand_rows(own, pack)
     adapter = (evidence_adapters or {}).get("code")
-    code = None if adapter is None else CitedCode(fs, rows, pack, adapter, kb_dir)
-    unproven = [] if code is None else rows_without_proof(rows, code, unreached)
-    kept = [] if code is None else kept_without_call(rows, code, unreached)
+    code = None if adapter is None else CitedCode(fs, own, pack, adapter, kb_dir)
+    unproven = [] if code is None else rows_without_proof(own, code, unreached)
+    kept = [] if code is None else kept_without_call(own, code, unreached)
     unpaired += kept
     detail = "; ".join(unpaired[:5]) or str(n_hand)
     if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
@@ -513,12 +507,12 @@ def run_checks(
             " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
-    if lost := unaccounted_calls(rows):
+    if lost := unaccounted_calls(own):
         detail = "; ".join([*lost[:5], "a mistake of this program: report it, then draw the map again with a corrected version", detail])
     results.append(CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven)))
 
     # C17: decisions say what a reader needs, and replace each other in no circle
-    wrong, unclear, n_decisions = stored_problems(rows, pack)
+    wrong, unclear, n_decisions = stored_problems(own, pack)
     detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
     results.append(CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear)))
 
@@ -529,7 +523,22 @@ def run_checks(
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
     # C19: deletions and times agree with the rows
-    sources = {str(s["name"]): _source_obj(s, kb_dir, fs) for s in rows.table("source") if s["name"] not in unreached}
+    sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source")) if s["name"] not in unreached}
     again = drawn_again(dumps, files_now(sources, code_vcs))
     results.append(CheckResult("C19_times_and_deletions", *times_and_deletions(fs, codec, dumps, dump_dir, now, again)))
+
+    # C20: what the links lead to is still there and says what it said
+    links = [] if folders is None else all_states(rows, folders)
+    mixed = [f"{x.link.row_key}: {x.why}" for x in links if x.link.mixed_up]
+    lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone")]
+    unseen = [f"{x.link.row_key}: not looked at ({x.why})" for x in links if x.status == "unchecked" and not x.link.mixed_up]
+    detail = "; ".join([*mixed[:5], *lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
+    if lost:
+        detail += ". Look at the item there, then link it again (link.py add) or take the link away (link.py remove)"
+    if mixed:
+        detail += (
+            ". Two knowledge bases got one name here, often by a merge. For each link: put the right one on your list (peers.py add), "
+            "link.py add <node> <its name on your list> <item> --as <a new name here>, then link.py remove <node> <the old name> <item> --reason <why>")
+    results.append(CheckResult("C20_links", not (lost or mixed), detail, warning=bool(unseen)))
+
     return results

@@ -11,14 +11,16 @@ from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.alignment import WEAK
+from kagkit.domain.alignment import WEAK, content_words
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
-from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
+from kagkit.domain.model import MODEL, PERSON, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.ports.protocols import (
@@ -27,6 +29,7 @@ from kagkit.ports.protocols import (
     EvidenceAdapter,
     KnowledgeStore,
     PeerGuard,
+    PeerKB,
     SourceCache,
     SourceHistory,
     VersionControl,
@@ -42,18 +45,6 @@ class AnswerOutcome:
     packet: AnswerPacket | None = None
     errors: tuple[str, ...] = ()
     result: str = FOUND
-
-
-def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw.get("main_branch") is not None else None,
-        settings_json=str(raw.get("settings_json") or "{}"),
-    )
 
 
 def _filter_lines(done: Filtered) -> list[str]:
@@ -92,6 +83,8 @@ def produce_answer(
     peers: PeerGuard | None = None,
     where: Where = Where(),
     page: Page | None = None,
+    folders: PeerKB | None = None,
+    originals: OpenOriginals | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
@@ -118,8 +111,8 @@ def produce_answer(
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
     rows = result.store.load_all(without=("evidence",))
-    src_map = {str(s["name"]): _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
-    source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
+    src_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
+    source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
     ev_by_key = CitedEvidence(result.store)
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
         (str(e["src"]), str(e["rel"]), str(e["dst"])): dict(
@@ -153,6 +146,11 @@ def produce_answer(
         warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings.extend(doubts(listed, view.decisions))
+    links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
+    if links and qres.result == NOTHING:
+        warnings.append(ONLY_THERE)
+    if unfit := sum(1 for link in links if link["status"] in ("changed", "gone")):
+        warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
 
@@ -217,5 +215,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

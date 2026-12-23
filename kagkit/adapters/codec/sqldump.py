@@ -374,6 +374,14 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
     return tables
 
 
+def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
+    """The rows of these files, or ValueError for anything a write of this program would not have left."""
+    tables, errors = _parse_files(files, known, strict=True)
+    if errors:
+        raise ValueError(errors[0])
+    return tables
+
+
 class SqlDumpCodec:
     name = "sqldump"
 
