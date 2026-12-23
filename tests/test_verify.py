@@ -189,6 +189,25 @@ class TestVerify(unittest.TestCase):
         return repo, cache, commit, run
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_a_record_says_that_the_last_whole_run_of_a_commit_passed(self) -> None:
+        repo, cache, commit, run = self.small_repository()
+        records = cache.parent / "records"
+        commit("good")
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+        code, said = run("HEAD", "--record", str(records))
+        self.assertEqual(code, 0, said)
+        (file,) = (records / sha).iterdir()
+        self.assertIn(file.stem, ("macos", "linux"))
+        self.assertIn("tests=1/1", json.loads(file.read_text(encoding="utf-8"))["said"])
+        self.assertTrue(said.splitlines()[-1].startswith("ok "), said)
+        with mock.patch.object(verify, "ci_checks", return_value=["scripts/none.py"]):
+            self.assertEqual(run("HEAD", "--record", str(records))[0], 1)
+        self.assertFalse(file.exists())
+        for wrong in (["--record", str(records)], ["HEAD", "--no-tests", "--record", str(records)], ["HEAD", "--files", "test_small", "--record", str(records)]):
+            with self.subTest(wrong=wrong), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                verify.main(wrong)
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_two_failed_runs_leave_no_more_than_one(self) -> None:
         """Whole runs of a small repository: nothing but the logs of the last failure stays."""
         _, cache, commit, run = self.small_repository()

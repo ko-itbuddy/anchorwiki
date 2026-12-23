@@ -5,6 +5,7 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--no-tests` leaves the tests out, for a change of text alone.
+`--record DIR` writes down that this commit passed whole on this system, for scripts/check_release.py.
 
 `--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
 work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
@@ -22,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -39,6 +41,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from scripts.check_release import SYSTEMS, CannotStart, record_file, write_record  # noqa: E402
 from shard import SECONDS, weight  # noqa: E402
 
 SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts of about this length
@@ -272,7 +275,8 @@ def written_astray(places: list[Path]) -> list[Path]:
     return sorted(file for place in places for file in place.rglob("*") if file.is_file())
 
 
-def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None) -> int:
+def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
+           record: Path | None = None) -> int:
     """An empty `commit` is the work folder as it is, for `chosen` files only."""
     start, processes = time.monotonic(), Processes()
     settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
@@ -289,6 +293,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
+    if record:
+        try:
+            record_file(record, sha, SYSTEMS[platform.system()]).unlink(missing_ok=True)  # what counts is the last run
+        except CannotStart as why:
+            raise CannotRun(why) from why
     words = private_words(words_file, ROOT) if words_file else []
     tests, checks = work / "tests", work / "checks"
     changes = 0
@@ -379,8 +388,10 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     tested = f"files={len(files)} tests={ran}/{known} skipped={skipped}" if with_tests else "tests=not-run"
     if chosen:
         tested = f"only-chosen-{tested}"
-    print(f"{'FAILED' if bad else 'ok'} {what} {tested} "
-          f"checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}")
+    last = f"{'FAILED' if bad else 'ok'} {what} {tested} checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}"
+    if record and not bad:
+        print(f"recorded in {write_record(record, sha, SYSTEMS[platform.system()], last)}")
+    print(last)
     return 1 if bad else 0
 
 
@@ -398,7 +409,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
+    parser.add_argument("--record", type=Path, metavar="DIR", help="write down there that the whole run passed; a folder outside the repository")
     args = parser.parse_args(argv)
+    if args.record and (args.files or args.no_tests or not args.commit):
+        parser.error("--record is for a whole run of a COMMIT that you name")
     if args.files and (args.no_tests or args.private_words):
         parser.error("--files runs chosen tests only: leave --no-tests and --private-words out")
     if os.environ.get(RUNS):
@@ -415,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     work = new_folder()
     code = 2
     try:
-        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files)
+        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:
