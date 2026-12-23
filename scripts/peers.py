@@ -37,6 +37,7 @@ from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # n
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.domain.row_time import shown as local  # noqa: E402
+from kagkit.domain.told import told  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
@@ -100,7 +101,7 @@ def _copies() -> int:
         changed = changed_at(Path(kb.path))
         when = local(as_text(datetime.fromtimestamp(changed, timezone.utc))) if changed else "not known"
         print(
-            f"{'on your list' if (kb.path, kb.id) in listed else 'not listed'} {kb.name or 'without a name'} {kb.path} id={kb.id[:8]} "
+            f"{'on your list' if (kb.path, kb.id) in listed else 'not listed'} {kb.name or 'without a name'} {told(kb.path)} id={kb.id[:8]} "
             f"commit={commit_of(Path(kb.path))[:10] or 'not known'} rows written {when}"
         )
     print("\nto use one by its name: uv run scripts/peers.py add <folder>" if found else "no KB was seen on this machine yet; to look for some: uv run scripts/peers.py find <folder>")
@@ -149,7 +150,7 @@ def _find(folders: list[str], stop: str | None) -> int:
     whole = search()
     new = [kb for kb in seen() if (kb.path, kb.id) not in before]
     for kb in new:
-        print(f"found {kb.name or 'without a name'} {kb.path}")
+        print(f"found {kb.name or 'without a name'} {told(kb.path)}")
     if not whole:
         print("WARN peers find: it took more than 10 seconds, so the deeper folders were not looked at; name a folder nearer to the KBs", file=sys.stderr)
     print(f"ok peers find: {len(new)} new, {len(before) + len(new)} seen in all; see them: uv run scripts/peers.py list --copies")
@@ -182,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "list":
             states = [(entry, *_state(entry)) for entry in read_list()]
             for entry, fine, said in states:
-                print(f"{'ok' if fine else 'FAIL'} {entry.name} {entry.path} trust={'yes' if entry.trust else 'no'} {said}")
+                print(f"{'ok' if fine else 'FAIL'} {entry.name} {told(entry.path)} trust={'yes' if entry.trust else 'no'} {said}")
             if not states:
                 print(f"no KB is listed in {list_file()}")
             return 0 if all(fine for _, fine, _ in states) else 1

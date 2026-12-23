@@ -263,7 +263,7 @@ _SHOWN = {
 }
 
 
-def _in_quotes(name: str) -> str:
+def in_quotes(name: str) -> str:
     """Words of another KB between our double quotes, which one of their own would end."""
     return plain(name.replace('"', "'"))
 
@@ -272,7 +272,7 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
     """One list entry for each link. What stands in quotes are words of the other KB."""
     lines = []
     for link in links:
-        kb, name, before = plain(link["kb"]), _in_quotes(link["name"]), _in_quotes(link["name_when_linked"])
+        kb, name, before = plain(link["kb"]), in_quotes(link["name"]), in_quotes(link["name_when_linked"])
         now, url, detail = called("", plain(link.get("kb_now", ""))), address(link["url"]), plain(link["detail"])
         lines.append(f"- `{span(link['node'])}` --`{span(link['rel'])}`--> **{kb}**{now} `{span(quoted(link['item']))}` \"{name}\"{' ' + url if url else ''}")
         said = _SHOWN[link["status"]] + (f": {detail}" if detail and link["status"] != "same" else "")
@@ -291,7 +291,7 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
         if link["status"] == "unchecked" and link["as_of"]:
             lines.append(f"  - 이름은 {plain(link['as_of'][:10])} 까지의 상태 (as of then)")
         if link.get("says"):
-            lines.append(f"  - {kb} 의 말 (their words): \"{_in_quotes(link['says'])}\"")
+            lines.append(f"  - {kb} 의 말 (their words): \"{in_quotes(link['says'])}\"")
         if link.get("claimed"):
             doubt = " (거기의 검토 기록과 맞지 않음)" if link.get("claim_doubt") else ""
             lines.append(f"  - {kb} 가 매긴 등급 (their grade): {plain(quoted(link['claimed'], 40))}{doubt}")
