@@ -14,11 +14,13 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.grouping import Group, without_calculated  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.shown_groups import beside, stored_groups  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
-from tests.test_groups_store import A, B, C, D, ORDERS, GroupCase, edge, node  # noqa: E402
+from tests.test_groups_store import A, B, C, D, ORDERS, PACK, GroupCase, edge, node  # noqa: E402
 
 E = "fn.app/orders.py::extra"
 USERS = "cluster.by-file/users.py"
@@ -115,6 +117,32 @@ class TestBesideAnAnswer(GroupCase):
             for badge in ("tool-checked", "heuristic:미확인"):
                 _, errors = validate_ai_response_against_packet(f"| `[{badge}]` | `{cited}` (function) | - | - | - | - | x |\n", packet)
                 self.assertIn(word, " ".join(errors))
+
+
+class TestWhichMembers(GroupCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.group(lambda nodes, edges, seed=0: ("by-file", "1", [Group("all", "all", (A, B, C, D))]))
+
+    def stored(self, *hidden: str):
+        rows = self.rows()
+        readable = without_calculated(rows, PACK)
+        readable = Rows({"node": [n for n in readable.table("node") if n["id"] not in hidden]})
+        return stored_groups(rows, readable, PACK, {})
+
+    def test_what_the_answer_has_is_not_named_again(self) -> None:
+        (one,) = beside(self.stored(), "by-file", [A, C], (), False).groups
+        self.assertEqual((set(one["of"]), set(one["members"]), one["size"]), ({A, C}, {B, D}, 4))
+
+    def test_a_member_whose_evidence_changed_is_named_only_on_request(self) -> None:
+        (one,) = beside(self.stored(), "by-file", [A], {B}, False).groups
+        self.assertEqual(set(one["members"]), {C, D})
+        (one,) = beside(self.stored(), "by-file", [A], {B}, True).groups
+        self.assertEqual(set(one["members"]), {B, C, D})
+
+    def test_a_row_that_no_answer_may_show_is_no_member(self) -> None:
+        found = self.stored(B)
+        self.assertEqual([set(m) for m in found.members.values()], [{A, C, D}])
 
 
 class TestTheLists(GroupCase):
