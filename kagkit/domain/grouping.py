@@ -1,10 +1,37 @@
-"""What a grouper gets and gives back, and the rules every result must keep."""
+"""What a grouper gets and gives back, the rules every result must keep, and the rows it is stored as.
+
+A stored group is a calculation, never a fact: it has no evidence, and no search, answer or review takes it.
+One more row for each algorithm, of the type `grouping`, says what the result was made from."""
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
-from collections.abc import Sequence
-from typing import NamedTuple
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+from kagkit.domain.model import TOOL_CHECKED, Rows, canonical_json
+from kagkit.domain.node_id import NODE_REFERENCES, new_id
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without, without_refuted
+from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.writer_rules import attrs_of
+
+CLUSTER, GROUPING, GROUPS = "cluster", "grouping", "groups"
+NO_GROUPER = "none"
+_TOOLS_ONLY = "tool-only"
+
+Row = dict[str, Any]
+Stored = dict[str, tuple[str, Row]]  # row key -> (table, row)
+
+
+class GroupingFailed(ValueError):
+    """The algorithm gave no result that can be stored."""
+
+
+class UnknownGrouper(GroupingFailed):
+    """The name is not on the list of this installation."""
 
 
 class GroupNode(NamedTuple):
@@ -40,3 +67,182 @@ def broken_rules(nodes: Sequence[GroupNode], groups: Sequence[Group]) -> list[st
             found.append(f"{key!r} names a member twice")
         found += [f"{key!r} has a member that was not given: {m!r}" for m in sorted(set(members) - known)]
     return found
+
+
+# ---- the rows -------------------------------------------------------------------------------------
+
+
+def is_calculated(pack: Pack, table: str, row: Mapping[str, Any]) -> bool:
+    """A row of a stored grouping. In a pack where hands write a type of that name, its rows are facts."""
+    if table == "node" and row["type"] in (CLUSTER, GROUPING):
+        return (spec := pack.node_types.get(row["type"])) is not None and spec.writer == _TOOLS_ONLY
+    return table == "edge" and row["rel"] == GROUPS and (rel := pack.rels.get(GROUPS)) is not None and rel.writer == _TOOLS_ONLY
+
+
+def missing_places(pack: Pack) -> list[str]:
+    """What the pack lacks to hold groups."""
+    there = {t for t in (CLUSTER, GROUPING) if is_calculated(pack, "node", {"type": t})}
+    there |= {GROUPS} if is_calculated(pack, "edge", {"rel": GROUPS}) else set()
+    return sorted({CLUSTER, GROUPING, GROUPS} - there)
+
+
+def stored_rows(rows: Rows, pack: Pack) -> Stored:
+    """Every row of every grouping."""
+    return {row_key_for_row(t, r): (t, r) for t in ("node", "edge") for r in rows.table(t) if is_calculated(pack, t, r)}
+
+
+def without_calculated(rows: Rows, pack: Pack) -> Rows:
+    """`rows` without groups and all that hangs on one: what a reader may take for a fact."""
+    found = set(stored_rows(rows, pack))
+    ids = {key.removeprefix("node:") for key in found if key.startswith("node:")}
+    for table, columns in NODE_REFERENCES.items() if ids else ():
+        found |= {row_key_for_row(table, r) for r in rows.table(table) if any(str(r[c]) in ids for c in columns)}
+    return without(rows, found)
+
+
+def drop_memberships(rows: Rows, pack: Pack, gone: Collection[str]) -> None:
+    """Takes nodes that left out of their groups, in place. The result then counts as old, and the next run settles it."""
+    if gone and any(r["dst"] in gone and is_calculated(pack, "edge", r) for r in rows.table("edge")):
+        rows.set_table("edge", [r for r in rows.table("edge") if not (r["dst"] in gone and is_calculated(pack, "edge", r))])
+
+
+def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> str:
+    """Why nobody but `group.py` writes this row: it is one of a grouping, or it would hang on one. "" = it is neither."""
+    if is_calculated(pack, table, row):
+        return f"{row_key_for_row(table, dict(row))} is calculated: only scripts/group.py writes such rows"
+    named = [("node", (str(row[c]),)) for c in NODE_REFERENCES.get(table, ())]
+    if table in ("evidence", "review"):
+        try:
+            named = [parse_row_key(str(row["row_key"]))]
+        except ValueError:
+            return ""  # the validator says what is wrong with it
+    for of, parts in named:
+        there = rows.get(of, parts) if of in ("node", "edge") else None
+        if there is not None and is_calculated(pack, of, there):
+            return f"{row_key_for_row(of, there)} is a calculated group, not a fact: it is not cited, reviewed or linked"
+    return ""
+
+
+# ---- input and result -----------------------------------------------------------------------------
+
+
+def grouping_input(rows: Rows, pack: Pack) -> tuple[list[GroupNode], list[GroupEdge]]:
+    """Nodes that a group may hold and the relations between them, checked by a tool or a review: no guess moves a group."""
+    rel, sure = pack.rels.get(GROUPS), (TOOL_CHECKED, "confirmed")
+    sound = without_refuted(rows)
+    nodes = sorted(
+        GroupNode(str(n["id"]), str(n["type"]), str(n["label"]))
+        for n in sound.table("node") if rel is not None and n["type"] in rel.dst and n["confidence"] in sure)
+    known = {n.id for n in nodes}
+    edges = sorted(
+        GroupEdge(str(e["src"]), str(e["rel"]), str(e["dst"]))
+        for e in sound.table("edge") if e["confidence"] in sure and e["src"] in known and e["dst"] in known)
+    return nodes, edges
+
+
+def _hash(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def input_hash(nodes: Sequence[GroupNode], edges: Sequence[GroupEdge]) -> str:
+    return _hash([sorted(map(list, nodes)), sorted(map(list, edges))])
+
+
+def _result_hash(stored: Stored) -> str:
+    return _hash([[key, row] for key, (_, row) in sorted(stored.items()) if row.get("type") != GROUPING])
+
+
+def rows_of(name: str, version: str, given: str, groups: Sequence[Group]) -> Stored:
+    """The rows of a result; `given`: the hash of its input."""
+    found: Stored = {}
+
+    def put(table: str, row: Row) -> None:
+        # The grade of a row that a tool gives again and again; the review queue asks nobody about it.
+        row = {**row, "origin": "extract", "confidence": TOOL_CHECKED}
+        found[row_key_for_row(table, row)] = (table, row)
+
+    def node(node_id: str, kind: str, label: str, attrs: dict[str, Any]) -> None:
+        put("node", {"id": node_id, "type": kind, "label": label, "summary": "", "attrs_json": canonical_json(attrs)})
+
+    for key, label, members in groups:
+        cluster = new_id(CLUSTER, name, key)
+        node(cluster, CLUSTER, label, {"grouper": name, "key": key})
+        for member in members:
+            put("edge", {"src": cluster, "rel": GROUPS, "dst": member})
+    node(new_id(GROUPING, name, ""), GROUPING, name, {
+        "grouper": name, "version": version, "input": given, "result": _result_hash(found),
+        "groups": len(groups), "members": sum(len(g.members) for g in groups)})
+    return found
+
+
+def _counts(stored: Stored) -> tuple[int, int]:
+    return sum(r.get("type") == CLUSTER for _, r in stored.values()), sum(t == "edge" for t, _ in stored.values())
+
+
+@dataclass(frozen=True)
+class Look:
+    """What is stored, seen without the algorithm."""
+
+    stored: bool
+    name: str = ""
+    version: str = ""
+    groups: int = 0
+    members: int = 0
+    made_from: str = ""  # row key of the row that says what the result was made from
+    broken: tuple[str, ...] = ()  # no run gave this
+    old: tuple[str, ...] = ()  # a run gave it, from other rows than there are now
+
+    @property
+    def current(self) -> bool:
+        return self.stored and not self.broken and not self.old
+
+
+def look(rows: Rows, pack: Pack, named: str) -> Look:
+    """`named`: the algorithm in `kb.toml`."""
+    stored = stored_rows(rows, pack)
+    if not stored:
+        return Look(False)
+    states = {str(attrs_of(r)["grouper"]): (key, attrs_of(r)) for key, (_, r) in stored.items() if r.get("type") == GROUPING}
+    names = {str(attrs_of(r)["grouper"]) for t, r in stored.values() if t == "node"}
+    broken = [f"groups of {n!r} are stored, and kb.toml names {named!r}" for n in sorted(names - {named})]
+    broken += [f"groups of {n!r} without the row that says what they were made from" for n in sorted(names - set(states))]
+    groups, members = _counts(stored)
+    old: list[str] = []
+    name = named if named in states else min(states, default="")
+    key, state = states.get(name, ("", {}))
+    if state and not broken:
+        # Rows only leave by themselves: a member that is deleted or whose code is gone. More than a run gave is of a merge.
+        if _result_hash(stored) != state["result"]:
+            if groups <= state["groups"] and members < state["members"]:
+                old.append(f"{state['members'] - members} member(s) are gone")
+            else:
+                broken.append("no run gave these groups: two branches were joined, or rows were changed")
+        if input_hash(*grouping_input(rows, pack)) != state["input"]:
+            old.append("functions, tables or relations changed since")
+    return Look(True, name, str(state.get("version", "")), groups, members, key, tuple(broken), tuple(old))
+
+
+def renamed_groups(before: Stored, after: Stored) -> tuple[tuple[str, str], ...]:
+    """(old key, new key) of groups that kept more than half of their members under another key: keys should be stable."""
+    def held(stored: Stored) -> dict[str, tuple[str, set[str]]]:
+        of = {r["id"]: (str(attrs_of(r)["key"]), set()) for _, r in stored.values() if r.get("type") == CLUSTER}
+        for table, row in stored.values():
+            if table == "edge" and row["src"] in of:
+                of[row["src"]][1].add(row["dst"])
+        return of
+
+    old, new = held(before), held(after)
+    fresh = {i: g for i, g in new.items() if i not in old}
+    home: dict[str, list[str]] = {}
+    for i, (_, members) in fresh.items():
+        for member in members:
+            home.setdefault(member, []).append(i)
+    found = []
+    for i, (name, members) in sorted(old.items()):
+        if i in new or not members:
+            continue
+        shared = Counter(to for m in members for to in home.get(m, ()))
+        best = max(shared, key=lambda to: (shared[to], to), default="")
+        if best and shared[best] * 2 > len(members):
+            found.append((name, fresh[best][0]))
+    return tuple(found)

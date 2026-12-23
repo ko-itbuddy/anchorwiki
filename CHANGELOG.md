@@ -15,6 +15,7 @@
 - **문서 구절이 먼저:** 답에서 질문에 맞는 문서 구절이, 같은 낱말만 담은 확인되지 않은 함수보다 먼저 나옵니다. 함수나 코드를 묻는 질문에서는 함수가 그대로 먼저 나옵니다.
 - **KB 옆에 둔 팩:** 직접 만든 팩을 지식 베이스 옆에 두면 어느 컴퓨터에서든 찾습니다. `init.py`는 이런 팩을 짧은 경로로 적습니다.
 - **공개 저장소 푸시 확인:** 푸시 확인을 꺼 둔 저장소에 ID가 없는 지식 베이스가 새로 들어와도 한 번 알려 줍니다.
+- **함께 묶인 것 보기:** `kb.toml`에 `grouper = "by-table"`을 적으면 테이블마다 그 테이블을 읽거나 쓰는 코드를 묶어 저장합니다. 답에 나온 항목이 묶음에 들어 있으면 답 아래에 근거와 따로 보여 주고, `--group-of <id>`로 함께 묶인 것을 모두 봅니다. 묶음은 계산 결과일 뿐 근거가 아닙니다. `update.py`가 필요할 때만 다시 계산하고, 오래됐거나 섞이면 `check.py`가 알려 줍니다. 기본값은 묶지 않는 것이고, 다른 알고리즘은 `docs/grouper.md`를 보고 더할 수 있습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
 
 ### 0.2.0에서 올릴 때
@@ -34,6 +35,7 @@
 - **Passages first:** in an answer, a passage of a document that fits the question comes before unconfirmed functions that hold only the same words of it. When you ask for a function or for code, the functions still come first.
 - **A pack beside the KB:** a pack of your own beside the KB is found on every computer, and `init.py` writes it as a short path.
 - **Push check:** when a KB without an id comes into a repository whose push check is off, you are told once.
+- **See what belongs together:** with `grouper = "by-table"` in `kb.toml`, the code that reads or writes a table is stored as one group with it. When a row of an answer is in a group, the group is shown below the answer, apart from the evidence, and `--group-of <id>` lists everything in it. A group is calculated and is no evidence. `update.py` calculates it again only when needed, and `check.py` says when it is old or mixed. By default nothing is grouped; `docs/grouper.md` says how to add another algorithm.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
 
 When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.

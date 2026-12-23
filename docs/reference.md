@@ -274,6 +274,23 @@ uv run scripts/answer.py --deleted-since this-month
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
 - 0.2.0 전에 만든 KB에는 날짜가 없습니다. 종료코드 2로 끝나면서 먼저 실행할 명령을 알려 줍니다.
 
+## 함께 묶인 것 보기
+
+`kb.toml`에서 묶음 알고리즘을 고르고 `group.py`나 `update.py`를 실행한 KB에서 됩니다. 고르는 방법은 [묶음 알고리즘 끼우기](grouper.md)에 있습니다. `answer.py`와 `query.py`가 같은 옵션을 받습니다.
+
+```bash
+# 이 항목과 함께 묶인 것 전체
+uv run scripts/answer.py --group-of "fn.app/src/orders.py::read"
+# 한 묶음에 든 행만, 근거와 함께. 질문이나 다른 조건과 같이 쓸 수 있습니다.
+uv run scripts/answer.py --group orders "환불"
+```
+
+- 답에 나온 항목이 묶음에 들어 있으면 답 아래에 묶음을 셋까지 보여 줍니다. 묶음마다 아직 답에 나오지 않은 구성원을 다섯까지 적습니다.
+- 묶음은 계산 결과이고 근거가 아닙니다. 묶음으로만 알게 된 항목을 인용하려면 그 항목을 다시 물어서 근거를 받으세요. `answer.py --validate-file --against`는 묶음이나 묶음으로만 나온 항목을 인용한 답을 거절합니다.
+- 계산한 뒤에 내용이 바뀌었으면 묶음을 빼고 그 사실을 한 줄로 알려 줍니다. `uv run scripts/group.py`로 다시 계산하거나, `--include-stale`을 붙여 오래됐다는 표시와 함께 봅니다.
+- `--group`에는 묶음의 `key`나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.
+- `--group-of`와 함께 쓸 수 있는 옵션은 `--limit`, `--after`, `--include-stale`뿐입니다.
+
 ## 행을 지우고 되살리기
 
 노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 `dumps/deleted_row.sql`에 남아 있어서 되살릴 수 있습니다. 행의 시각을 저장하는 형식(`sqldump-3`)의 KB에서만 됩니다. 새로 만든 KB는 이 형식이고, 0.2.0 전에 만든 KB는 `uv run scripts/migrate.py --times --apply`로 바꿉니다.

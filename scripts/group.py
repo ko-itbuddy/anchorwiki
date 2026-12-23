@@ -1,0 +1,126 @@
+"""CLI: uv run scripts/group.py [--dry-run | --status | --clear] [--json] [--timeout SECONDS] [--kb KB]"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
+from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
+from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, look  # noqa: E402
+from kagkit.domain.row_time import times_of  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_grouper  # noqa: E402
+
+NOTE = "calculated groups, not evidence"
+
+
+def _seconds(text: str) -> float:
+    if not 0 < (value := float(text)) < float("inf"):
+        raise argparse.ArgumentTypeError("more than 0 seconds")
+    return value
+
+
+def _not_here(name: str) -> str:
+    """Why this computer cannot run the algorithm; "" = it can. Loads it, runs nothing."""
+    try:
+        make_grouper(name)
+    except (ValueError, ImportError) as exc:
+        return str(exc)
+    return ""
+
+
+def _status(ctx: KBContext, as_json: bool) -> int:
+    state, named = ctx.codec.load(str(ctx.dump_dir)), ctx.cfg.grouper
+    found, missing = look(state.rows, ctx.pack, named), _not_here(named)
+    at = None
+    if found.made_from and "row_time" in ctx.codec.tables:
+        at = times_of(state.rows, state.times, {found.made_from})[found.made_from]["updated_at"]
+    if as_json:
+        said: dict[str, Any] = {
+            "named": named, "stored": found.stored, "grouper": found.name, "version": found.version,
+            "groups": found.groups, "members": found.members, "calculated_at": at, "current": found.current,
+            "why": [*found.broken, *found.old], "runs_here": not missing}
+        print(json.dumps(said, ensure_ascii=False, indent=2))
+        return 0
+    if not found.stored:
+        print(f"group: nothing is stored; kb.toml names {named!r}")
+    else:
+        print(f"group: {found.name}@{found.version or '?'}, {found.groups} group(s), {found.members} member(s), {at or 'time unknown'} | {NOTE}")
+        state_now = "not the result of one run" if found.broken else "old" if found.old else "current"
+        print("  " + "; ".join([state_now, *found.broken, *found.old]))
+    if missing:
+        print(f"  cannot be calculated on this computer: {missing}")
+    return 0
+
+
+def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps({"grouper": name, **vars(done)}, ensure_ascii=False, indent=2))
+        return 0 if done.ok else 1
+    if not done.ok:
+        print(f"FAIL group {done.error}", file=sys.stderr)
+        return 1
+    how = "would be" if dry_run else "were"
+    rows = f"{done.added} row(s) {how} written, {done.removed} removed" if done.added or done.removed else "nothing to change"
+    if name:
+        given = f"{done.nodes} node(s) and {done.edges} relation(s)"
+        print(f"ok group {name}@{done.version}: {done.groups} group(s), {done.members} member(s) from {given}; {rows} | {NOTE}")
+        if not done.nodes:
+            print("note group: no row here was checked by a tool or a review, so there was nothing to group; map.py draws such rows")
+    else:
+        print(f"ok group clear: {rows}")
+    if done.renamed:
+        shown = ", ".join(f"{old} -> {new}" for old, new in done.renamed[:5])
+        print(
+            f"WARN group: {len(done.renamed)} group(s) kept their members and got a new key ({shown}); "
+            "a key should stay when little changes", file=sys.stderr)
+    if done.written:
+        print("next: uv run scripts/build.py --kb <dir>")
+    return 0
+
+
+@closes_snapshots("group")
+def main(argv: list[str] | None = None) -> int:
+    given = sys.argv[1:] if argv is None else argv
+    if given[:1] == [CHILD]:
+        return answer(make_grouper, *given[1:4])
+    parser = argparse.ArgumentParser(description="Calculate the groups that kb.toml asks for (grouper = \"...\", docs/grouper.md) and store them.")
+    add_kb_option(parser)
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--status", action="store_true", help="what is stored and whether it is current; runs no algorithm")
+    what.add_argument("--clear", action="store_true", help="remove all stored groups")
+    parser.add_argument("--dry-run", action="store_true", help="show what would change, and write nothing")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--timeout", type=_seconds, default=TIME_LIMIT, metavar="SECONDS", help="for one run of the algorithm; it runs twice (default %(default)g)")
+    args = parser.parse_args(given)
+
+    try:
+        ctx = load_kb_context(args.kb, sources="skip")
+        if args.status:
+            return _status(ctx, args.json)
+        if args.clear:
+            return _tell("", clear_groups(ctx.codec, str(ctx.dump_dir), ctx.pack, dry_run=args.dry_run), args.dry_run, args.json)
+        name = ctx.cfg.grouper
+        if name == NO_GROUPER:
+            kept = look(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, name).stored
+            print('ok group: kb.toml names no algorithm (grouper = "none")' + ("; stored groups stay, --clear removes them" if kept else ""))
+            return 0
+        run = ChildRun(Path(__file__).resolve(), name, args.timeout)
+        return _tell(name, run_grouping(ctx.codec, str(ctx.dump_dir), ctx.pack, name, run, dry_run=args.dry_run), args.dry_run, args.json)
+    except UnknownGrouper as exc:
+        print(f"FAIL group {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"FAIL group {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
