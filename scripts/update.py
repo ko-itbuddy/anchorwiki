@@ -259,7 +259,7 @@ class Update:
             for (source, file), why in res.unread.items():
                 self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)
-        tell_cleared(ctx, "ingest", sum(r.gone for r in done), [key for r in done for key in r.held])
+        tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True)
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 
     def _read(self, names: Iterable[str]) -> str:

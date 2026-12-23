@@ -88,6 +88,7 @@ class CheckedView:
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
     links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
     times: RowTimes | None = None  # of the nodes; None: this KB stores no times
+    history: SourceHistory | None = None  # where an old text is read again that is not kept
     groups: StoredGroups | None = None  # calculated, and in neither store: no search meets them
 
 
@@ -140,6 +141,25 @@ def _recorded(
                 if _matches(chunk.text, expected):
                     return chunk.text
     return ""
+
+
+def _without_old_text(entry: dict[str, str]) -> dict[str, str]:
+    """As it is kept between commands: a text that left its original may have been a password, and git holds it for whoever may ask."""
+    return {**entry, "recorded": "", "read_again": "yes"} if entry["recorded"] else entry
+
+
+def _with_old_text(
+    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], history: SourceHistory | None,
+) -> dict[str, str]:
+    if "read_again" not in entry:
+        return entry
+    entry = {k: v for k, v in entry.items() if k != "read_again"}
+    locator, anchor, name = json.loads(entry["place"])
+    adapter, src = adapters.get(name), sources.get(entry["source"])
+    if adapter is None or src is None:
+        return entry
+    text = _recorded(adapter, src, Locator(kind=name, data=json.loads(locator)), Anchor(kind=name, data=json.loads(anchor)), history)
+    return {**entry, "recorded": mask_values(text, code=name == "code")}
 
 
 def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str) -> tuple[str, str]:
@@ -230,7 +250,8 @@ def open_view(
                 kept["decisions"],
                 [Link(**link) for link in kept["links"]],
                 RowTimes(**kept["times"]) if kept["times"] else None,
-                StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
+                groups=StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
+                history=history,
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -290,7 +311,7 @@ def open_view(
                 "same": same,
                 "cut": view.cut,
                 "inputs": before,
-                "stale": view.stale,
+                "stale": {item: [_without_old_text(e) for e in entries] for item, entries in view.stale.items()},
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
@@ -303,7 +324,8 @@ def open_view(
             },
         )
     return CheckedView(
-        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times, groups,
+        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times,
+        groups=groups, history=history,
     ), []
 
 
@@ -600,7 +622,8 @@ def query_view(
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
-    matched = _noticed([_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
+    matched = _noticed([
+        _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]

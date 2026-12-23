@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,8 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
-from scripts import add_source, answer, build, delete, ingest, init, sync, update
+from kagkit.adapters.vcs.git_env import git_env
+from scripts import add_source, answer, build, delete, fetch, ingest, init, sync, update
 from tests.test_peers import run
 
 WORD = "zirkonquark"
@@ -78,6 +80,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         self.assertEqual(self.holding(self.cache), [])
         self.assertIn("must be changed", said)
         self.assertIn("git", said)
+        self.assertIn("run build.py", said)
         self.ok(build)
         self.assertEqual(self.holding(), [])
 
@@ -91,8 +94,40 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         self.ok(ingest)
         self.excerpt()
         self.as_an_older_version_left_it()
-        self.assertIn("must be changed", self.ok(build))
+        self.ok(build)
         self.assertEqual(self.holding(), [])
+
+    def test_a_line_that_was_only_added_brings_no_word_on_passwords(self) -> None:
+        with (self.notes / "b.md").open("a", encoding="utf-8") as page:
+            page.write("\n# Visit\n\nA visit takes an hour.\n")
+        self.assertNotIn("password", self.ok(update))
+
+    def test_an_answer_shows_the_old_line_of_a_commit_and_keeps_it_nowhere(self) -> None:
+        """A row still cites the commit with the word. The second answer comes from the kept one and says the same."""
+        web, kb = self.tmp / "web", self.tmp / "code-kb"
+        web.mkdir()
+
+        def commit(word: str) -> None:
+            (web / "gate.py").write_text(f"def open_gate():\n    word = '{word}'\n    return word\n", encoding="utf-8")
+            for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "x"]):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=web, check=True, env=git_env())
+
+        self.kb = kb
+        commit(WORD)
+        self.ok(init, "--pack", "packs/code-repo", "--name", "code", "--visibility", "private")
+        self.ok(add_source, "web", "../web", "--kind", "code", "--branch", "main")
+        self.ok(update, "--no-map")
+        self.ok(answer, "open_gate")
+        self.assertTrue(self.holding(self.cache))
+        commit("taken out")
+        for script in (fetch, ingest, build):
+            self.ok(script)
+        shutil.rmtree(self.cache)
+        for turn in ("first", "from the kept one"):
+            with self.subTest(turn=turn):
+                self.assertIn(WORD, self.ok(answer, "open_gate"))
+                self.assertEqual(self.holding(self.cache), [])
+                self.assertTrue(self.views())
 
     def test_update_clears_it(self) -> None:
         self.write(WITHOUT)
@@ -119,6 +154,8 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         self.assertEqual(self.holding(self.cache), [])
 
     def test_nothing_changed_keeps_the_answers(self) -> None:
+        self.ok(update)  # the first one reads every source as new
+        self.fill()
         before = self.views()
         self.assertTrue(before)
         for script in (ingest, build, update):

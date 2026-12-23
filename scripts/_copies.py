@@ -10,7 +10,7 @@ from kagkit.adapters.cache.kept_copies import KeptCopies
 from kagkit.domain.told import one_line
 from scripts._wiring import KBContext
 
-IN_GIT = "The history of git still holds the old text: a password that stood there must be changed."
+IN_GIT = "The history of git still holds them, and an answer shows one while a row cites its old commit. A password that stood there must be changed."
 
 
 def clear_copies(ctx: KBContext, always: bool = False) -> tuple[list[str], list[str]]:
@@ -20,18 +20,18 @@ def clear_copies(ctx: KBContext, always: bool = False) -> tuple[list[str], list[
     return ([], []) if not always and copies.cleared_for(state) else copies.clear(state)
 
 
-def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str] = ()) -> None:
+def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str] = (), always: bool = False) -> None:
     """The same for a command that has just written rows or the database, in at most three lines on stderr, so that --json stays whole.
 
     `gone`: texts that left the rows. `held`: passages that stay, because somebody reviewed them, although no original has them any more.
     """
-    done, left = clear_copies(ctx)
+    _, left = clear_copies(ctx, always)
     if left:
         print(f"WARN {command} an old text may still be in {' and '.join(left)} on this computer; the next {command} tries again", file=sys.stderr)
     if held:
         print(
             f"note {command}: {len(held)} reviewed passage(s) are in no original any more and stay in this knowledge base, e.g. {one_line(held[0])}",
             file=sys.stderr)
-    if done or gone:
-        what = f"cleared {' and '.join(done)}" if done else f"{gone} old passage(s) left this knowledge base"
-        print(f"note {command}: {what}. {IN_GIT}", file=sys.stderr)
+    if gone:
+        then = "; run build.py to take them out of the database too" if command == "ingest" else ""
+        print(f"note {command}: {gone} old passage(s) left this knowledge base{then}. {IN_GIT}", file=sys.stderr)
