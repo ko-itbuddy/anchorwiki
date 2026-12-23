@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,7 @@ from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, groupi
 from kagkit.domain.model import Change, canonical_json  # noqa: E402
 from kagkit.domain.node_id import place_of  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
+from scripts import check as check_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import group as group_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
@@ -339,6 +341,71 @@ class TestTheMerge(GroupCase):
     def test_nothing_named_and_nothing_stored(self) -> None:
         found = self.look("none")
         self.assertEqual((found.stored, found.broken, found.old), (False, (), ()))
+
+
+class TestTheNotice(GroupCase):
+    def notice(self, *args: str) -> str:
+        """The line of C21; the exit code has to agree with it."""
+        self.assertEqual(self.cli(build_cli)[0], 0)
+        code, said = self.cli(check_cli, *args)
+        line = next(x for x in said.splitlines() if "C21_groups" in x)
+        if line.startswith("FAIL"):
+            self.assertEqual(code, 1, said)
+        return line
+
+    def test_nothing_to_look_at_passes(self) -> None:
+        self.assertTrue(self.notice().startswith("WARN C21_groups"))  # an algorithm is named and has not run
+        self.name_it("none")
+        self.assertTrue(self.notice("--gate", "merge").startswith("ok C21_groups"))
+
+    def test_a_current_result_passes_and_breaks_no_other_check(self) -> None:
+        def lines() -> dict[str, str]:
+            self.assertEqual(self.cli(build_cli)[0], 0)
+            found = (x.split(" ", 2) for x in self.cli(check_cli)[1].splitlines() if x.startswith(("ok C", "WARN C", "FAIL C")))
+            return {name: verdict for verdict, name, *_ in found}
+
+        before = lines()
+        self.assertTrue(self.group().ok)
+        self.assertEqual(lines(), {**before, "C21_groups": "ok"})
+        self.assertIn("2 group(s), 4 member(s)", self.notice("--gate", "merge"))
+
+    def test_an_old_result_warns_and_stops_a_merge(self) -> None:
+        self.group()
+        self.tool(edge(A, D))
+        self.assertTrue(self.notice().startswith("WARN C21_groups"))
+        line = self.notice("--gate", "merge")
+        self.assertTrue(line.startswith("FAIL C21_groups"), line)
+        self.assertIn("scripts/group.py", line)
+
+    def test_a_result_that_no_run_gave_fails(self) -> None:
+        self.group()
+        self.tool(edge(ORDERS, C, "groups"))
+        self.assertTrue(self.notice().startswith("FAIL C21_groups"))
+        self.group()
+        self.name_it("none")
+        line = self.notice()
+        self.assertTrue(line.startswith("FAIL C21_groups"), line)
+        self.assertIn("--clear", line)
+
+    def test_two_branches_that_both_ran_meet_in_one_line(self) -> None:
+        nodes = Path(self.dumps) / "node.sql"
+
+        def after(*changes: Change) -> Path:
+            self.tool(*changes)
+            self.assertTrue(self.group().ok)
+            copy = self.kb.parent / f"{len(list(self.kb.parent.iterdir()))}.txt"
+            shutil.copy(nodes, copy)
+            return copy
+
+        base = after()
+        first = "fn.app/orders.py::a"  # places where no line of the other branch is next to it
+        ours = after(node(first))
+        self.tool(Change("delete", "node", self.rows().get("node", (first,))))
+        theirs = after(node("fn.app/users.py::a"))
+        merged = subprocess.run(["git", "merge-file", "-p", str(ours), str(base), str(theirs)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(merged.stdout.count("<<<<<<<"), 1, merged.stdout + merged.stderr)
+        conflict = merged.stdout.partition("<<<<<<<")[2].partition(">>>>>>>")[0]
+        self.assertIn(STATE, conflict)
 
 
 SLEEPS = "import time\ntime.sleep(60)\n"
