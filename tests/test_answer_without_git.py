@@ -109,7 +109,8 @@ class TestAnswerWithoutGit(unittest.TestCase):
                         self.assertIn("stays from this machine, last checked just now", said)
                         unread = next(line for line in said.splitlines() if "읽지 못한 원본" in line or "not read:" in line)
                         for name in away:
-                            self.assertIn(f"{name}, ", unread)
+                            why = r" \(this computer does not allow opening its folder; check the permissions of the folder\)" if name == "closed" else ""
+                            self.assertRegex(unread, rf"\b{name}{why}, last read ")
                             self.assertNotIn(f"{name} from this machine", said)
                         self.assertNotIn("사라진", self.ok(answer, "refund delivery crane", "--kb", self.kb))
 
