@@ -24,9 +24,11 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
+from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.asked_dates import days_of  # noqa: E402
 from kagkit.domain.filters import FilterError, parse_condition, read_page, read_where  # noqa: E402
+from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import answer, build, query  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
@@ -139,6 +141,32 @@ class SearchDatesTest(unittest.TestCase):
                 with self.subTest(text=text, **page):
                     self.assertEqual(got, wanted)
 
+    def step(self, codec: str = "sqldump-3", **args: object) -> QueryOutcome:
+        steps = (PlanStep("Seed", {"types": ["option"]}, "s1"), PlanStep(args.pop("do", "Filter"), {"var": "s1", **args}, "s2"), PlanStep("Output", {"vars": ["s2"]}, "out"))
+        return execute_query(
+            fs=LocalFS(), codec=make_codec(codec), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+            dump_dir=str(self.folder), check_store_fresh=False, question="gizmo", where=read_where(WORK, calendar=calendar_of("+00:00", "", NOW)),
+            plan=QueryPlan(question="gizmo", steps=steps))
+
+    def test_a_step_of_a_plan_compares_the_dates_of_a_row(self) -> None:
+        for field, op, value, wanted in (
+            ("recorded_at", ">=", "2026-12-21", "23"), ("recorded_at", ">", "2026-12-20", "23"), ("recorded_at", "<=", "2026-12-20", "01"), ("recorded_at", "<", "2026-12-21", "01"),
+            ("recorded_at", ">=", "2d", "23"), ("first_recorded_at", "<=", "2026-12-11T00:00:00+00:00", "01"), ("first_recorded_at", ">", "2026-12-14T00:00:00+00:00", "5"),
+        ):
+            with self.subTest(field=field, op=op, value=value):
+                done = self.step(field=field, op=op, value=value)
+                self.assertTrue(done.ok, done.errors)
+                self.assertEqual("".join(sorted(n["id"][-1] for n in done.bundle["s2"]["items"])), wanted)
+        self.assertEqual([n["id"][-1] for n in self.step(do="Sort", field="first_recorded_at", desc=True).bundle["s2"]["items"]], list("543210"))
+        for args, message in (
+            ({"field": "recorded_at", "op": "==", "value": "today"}, "recorded_at is a moment; compare it by"), ({"field": "recorded_at", "op": ">", "value": "soon"}, "give a date"),
+            ({"field": "recorded", "op": ">", "value": "7d"}, "no row in hand has the field 'recorded'"), ({"field": "recorded_at", "op": ">", "value": "7d", "codec": "sqldump-2"}, "stores no dates of its rows yet"),
+        ):
+            with self.subTest(args):
+                done = self.step(**args)
+                self.assertFalse(done.ok)
+                self.assertIn(message, " ".join(done.errors))
+
     def test_a_kb_without_stored_dates_says_so(self) -> None:
         for more in ({"created_since": "7d"}, {"types": "option", "page": {"sort": "updated"}}):
             done = self.ask(codec="sqldump-2", **more)
@@ -178,7 +206,55 @@ class DateCommandsTest(unittest.TestCase):
                 with self.subTest(args):
                     self.assertEqual([f["id"] for f in json.loads(out)["facts"]], wanted)
         out = self.run_command(query, "--updated-since", "7d", "--tz", "+09:00")[1]
-        self.assertIn("updated >= 2026-12-16T00:00:00+09:00 (asked 7d)", out)
+        self.assertIn("updated >= 2026-12-16T00:00:00+09:00 (asked 7d); now 2026-12-23T10:02:00+09:00", out)
+
+    def test_deletions_are_a_list_of_their_own(self) -> None:
+        codec, pack = make_codec("sqldump-3", clock=FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc))), TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        dumps = str(self.kb / "dumps")
+        rows = codec.read(dumps)
+        rows.upsert("node", {**rows.get("node", ("fn.old",)), "id": "fn.gone", "label": "gone gizmo"})
+        codec.write(dumps, rows)
+        for name, day, why in (("fn.old", 20, "no longer | used\n- fn.fake"), ("fn.gone", 2, "copied twice")):
+            at = FixedClock(datetime(2026, 12, day, tzinfo=timezone.utc))
+            done = delete_rows(make_codec("sqldump-3", clock=at), dumps, pack, at, [f"node:{name}"], reason=why, apply=True)
+            self.assertTrue(done.ok, done.error)
+        for args, wanted in (
+            (("--deleted",), ["node:fn.old", "node:fn.gone"]), (("--deleted-since", "7d"), ["node:fn.old"]),
+            (("--deleted-until", "2026-12-02"), ["node:fn.gone"]), (("--deleted", "--limit", "1"), ["node:fn.old"]),
+            (("--deleted", "--after", "node:fn.old"), ["node:fn.gone"]), (("--deleted-since", "today"), []),
+        ):
+            with self.subTest(args):
+                code, out, err = self.run_command(answer, *args, "--format", "json")
+                self.assertEqual(code, 0, err)
+                self.assertEqual([i["row_key"] for i in json.loads(out)["deleted"]["items"]], wanted)
+                self.assertNotIn("fn.changed", out)
+        code, out, _ = self.run_command(query, "--deleted-since", "7d", "--tz", "+09:00")
+        self.assertEqual((code, len(out.splitlines())), (0, 2), out)  # the line end in the reason made no line
+        self.assertIn("deleted >= 2026-12-16T00:00:00+09:00 (asked 7d)", out)
+        self.assertIn("node:fn.old: gizmo — 2026-12-20 09:00 +09:00; restorable", out)
+        table = self.run_command(answer, "--deleted", "--tz=-10:00")[1]
+        self.assertIn("no longer \\| used", table)
+        self.assertIn("| 2026-12-19 14:00 -10:00 |", table)
+        self.assertIn("--after 'node:fn.old'", self.run_command(query, "--deleted", "--limit", "1")[1])
+        self.assertNotIn("fn.old", self.run_command(query, "gizmo")[1])
+
+    def test_what_does_not_go_with_a_list_of_deletions(self) -> None:
+        for args, message in (
+            (("gizmo", "--deleted"), "not question"), (("--deleted-since", "7d", "--type", "function"), "not --type"),
+            (("--deleted", "--sort", "created"), "not --sort"), (("--deleted-since", "soon"), "--deleted-since: give a date"),
+            (("--deleted", "--after", "node:no"), "does not hold that row key"), (("--deleted", "--limit", "0"), "--limit goes from 1"),
+        ):
+            for command in (query, answer):
+                with self.subTest(args):
+                    code, out, err = self.run_command(command, *args)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(message, err)
+
+    def test_a_missing_name_and_a_filter_together(self) -> None:
+        code, out, err = self.run_command(answer, "별빛상회 gizmo", "--updated-since", "7d", "--format", "json")
+        self.assertEqual(code, 0, err)
+        packet = json.loads(out)
+        self.assertEqual((packet["missing"], [f["id"] for f in packet["facts"]]), (["별빛상회"], ["fn.changed"]))
 
     def test_a_mistake_ends_with_2(self) -> None:
         for args, message in ((("--created-since", "soon"), "--created-since: give a date"), (("--updated-until", "2026-12-01T09:00"), "a full time with its zone"), (("--type", "function", "--tz", "Mars"), "time zone 'Mars'")):

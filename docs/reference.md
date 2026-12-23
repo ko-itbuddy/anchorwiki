@@ -201,6 +201,27 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 
 KB끼리 잇는 기능은 아직 없습니다.
 
+## 날짜로 찾기
+
+`answer.py`와 `query.py`가 같은 옵션을 받습니다. 질문 없이 쓰면 조건에 맞는 행을 최근에 바뀐 것부터 보여 줍니다.
+
+```bash
+# 지난주에 위키에 적은 것
+uv run scripts/answer.py --created-since last-week --created-until last-week
+# 최근 7일 안에 바뀐 것
+uv run scripts/answer.py --updated-since 7d
+# 오늘까지 적은 것을 오래된 것부터
+uv run scripts/answer.py --created-until today --sort created --asc
+# 이번 달에 지운 것. 살아 있는 행은 나오지 않습니다.
+uv run scripts/answer.py --deleted-since this-month
+```
+
+- 날짜는 `2026-12-01`, `2026-12`, `today`, `yesterday`, `7d`, `2w`, `3m`, `last-week`, `this-month`처럼 씁니다. 한 주는 월요일에 시작합니다.
+- `--sort`만으로는 목록이 나오지 않습니다. 날짜나 종류 같은 조건을 하나 함께 주세요.
+- 하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 `--tz Asia/Seoul`이나 `--tz +09:00`을 주거나 `kb.toml`의 `[kb]` 아래에 `timezone`을 적습니다. Windows에서는 `+09:00`처럼 시차로 쓰세요. UTC보다 늦은 곳은 `--tz=-10:00`처럼 `=`를 붙입니다.
+- 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
+- 0.2.0 전에 만든 KB에는 날짜가 없습니다. 종료코드 2로 끝나면서 먼저 실행할 명령을 알려 줍니다.
+
 ## 행을 지우고 되살리기
 
 노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 `dumps/deleted_row.sql`에 남아 있어서 되살릴 수 있습니다. 행의 시각을 저장하는 형식(`sqldump-3`)의 KB에서만 됩니다. 새로 만든 KB는 이 형식이고, 0.2.0 전에 만든 KB는 `uv run scripts/migrate.py --times --apply`로 바꿉니다.
@@ -219,6 +240,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 - 관계의 이름은 `edge:<출발>|<관계>|<도착>`입니다. 여러 개를 한 번에 적을 수 있습니다.
 - 지운 행은 답과 검색에 나오지 않습니다. 지도를 다시 그려도 생기지 않습니다.
 - 지운 함수가 있던 파일을 옮기면 새 자리에 다시 그려질 수 있습니다. 도구는 파일이 옮겨졌는지 알 수 없으므로 `looks like ..., which was deleted`라고 알려 주기만 합니다. 옮긴 것이 맞으면 `uv run scripts/migrate.py --ids --resolve-path '<소스>:<옛 경로>=<새 경로>' --apply`를 실행하세요. 삭제가 새 자리로 따라갑니다.
+- 예전 글을 `--purge`로 없앤 뒤에, 그 사실을 모르던 다른 브랜치의 삭제나 되살리기가 합쳐지면 `check.py`의 C19가 실패합니다. 없앤 글이 돌아왔을 수 있다는 뜻입니다. 함께 나오는 명령을 차례로 실행하면 됩니다.
 - 미리 보기가 `--apply would be refused`로 끝나면 그 뒤에 나온 옵션이나 명령을 먼저 따르세요.
 - 두 사람이 같은 행을 따로 지우거나 되살렸다면 지우고 되살린 횟수가 많은 쪽이 남습니다. 미리 보기의 `note` 줄이 그 사실을 알려 줍니다.
 - 되살린 행은 미확인(`heuristic`) 상태입니다. 예전에 통과한 검토는 세지 않고, 반박한 검토는 그대로 붙어 있습니다.

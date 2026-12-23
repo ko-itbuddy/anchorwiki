@@ -21,7 +21,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.row_time import SINCE, as_text, said_by, settle, times_of  # noqa: E402
+from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 EARLY, LATE = "2026-01-02T03:04:05Z", "2026-01-02T03:09:00Z"
@@ -32,6 +32,15 @@ def line(key: str, created: str | None = EARLY, updated: str | None = EARLY, sai
     values = ["NULL" if v is None else f"'{v}'" for v in (key, created, updated, said)]
     columns = ", ".join(f'"{c}"' for c in SIDE_SPECS["row_time"][0])
     return f'INSERT INTO "row_time" ({columns}) VALUES ({", ".join(values)});\n'
+
+
+class TestShown(unittest.TestCase):
+    def test_a_time_is_shown_with_the_offset_of_this_computer(self) -> None:
+        stored = "2026-12-23T04:05:06Z"
+        self.assertRegex(shown(stored), r"^2026-12-2\d \d\d:\d\d [+-]\d\d:\d\d$")
+        day, clock, offset = shown(stored).split()
+        self.assertEqual(as_text(datetime.fromisoformat(f"{day}T{clock}:06{offset}")), stored)
+        self.assertEqual(shown(""), "an unknown time")
 
 
 class _Case(unittest.TestCase):

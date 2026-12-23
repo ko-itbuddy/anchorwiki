@@ -19,6 +19,7 @@ import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ from kagkit.adapters.vcs.inside import write_unit  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import files_under  # noqa: E402
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
-from kagkit.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError  # noqa: E402
+from kagkit.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
 
 LINE = re.compile(r"^  ([0-9a-f]{64} .+)$", re.MULTILINE)
 POSIX = unittest.skipUnless(os.name == "posix", "the markers are written by a POSIX shell")
@@ -370,6 +371,135 @@ class TestSettingsOfTheFolder(Case):
             for name in ("code/app.py", "docs/guide.md"):
                 vcs.show(source, "HEAD", name)
         self.assertEqual(sum("--show-scope" in argv for argv in started), 1)
+
+
+def _apples_git() -> bool:
+    """Whether this computer has the git that Apple ships."""
+    if sys.platform != "darwin" or not os.access("/usr/bin/git", os.X_OK):
+        return False
+    said = subprocess.run(["/usr/bin/git", "--version"], capture_output=True, text=True, check=False)
+    return said.returncode == 0 and "Apple Git" in said.stdout
+
+
+class TestSettingsThatCameWithGit(Case):
+    """Apple's git has a settings file beside its own programs and calls the scope of it "unknown"."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.prefix = self.lay_out(self.tmp / "developer" / "usr")
+
+    @staticmethod
+    def lay_out(prefix: Path) -> Path:
+        (prefix / "libexec" / "git-core").mkdir(parents=True)
+        (prefix / "share" / "git-core").mkdir(parents=True)
+        (prefix / "share" / "git-core" / "gitconfig").write_text("[credential]\n\thelper = osxkeychain\n", encoding="utf-8")
+        return prefix
+
+    def said(self, origin: str, scope: str = "unknown", programs: Path | str | None = None, folder: Path | None = None) -> str:
+        """The refusal when git lists one more setting of this scope and origin, and names this place for its programs."""
+        real = subprocess.run
+        programs = self.prefix / "libexec" / "git-core" if programs is None else programs
+
+        def run(argv: list[str], *args: Any, **how: Any) -> subprocess.CompletedProcess[str]:
+            if "--exec-path" in argv:
+                return subprocess.CompletedProcess(argv, 0, f"{how['env'].get('GIT_EXEC_PATH', programs)}\n", "")
+            done = real(argv, *args, **how)
+            if "--show-scope" in argv:
+                done.stdout = f"{scope}\0{origin}\0credential.helper\nosxkeychain\0{done.stdout}"
+            return done
+
+        with mock.patch("subprocess.run", run):
+            try:
+                git_env._prepared(folder or self.user, ["status"])
+            except UntrustedRepositoryError as exc:
+                return str(exc)
+        return ""
+
+    def beside(self, prefix: Path | None = None) -> str:
+        return f"file:{(prefix or self.prefix) / 'share' / 'git-core' / 'gitconfig'}"
+
+    def test_its_own_file_is_no_question(self) -> None:
+        self.assertEqual(self.said(self.beside()), "")
+        with mock.patch.dict(os.environ, GIT_EXEC_PATH=str(self.tmp)):  # git sets it for its hooks
+            self.assertEqual(self.said(self.beside()), "")
+
+    def test_a_folder_without_a_repository(self) -> None:
+        plain = self.tmp / "no-repository"
+        plain.mkdir()
+        self.assertEqual(self.said(self.beside(), folder=plain), "")
+        self.assertIn("not an ordinary checkout", self.said("file:/elsewhere", folder=plain))
+
+    def test_the_same_file_with_the_scope_of_the_repository(self) -> None:
+        """`include.path` in the repository can name it too."""
+        for scope in ("local", "worktree", "submodule", "", "Unknown", "something new"):
+            with self.subTest(scope):
+                self.assertIn("credential.helper", self.said(self.beside(), scope))
+
+    def test_any_other_origin_of_unknown_scope(self) -> None:
+        own = self.beside()
+        file = own.removeprefix("file:")
+        for origin in (
+            "", "file:", file, f"blob:{file}", "standard input:", f"standard input:{file}", "command line:",
+            f"command line:{file}", f"FILE:{file}", f'file:"{file}"', f"file: {file}", f"{own} ", f"{own}\n",
+            f"{own}.d/x", f"file:{own}", "file:.git/config", "file:share/git-core/gitconfig", f"{own}\udcff",
+            f"file:{os.path.relpath(file, self.user)}", self.beside(self.lay_out(self.tmp / "other")),
+            f"file:{self.user / '.git' / 'config'}", f"file:{self.prefix / 'etc' / 'gitconfig'}",
+        ):
+            with self.subTest(origin):
+                self.assertIn("credential.helper", self.said(origin))
+
+    def test_a_git_that_does_not_say_where_it_lies(self) -> None:
+        for programs in ("", "libexec/git-core", self.prefix, self.prefix / "libexec", self.prefix / "bin" / "git-core",
+                         self.tmp / "gone" / "libexec" / "git-core"):
+            with self.subTest(str(programs)):
+                self.assertIn("credential.helper", self.said(self.beside(), programs=programs))
+
+    def test_a_git_that_lies_in_the_repository(self) -> None:
+        """A folder can be laid out like the place of git, and a git in it can be found through PATH."""
+        linked = self.tmp / "linked"
+        git(self.user, "worktree", "add", "-q", "-b", "side", str(linked))
+        self.assertEqual(self.said(self.beside(), folder=linked), "")
+        inside, hidden = self.lay_out(self.user / "usr"), self.lay_out(self.user / ".git" / "usr")
+        for prefix, folder in ((inside, self.user), (inside, self.user / "code"), (hidden, self.user), (hidden, linked)):
+            with self.subTest(prefix=prefix.parent.name, folder=folder.name):
+                self.assertIn("credential.helper", self.said(self.beside(prefix), programs=prefix / "libexec" / "git-core", folder=folder))
+
+    @POSIX
+    def test_links(self) -> None:
+        link = self.tmp / "link"
+        link.symlink_to(self.prefix)
+        self.assertEqual(self.said(self.beside(link), programs=link / "libexec" / "git-core"), "")
+        self.assertEqual(self.said(self.beside(), programs=link / "libexec" / "git-core"), "")
+        out = self.user / "out"  # the repository leads to the file of git
+        out.symlink_to(self.prefix)
+        self.assertIn("credential.helper", self.said(self.beside(out)))
+        settings = self.prefix / "share" / "git-core" / "gitconfig"  # the file of git leads into the repository
+        settings.unlink()
+        settings.symlink_to(self.user / "code" / "app.py")
+        self.assertIn("credential.helper", self.said(self.beside()))
+
+    def test_only_this_file_is_let_through(self) -> None:
+        git(self.user, "config", "core.sshCommand", "touch x")
+        said = self.said(self.beside())
+        self.assertIn("core.sshcommand", said)
+        self.assertNotIn("credential.helper", said)
+
+    @unittest.skipUnless(_apples_git(), "Apple's own git is not on this computer")
+    def test_with_the_real_one(self) -> None:
+        with mock.patch.dict(os.environ, PATH=f"/usr/bin{os.pathsep}{os.environ['PATH']}"):
+            os.environ.pop("GIT_CONFIG_NOSYSTEM", None)  # the other tests switch this file off with it
+            listed = subprocess.run(
+                ["git", "config", "--list", "--show-scope", "--show-origin", "-z"],
+                cwd=self.tmp, capture_output=True, text=True, check=True).stdout
+            if "unknown\0file:" not in listed:
+                self.skipTest("this git of Apple reads no settings file of its own")
+            file = listed.split("unknown\0file:", 1)[1].split("\0", 1)[0]
+            self.assertEqual([s for s in self.use().split("\n | ") if s and not s.startswith("WARN")], [])
+            self.assertIsNone(question_about(self.tmp))
+            git(self.user, "config", "include.path", file)
+            question = question_about(self.user)
+            assert question is not None
+            self.assertIn("include.path", question.why)
 
 
 class TestMarksOfThisFile(unittest.TestCase):

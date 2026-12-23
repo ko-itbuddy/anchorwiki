@@ -98,7 +98,7 @@ A new version is released only when the automated tests pass on Windows, Linux a
 
 **Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. The previous version missed this one case (it caught 11 of 12). Ten is a small number, so this does not prove that no wrong row can pass.
 
-There are also things it cannot read. The map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist.
+There are also things it cannot read yet. Today the map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot yet read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist. We plan to add more languages and tools step by step.
 
 ## When You Are Stuck
 
@@ -126,9 +126,13 @@ Coming next are a desktop program (Rust) for viewing the knowledge map, more con
 
 RAG would fetch pieces that looked similar and make up something plausible from them. CAG, which puts all the material in at once, cost more as the material grew. I also disliked knowledge I had worked to collect being stored without a set format.
 
-Looking for a way led to KAG (Knowledge-Augmented Generation). Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
+As I looked for a way, studied it and tried several approaches, the result came to resemble [KAG (Knowledge-Augmented Generation)](https://github.com/openspg/kag). So I took the strengths of KAG and added them to what the wiki does today.
 
-Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible.
+Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
+
+Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it.
+
+From here on I plan to keep improving performance, and to keep reducing token use and hallucinations (the AI making up answers that are not true).
 
 How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
 

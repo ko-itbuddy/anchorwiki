@@ -160,8 +160,9 @@ class Where:
 
     def said(self) -> str:
         parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states)]
+        now = [as_of(self.calendar)] if self.calendar and any(c.asked for c in self.conditions) else []
         return "; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
-            c.said() for c in self.conditions])
+            c.said() for c in self.conditions] + now)
 
     @property
     def times(self) -> bool:
@@ -215,6 +216,43 @@ class Filtered:
         }
 
 
+def as_of(calendar: Calendar) -> str:
+    now = calendar.now.isoformat(timespec="seconds")
+    return f"now {now}" + ("" if now.endswith(calendar.zone) else f" {calendar.zone}")
+
+
+# The dates of a row in the steps of a plan, by the names they have in an answer.
+STEP_TIMES = {"recorded_at": TIMES["updated"], "first_recorded_at": TIMES["created"]}
+
+
+def in_time(where: str, calendar: Calendar | None, name: str, op: str, wanted: Any) -> Callable[[str | None], bool]:
+    """The test of a `Filter` step on one of `STEP_TIMES`. A row without a date passes none."""
+    if op not in _ORDER or not isinstance(wanted, str):
+        raise FilterError(f"{where}: {name} is a moment; compare it by >=, >, <= or < with {GIVE_DATE}")
+    if calendar is None:
+        raise FilterError(f"{where}: {name} needs a clock, and this search has none")
+    _, stored, _ = bound(calendar, f"{where}: {name}{'-until' if op in ('<=', '>') else '-since'}", wanted)
+    whole = op in ("<=", ">") and "T" not in wanted.upper()  # then `stored` is the start of the next day
+    return {
+        ">=": lambda held: held is not None and held >= stored, "<": lambda held: held is not None and held < stored,
+        "<=": lambda held: held is not None and (held < stored if whole else held <= stored),
+        ">": lambda held: held is not None and (held >= stored if whole else held > stored),
+    }[op]
+
+
+def bound(calendar: Calendar, option: str, text: str) -> tuple[str, str, str]:
+    """(comparison, the moment as it is stored, the moment as it is shown) for `--x-since` or `--x-until`."""
+    found = calendar.until(text) if option.endswith("-until") else (at, True) if (at := calendar.since(text)) else None
+    if not found:
+        raise FilterError(f"{option}: give {GIVE_DATE}, or a full time with its zone such as 2026-12-01T09:00:00+09:00; {text!r} is not")
+    moment, counts = found
+    try:
+        stored = as_text(moment)
+    except OverflowError:
+        raise FilterError(f"{option}: {text!r} is out of range") from None
+    return ">=" if option.endswith("-since") else "<=" if counts else "<", stored, moment.isoformat()
+
+
 def read_times(calendar: Calendar, types: Collection[str], given: Mapping[str, str | None]) -> tuple[Condition, ...]:
     """`given`: `created_since`, `updated_until` and so on -> what was written."""
     out = []
@@ -222,16 +260,8 @@ def read_times(calendar: Calendar, types: Collection[str], given: Mapping[str, s
         if text is None:
             continue
         field, way = option.split("_")
-        found = calendar.until(text) if way == "until" else (at, True) if (at := calendar.since(text)) else None
-        if not found:
-            raise FilterError(f"--{field}-{way}: give {GIVE_DATE}, or a full time with its zone such as 2026-12-01T09:00:00+09:00; {text!r} is not")
-        moment, counts = found
-        try:
-            stored = as_text(moment)
-        except OverflowError:
-            raise FilterError(f"--{field}-{way}: {text!r} is out of range") from None
-        shown = moment.isoformat()
-        out.append(Condition(TIMES[field], ">=" if way == "since" else "<=" if counts else "<", (stored,), tuple(types), "" if text == shown else text, shown))
+        op, stored, shown = bound(calendar, f"--{field}-{way}", text)
+        out.append(Condition(TIMES[field], op, (stored,), tuple(types), "" if text == shown else text, shown))
     return tuple(out)
 
 

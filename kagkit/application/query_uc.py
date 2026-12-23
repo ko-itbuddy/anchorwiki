@@ -23,8 +23,10 @@ from kagkit.domain.alignment import (
     content_words,
     expand,
     expand_terms,
+    forms,
     held_words,
     judge,
+    names_in,
     letter_pairs,
     nearest,
     rank,
@@ -42,6 +44,7 @@ from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.filters import (
+    STEP_TIMES,
     TIMES,
     FilterError,
     Filtered,
@@ -52,6 +55,7 @@ from kagkit.domain.filters import (
     declared_for,
     fields_of,
     in_order_of,
+    in_time,
     matches,
     parse_condition,
     settled,
@@ -87,6 +91,7 @@ class QueryOutcome:
     rendered_text: str = ""
     filtered: list[Filtered] = field(default_factory=list)  # what each filter of the plan did
     result: str = FOUND  # or WEAK, NOTHING, UNDECIDED; a plan without a search step has always "found"
+    missing: list[str] = field(default_factory=list)  # words of the question that can be a name and are nowhere in this KB
     widened: list[str] = field(default_factory=list)  # which words were searched as which others
     near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
     left_out: int = 0  # matches that hold too little of the question
@@ -198,6 +203,9 @@ def _known_words(rows: Rows) -> set[str]:
         | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"] and not c["key"].startswith(OWN_WORDS)}
         | {str(n["label"]) for n in rows.table("node") if n["label"]}
     )
+
+
+NO_TIMES = "this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells"
 
 
 def _marks(item: Mapping[str, Any], told: set[str] | None = None) -> str:
@@ -323,7 +331,7 @@ def execute_query(
     page = page or (Page() if where and plan is None else None)
     has_times = "row_time" in getattr(codec, "tables", ())
     if (where.times or page and page.by in TIMES.values()) and not has_times:
-        raise FilterError("this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells")
+        raise FilterError(NO_TIMES)
     if listing and page and not page.by and has_times:
         page = replace(page, by=TIMES["updated"], desc=True)
     if page and plan is not None:
@@ -375,6 +383,7 @@ def execute_query(
     weak: dict[str, list[str]] = {}  # row or chunk that holds too little to be an answer -> the words it holds
     answers: set[str] = set()  # what some search of this plan found to hold enough of its question
     same_heading: dict[str, list[str]] = {}  # passage found by its heading alone -> the others below that heading
+    nowhere: list[str] = []  # words of the question that look like a name and that the KB does not have
     parts: dict[str, tuple[list[str], list[str]]] = {}  # weak row or passage -> the words of the question that it holds, and the others
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that hold too little of the question
@@ -391,6 +400,8 @@ def execute_query(
 
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
+        if name in STEP_TIMES and has_times and "attrs_json" in row:
+            return moments(STEP_TIMES[name]).get(str(row.get("id")))
         item = known.get(str(row.get("id")))
         return (not_in_force(item) or item["state"]) if item and name == "state" else fields_of(row).get(name)
 
@@ -568,6 +579,10 @@ def execute_query(
                     subject = names
                 else:  # the KB knows nothing of what the question names: a row that holds the rest is no answer
                     nameless = True
+            if use_alignment and hasattr(store, "holders") and (asks := {w: forms(w) for w in names_in(text)}):
+                counts = store.holders(sorted({f for of_one in asks.values() for f in of_one}), [])[1]
+                covered = {w for group in words.means for w in standing_for(list(asks), group.words)}
+                nowhere += [w for w, of_one in asks.items() if w not in covered and w not in nowhere and not any(counts.get(f, (0,))[0] for f in of_one)]
             holding: dict[str, dict[str, float]] = {}  # row or passage -> the words of the question that it holds
 
             def fit(ids: Collection[str], named: Collection[str] = (), said: bool = False) -> tuple[dict[str, float], dict[str, list[str]]]:
@@ -777,11 +792,15 @@ def execute_query(
             items = var_data.get("items", [])
             named_step = f"{op} {step.out!r}"
             field_name = str(args.get("by") or "") if op == "Count" else str(argument(op, step.out, args, "field"))
-            if field_name and known_fields:
+            of_time = field_name in STEP_TIMES and any("attrs_json" in r for r in items)
+            if of_time and not has_times:
+                raise FilterError(NO_TIMES)
+            if field_name and known_fields and not of_time:
                 check_field(named_step, items, field_name, value, pack)
             if op == "Filter":
                 cmp_op, target = str(argument(op, step.out, args, "op")), argument(op, step.out, args, "value")
-                items = [r for r in items if matches(named_step, r, field_name, value(r, field_name), cmp_op, target, declared_for(r, field_name, pack))]
+                fits = in_time(named_step, where.calendar, field_name, cmp_op, target) if of_time else None
+                items = [r for r in items if (fits(value(r, field_name)) if fits else matches(named_step, r, field_name, value(r, field_name), cmp_op, target, declared_for(r, field_name, pack)))]
                 env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
             elif op == "Sort":
                 items = in_order_of(named_step, items, field_name, value, bool(args.get("desc", False)))
@@ -1007,6 +1026,8 @@ def execute_query(
     if left_out:
         lines.append(f"left out: {len(left_out)} weaker match(es) that hold too little of the question")
     widened = _widened(named_words, rows)
+    if nowhere:
+        lines.append(f"not in this knowledge base: {', '.join(nowhere)}")
     lines.extend(f"searched {w}" for w in widened)
     marks = dict(item_labels or {})
     for one, item in known.items():
@@ -1127,6 +1148,7 @@ def execute_query(
         errors=[],
         rendered_text="\n".join(" ".join(line.splitlines()) for line in lines),  # a name with a line end forges no line
         result=result,
+        missing=nowhere,
         widened=widened,
         near=near,
         left_out=len(left_out),

@@ -98,7 +98,7 @@ Una versión nueva se publica solo cuando las pruebas automáticas pasan en Wind
 
 **Revisión que filtra las filas erróneas:** de 10 filas erróneas introducidas a propósito, ninguna quedó confirmada. La revisión por IA rechazó 9 y dejó una sin decidir porque la evidencia no bastaba. Esa es una dirección que coincide por igual con dos servidores, y solo una persona puede confirmarla. A la versión anterior se le escapó este caso (detectó 11 de 12). Diez es un número pequeño, así que esto no demuestra que ninguna fila errónea pueda pasar.
 
-También hay cosas que no puede leer. El mapa lee TypeScript, JavaScript, Vue, plantillas de Angular, Java, PHP y Python. Los archivos en otros lenguajes, como Kotlin, Go y C#, se cuentan como archivos no leídos. Tampoco puede leer SQL ni direcciones construidos en tiempo de ejecución, ni herramientas de consulta como Knex, Sequelize y Drizzle. Por eso, que una respuesta no tenga evidencia no significa que la función no exista.
+También hay cosas que todavía no puede leer. Hoy el mapa lee TypeScript, JavaScript, Vue, plantillas de Angular, Java, PHP y Python. Los archivos en otros lenguajes, como Kotlin, Go y C#, se cuentan como archivos no leídos. Tampoco puede leer todavía SQL ni direcciones construidos en tiempo de ejecución, ni herramientas de consulta como Knex, Sequelize y Drizzle. Por eso, que una respuesta no tenga evidencia no significa que la función no exista. Tenemos previsto ir añadiendo más lenguajes y herramientas poco a poco.
 
 ## Si se atasca
 
@@ -126,9 +126,13 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.
 
-Buscando una solución llegué a KAG (generación aumentada con conocimiento). El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
+Mientras buscaba una solución, investigaba y probaba distintos métodos, el resultado acabó pareciéndose a [KAG (generación aumentada con conocimiento)](https://github.com/openspg/kag). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki.
 
-El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica. Quiero seguir reduciendo al máximo los tokens que usa la IA.
+El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
+
+El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica.
+
+De aquí en adelante tengo previsto mejorar el rendimiento y seguir reduciendo el consumo de tokens y las alucinaciones (respuestas falsas que la IA se inventa).
 
 En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../rag-vs-cag-vs-kag.md). Su nombre anterior es KAG Wiki Harness.
 

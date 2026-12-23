@@ -12,6 +12,8 @@
 
 - 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있으면, 항목 이름을 알려 주고 종료코드 4로 멈춥니다. 보통의 clone은 전처럼 바로 됩니다(하위 모듈, 연결된 worktree, 얕은 clone, 일부만 받은 clone, LFS 포함). git-flow, scalar, git-gui가 적는 설정과 색·정렬·비교 방식 같은 흔한 설정도 묻지 않습니다.
 - 저장소 폴더 안에 이런 설정을 직접 넣어 두었다면 한 번 묻습니다: 배포 키(`core.sshCommand`), 로그인 도구(`credential.helper`), 프록시(`http.proxy`), 암호화 필터(`filter.*`), 편집기(`core.editor`), 제외 목록 파일(`core.excludesFile`), 서명 프로그램(`gpg.program`), 다른 설정 파일 불러오기(`include.path`). 원격 주소가 내 컴퓨터의 폴더일 때도 묻습니다. `uv run scripts/trust.py --kb <dir>`를 직접 실행하면 하나씩 보여 주고 묻습니다. 사용자의 전역 git 설정은 전처럼 쓰고 묻지 않습니다.
+- Mac에 들어 있는 Apple의 git을 써도 첫 질문에서 멈추지 않습니다. 그 git에 딸린 설정 파일을 받은 폴더의 설정으로 잘못 알던 것을 고쳤습니다.
+- 허락 목록을 직접 만들어 줄을 붙여 넣었는데 다른 사용자도 고칠 수 있는 파일이면, 왜 인정되지 않는지와 고치는 명령을 메시지에 함께 보여 줍니다. 새로 만드는 설정 폴더와 그 안의 파일은 컴퓨터의 기본 권한과 상관없이 나만 읽고 쓸 수 있습니다.
 - GitHub Actions에서 쓴다면 `actions/checkout`에 `persist-credentials: false`를 넣으세요. 넣지 않으면 checkout이 남긴 로그인 설정 때문에 종료코드 4로 멈춥니다. 비공개 저장소는 [처음 여는 폴더와 받은 KB](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - KB가 자기 저장소와 KB를 담은 폴더 밖의 소스나 팩을 가리키면, 그 컴퓨터에서 한 번 허락해야 읽습니다. **이런 소스가 있는 KB는 올린 뒤 첫 실행에서 종료코드 4로 멈춥니다.** 멈추면 필요한 것을 한 번에 모두 보여 주니, 같은 `trust.py` 명령으로 허락하세요. `add_source.py`로 새로 등록하는 소스는 묻지 않습니다.
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
@@ -30,6 +32,7 @@
 - **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
 - **공개 저장소에 올라가지 않게 막기:** KB를 공개 저장소로 `git push` 하면 멈추고 할 일을 알려 줍니다. 공개라고 적어 둔 KB는 막지 않습니다. 공개 저장소인지 알아내지 못할 때도 멈추고, 비공개라고 터미널에서 한 번 답하면 그 주소는 다음부터 통과합니다. `init.py`와 `update.py`가 KB 저장소에 `pre-push` 훅을 넣고, 이미 쓰는 훅은 건드리지 않습니다. 기본으로 켜져 있고, `push_check.py --off`로 끌 수 있습니다. 끈 사람의 컴퓨터에서만 꺼집니다. 막지 못하는 경우도 있습니다: 훅이 없는 clone, 서비스의 웹 화면으로 올린 파일, 올린 뒤에 공개로 바꾼 저장소, 이력에만 남은 KB. 공개 여부를 `public`으로 적는 일은 이제 사람이 터미널에서 답해야 됩니다. [자세한 설명](docs/reference.md#공개-저장소에-올라가지-않게-막기)
+- **KB끼리 잇는 기능을 위한 준비:** 다른 KB로 이어지는 연결은 다음 버전에 들어갑니다. 그 버전에서 연결을 하나라도 적은 KB는 0.2.0으로 열 수 없고, AnchorWiki를 올리라고 알려 준 뒤 아무것도 바꾸지 않고 멈춥니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
 ### 0.1.0에서 올리기
@@ -79,6 +82,7 @@ C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 �
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
 - **Windows:** 자동 시험은 통과했지만, 실제 Claude Code와 Gemini CLI 세션에서 훅이 도는지는 확인하지 않았습니다.
 - **남에게 받은 KB와 폴더:** 알려진 공격 방법만 막았습니다. 이 시험은 Windows에서 일부만 돌고, 실제 git-lfs로는 해 보지 않았습니다.
+- **KB에 없는 사실을 물을 때:** 질문에 나온 이름이나 낱말이 KB에 있으면, 물어본 사실은 적혀 있지 않아도 관련된 내용이 `[weak]` 표시 없이 나올 수 있습니다.
 - **큰 저장소:** 지어낸 KB로만 쟀습니다. 내용이 바뀐 뒤 첫 검색은 4만 4천 행에서 26초, 12만 9천 행에서 79초 걸렸고, 바뀐 것이 없으면 8~9초였습니다. `check.py`는 4만 4천 행에서 23초였습니다. 다른 일도 하던 Mac에서 한 번씩만 잰 값입니다. 회사 규모의 실제 코드로는 재지 않았습니다.
 
 ### 0.2.0 in English
@@ -93,6 +97,8 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 
 - When the git settings of a folder hold something that `git clone` does not write, the command names it and stops with exit code 4. Ordinary clones work as before, and so do common settings such as those of git-flow, scalar and git-gui.
 - It asks once when you put a deploy key, a login helper, a proxy, a filter, an editor, an ignore file, a signing program or the loading of another settings file into the settings of the repository itself, or when its address is a folder on your computer. Run `uv run scripts/trust.py --kb <dir>` yourself: it shows each one and asks. Your global git settings are used as before.
+- With Apple's own git on a Mac the first question no longer stops: the settings file that comes with that git was mistaken for a setting of the folder.
+- If you make the list of accepted folders by hand and others can write to it, the message now says why it does not count and which command helps. The settings folder and the files that the program makes in it are for you alone, whatever the defaults of your computer are.
 - In GitHub Actions, give `actions/checkout` the option `persist-credentials: false`. Without it the login that checkout leaves in the folder stops the command with exit code 4. For private repositories see [the reference](docs/reference.md#처음-여는-폴더와-받은-kb) (Korean).
 - A KB that names sources or packs outside its own repository and the folder that holds the KB has to be accepted once on each computer. **Such a KB stops with exit code 4 on the first run after the upgrade.** It then shows everything it needs at once; accept it with the same `trust.py` command. Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
@@ -111,6 +117,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
 - **Kept out of public repositories:** a `git push` that would bring a KB into a public repository stops and says what to do, unless the KB is declared public. It also stops when nobody can find out; answer once in a terminal that the repository is not public, and that address passes from then on. `init.py` and `update.py` put a `pre-push` hook into the KB's repository and leave a hook of your own alone. It is on by default; `push_check.py --off` switches it off, for you on this computer only. It cannot stop a push from a clone without the hook, files uploaded on the web page, a repository made public later, or a KB that is only in the history. Declaring a KB `public` now needs a person's answer in a terminal. [The reference](docs/reference.md#공개-저장소에-올라가지-않게-막기) (Korean)
+- **Room for links between KBs:** links from one KB to another come in the next version. A KB in which that version has stored even one link cannot be opened with 0.2.0: every command says that AnchorWiki has to be updated, and stops without changing anything.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
 **Upgrading from 0.1.0**
@@ -160,6 +167,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.
 - **Windows:** the automated tests pass, but the hooks have not been tried in a real Claude Code or Gemini CLI session there.
 - **KBs and folders from someone else:** only the known ways of attack are closed. On Windows only part of these tests run, and the real git-lfs was not tried.
+- **Asking for a fact the KB does not have:** when the KB knows a name or word of your question but not the fact you ask for, related rows can still appear without a `[weak]` mark.
 - **Large repositories:** measured only on made-up KBs. The first search after a change took 26 s at 44,000 rows and 79 s at 129,000, and 8 to 9 s when nothing had changed; `check.py` took 23 s at 44,000 rows. Each was measured once, on a Mac that was busy with other work. Real code of a company-sized repository has not been measured.
 
 ### 자세한 변경
@@ -250,6 +258,8 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - `query.py`와 `answer.py`에 거르기 옵션이 생겼습니다: `--type`, `--source`, `--confidence`, `--reviewed`, `--state`, `--in-force`, `--where "필드 비교 값"`. 순위를 매기기 전에 거르므로 순위가 낮은 행도 찾습니다. 계획의 `Seed`도 `where`를 받습니다. 잘못 쓰면 종료코드 2로 끝나고 쓸 수 있는 값을 알려 줍니다.
 - 거르기 옵션이 있으면 질문 없이도 목록을 봅니다. `--sort`·`--desc`로 정렬하고 `--limit`·`--after`로 다음 쪽을 봅니다. 값이 기록되지 않아 빠진 행은 몇 건인지 알려 주고, `--include-unknown`이면 표시를 달아 함께 보여 줍니다. JSON 답에는 `filter` 칸이 생깁니다.
 - 날짜로 찾습니다. `--created-since`·`--created-until`은 위키에 적은 날, `--updated-since`·`--updated-until`은 마지막으로 바뀐 날입니다. `2026-12-01`, `7d`, `last-month`처럼 쓰고, `--where`의 날짜 필드도 같은 말을 받습니다. 질문 없는 목록은 최근에 바뀐 것부터 나옵니다. 어느 지역의 하루인지는 `--tz`나 `kb.toml`의 `[kb]` 아래 `timezone`으로 정합니다. 날짜를 저장하지 않는 KB에서는 `migrate.py --times`를 먼저 실행하라고 알려 줍니다.
+- 지운 항목도 날짜로 찾습니다. `--deleted`, `--deleted-since`, `--deleted-until`을 쓰면 살아 있는 행 대신 지운 항목의 이름, 지운 시각, 이유를 보여 줍니다.
+- 질문에 나온 이름이 KB 어디에도 없으면 답 위에 `이 지식 베이스에 없는 낱말: ...` 한 줄로 알려 줍니다. 행의 순서나 표시는 바뀌지 않습니다.
 - `--plan`의 `Filter`·`Sort`·`Count`가 어느 행에도 없는 필드를 쓰거나 숫자와 글처럼 서로 다른 값을 비교하면 종료코드 2로 끝나고, 쓸 수 있는 필드나 이유를 알려 줍니다. 전에는 없는 필드를 써도 빈 결과가 나왔습니다. 숫자는 이제 숫자 순서로 정렬합니다.
 - `build.py`와 `check.py`는 덤프와 소스 파일을 명령마다 한 번만 읽어 빨라졌습니다. `check.py`는 근거와 검토가 가리키는 줄도 표를 훑지 않고 바로 찾습니다.
 - 명령 `anc`를 더했습니다. `uv run scripts/anc.py setup`을 한 번 실행하면 어디서나 `anc map`, `anc check`, `anc answer`처럼 씁니다. `uv run scripts/...`도 그대로 됩니다.

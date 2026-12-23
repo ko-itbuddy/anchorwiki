@@ -42,7 +42,13 @@ def run(command, *args: str) -> tuple[int, str]:  # noqa: ANN001
 
 
 class PeersCase(unittest.TestCase):
+    reserved = False  # these tests look at rows of links, which this version does not open yet
+
     def setUp(self) -> None:
+        if not self.reserved:
+            opened = mock.patch("kagkit.adapters.codec.sqldump.needs_newer", return_value=False)
+            opened.start()
+            self.addCleanup(opened.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
@@ -243,17 +249,17 @@ class NamingCase(PeersCase):
 
     def peer_source(self, visibility: str, peer_id: str = ID, name: str = "kb.shop") -> dict:
         settings = json.dumps({"id": peer_id, "visibility": visibility})
-        return {"name": name, "kind": "kb", "location": "", "main_branch": None, "settings_json": settings}
+        return {"name": name, "kind": "ext.kb", "location": "", "main_branch": None, "settings_json": settings}
 
     def link(self, visibility: str, peer_id: str = ID) -> Rows:
         """What a link to a rule of `shop` will look like."""
         rows = Rows.empty()
         rows.upsert("source", self.peer_source(visibility, peer_id))
         rows.upsert("node", a_node("rule.own"))
-        rows.upsert("node", a_node("ext.kb.shop/rule.refund", type="external"))
+        rows.upsert("node", a_node("ext.kb.shop/rule.refund", type="ext.item"))
         rows.upsert("edge", an_edge("rule.own", "ext.kb.shop/rule.refund"))
         for key in ("node:ext.kb.shop/rule.refund", "edge:rule.own|implements|ext.kb.shop/rule.refund"):
-            rows.upsert("evidence", {"row_key": key, "seq": 1, "kind": "kb_item", "source": "kb.shop", "locator_json": "{}", "anchor_json": "{}"})
+            rows.upsert("evidence", {"row_key": key, "seq": 1, "kind": "ext.kb_item", "source": "kb.shop", "locator_json": "{}", "anchor_json": "{}"})
         return rows
 
     def write(self, kb: Path, rows: Rows) -> tuple[Rows, str]:
@@ -707,7 +713,7 @@ class TestOlderKB(NamingCase):
         (docs / "a.md").write_text("# Refund\n\nWithin seven days.\n", encoding="utf-8")
         rows = Rows.empty()
         rows.upsert("source", {"name": "kb.docs", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
-        rows.upsert("node", a_node("ext.kb.tools", type="external"))
+        rows.upsert("node", a_node("ext.kb.tools", type="ext.item"))
         rows.upsert("node", a_node("rule.a"))
         rows.upsert("evidence", {"row_key": "node:rule.a", "seq": 1, "kind": "doc", "source": "kb.docs",
                                  "locator_json": '{"doc_id":"a.md","section":"Refund","paragraph":1}', "anchor_json": "{}"})

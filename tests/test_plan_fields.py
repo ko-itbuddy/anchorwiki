@@ -67,12 +67,12 @@ class PlanFieldsTest(unittest.TestCase):
 
     def test_a_field_that_no_row_has_fails_and_names_those_there_are(self) -> None:
         for step in (
-            filtered("recorded_at", ">=", "2026-01-01"), PlanStep("Sort", {"var": "s", "field": "recorded_at"}, "f"),
-            PlanStep("Count", {"var": "s", "by": "recorded_at"}, "f"),
+            filtered("written_on", ">=", "2026-01-01"), PlanStep("Sort", {"var": "s", "field": "written_on"}, "f"),
+            PlanStep("Count", {"var": "s", "by": "written_on"}, "f"),
         ):
             with self.subTest(step.op):
                 said = self.refused(step)
-                self.assertIn(f"{step.op} 'f': no row in hand has the field 'recorded_at'", said)
+                self.assertIn(f"{step.op} 'f': no row in hand has the field 'written_on'", said)
                 for name in ("confidence", "id", "label", "mixed", "since", "size", "type"):
                     self.assertRegex(said, rf"\b{name}\b")
                 self.assertNotIn("_json", said)
@@ -84,8 +84,8 @@ class PlanFieldsTest(unittest.TestCase):
 
     def test_without_a_row_in_hand_there_is_nothing_to_miss(self) -> None:
         for step in (
-            filtered("recorded_at", "==", "x"), PlanStep("Sort", {"var": "s", "field": "recorded_at"}, "f"),
-            PlanStep("Count", {"var": "s", "by": "recorded_at"}, "f"),
+            filtered("written_on", "==", "x"), PlanStep("Sort", {"var": "s", "field": "written_on"}, "f"),
+            PlanStep("Count", {"var": "s", "by": "written_on"}, "f"),
         ):
             done = self.ask(step, text="sprocket")
             self.assertTrue(done.ok, done.errors)
@@ -153,9 +153,9 @@ class PlanFieldsCommandTest(unittest.TestCase):
             with self.subTest(name):
                 done = self.ask(command, "effective_from")
                 self.assertEqual(done[0], 0, done)
-                code, out, err = self.ask(command, "recorded_at")
+                code, out, err = self.ask(command, "written_on")
                 self.assertEqual((code, out), (2, ""))
-                self.assertIn(f"FAIL {name} Filter 'f': no row in hand has the field 'recorded_at'", err)
+                self.assertIn(f"FAIL {name} Filter 'f': no row in hand has the field 'written_on'", err)
                 self.assertIn("effective_from", err)
 
     def test_a_field_of_rows_that_are_stale_is_still_a_field(self) -> None:
@@ -169,7 +169,7 @@ class PlanFieldsCommandTest(unittest.TestCase):
         code, out, err = self.ask(query, "effective_from")
         self.assertEqual(code, 0, err)
         self.assertIn("[f] 0 node(s)", out)
-        self.assertEqual(self.ask(query, "recorded_at")[0], 2)
+        self.assertEqual(self.ask(query, "written_on")[0], 2)
 
     def test_a_date_is_compared_with_a_date_only(self) -> None:
         code, _, err = self.ask(query, "effective_from", "soon")

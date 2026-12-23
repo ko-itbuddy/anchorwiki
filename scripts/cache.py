@@ -28,7 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     ctx = None
     kb_toml = Path(args.kb) / "kb.toml"
     if kb_toml.is_file():
-        ctx = load_kb_context(args.kb, sources="read" if args.action == "prune" else "skip")
+        try:
+            ctx = load_kb_context(args.kb, sources="read" if args.action == "prune" else "skip")
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL cache {exc}", file=sys.stderr)
+            return 1
         cache_name = ctx.cfg.cache
 
     cache = make_cache(cache_name, cap_bytes=args.cap)

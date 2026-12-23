@@ -196,6 +196,44 @@ def telling(words: list[str]) -> list[str]:
     return [w for w in words if not _CARRYING.fullmatch(w)]
 
 
+# Endings of verbs, amounts, days and people spoken to: such a word is no name, however long it is.
+_NO_NAME = re.compile(
+    "[가-힣]*(?:면|던|간|온|른|진|린|운|한|할|될|줄|갈|을|를|다|요|까|나|냐|니|네|죠|지|데|고|서|라|려|며|게|여|함|음|럼|듯|록|느라|어치|짜리|한테|에게|이랑|거나|이나|부터|아야|어야|해야|주시|아내|오늘|요일|요일에|동안|어|로|실|든|기|킨|용|종일)")
+
+
+def forms(word: str) -> list[str]:
+    """The word and what it may be a form of: a KB that knows one of these knows the word."""
+    if _hangul(word):
+        return [word[:n] for n in range(len(word), max(2, len(word) - 2) - 1, -1)]
+    return [word, *(word[: -len(end)] for end in ("s", "es", "ed", "d", "ing") if word.endswith(end) and len(word) - len(end) >= 3)]
+
+
+def names_in(question: str) -> list[str]:
+    """The words of a question that look like a name, for a reader who is told that the KB has none of them.
+
+    A Korean one has four syllables or more and no ending of a verb; one in Latin letters stands in a
+    Korean question or has a capital inside the sentence. Others are left out: `처음` or `들어오면` say nothing
+    when they are missing, and naming them stood above 145 of 204 questions that were answered.
+    """
+    words = _TOKEN_RE.findall(question)
+    korean, found = 2 * sum(bool(_HANGUL_RE.search(w)) for w in words) >= len(words), {}
+    for m in _TOKEN_RE.finditer(question):
+        raw = m.group()
+        word = raw[: len(strip_korean_particle(raw))]  # as it was typed
+        if raw[-1] in "이은을과" and _hangul(word) and (ord(word[-1]) - ord("가")) % 28 == 0:
+            word = raw  # these follow a closed syllable only, so this one belongs to the name: `카카오페이`
+        if word.lower() in _ASKING or raw.lower() in _ASKING or _CARRYING.fullmatch(word.lower()):
+            continue
+        if _hangul(word):
+            fits = len(word) >= 4 and not _NO_NAME.fullmatch(word)
+        else:
+            letters = re.match("[A-Za-z]{3,}[A-Za-z0-9_]*$", word)
+            fits = bool(letters) and (korean or m.start() > 0 and raw != raw.lower())
+        if fits:
+            found.setdefault(word, None)
+    return list(found)
+
+
 def held_words(
     words: list[str], total: int, holders: Mapping[str, Sequence[tuple[int, Collection[str]]]]
 ) -> dict[str, dict[str, float]]:

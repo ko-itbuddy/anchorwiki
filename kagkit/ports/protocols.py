@@ -119,7 +119,8 @@ class KnowledgeStore(Protocol):
         ...
 
     def rebuild(
-        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
+        times: Mapping[str, Mapping[str, str]] | None = None,
     ) -> str | None: ...
     def search_nodes(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20

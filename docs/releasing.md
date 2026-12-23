@@ -50,6 +50,21 @@ uv run python tests/verify.py
 git push origin main
 ```
 
+이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다. `<커밋>`은 위에서 검사한 커밋의 줄이지 않은 번호(`git rev-parse HEAD`), `<내 폴더>`는 지금 폴더의 전체 경로입니다.
+
+```bash
+PATH="/usr/bin:$PATH" git --version
+PATH="/usr/bin:$PATH" uv run python -m unittest tests.test_untrusted_folders tests.test_trust tests.test_origin_check
+git clone https://github.com/ko-itbuddy/anchorwiki.git ../apple-git-check
+cd ../apple-git-check
+git fetch <내 폴더> <커밋>
+git checkout -B main FETCH_HEAD
+PATH="/usr/bin:$PATH" uv run scripts/install.py --verify
+PATH="/usr/bin:$PATH" uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+```
+
+첫 명령에 `Apple Git`이 보여야 합니다. 보이지 않으면 이 검사는 하지 않은 것입니다. 나머지는 모두 종료코드 0이어야 합니다. 테스트만으로는 부족합니다. 테스트는 대부분 컴퓨터의 git 설정을 끄고 돌기 때문에, 새로 받은 폴더에서 하는 마지막 두 명령을 빼면 안 됩니다. 끝나면 원래 폴더로 돌아와 `apple-git-check` 폴더를 지웁니다.
+
 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
 
 ## 3. 같은 커밋을 Linux와 Windows에서도 검사하기

@@ -18,13 +18,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 from hosted import accept_places  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application import ingest_uc  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections, says_something  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
 from scripts import answer, build, check, fetch, ingest, init, promote, query, record, review  # noqa: E402
-from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import load_kb_context, make_codec, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 BARE = ("---", "***", "___", "- - -", "|---|:--:|", "...", "—", "```", "> \n>", "• • •")
 GUIDE = "# Crawler\n\n---\n\nThe crawler reads one page.\n\n***\n\n## Speed\n\n|---|---|\n\nThe crawler needs one minute.\n\n---\n"
@@ -61,7 +60,7 @@ class EmptyPiecesTest(unittest.TestCase):
             self.run_ok(ingest)
 
     def rows(self) -> Rows:
-        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        return make_codec("sqldump-3").read(str(self.kb / "dumps"))
 
     def cite(self, name: str, section: str, paragraph: int) -> None:
         text = next(c.text for c in chunk_markdown_sections("docs", "crawler.md", GUIDE)
