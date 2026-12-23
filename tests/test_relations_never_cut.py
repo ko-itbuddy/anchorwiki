@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.application import answer_uc
 from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations
@@ -270,6 +271,27 @@ class RelationsNeverCutTest(unittest.TestCase):
         packet = self.packet("month_total_sum 테이블에 누가 써?")
         self.assertEqual((len(packet["edges"]), len(packet["relations"][0]["groups"][0]["items"])), (200, 300))
         self.assertGreater(packet["edges_left_out"], 99)
+
+    def test_what_the_text_does_not_name_counts_as_not_shown(self) -> None:
+        without = []
+        for question in ("누가 order_daily_info 테이블에 써", "send_mail_now", "same_name_log 테이블에 써"):
+            counted = []
+
+            def count(*args, really=answer_uc.waiting):
+                counted.append((args[3], really(*args)))
+                return counted[-1][1]
+            with self.subTest(question=question), mock.patch.object(answer_uc, "waiting", count):
+                text = self.do(answer, question)
+                self.assertIn("## 1a.", text)
+                shown = {key.removeprefix("node:") for key in counted[0][0] if key.startswith("node:")}
+                rows = text[:text.index("## 3. ")] + (text[text.index("## 6. "):] if "## 6. " in text else "")  # 3 names the ends of other relations
+                self.assertEqual(shown, {i for i in re.findall(r"`([^`\n]+)`", rows) if i.startswith(("fn.", "tbl.", "mod."))})
+                if more := counted[0][1]:
+                    self.assertIn(f"{more.cut}개는 여기 없습니다", text)
+                else:
+                    without.append(question)
+                    self.assertNotIn("개는 여기 없습니다", text)
+        self.assertEqual(without, ["send_mail_now"])  # two rows hold it: too few for the line
 
     def test_a_question_without_a_name_has_no_relations_part(self) -> None:
         for command in (answer, query):

@@ -1,0 +1,123 @@
+"""A key that a knowledge base holds, from an older version or from somebody else, is in no output of `answer.py` and `query.py`."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests  # noqa: F401 - settings of its own
+from kagkit.domain import redaction
+from scripts import add_source, answer, build, delete, fetch, ingest, init, query, record, review
+from tests.test_peers import run
+
+INVENTED = "gh" + "p_" + "a1B2" * 9  # invented
+SOURCE = f"minutes {INVENTED}"
+Q = "who opens the lamp"
+NAME = "decision.lamp_hours"
+PLAN = {"question": Q, "steps": [
+    {"op": "Seed", "args": {"text": Q}, "out": "a"}, {"op": "Expand", "args": {"var": "a", "dir": "both", "depth": 1}, "out": "b"},
+    {"op": "Chunks", "args": {"var": "b"}, "out": "c"}, {"op": "Source", "args": {"var": "a", "context": 5}, "out": "d"},
+    {"op": "Output", "args": {"vars": ["a", "b", "c", "d"]}, "out": "out"}]}
+# Every way to ask. A new option has to be added here, so that somebody looks at what it prints.
+BOTH = [
+    (Q,), (Q, "--no-align"), (Q, "--sync", "always"), (Q, "--include-stale"), (Q, "--include-refuted"), ("--plan", "PLAN"), (NAME,), (f"what replaces {NAME}",),
+    (Q, "--type", "decision"), (Q, "--source", SOURCE), (Q, "--confidence", "heuristic"), (Q, "--reviewed", "no"), (Q, "--state", "valid"), (Q, "--in-force"),
+    ("--where", "decided_by = owner"), ("--created-since", "7d", "--created-until", "today", "--tz", "+09:00"), ("--updated-since", "7d", "--updated-until", "today"),
+    (Q, "--updated-since", "7d", "--include-unknown"), ("--type", "decision", "--sort", "created", "--asc", "--limit", "1"), ("--type", "decision", "--sort", "updated", "--desc"),
+    ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),
+]
+ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+LEFT_OUT = {
+    "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
+    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--of": "the same", "--read": "the same",
+}
+
+
+class KeysStayHiddenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
+        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.kb = str(top / "kb")
+        (top / "minutes").mkdir()
+        (top / "minutes" / "a.md").write_text(f"# House\n\n## Lamp\n\nThe lamp opens with {INVENTED} at night.\n\n## Door\n\nThe door of the lamp is green.\n", encoding="utf-8")
+        later = top / "minutes" / "b.md"
+        later.write_text(f"# Shed\n\n## Lamp\n\nThe lamp of the shed is red, {INVENTED}.\n", encoding="utf-8")
+        cls.plan = top / "plan.json"
+        cls.plan.write_text(json.dumps(PLAN), encoding="utf-8")
+        valid = json.dumps({"state": "valid", "decided_on": "2026-01-05", "decided_by": "owner"})
+
+        def decide(name: str, label: str, place: str = "a.md:House > Lamp") -> None:
+            row = {"id": f"decision.{name}", "type": "decision", "label": label, "summary": f"The lamp opens with {INVENTED}.", "attrs_json": valid, "origin": "agent", "confidence": "heuristic"}
+            cls.ok(record, "node", "--json", json.dumps(row), "--evidence", f"{SOURCE}:{place}")
+
+        with mock.patch.object(redaction, "_TOKEN", re.compile(r"(?!)")):  # as a version did that knew no such keys
+            cls.ok(init, "--pack", "packs/code-repo", "--name", "try", "--visibility", "private")
+            cls.ok(add_source, SOURCE, "../minutes", "--kind", "minutes")
+            for script in (fetch, ingest):
+                cls.ok(script)
+            for name in ("lamp_hours", "lamp_old", "lamp_wrong", "lamp_gone"):
+                decide(name, f"{name} {INVENTED}")
+            decide("lamp_shed", f"lamp_shed {INVENTED}", "b.md:Shed > Lamp")
+            edge = {"src": NAME, "rel": "replaces", "dst": "decision.lamp_old", "origin": "agent", "confidence": "heuristic"}
+            cls.ok(record, "edge", "--json", json.dumps(edge), "--evidence", f"{SOURCE}:a.md:House > Lamp")
+            cls.ok(build)
+            cls.ok(review, "add", "--row-key", "node:decision.lamp_wrong", "--verdict", "refuted", "--reason", "no")
+            cls.ok(delete, "node:decision.lamp_gone", "--reason", "no", "--apply")
+            cls.ok(build)
+        later.write_text(f"# Shed\n\n## Lamp\n\nThe lamp of the shed is blue, {INVENTED}.\n", encoding="utf-8")
+
+    @classmethod
+    def ok(cls, script, *args: str) -> str:
+        code, *said = run(script, *args, "--kb", cls.kb)
+        assert code == 0, (script.__name__, args, said)
+        return "".join(map(str, said))
+
+    def look(self, script, *args: str, holds_text: bool = True) -> str:
+        args = tuple(str(self.plan) if a == "PLAN" else a for a in args)
+        code, *said = run(script, *args, "--kb", self.kb)
+        said = "".join(map(str, said))
+        self.assertIn(code, (0, 1), (args, said))
+        self.assertNotIn(INVENTED, said, (script.__name__, args))
+        if holds_text:  # without a mask the key was never there, and nothing was tried
+            self.assertIn(redaction.MASK, said, (script.__name__, args))
+        return said
+
+    def test_every_way_to_ask(self) -> None:
+        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, BOTH)):
+            for way in ways:
+                for form in ((), ("--format", "json")) if script is answer else ((),):
+                    with self.subTest(script=script.__name__, way=way, form=form):
+                        self.look(script, *way, *form, holds_text="--in-parts" not in way)  # that one only counts
+
+    def test_a_changed_original_is_named_without_the_key(self) -> None:
+        for script in (answer, query):
+            self.assertIn("lamp_shed", self.look(script, "lamp_shed", "--include-stale"))
+            self.look(script, "lamp_shed")
+
+    def test_every_part_and_what_a_reader_chose(self) -> None:
+        begun = json.loads(self.look(answer, Q, "--in-parts", "--format", "json", holds_text=False))["reading"]
+        part = self.look(answer, Q, "--in-parts", "--of", begun["id"], "--part", "1")
+        self.assertIn(f"The lamp opens with {redaction.MASK}", part)
+        marks = re.findall(r"(?m)^\[(\w+)\] ", part)
+        self.assertEqual(len(marks), begun["passages"])
+        self.assertGreater(begun["of_facts"], 1)
+        for form in ((), ("--format", "json")):
+            said = self.look(answer, Q, "--in-parts", "--of", begun["id"], "--read", "1: " + " ".join(f"{m}+" for m in marks), *form)
+            self.assertIn(NAME, said)
+            self.assertIn(f"The lamp opens with {redaction.MASK}", said)
+
+    def test_every_option_is_tried_here(self) -> None:
+        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, BOTH)):
+            there = set(re.findall(r"(?m)^  (?:-\w, )?(--[a-z-]+)", run(script, "--help")[1]))
+            self.assertGreater(len(there), 20)
+            self.assertEqual(there - {word for way in ways for word in way} - set(LEFT_OUT), set(), script.__name__)
+
+
+if __name__ == "__main__":
+    unittest.main()

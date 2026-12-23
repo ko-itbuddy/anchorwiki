@@ -31,6 +31,7 @@ from kagkit.domain.links import Link, without_links
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, DumpState, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
@@ -634,6 +635,7 @@ def query_view(
     named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
     matched = _noticed([
         _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
+    matched = mask_tree(matched)  # with the old and the new text of the original
     outcome = full if store is view.full else run(store)
     unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
     changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]

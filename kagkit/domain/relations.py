@@ -188,6 +188,11 @@ def ids_in(relations: Iterable[Mapping[str, Any]]) -> set[str]:
     return {str(one["id"]) for one in relations} | {str(i["id"]) for i in items_in(relations)}
 
 
+def ids_on_lines(relations: Sequence[Mapping[str, Any]]) -> set[str]:
+    """Those of them that `lines_of_relations` names: a list that is not written out is only a number there."""
+    return {str(one["id"]) for one in relations} | {str(i["id"]) for one in relations[:OPENED] for g in _parted(one)[0] for i in g["items"]}
+
+
 def items_in(relations: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [i for one in relations for g in one["groups"] for i in g["items"]]
 
@@ -198,4 +203,4 @@ def edges_in(relations: Iterable[Mapping[str, Any]]) -> set[tuple[str, str, str]
             for one in relations for g in one["groups"] for i in g["items"]}
 
 
-__all__ = ["IN", "LEFT_OUT", "OPENED", "OUT", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "items_in", "kind_was_found", "lines_of_relations", "number_of"]
+__all__ = ["IN", "LEFT_OUT", "OPENED", "OUT", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "ids_on_lines", "items_in", "kind_was_found", "lines_of_relations", "number_of"]

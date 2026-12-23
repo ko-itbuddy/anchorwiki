@@ -14,6 +14,7 @@ from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.disclosure import PEER_ITEM
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, NodeTypeSpec, Pack
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_time import as_text
 from kagkit.domain.told import in_text
 
@@ -170,8 +171,8 @@ class Where:
     def said(self) -> str:
         parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states), ("group", (self.group,) if self.group else ())]
         now = [as_of(self.calendar)] if self.calendar and any(c.asked for c in self.conditions) else []
-        return "; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
-            c.said() for c in self.conditions] + now)
+        return mask_values("; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
+            c.said() for c in self.conditions] + now))
 
     @property
     def times(self) -> bool:

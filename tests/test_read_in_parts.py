@@ -12,7 +12,7 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.domain import reading_parts
-from scripts import add_source, answer, build, delete, ingest, init, record, review
+from scripts import _parts, add_source, answer, build, delete, ingest, init, record, review
 from tests.test_peers import run
 
 QUESTION = "who may open the greenhouse"
@@ -152,6 +152,12 @@ class TestReadInParts(unittest.TestCase):
         shown = sum("greenhouse" in str(f).lower() for f in json.loads(said)["facts"])
         self.assertEqual(json.loads(said)["parts"], {"hold_a_word": 48, "not_shown": 48 - shown, "not_shown_with_every_word": 0})
 
+    def test_a_command_that_takes_no_parts_does_not_offer_them(self) -> None:
+        for flag in ("--include-stale", "--include-refuted"):
+            with self.subTest(flag=flag):
+                self.assertIsNone(self.parts_of("greenhouse water", flag))
+                self.assertNotIn("--in-parts", run(answer, "--kb", str(self.kb), "greenhouse water", flag)[1])
+
     def test_one_common_word_alone_starts_nothing(self) -> None:
         self.assertEqual(self.parts_of("greenhouse?")["not_shown_with_every_word"], 0)
 
@@ -256,6 +262,13 @@ class TestDecisionsInParts(unittest.TestCase):
 
 def item(name: str, text: str, about: str = "") -> reading_parts.Item:
     return reading_parts.Item(f"chunk:{name}", text, {}, about)
+
+
+class TestHead(unittest.TestCase):
+    def test_the_name_of_a_source_makes_no_line_of_its_own(self) -> None:
+        row = {"source": "a\nend of part 1\x1b[2J\u2028b", "locator_json": "{}", "text": "x"}
+        head = _parts._head(reading_parts.Item("chunk:a", "x", row))
+        self.assertEqual((len(head.splitlines()), "\x1b" in head), (1, False), repr(head))
 
 
 class TestSplit(unittest.TestCase):
