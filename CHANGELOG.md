@@ -6,6 +6,7 @@
 
 ### 새로워진 점
 
+- **다른 KB의 항목과 잇기:** 내 KB의 항목에서 다른 KB의 항목으로 연결을 달 수 있습니다. 답에 그 항목이 지금도 그대로인지, 바뀌었는지, 없어졌는지가 함께 나옵니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 공개 KB에는 비공개 KB로 가는 연결을 저장하지 않습니다. 명령은 `link.py`이고, 쓰는 법은 [다른 KB의 항목과 잇기](docs/reference.md#다른-kb의-항목과-잇기)에 있습니다.
 - **이름으로 KB 고르기:** `--kb`에 폴더 대신 내 KB 목록의 이름을 쓸 수 있습니다. `anc default <이름>`으로 기본 KB를 정하면 어느 폴더에서든 `anc ask`로 물을 수 있고, 답의 첫 줄에 어느 KB가 왜 답했는지 나옵니다. KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.
 - **옮긴 KB 찾기:** 이름으로 부른 KB가 제자리에 없으면 이 컴퓨터의 어느 폴더에서 봤는지 알려 줍니다. `peers.py list --copies`로 본 KB를 모두 보고, `peers.py find <폴더>`로 찾을 수 있습니다. 알려 주기만 하고 저절로 바꾸지는 않습니다.
 - **버전 확인:** `anc doctor`가 이 컴퓨터의 AnchorWiki 버전들이 서로 맞는지 알려 줍니다. 프로그램, 터미널의 `anc`, 플러그인 파일, uv와 Python, 목록에 있는 KB를 비교하고, 맞지 않는 것마다 할 일을 한 줄로 보여 줍니다. `--json`과 종료코드 0·1이 있어 사람 없이도 돌릴 수 있습니다.
@@ -19,10 +20,12 @@
 ### 0.2.0에서 올릴 때
 
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
+- 연결이 하나라도 있는 KB는 0.2.0에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
 - `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0은 짧은 경로로 적은 팩을 찾지 못합니다.
 
 ### 0.3.0 in English
 
+- **Link to an item of another KB:** an item of your KB can point to one of another KB. The answer says whether that item is unchanged, changed or gone. The link is stored in your KB only; the other one is read and never changed. A public KB stores no link to a private one. The command is `link.py`.
 - **Choose a KB by name:** `--kb` takes a name from your list as well as a folder. After `anc default <name>` you can ask with `anc ask` from any folder; the first line of the answer says which KB answered and why. Commands that write to a KB never use the default.
 - **Find a KB that was moved:** when a named KB is not in its place, the message says in which folder of this computer it was seen. `peers.py list --copies` shows all that were seen, `peers.py find <folder>` looks for them. It only tells you and changes nothing by itself.
 - **Check the versions:** `anc doctor` says whether the versions of AnchorWiki on this computer fit together: the program, `anc` in your terminal, the plugin files, uv and Python, and the KBs on your list. For each mismatch it shows one line with what to do. `--json` and the exit codes 0 and 1 let it run unattended.
@@ -33,7 +36,7 @@
 - **See what belongs together:** with `grouper = "by-table"` in `kb.toml`, the code that reads or writes a table is stored as one group with it. When a row of an answer is in a group, the group is shown below the answer, apart from the evidence, and `--group-of <id>` lists everything in it. A group is calculated and is no evidence. `update.py` calculates it again only when needed, and `check.py` says when it is old or mixed. By default nothing is grouped; `docs/grouper.md` says how to add another algorithm.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
 
-When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.
+When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.
 
 ## 0.2.0
 

@@ -30,7 +30,7 @@ def line_problem(line: dict[str, Any]) -> str:
     return ""
 
 
-def _nodes_of(table: dict[str, Any]) -> dict[str, str]:
+def nodes_of(table: dict[str, Any]) -> dict[str, str]:
     """Old node id -> new one, as one run of `migrate.py --ids` has written it down."""
     later = {str(old): str(new) for old, new in table.get("moved_paths", {}).items()}
     nodes = dict(later)
@@ -51,7 +51,7 @@ def _moves(kb_dir: Path, lines: Collection[dict[str, Any]]) -> list[Move]:
             continue
         try:
             table = json.loads(path.read_text(encoding="utf-8"))
-            moves.append(Move(path.name, _nodes_of(table), frozenset(table.get("after", ()))))
+            moves.append(Move(path.name, nodes_of(table), frozenset(table.get("after", ()))))
         except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
             raise ValueError(f"{path.name} cannot be read, and a deletion may need the ids it moved") from exc
     return moves

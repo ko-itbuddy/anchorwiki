@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.domain.links import with_links
 from kagkit.domain.pack_schema import (
     ChunkerRule,
     EvidenceKindSpec,
@@ -207,9 +208,9 @@ class TomlPackLoader:
             raw_fingerprint=_compute_pack_fingerprint(pack_dir),
             gap_reasons={str(k): str(v) for k, v in types_toml.get("gap_reasons", {}).items()},
         )
-        if taken := reserved_names(pack):  # here, so that no command goes on with rows a later version would take for links
+        if taken := reserved_names(pack):  # here, so that no command goes on with rows that would be taken for links
             raise ValueError("; ".join(taken))
-        return pack
+        return with_links(pack)
 
     def scaffold(self, name: str, dest: str) -> None:
         base = Path(dest)

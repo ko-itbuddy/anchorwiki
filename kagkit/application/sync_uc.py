@@ -10,6 +10,7 @@ from kagkit.application.build_uc import build_kb
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.ingest_uc import ingest_sources
 from kagkit.application.refresh_uc import refresh_evidence
+from kagkit.application.sources import own_sources
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch
@@ -77,7 +78,7 @@ def plan_sync_kb(
     """
     now = clock.now()
     rows = codec.read(dump_dir)
-    sources = list(rows.table("source"))
+    sources = list(own_sources(rows.table("source")))
     stamp = load_fetch_stamp(fs, kb_dir) or {}
     effective_ttl = max(0, min(ttl_seconds, FETCH_FRESHNESS_MAX_SECONDS))
 
@@ -151,7 +152,7 @@ def sync_kb(
     """Mechanically synchronize git commits, document revisions, drift flags, and SQLite index."""
     now = clock.now()
     rows = codec.read(dump_dir)
-    source_names = [str(s["name"]) for s in rows.table("source")]
+    source_names = [str(s["name"]) for s in own_sources(rows.table("source"))]
     stamp = load_fetch_stamp(fs, kb_dir)
 
     fetched_list: list[str] = []

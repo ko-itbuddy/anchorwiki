@@ -50,6 +50,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
@@ -208,7 +209,7 @@ class Update:
         ctx = self.ctx
         for name, why in self.unreached.items():
             self.fail("fetch", name, f"not checked, its latest state could not be read: {why}", out=True)
-        if not ctx.codec.read_table(self.dump_dir, "source"):
+        if not own_sources(ctx.codec.read_table(self.dump_dir, "source")):
             raise Unsound("empty input: zero sources registered")
         res = fetch_sources(
             ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
@@ -292,7 +293,7 @@ class Update:
         ctx, changed = self.ctx, self._changed("extract")
         if not changed:
             return "nothing changed"
-        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in ctx.codec.read_table(self.dump_dir, "source")}
+        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in own_sources(ctx.codec.read_table(self.dump_dir, "source"))}
         # Rules may amend each other, and designs share ids, across sources: one of them reads its whole kind.
         groups = [
             [n for n, kind in kinds.items() if kind == whole and n not in self.out]

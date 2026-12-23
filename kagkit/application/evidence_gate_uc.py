@@ -6,6 +6,8 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
+from kagkit.application.sources import resolve_source
+from kagkit.domain.disclosure import PEER_KIND
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, WorkspaceFS
@@ -29,13 +31,8 @@ def stale_evidence(
         raw = sources.get(name)
         if raw is None:  # unknown source: the gateway rejects it
             continue
-        src = Source(
-            name=name,
-            kind=str(raw["kind"]),
-            location=fs.resolve_path(kb_dir, str(raw["location"])),
-            main_branch=str(raw["main_branch"]) if raw.get("main_branch") is not None else None,
-            settings_json=str(raw.get("settings_json") or "{}"),
-        )
+        # The item of a link is found by the name of the other KB, which has no place in this one.
+        src = Source(name, PEER_KIND, "", None, str(raw["settings_json"] or "{}")) if raw["kind"] == PEER_KIND else resolve_source(raw, kb_dir, fs)
         spec = pack.evidence_kinds.get(str(ev["kind"]))
         adapter_name = spec.adapter if spec else str(ev["kind"])
         adapter = evidence_adapters.get(adapter_name)

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
@@ -50,7 +50,7 @@ def _one_spelling(item: dict[str, Any]) -> dict[str, Any]:
 def _source(name: str, rows: Rows) -> dict[str, Any]:
     raw = rows.get("source", (name,))
     if raw is None:
-        known = ", ".join(sorted(str(s["name"]) for s in rows.table("source")))
+        known = ", ".join(sorted(str(s["name"]) for s in own_sources(rows.table("source"))))
         raise ValueError(f"no source {name!r} is registered; there are: {known or 'none'}")
     return raw
 

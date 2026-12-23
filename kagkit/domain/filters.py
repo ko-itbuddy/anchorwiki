@@ -11,8 +11,9 @@ from typing import Any
 
 from kagkit.domain.asked_dates import GIVE as GIVE_DATE
 from kagkit.domain.asked_dates import Calendar
+from kagkit.domain.disclosure import PEER_ITEM
 from kagkit.domain.model import CONFIDENCE_VALUES
-from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, Pack
+from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, NodeTypeSpec, Pack
 from kagkit.domain.row_time import as_text
 
 _ORDER: dict[str, Callable[[Any, Any], bool]] = {
@@ -62,12 +63,17 @@ class Condition:
         return f"{text} (asked {self.asked})" if self.asked else text
 
 
+def _types(pack: Pack) -> dict[str, NodeTypeSpec]:
+    """Those that a search can find: links to other KBs are in none."""
+    return {key: spec for key, spec in pack.node_types.items() if key != PEER_ITEM}
+
+
 def declared(pack: Pack, types: Collection[str] = ()) -> dict[str, dict[str, list[str]]]:
     """Field -> its kind -> the node types that declare it so, of `types` or of the whole pack."""
-    if unknown := sorted(set(types) - set(pack.node_types)):
-        raise FilterError(f"unknown type {', '.join(map(repr, unknown))}; there are: {', '.join(sorted(pack.node_types))}")
+    if unknown := sorted(set(types) - set(_types(pack))):
+        raise FilterError(f"unknown type {', '.join(map(repr, unknown))}; there are: {', '.join(sorted(_types(pack)))}")
     out: dict[str, dict[str, list[str]]] = {}
-    for key, spec in sorted(pack.node_types.items()):
+    for key, spec in sorted(_types(pack).items()):
         if not types or key in types:
             for name, given in spec.fields.items():
                 out.setdefault(name, {}).setdefault(given.field_type, []).append(key)
@@ -298,7 +304,7 @@ def read_where(
     include_unknown: bool = False, calendar: Calendar | None = None, times: Mapping[str, str | None] = {}, group: str | None = None,
 ) -> Where:
     """The options of a command, checked against the pack; which sources there are is checked with the rows."""
-    kinds = _listed("type", types, sorted(pack.node_types)) if types is not None else ()
+    kinds = _listed("type", types, sorted(_types(pack))) if types is not None else ()
     if (state is not None or in_force) and not any(pack.node_types[t].role == DECISION for t in kinds or pack.node_types):
         raise FilterError("a state belongs to decisions, and " + ("the types asked for are none" if kinds else "this pack has none"))
     if group is not None and not group.strip():
@@ -311,7 +317,7 @@ def read_where(
         _listed("state", state, STATES) if state is not None else (),
         in_force,
         (*tuple(parse_condition(text, pack, kinds, calendar) for text in conditions),
-         *(read_times(calendar, kinds or sorted(pack.node_types), times) if calendar else ())),
+         *(read_times(calendar, kinds or sorted(_types(pack)), times) if calendar else ())),
         include_unknown,
         calendar=calendar,
         group=(group or "").strip(),

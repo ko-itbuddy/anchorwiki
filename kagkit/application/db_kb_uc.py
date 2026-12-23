@@ -10,10 +10,10 @@ import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
 from kagkit.application.index_uc import INDEX, STALE, mixed_up
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
@@ -76,7 +76,7 @@ def ddl_setting(src: Source) -> DdlSetting | None:
 
 def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[str, Source]:
     return {
-        str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+        str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))
         if (kind := pack.evidence_kinds.get(raw["kind"])) is not None and kind.adapter == "code"
     }
 

@@ -13,12 +13,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from kagkit.application.base_uc import Requests, save_requests
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
 )
@@ -119,7 +119,7 @@ def plan_map(
     with the reason given there.
     """
     registered: dict[str, Source] = {}
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         kind = pack.evidence_kinds.get(raw["kind"])
         if kind is not None and kind.adapter == "code":
             registered[str(raw["name"])] = resolve_source(raw, kb_dir, fs)
@@ -655,7 +655,7 @@ def draw_map(
         for key, call in written.open_calls.items():
             by_source[call.at.source][key] = call
         lists = {n: OpenCalls(plan.sources[n][1], trees[n], inputs[n][_CALLS], calls) for n, calls in by_source.items()}
-        registered = [str(s["name"]) for s in rows.table("source")]
+        registered = [str(s["name"]) for s in own_sources(rows.table("source"))]
         save_open_calls(fs, kb_dir, lists, registered)
         save_requests(fs, kb_dir, {n: Requests(
             trees[n], tuple(c for c in found.requests if c.repo == n), tuple(p for p in found.prefixes if p.repo == n),

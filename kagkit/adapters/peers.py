@@ -111,6 +111,11 @@ def read_list() -> tuple[ListedKB, ...]:
     return tuple(found)
 
 
+def id_of(name: str) -> str:
+    """The id of the KB that the user calls by this name, "" when there is none. For what a person types."""
+    return next((kb.id for kb in read_list() if kb.name == name), "")
+
+
 class PeersOfThisMachine:
     """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
 

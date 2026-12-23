@@ -12,8 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import INDEX
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Locator, Rows, canonical_json
 from kagkit.domain.node_id import source_of
 from kagkit.domain.refuted import without_refuted
@@ -167,7 +167,7 @@ def binding_evidence(
     attrs = attrs_of(dict(row))
     server, prefix = str(attrs.get("server") or ""), str(attrs.get("prefix") or "")
     listed = _usable(rows, load_requests(fs, kb_dir)).get(server)
-    raw = next((s for s in rows.table("source") if s["name"] == server), None)
+    raw = next((s for s in own_sources(rows.table("source")) if s["name"] == server), None)
     if listed is None or raw is None:
         return []
     src = resolve_source(raw, kb_dir, fs)

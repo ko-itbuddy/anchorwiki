@@ -8,11 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes, open_again
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
 from kagkit.domain.grouping import is_calculated, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
@@ -452,7 +452,7 @@ def write_map(
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
     if missing:
         return MapOutcome(ok=False, errors=(f"pack {pack.name!r} cannot hold a map; types.toml lacks {missing}",))
-    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
     commits = {i.source: i.commit for i in found.indexes}
     if unknown := sorted(set(commits) - set(sources)):
         return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))

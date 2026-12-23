@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.peer_folder import EMPTY, read_folder  # noqa: E402
 from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
 from kagkit.adapters.seen_kbs import (  # noqa: E402
     changed_at,
@@ -83,7 +84,13 @@ def _state(entry: ListedKB) -> tuple[bool, str]:
         return False, "another KB lies in this folder now (its id differs)"
     if who.name != entry.name:
         return False, f"calls itself {who.name or 'nothing'} now; remove it and add it again"
-    return True, f"visibility={who.visibility or 'not stated, so treated as private'}"
+    said = f"visibility={who.visibility or 'not stated, so treated as private'}"
+    reading = read_folder(entry)
+    if reading.peer.problem == EMPTY or not reading.peer.problem and not reading.items:
+        return True, f"{said} nothing recorded yet"
+    if reading.peer.problem:
+        return False, f"cannot be read: {reading.peer.problem}"
+    return True, f"{said} items={len(reading.items)}"
 
 
 def _copies() -> int:

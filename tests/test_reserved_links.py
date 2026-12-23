@@ -1,4 +1,4 @@
-"""Rows that a later version will store as links to another KB: this one says so and changes nothing."""
+"""Kinds of links to another KB that a later version may add: this one says so and changes nothing."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
-    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, migrate, pack, peers, promote, query,
+    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, link, migrate, pack, peers, promote, query,
     record, refresh, restore, review, sync, trust, update, words,
 )
 from scripts import eval as evaluate
@@ -22,12 +22,12 @@ from tests.test_peers import ID, PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
 SAYS = "needs a newer version of AnchorWiki"
-SOURCE = f"""INSERT INTO "source" ("name", "kind", "location", "main_branch", "settings_json") VALUES ('kb.shop', 'ext.kb', '', NULL, '{{"id":"{ID}"}}');\n"""
+SOURCE = f"""INSERT INTO "source" ("name", "kind", "location", "main_branch", "settings_json") VALUES ('kb.shop', 'ext.group', '', NULL, '{{"id":"{ID}"}}');\n"""
 ROWS = {
     "source": SOURCE,
-    "node": """INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") VALUES ('ext.kb.shop/rule.x', 'ext.item', 'x', '', '{}', 'extract', 'tool-checked');\n""",
-    "edge": """INSERT INTO "edge" ("src", "rel", "dst", "origin", "confidence") VALUES ('rule.a', 'ext.refers_to', 'ext.kb.shop/rule.x', 'agent', 'heuristic');\n""",
-    "evidence": """INSERT INTO "evidence" ("row_key", "seq", "kind", "source", "locator_json", "anchor_json") VALUES ('node:rule.a', 1, 'ext.kb_item', 'docs', '{}', '{}');\n""",
+    "node": """INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") VALUES ('ext.kb.shop/rule.x', 'ext.page', 'x', '', '{}', 'extract', 'tool-checked');\n""",
+    "edge": """INSERT INTO "edge" ("src", "rel", "dst", "origin", "confidence") VALUES ('rule.a', 'ext.part_of', 'ext.kb.shop/rule.x', 'agent', 'heuristic');\n""",
+    "evidence": """INSERT INTO "evidence" ("row_key", "seq", "kind", "source", "locator_json", "anchor_json") VALUES ('node:rule.a', 1, 'ext.page_part', 'docs', '{}', '{}');\n""",
 }
 
 
@@ -36,8 +36,6 @@ def files(folder: Path) -> dict[str, bytes]:
 
 
 class TestReserved(PeersCase):
-    reserved = True
-
     def kb_with(self, *tables: str) -> Path:
         kb = self.new_kb("kb-" + "-".join(tables))
         for table in tables:
@@ -54,6 +52,7 @@ class TestReserved(PeersCase):
             (map_script, "--gaps"), (sync, "once"), (sync, "plan"), (migrate,), (migrate, "--ids"), (migrate, "--ids", "--apply"),
             (review, "next"), (review, "add", "--row-key", key, "--verdict", "pass", "--reason", "x"), (promote, key),
             (delete, key, "--reason", "x", "--apply"), (delete, "--purge", key, "--apply"), (restore, key, "--apply"),
+            (link, "list"), (link, "add", "rule.a", "shop", "rule.x"), (link, "remove", "rule.a", "shop", "rule.x", "--reason", "x"),
             (add_source, "docs", docs, "--kind", "doc"), (record, "node", "--json", json.dumps(row)), 
             (words, "--missing"), (words, "--review"), (evaluate,), (group,), (group, "--status"), (group, "--clear"), (ddl,), (cache, "stats"), (cache, "purge"),
             (connect, "figma", "status", url, *unit), (connect, "jira", "sync", "https://jira.example.com/browse/TEAM-1", "--source", "docs"),
@@ -96,7 +95,7 @@ class TestReserved(PeersCase):
 
     def test_ordinary_rows_that_only_look_like_it_are_read(self) -> None:
         kb = self.new_kb("home")
-        (kb / "dumps" / "node.sql").write_bytes(ROWS["node"].replace("ext.item", "external").replace("'x', ''", "'ext.item', ''").encode("utf-8"))
+        (kb / "dumps" / "node.sql").write_bytes(ROWS["node"].replace("ext.page", "external").replace("'x', ''", "'ext.page', ''").encode("utf-8"))
         self.assertNotIn(SAYS, run(query, "refund", "--kb", str(kb))[1])
 
     def test_a_listed_kb_with_links_does_not_stop_the_others(self) -> None:
@@ -135,7 +134,7 @@ class TestReserved(PeersCase):
         self.ok(pack, "lint", str(folder))
         kb = self.new_kb("home")
         for table in ("node", "edge"):
-            said = ROWS[table].replace("ext.item", "external").replace("ext.refers_to", "refers_to").replace("ext.kb.shop/", "shop.")
+            said = ROWS[table].replace("ext.page", "external").replace("ext.part_of", "refers_to").replace("ext.kb.shop/", "shop.")
             (kb / "dumps" / f"{table}.sql").write_bytes(said.encode("utf-8"))
         self.assertNotIn(SAYS, run(query, "refund", "--kb", str(kb))[1])
 
