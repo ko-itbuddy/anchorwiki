@@ -577,6 +577,8 @@ class _Shell:
             if words[1:2] == ["="]:
                 if len(words) == 3:
                     self.known[found[1].lower()] = [one for part in words[2].split(_LIST) for one in self.spelled(part)]
+                elif len(words) > 3 and _name(words[2]).lower() == "join-path":
+                    self.known[found[1].lower()] = self.spelled("/".join(word for word in words[3:] if not word.startswith("-")))
                 words = words[2:] if len(words) > 3 else []
             elif words[1:2] == ["in"]:  # foreach ($f in ...)
                 self.known[found[1].lower()] = self._listed(words[2:])

@@ -73,7 +73,10 @@ class KnowledgeBaseTest(_Folders):
     def test_a_star_takes_the_store_along(self) -> None:
         kb = self.kb
         self.refused(f"rm -rf {kb}/*", f"rm {kb}/kb*", f"rm -r {kb}/d*", f"cd {kb} && rm -rf *", f"rm -rf {kb}/.s*", f"rm -rf {kb.parent}/*", f"truncate -s 0 {kb}/*.db", f"rm {self.top}/settings/*.toml")
-        self.allowed(f"rm {kb}/*.bak", f"cat {kb}/*", f"grep x {kb}/*", f"cp {kb}/* backup", f"mv {kb.parent}/* elsewhere", f"ls {kb}/*")
+        for file in ("run.log", "notes/a.md", "logs/a.log"):
+            (kb / file).parent.mkdir(exist_ok=True)
+            (kb / file).write_text("x", encoding="utf-8")
+        self.allowed(f"rm {kb}/*.log", f"rm -rf {kb}/notes/*", f"cd {kb} && truncate -s 0 logs/*", f"rm {kb}/*.bak",f"cat {kb}/*", f"grep x {kb}/*", f"cp {kb}/* backup", f"mv {kb.parent}/* elsewhere", f"ls {kb}/*")
 
     def test_a_star_elsewhere_is_an_ordinary_one(self) -> None:
         (self.work / "build").mkdir()
