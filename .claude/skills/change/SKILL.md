@@ -15,6 +15,8 @@ For the AnchorWiki repository itself. Four parts: who decides, who writes, who r
 5. **Findings.** The reviewer shows each finding by running it. The writer repairs it with a test or says why it is none; the reviewer looks again. Tell the reviewer to whom the report goes, and ask again when none comes: no report is not a pass. In the trial of this page the report went to somebody else and the repair was committed without a second look.
 6. **Merge.** Whoever merges brings the newest published `next` into the branch and runs the same light checks on the result, also when there was nothing to merge. The whole run is not yours: whoever publishes does it once for all branches of the batch, because two branches that were each green failed together, twice in two days.
 
+People from outside work here too. A folder that an open pull request or a claimed issue touches (`gh pr list`, `gh issue list`) is not changed without a word in that issue first; `docs/contributing/areas.md` promises it. After a merge into `next`, look whether open pull requests collide now and say so there. A contributor's sentence for users stands in the text of the pull request: whoever merges moves it into `CHANGELOG.md`.
+
 Done means: the light checks ended with 0 on the merged commit, the reviewer has seen every repair, and `CHANGELOG.md` says what a user notices (nothing for a tool of the maintainers). Publishing is the skill `publish`.
 
 Stop and ask the owner when the brief and the code contradict each other, when the change needs something the brief forbids, or when existing knowledge bases would have to be migrated.

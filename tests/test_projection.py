@@ -49,6 +49,11 @@ class TestProjection(unittest.TestCase):
             text = ClaudeProjection().render(agent_src)[places[0]]
             self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
 
+    def test_a_contributor_skill_is_for_every_program_in_a_clone_and_not_in_the_plugins(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        rendered = sorted({p for proj in make_projections() for p in proj.render(agent_src) if "/contribute/" in p})
+        self.assertEqual(rendered, [f"{folder}/skills/contribute/SKILL.md" for folder in (".agents", ".claude", ".gemini")])
+
     def test_the_texts_of_the_plugin_run_commands_that_work_in_any_folder(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
         plugin = {p: t for p, t in PluginProjection().render(agent_src).items() if p.endswith(".md")}
