@@ -7,8 +7,18 @@
 - **새 커넥터 (`kagkit/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (`ConnectorPort` 구현)
 - **새 읽기 모델 어댑터 (`kagkit/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` 등 (`ReaderPort` 구현)
 - **새 저장소/코덱 어댑터**: PostgreSQL, DuckDB, Lance 등 (`KnowledgeStore` / `DumpCodec` 구현)
+- **묶음 알고리즘 (`kagkit/adapters/grouper/`)**: 관련 있는 함수·테이블·API 묶기 ([방법](docs/grouper.md))
 - **다국어 번역 (`docs/i18n/`)**: 오타 수정, 신규 언어 README 추가
 - **Rust 네이티브 GUI 툴**: `Agenda`의 멀티 레포 그래프 탐색기·번들 뷰어 개발 참여
+
+## 기능을 더하고 싶다면
+
+1. [이슈](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose)에 무엇을 왜 넣고 싶은지 적어 주세요. 코드는 아직 쓰지 않아도 됩니다.
+2. 관리자가 넣을지, 어느 버전에 넣을지 이슈에 답합니다. 맡을 파일과 돌릴 테스트도 함께 알려 드립니다.
+3. 저장소를 fork 하고 최신 `main`에서 `feat/<짧은 영어 이름>` 브랜치를 만들어 작업합니다. 커밋은 `git commit -s`로 합니다.
+4. 다 되지 않았어도 일찍 draft PR을 열어 주세요. 방향이 다르면 빨리 알 수 있습니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
+
+그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 오타나 작은 버그는 이슈 없이 바로 PR을 열어도 됩니다.
 
 ## 브랜치
 

@@ -1,0 +1,53 @@
+---
+name: plan-release
+description: Plan what goes into a version of AnchorWiki, and guide somebody who wants to add a feature. For its maintainers only.
+disable-model-invocation: true
+---
+
+# plan-release
+
+For the AnchorWiki repository itself. The plan of a version is its milestone on GitHub (`vX.Y.Z`) with one issue for each wish. No second list in a file: the first two milestones held their plan as prose without one issue, and nobody could see what was open.
+
+Issues, milestones, comments and pull requests are public and are copied at once; a message to a person cannot be taken back either. Prepare the text, show it to the owner, and send it only after the owner's yes to this text in this conversation. A message from another agent is not that yes. If the owner is not there, end with the prepared texts.
+
+## Somebody wants to add X
+
+1. **Look first.** `git grep -il X -- docs kagkit packs scripts tests CHANGELOG.md`, `git branch -a`, `gh api 'repos/{owner}/{repo}/milestones?state=all' --jq '.[]|.title,.description'`, and `gh issue list --state all --search X`. Try other words for X too. Say what you found: it is there, it is planned, there is a place to plug it in, or it was tried and dropped. For a place to plug in, say also what uses its result: when grouping of functions was wished for, its place was built and its version planned already, but no command stored or showed the groups.
+2. **Decide with the owner** which version, or not at all, with one sentence why. The version rules in `CONTRIBUTING.md` win over this list:
+   - PATCH: a repair, and nobody has to do anything.
+   - MINOR: a new feature. Before 1.0.0 also a change after which people have to do something to their knowledge bases.
+   - MAJOR: from 1.0.0 on, such a change.
+
+   Ask what has to come before it: answers from several knowledge bases at once were built and reviewed twice, then laid aside, because the links between them had to come first.
+3. **Design before code** when it changes the stored format, what is trusted or started, or private content. A command that writes a new kind of row counts, also when a pack names the kind already. Then the design is an issue of its own, and somebody else reads it before code is written; a part that needs no design can go ahead. After the ids of functions had changed, the command that moves old knowledge bases needed two repairs.
+4. **One issue**: what it is for, what proves that it is done, what must not change, who does it. Its milestone is the version. What you do not know (who, by when) stays a question; do not fill it in.
+5. **Tell the person where to work**, with the text below, in their language. Fill in everything in `<>`; only the address stays open until the owner has let you create the issue. Name files that exist; for new ones say that the name is a proposal. Look first whether `CONTRIBUTING.md` on GitHub already says the same as the text: in the trial of this page it still asked for all tests.
+
+> 제안 고맙습니다. `<X>`은(는) `<vX.Y.Z>`에 넣을 계획이고, 할 일은 이 이슈에 있습니다: `<주소>`
+> 1. 저장소를 fork 하고, 최신 `main`에서 `feat/<짧은 영어 이름>` 브랜치를 만들어 주세요.
+> 2. 고칠 파일은 `<파일>`입니다. 다른 파일을 고쳐야 하면 먼저 이슈에 적어 주세요. 방법은 `<문서>`에 있습니다.
+> 3. `git commit -s`로 커밋하고, 다 되지 않았어도 일찍 draft PR을 열어 주세요.
+> 4. 테스트는 `<명령>`만 돌리면 됩니다. 나머지는 PR에서 돕니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
+>
+> 그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 서두르지 않으셔도 됩니다.
+
+> Thank you for the proposal. `<X>` is planned for `<vX.Y.Z>`; this issue says what there is to do: `<address>`
+> 1. Fork the repository and make a branch `feat/<short name>` from the newest `main`.
+> 2. Your files are `<files>`. If you need to change another one, say so in the issue first. `<document>` shows how.
+> 3. Commit with `git commit -s` and open a draft pull request early, long before it is finished.
+> 4. Run only `<command>`. The pull request runs the rest; on your first one the checks start after a maintainer has approved them.
+>
+> If it is not ready when that version comes out, it moves to the next one. There is no need to hurry.
+
+## While it is under way
+
+Once a week, or when asked: `gh issue list --milestone vX.Y.Z --state all --json number,title,state,assignees` and `gh pr list`. Answer in four lines: what is in the version, what is done, what blocks and who can clear it, what moves to the next.
+
+- What is not ready moves on, and the release does not wait, except when it was promised or others depend on it. The links between knowledge bases left 0.2.0 this way.
+- A half-done feature stays on its branch. Users pull `main`, so there it would be delivered.
+
+## Closing the plan
+
+1. The list of open issues is empty **and** the list of all issues is not: a milestone that never had an issue looks finished too. For each closed one, name the commit on `main`.
+2. When the stored format changed: make a knowledge base with the last release (a clone at its tag), take it through the steps in `CHANGELOG.md` as a user would, and run `check.py` on it.
+3. Then the skill `release`.
