@@ -65,8 +65,35 @@ class TestProjection(unittest.TestCase):
                 self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
                 self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
                 self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
-                self.assertEqual(text.count(AGENT_START), int(path.startswith("agents/")))
+                self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/"))))
         self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
+
+    def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
+        """The reader is light in both. In the plugin the writer and the reviewer name none and so run on the main model:
+        a weaker reviewer may let a false fact pass, and accuracy comes before cost (decision for 0.4.2)."""
+        agent_src = LocalFS(ROOT).load_agent_src()
+        read_only = "Read, Grep, Glob, Bash"
+        for light in ("haiku", "another-light-model"):
+            src = {**agent_src, "models.toml": agent_src["models.toml"].replace('reader_model = "haiku"', f'reader_model = "{light}"', 1)}
+            clone, plugin = ClaudeProjection().render(src), PluginProjection().render(src)
+            listed = [p.removeprefix("./") for p in json.loads(plugin[".claude-plugin/plugin.json"])["agents"]]
+            self.assertEqual(listed, sorted(p for p in plugin if p.startswith("claude-agents/")))
+
+            def fields(text: str) -> tuple[str | None, ...]:
+                head = dict(line.split(": ", 1) for line in text.split("\n---\n")[0].splitlines()[1:])
+                return tuple(head.get(name) for name in ("name", "model", "tools", "omitClaudeMd"))
+            self.assertEqual([fields(plugin[p]) for p in listed], [
+                ("kb-reader", light, read_only, "true"), ("kb-reviewer", None, read_only, None), ("kb-writer", None, read_only, None)])
+            self.assertEqual([fields(clone[f".claude/{p.removeprefix('claude-')}"]) for p in listed], [
+                ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "haiku", read_only, None)])
+
+    def test_the_agents_that_other_programs_read_name_no_model_of_claude(self) -> None:
+        """Gemini CLI takes `agents/` of the same folder and knows neither the models nor the fields of Claude Code."""
+        rendered = PluginProjection().render(LocalFS(ROOT).load_agent_src())
+        shared = [t.split("\n---\n")[0] for p, t in rendered.items() if p.startswith("agents/")]
+        self.assertEqual(len(shared), 3)
+        for head in shared:
+            self.assertEqual([line.split(":")[0] for line in head.splitlines()], ["---", "name", "description"])
 
     def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()

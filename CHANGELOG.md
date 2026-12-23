@@ -13,6 +13,7 @@
 ### 고친 점
 
 - **조사가 붙은 이름:** `answer.py --validate-file --against`로 답을 검사할 때, `decision.refund-days에`처럼 이름 뒤에 조사가 바로 붙으면 그 이름을 찾지 못했습니다. 그래서 아직 정하지 않은 결정을 정해진 것처럼 쓴 답이 통과했습니다. 이제 찾아냅니다([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 - **키 가리기:** 지식 베이스에 GitHub 토큰처럼 모양으로 알아볼 수 있는 키가 들어 있으면 이제 모든 명령의 출력에서 가립니다. 항목의 id, 소스와 지식 베이스의 이름, 묶음에 대한 답, 연결된 지식 베이스의 항목, 오류 메시지에서도 가립니다. `caller_`나 한글 바로 뒤에 붙은 키도 찾습니다. 그런 이름은 복사해서 쓰는 명령에도 넣지 않습니다.
 
 ### 0.4.2 in English
@@ -26,6 +27,7 @@ This version is not released yet. Changes are written here as they are merged.
 #### Fixed
 
 - **Names with a Korean particle:** when `answer.py --validate-file --against` checked an answer, it missed a name with a particle right behind it, as in `decision.refund-days에`. An answer that stated an open decision as settled could pass. Such names are now found ([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 - **Masked keys:** a key that a knowledge base holds and that is known by its form, such as a GitHub token, is now masked in the output of every command, also in ids of items, names of sources and knowledge bases, answers about groups, items of linked knowledge bases and error messages. A key right behind `caller_` or a Korean word is found too. Commands that are printed for copying leave such a name out.
 
 ## 0.4.1
