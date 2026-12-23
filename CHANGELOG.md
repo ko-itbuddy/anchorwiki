@@ -1,5 +1,15 @@
 # 변경 기록 (Changelog)
 
+## 0.4.2
+
+[English](#042-in-english)
+
+아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
+
+### 0.4.2 in English
+
+This version is not released yet. Changes are written here as they are merged.
+
 ## 0.4.1
 
 [English](#041-in-english)
