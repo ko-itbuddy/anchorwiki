@@ -51,7 +51,7 @@
    ```
 
    Codex 플러그인은 `codex plugin marketplace upgrade anchorwiki-marketplace`로 새것을 받습니다.
-3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **대부분은 여기서 처음으로 질문을 받습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 바로 끝납니다. 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트가 대신 답하려 하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽은 아닙니다.
+3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **허락할 것이 있을 때만 묻습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 묻지 않고 바로 끝나고, 다음 단계도 그대로 됩니다. 허락할 것이 있는데 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트가 대신 답하려 하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽은 아닙니다.
 4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
@@ -136,7 +136,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    ```
 
    For the Codex plugin, `codex plugin marketplace upgrade anchorwiki-marketplace` gets the new one.
-3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **For most people this is the first thing they are asked.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command ends at once. If you skip this step, the next command stops with exit code 4 and names the same command. The guard hook refuses the command when your agent runs it. That is a hurdle against mistakes, no wall.
+3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **It asks only when there is something to accept.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command asks nothing and ends at once, and the next step works as it is. If something needs it and you skip this step, the next command stops with exit code 4 and names the same command. The guard hook refuses the command when your agent runs it. That is a hurdle against mistakes, no wall.
 4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash

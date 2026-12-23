@@ -26,6 +26,16 @@ uv run scripts/anc.py install typescript java spring --yes
 
 내 폴더 아래 `~/.local/share/anchorwiki/`에만 깔립니다. 지울 때는 `uv run scripts/anc.py uninstall <이름>`을 씁니다.
 
+### Python 코드만 읽을 때
+
+언어 서버가 없어도 됩니다. 저장소를 [2단계](#2-저장소-등록하기)처럼 등록한 뒤 이 명령을 실행하세요.
+
+```bash
+uv run scripts/update.py --no-map --kb ../team-wiki/kb
+```
+
+이 안에서 `extract.py`가 Python의 함수와 클래스, 함수끼리의 호출을 찾습니다. 다른 언어의 함수와, 화면에서 서버를 지나 테이블까지 가는 길은 지도를 그려야 나옵니다.
+
 ## 2. 저장소 등록하기
 
 ```bash
