@@ -11,7 +11,7 @@ really names, found from the folder it runs in, and never for a word in a text. 
 a path in a variable that nobody set, what a program text does (`python -c`), names that come through a pipe of
 sh, `powershell -EncodedCommand`. On Windows it is not told which shell runs a text, so it is read as sh and as
 PowerShell, and either reading can refuse it; the tool named PowerShell is read as PowerShell alone.
-Whatever fails in here allows the call too. The exit code is always 0; the decision stands in the JSON, which all
+Whatever fails in here allows the call too, but a call that names something of ours or a file of keys and is not judged in 5 seconds is refused. The exit code is always 0; the decision stands in the JSON, which all
 four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 """
 
@@ -22,8 +22,9 @@ import glob
 import json
 import os
 import re
+import signal
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import islice, product
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folde
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _WINDOWS = os.name == "nt"
+_SECONDS = 5.0  # of the 10 that the hook has; Python has to start too
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
@@ -46,6 +48,7 @@ _TRUST = "what a knowledge base may read on this computer is accepted by a perso
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
 _PUSH = "this would leave out the check that keeps a knowledge base out of a public repository; only a person decides that. Show the user what the check said"
+_TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
 
@@ -73,6 +76,11 @@ def _local(path: str) -> str:
         path = re.sub(r"^//[?.]/(unc/)?", lambda found: "//" if found[1] else "", path, flags=re.IGNORECASE)
         path = re.sub(r"^/(?:cygdrive/|mnt/)?([A-Za-z])(?:/|$)", r"\1:/", path)
     return path
+
+
+def _too_long(path: str) -> bool:
+    """No system opens such a path, and looking at each of its folders takes time."""
+    return len(path) > 4096 or any(len(part) > 255 for part in re.split(r"[/\\]", path))
 
 
 def _both_ways(path: str, cwd: str) -> list[Path]:
@@ -480,11 +488,14 @@ class _Shell:
         for word in words:
             for one in self.spelled(word):
                 folder = os.path.dirname(one)
+                if len(one) > 4096:
+                    continue
+                name = os.path.basename(one)
                 if re.search(r"[*?\[]", folder):
                     found += islice(glob.iglob(os.path.join(glob.escape(self.cwd), os.path.expanduser(one))), 50)
                 else:
-                    found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", os.path.basename(one))] if re.search(r"\{.*,.*\}", os.path.basename(one)) else [one]
-        return found
+                    found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", name)] if "," in name[name.find("{") + 1 : max(name.rfind("}"), 0)] and "{" in name else [one]
+        return [one for one in dict.fromkeys(found) if not _too_long(one)]
 
     def _opened(self, paths: list[str]) -> list[str]:
         """The paths, and for a star in the last part of one those of the names it takes along that are guarded."""
@@ -864,7 +875,7 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
         steps = [(re.sub(r"\\?[(){}|+?]", lambda sign: sign[0][1:] or "\\" + sign[0], old), new, small) for old, new, small in steps]
     steps += [(re.escape(old) if how[0] == "." else old, new, how[0] != ".") for how, _, old, _, new in _REPLACE.findall(text)]
     for old, new, small in steps:
-        if _LONG_TO_TRY.search(old):
+        if len(old) > 300 or _LONG_TO_TRY.search(old):
             if "public" in new:
                 return '[kb]\nvisibility = "public"'
             continue
@@ -874,7 +885,7 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
 
         try:
             before = re.sub(old.replace("[:space:]", r"\s").replace("[:blank:]", r" \t"), given, before, flags=re.MULTILINE | (re.IGNORECASE if small else 0))
-        except (re.error, IndexError):
+        except (re.error, IndexError, RecursionError, OverflowError):
             continue  # not read
     return before
 
@@ -929,7 +940,7 @@ def _new_text(value: Any) -> str:
 
 def _paths(given: dict[str, Any]) -> list[str]:
     found = [given[key] for key in _PATH_KEYS if given.get(key)]
-    return [str(path) for one in found for path in (one if isinstance(one, list) else [one])]
+    return [str(path) for one in found for path in (one if isinstance(one, list) else [one]) if not _too_long(str(path))]
 
 
 def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
@@ -953,6 +964,41 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     return None
 
 
+class _Late(BaseException):
+    """No answer in time. No `except Exception` on the way takes it for an ordinary mistake."""
+
+
+def _in_time(work: Callable[[], Any]) -> Any:
+    """What `work` gives, or `_Late` after `_SECONDS`: a hook that takes 10 is ended, and the call would go on unjudged.
+    A signal also ends a search inside of `re`. Windows has none: there only the patterns keep the time."""
+    if not hasattr(signal, "setitimer"):
+        return work()
+
+    def ring(*_: object) -> None:
+        raise _Late
+
+    before = signal.signal(signal.SIGALRM, ring)
+    signal.setitimer(signal.ITIMER_REAL, _SECONDS)
+    try:
+        return work()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+_OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|anchorwiki|pre-push|hookspath|--no-veri|\banc\b|(?:peers|init|review|trust|push_check)\.py|scripts\.\w", re.IGNORECASE)
+
+_BETWEEN_NAMES = re.compile(r"""\\\\|\\u[0-9a-fA-F]{4}|\\.|[\s"'`/;|&<>(){}\[\],=:@$]+""")  # in JSON as the hook gets it, where a line end is two signs
+
+
+def _names_ours(raw: str, folder: str) -> bool:
+    """Whether a call that nobody could judge may be about a knowledge base or a file of keys; most calls in most folders are not."""
+    if any(len(name) < 256 and _holds_keys(name) for name in set(_BETWEEN_NAMES.split(raw))):
+        return True
+    place = Path(os.path.abspath(folder))
+    return bool(_OURS.search(raw)) or any(name in raw for name in (*_LISTS, str(_settings_dir()))) or any(map(_is_ours, (place, *place.parents)))
+
+
 def decide(raw: str, folder: str) -> str | None:
     """`raw` is what the program hands to its hook, `folder` where the session is. Whatever goes wrong allows the call."""
     try:
@@ -961,7 +1007,10 @@ def decide(raw: str, folder: str) -> str | None:
         tool, given = call.get("name"), call.get("args")
         if not isinstance(tool, str) or not isinstance(given, dict):
             return None
-        return judge(tool, given, os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder)
+        folder = os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder
+        return _in_time(lambda: judge(tool, given, folder))
+    except _Late:
+        return _TOO_LATE if _names_ours(raw, folder) else None
     except Exception:  # noqa: BLE001
         return None
 

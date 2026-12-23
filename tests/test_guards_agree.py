@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.test_guard import guard
+from tests.test_guard import MOST_SECONDS, guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
 
 OURS = SCRIPTS.replace("\\", "/")
@@ -86,7 +86,7 @@ class AgreeTest(_Folders):
             began = time.process_time()
             said = bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
             with self.subTest(line=line[:60]):
-                self.assertLess(time.process_time() - began, 1)
+                self.assertLess(time.process_time() - began, MOST_SECONDS)
                 self.assertEqual(said, wanted)
 
     def test_a_write_tool_and_a_kb_that_becomes_public(self) -> None:

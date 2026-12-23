@@ -44,8 +44,9 @@ try:
     import json
     import os
     import re
+    import signal
     import time
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
     from typing import Any
 except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call through
@@ -81,18 +82,20 @@ _READ_TOOLS = frozenset(
 )
 _SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
 _WINDOWS = os.name == "nt"
+_SECONDS = 5.0  # of the 10 that the hook has; Python has to start too
+_TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
 
 _PROTECTED_WRITE_RE = re.compile(
     r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
 )
 _PROTECTED_WRITE_IN_CMD_RE = re.compile(
-    r"(?:^|[\s/'\"=])(?:(?:[^\s'\";]*/)?dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
+    r"(?:^|[\s/'\"=])(?:dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
 )
 _SHELL_WRITE_OP_RE = re.compile(
     r"(?:>>?|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\binstall\b)"
 )
 # The same in PowerShell and cmd.exe. A short name counts only where a command begins: `del` and `move` are words too.
-_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)\s*"
+_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)[^\S\n]*"
 _POWERSHELL_WRITE_RE = re.compile(
     r"\b(?:(?:Set|Add|Clear)-Content|(?:Remove|Copy|Move|Rename|New|Clear|Set)-Item|Out-File|Tee-Object)\b"
     rf"|{_BEGINS}(?:del|erase|rd|ri|rmdir|sc|ac|clc|copy|cpi|move|mi|ren|rni|ni)\s", re.IGNORECASE)
@@ -471,7 +474,7 @@ def _whole(path: str) -> str:
 def _is_own_list(path: str) -> bool:
     """One of the user's lists, or a star that takes one along."""
     folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
-    return any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
+    return len(name) < 256 and any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
 
 
 def _changes_a_list(done: str, to: list[str], changed: set[str]) -> bool:
@@ -817,6 +820,28 @@ def _parse_agent(argv: list[str]) -> str:
     return agent if agent in ("claude", "codex", "agy", "gemini") else "claude"
 
 
+class _Late(BaseException):
+    """No answer in time. No `except Exception` on the way takes it for an ordinary mistake."""
+
+
+def _in_time(work: Callable[[], Any]) -> Any:
+    """What `work` gives, or `_Late` after `_SECONDS`: a hook that takes 10 is ended, and the call would go on unjudged.
+    A signal also ends a search inside of `re`. Windows has none: there only the patterns keep the time."""
+    if not hasattr(signal, "setitimer"):
+        return work()
+
+    def ring(*_: object) -> None:
+        raise _Late
+
+    before = signal.signal(signal.SIGALRM, ring)
+    signal.setitimer(signal.ITIMER_REAL, _SECONDS)
+    try:
+        return work()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["--replay"]:
@@ -831,11 +856,13 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
-        deny_reason = _evaluate(tool_name, tool_input)
+        deny_reason = _in_time(lambda: _evaluate(tool_name, tool_input))
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
         return _emit(agent, "allow")
+    except _Late:
+        return _emit(agent, "deny", _TOO_LATE)
     except BaseException as exc:  # noqa: BLE001
         return _emit(agent, "deny", f"guard hook error (fail-closed): {exc}")
 
