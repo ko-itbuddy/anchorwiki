@@ -45,7 +45,8 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         rendered = PluginProjection().render(agent_src)
         self.assertIn(".claude-plugin/plugin.json", rendered)
         self.assertIn(".claude-plugin/marketplace.json", rendered)
-        self.assertIn("plugins/anchorwiki/plugin.json", rendered)
+        self.assertIn(".antigravity-plugin/plugin.json", rendered)
+        self.assertNotIn("plugin.json", rendered)  # Codex would take it before .claude-plugin/plugin.json
         self.assertIn("plugins/anchorwiki/rules/AGENTS.md", rendered)
         self.assertIn("plugins/anchorwiki/skills/ask/SKILL.md", rendered)
 

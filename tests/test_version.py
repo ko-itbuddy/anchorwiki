@@ -27,6 +27,7 @@ class VersionTest(unittest.TestCase):
         }
         for rel in (
             ".claude-plugin/plugin.json",
+            ".antigravity-plugin/plugin.json",
             "plugins/anchorwiki/.claude-plugin/plugin.json",
             "plugins/anchorwiki/plugin.json",
             "gemini-extension.json",

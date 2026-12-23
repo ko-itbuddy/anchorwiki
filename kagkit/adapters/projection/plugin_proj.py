@@ -95,8 +95,9 @@ class PluginProjection:
         }
         out[".claude-plugin/marketplace.json"] = json.dumps(marketplace, indent=2, ensure_ascii=False) + "\n"
 
-        # Antigravity native plugin bundle (`plugins/anchorwiki/`)
+        # Antigravity looks here first; a plugin.json at the top would also be the one that Codex takes before the others.
         agy_plugin = {
+            "$schema": "https://antigravity.google/schemas/v1/plugin.json",
             "name": "anchorwiki",
             "version": __version__,
             "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
@@ -104,6 +105,7 @@ class PluginProjection:
             "homepage": REPO_URL,
             "repository": REPO_URL,
         }
+        out[".antigravity-plugin/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
         out["plugins/anchorwiki/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
 
         if "instructions.md" in agent_src:
