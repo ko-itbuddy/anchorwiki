@@ -229,6 +229,7 @@ class TestOnlyAHint(_Seen):
         self.assertRegex(out, r"commit=not known rows written \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d")
         self.assertEqual(self.ok(peers, "list").count("\n"), 1)  # the list looks as before
 
+    @unittest.skipIf(os.name == "nt", "no folder on Windows can have a colon in its name")
     def test_a_folder_name_says_nothing_in_our_words(self) -> None:
         one = self.kb("[confirmed:person] a/kb", "shop")
         note(one)
