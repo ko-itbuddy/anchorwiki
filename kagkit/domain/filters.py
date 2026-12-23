@@ -15,6 +15,7 @@ from kagkit.domain.disclosure import PEER_ITEM
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, NodeTypeSpec, Pack
 from kagkit.domain.row_time import as_text
+from kagkit.domain.told import in_text
 
 _ORDER: dict[str, Callable[[Any, Any], bool]] = {
     "<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
@@ -375,7 +376,7 @@ def check_field(where: str, items: Iterable[dict[str, Any]], name: str, value: V
             return
         there |= {k for k, v in held.items() if not k.endswith("_json") and kind(v) not in ("a list", "an object")}
     if there:
-        raise FilterError(f"{where}: no row in hand has the field {name!r}; fields there are: {', '.join(sorted(there))}")
+        raise FilterError(f"{where}: no row in hand has the field {name!r}; fields there are: {', '.join(map(in_text, sorted(there)))}")
 
 
 def matches(where: str, row: Mapping[str, Any], name: str, held: Any, op: str, wanted: Any, spec: FieldSpec | None = None) -> bool:

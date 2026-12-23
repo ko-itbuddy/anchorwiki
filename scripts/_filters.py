@@ -142,7 +142,7 @@ def zone_of(name: str) -> tzinfo:
     try:
         return ZoneInfo(name)
     except (OSError, ValueError, LookupError):  # Windows has no list of zones
-        raise FilterError(f"this computer does not know the time zone {name!r}; give an offset such as +09:00") from None
+        raise FilterError(f"this computer does not know the time zone {in_text(repr(name))}; give an offset such as +09:00") from None
 
 
 def calendar_of(asked: str | None, configured: str, now: datetime) -> Calendar:
