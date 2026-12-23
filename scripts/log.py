@@ -5,6 +5,7 @@
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
      uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks in a terminal
+     uv run scripts/log.py collect [--day D | --since D] [--write]  your own commits as lines, from the clones of `repos`
      uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
@@ -38,13 +39,14 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
-from kagkit.adapters.vcs.own_clone import address_in, changed_since, top_of  # noqa: E402
+from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, to_confirm  # noqa: E402
+from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
+from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons  # noqa: E402
-from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, shared, type_named  # noqa: E402
+from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
@@ -180,10 +182,43 @@ def _open(kb: str | None) -> KBContext:
     return ctx
 
 
+def _clones() -> list[OwnClone]:
+    return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
+
+
 def _index(ctx: KBContext) -> Indexed:
     return index_log(
         ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id)
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
+        look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat())
+
+
+def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
+    """Own commits of some days as lines; nobody has to trust them, each one names its commit."""
+    clones = _clones()
+    if not clones:
+        raise AskAPerson(f"no folder is named yet. Ask the user to run this themselves in a terminal window: {_command('repos', 'add', '<folder>')}")
+    now = _today(ctx)
+    first, last = args.since or args.day or now, now if args.since else args.day or now
+    if first > now:
+        raise CannotIndex(f"{first} is still to come")
+    ids, shas = known_lines(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+    found = collect(clones, first.isoformat(), last.isoformat(), ids=ids, shas=shas)
+    for said in found.left_out:
+        print(f"left out: {shown(said, 400)}", file=sys.stderr)
+    for day, lines in sorted(found.lines.items()):
+        rows = [completed(line, GIT, line_id) for line, line_id in lines]
+        if args.write:
+            add_lines(
+                ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=DONE,
+                given=[replace(line, line_id=line_id) for line, line_id in lines], by=GIT, new_id=new_line_id)
+        else:
+            print("\n".join([f"{day}:", *rows]))
+    count = sum(map(len, found.lines.values()))
+    print(f"{'ok' if not found.left_out else 'PARTLY'} log collect: {count} new commit(s) {'written' if args.write else 'found; nothing was written, --write does it'}, "
+          f"{found.there} known, {len(found.left_out)} left out")
+    code = _tell(_index(ctx)) if args.write and count else 0
+    return code or (PARTLY if found.left_out else 0)
 
 
 def _tell(done: Indexed) -> int:
@@ -192,6 +227,8 @@ def _tell(done: Indexed) -> int:
     for wrong in done.wrong:
         more = "; the line was left out, and the value still stands in the file" if wrong.hidden else ""
         print(f"{wrong.doc}:{wrong.line}: {wrong.why}{more}", file=sys.stderr)
+    for doc, number, sha in done.moved:
+        print(f"note {doc}:{number}: its commit is {sha} now; the line may keep the old one")
     for doc in done.unread:
         print(f"{doc}: cannot be read as UTF-8 text; left out", file=sys.stderr)
     for said in done.refused:
@@ -256,7 +293,7 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
             print(f"^{one.line_id}: nothing to confirm, it is {one.grade}")
             continue
         for line in one.lines:
-            print(f"{line.doc}:{line.number}: {shown(line.text, 2000)}")
+            print(f"{line.doc}:{line.number}: " + "\n  ".join(map(spelled, line.text.splitlines())))
         print(f"이 줄이 맞으면 {one.line_id} 를 그대로 입력하세요. Type {one.line_id} if this is right: ", end="", flush=True)
         if sys.stdin.readline().strip().removeprefix("^") != one.line_id:
             print(f"\n^{one.line_id} was not confirmed")
@@ -535,12 +572,16 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     if there := holds_already(other.fs, other.codec, other.pack, line, **place):
         raise CannotIndex(f"the same lesson stands there already: {there}")
     text = shared(line)
+    given = given_line(LESSON, text)
+    remotes = remotes_around(Path(other.kb_dir))
     who = other.cfg.identity.visibility
     readers = "누구나 읽는 KB입니다. Everybody can read it." if who == PUBLIC else "그 KB를 읽는 사람은 모두 이 줄을 읽습니다. Whoever reads that knowledge base reads this line."
     if not agrees(
-        f"{shown(text, 2000)}\n\n{spelled(str(other.kb_dir))}\n이 줄을 그대로 위 KB에 넣을까요? {'' if who == PRIVATE else readers}\nPut exactly this line into that knowledge base?"):
+        f"{spelled(text)}\n\n{spelled(str(other.kb_dir))}{f' (git remote: {spelled(chr(44).join(remotes.names))})' if remotes.names else ''}\n"
+        f"이 줄을 그대로 위 KB의 {line.doc[:10]} 파일에 넣을까요? {'' if who == PRIVATE and not remotes.names else readers}\n"
+        f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?"):
         raise AskAPerson("nothing was shared")
-    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given_line(LESSON, text)], by="", new_id=new_line_id)[0]
+    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given], by="", new_id=new_line_id)[0]
     print(row)
     return _tell(_index(other))
 
@@ -610,6 +651,12 @@ def main(argv: list[str] | None = None) -> int:
     more.add_argument("--ticket", action="append", default=[], metavar="SHOP", help="how the tickets in its subjects begin; may be repeated")
     repos.add_parser("list", help="show them")
     repos.add_parser("remove", help="take one away; its lines stay").add_argument("name", metavar="NAME")
+    gather = verbs.add_parser("collect", help="show your own commits of a day as lines, from the folders of `repos`; --write puts them into the log")
+    period = gather.add_mutually_exclusive_group()
+    period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
+    period.add_argument("--since", type=_day, default=None, metavar="YYYY-MM-DD", help="from this day up to today")
+    gather.add_argument("--write", action="store_true", help="write and index them; a second time changes nothing")
+    add_kb_option(gather, preview=True, what=which)
     share = verbs.add_parser("share", help="put one lesson into the log of another knowledge base; asks a person in a terminal")
     share.add_argument("id", metavar="ID")
     share.add_argument("--to", required=True, metavar="KB", help="folder or listed name of a knowledge base with the pack work-log")
@@ -643,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
                 return asks(ctx, kb, args)
             if args.verb == "add":
                 return _add(ctx, kb, args.type, args.lines, day)
+            if args.verb == "collect":
+                return _collect(ctx, args)
             if args.verb == "share":
                 return _share(ctx, args.id, args.to)
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))

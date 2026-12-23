@@ -196,6 +196,7 @@ class TomlPackLoader:
             checklist_version=str(pack_toml.get("checklist_version", "1")),
             max_steps=int(budget.get("max_steps", 12)),
             max_rows=int(budget.get("max_rows", 200)),
+            only_a_person_refutes=pack_toml.get("only_a_person_refutes") is True,
             node_types=node_types,
             rels=rels,
             concept_rels=concept_rels,

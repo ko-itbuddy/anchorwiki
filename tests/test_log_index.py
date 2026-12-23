@@ -175,7 +175,7 @@ class TestTheRows(LogCase):
         self.assertEqual((n["d7q2"]["state"], n["d7q2"]["decided_by"], n["d7q2"]["why"]), ("valid", "운영 담당", "5일은 짧다, 는 문의가 많다"))
         self.assertEqual((n["t5m1"]["status"], n["t5m1"]["due"], n["w8c4"]["default"]), ("open", "2026-12-18", "받지 않음"))
         self.assertEqual((n["l2x6"]["label"], n["l2x6"]["applies_when"]), ("공휴일이 든 주로 먼저 시험한다", "날짜 계산을 고칠 때"))
-        self.assertEqual((n["k3f9"]["summary"], n["t5m1"]["summary"]), ("환불 기한 계산을 고침; 시험 12개 통과", ""))
+        self.assertEqual((n["k3f9"]["summary"], n["t5m1"]["summary"]), ("환불 기한 계산을 고침; 시험 12개 통과; [commit not proven: no folder named shop on this computer]", ""))
         rows = self.rows()
         options = [(o["label"], json.loads(o["attrs_json"])) for o in rows.table("node") if o["type"] == "option"]
         self.assertEqual(options, [("5일", {"rejected_because": "배송이 늦으면 모자람"}), ("10일", {})])

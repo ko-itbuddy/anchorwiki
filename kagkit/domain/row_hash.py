@@ -138,6 +138,19 @@ def checked_by_person(rows: Rows) -> frozenset[str]:
     return frozenset(k for k, verdict in said.items() if verdict == "pass" and current[k]["verdict"] == "pass")
 
 
+def passed_by_person(rows: Rows) -> dict[str, set[str]]:
+    """Row key -> the hash of each content that a person passed and did not refute later, also of contents that it has no more."""
+    last: dict[tuple[str, str], str] = {}
+    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
+        if review["reviewer_checklist_version"] == PERSON:
+            last[str(review["row_key"]), str(review["row_sha256"])] = str(review["verdict"])
+    found: dict[str, set[str]] = {}
+    for (key, sha), verdict in last.items():
+        if verdict == "pass":
+            found.setdefault(key, set()).add(sha)
+    return found
+
+
 def confirmed_without_evidence(rows: Rows) -> dict[str, str]:
     """Row key -> who confirmed it (`model` or `person`), of the confirmed facts that cite nothing at all."""
     cited = {str(item["row_key"]) for item in rows.table("evidence")}

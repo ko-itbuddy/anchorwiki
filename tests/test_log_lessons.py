@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from kagkit.adapters.clock import SystemClock
@@ -54,7 +55,7 @@ class TestCorrected(LessonCase):
         for by in ("person", "agent"):
             with self.subTest(old=by):
                 self.write(f"## 교훈\n- [shop] 하루 짧았다 -> 하루를 더한다 (by: {by}) ^l1\n")
-                self.write("## 교훈\n- [shop] 더해도 틀렸다 -> 공휴일 표를 읽는다 (corrects: ^l1, by: agent) ^l2\n", NEXT)
+                self.write(f"## 교훈\n- [shop] 더해도 틀렸다 {by} -> 공휴일 표를 읽는다 (corrects: ^l1, by: agent) ^l2\n", NEXT)  # other words each time: a yes to these would count again
                 self.index()
                 self.assertEqual(self.state("l1"), (None, "tool-checked" if by == "person" else "heuristic"))
                 self.review("l2", day="2026-12-15")
@@ -75,7 +76,7 @@ class TestCorrected(LessonCase):
         self.settled()
         self.review("l2", day="2026-12-15")
         self.index()
-        self.assertEqual(self.state("l1"), ("log.2026-12-15.l2", "heuristic"))  # nobody confirmed that it says this
+        self.assertEqual(self.state("l1"), ("log.2026-12-15.l2", "tool-checked"))  # the yes to its own words stays
         self.settled()
 
     def test_a_chain_and_two_that_correct_the_same(self) -> None:
@@ -90,6 +91,56 @@ class TestCorrected(LessonCase):
         self.index()
         self.assertEqual(self.state("l1")[0], None)
         self.settled()
+
+    def test_a_yes_stays_when_the_correction_is_corrected_too(self) -> None:
+        self.write("## 교훈\n- [shop] 하나 -> 가 (by: person) ^l1\n")
+        for n, day in ((2, NEXT), (3, THIRD), (4, "2026-12-17.md")):
+            self.write(f"## 교훈\n- [shop] 또 {n} -> 다음 {n} (corrects: ^l{n - 1}, by: agent) ^l{n}\n", day)
+            self.index()
+            self.assertEqual(self.state(f"l{n - 1}")[0], None)
+            self.review(f"l{n}", day=day[:10])
+            self.index()
+            self.assertEqual([self.state(f"l{k}")[0] for k in range(1, n + 1)], [f"log.2026-12-{13 + k + 1}.l{k + 1}" for k in range(1, n)] + [None])
+            self.settled()
+        self.write("## 교훈\n- [shop] 다른 말 -> 다음 2 (corrects: ^l1, by: agent) ^l2\n", NEXT)
+        self.index()
+        self.assertEqual((self.state("l1")[0], self.state("l2")[1]), (None, "heuristic"))
+
+    def test_a_confirmed_todo_of_a_model_stays_confirmed_when_it_ends(self) -> None:
+        self.write("## 미룬 일\n- [shop] 다듬기 (by: agent) ^t1\n")
+        self.index()
+        self.review("t1")
+        self.write("## 한 일\n- [shop] 다듬음 (ends: ^t1, by: person) ^a1\n", NEXT)
+        self.index()
+        self.assertEqual((self.nodes()["t1"]["status"], self.nodes()["t1"]["confidence"]), ("ended", "tool-checked"))
+        self.settled()
+
+    def refuse(self, line: str, day: str = "2026-12-14") -> str:
+        """What the review of a model is told; "" when it is stored."""
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        done = add_review_verdict(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, row_key=f"node:log.{day}.{line}", verdict="refuted", reason="x")
+        return "" if done.ok else str(done.error)
+
+    def test_a_model_refutes_only_what_nobody_stands_behind(self) -> None:
+        self.write("## 교훈\n- [shop] 하나 -> 가 (by: person) ^l1\n- [shop] 둘 -> 나 (by: agent) ^l3\n- [shop] 셋 -> 다 (by: agent) ^l4\n")
+        self.write("## 교훈\n- [shop] 넷 -> 라 (corrects: ^l1, by: person) ^l2\n", NEXT)
+        self.index()
+        self.review("l3")
+        self.index()
+        before = self.files()
+        for line, day in (("l1", "2026-12-14"), ("l3", "2026-12-14"), ("l2", "2026-12-15")):
+            self.assertIn("only a person refutes", self.refuse(line, day))
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.refuse("l4"), "")
+        # Such a verdict that is stored all the same brings the corrected one not back.
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        self.assertTrue(add_review_verdict(
+            ctx.codec, ctx.clock, str(ctx.dump_dir), replace(ctx.pack, only_a_person_refutes=False), row_key="node:log.2026-12-15.l2", verdict="refuted", reason="x").ok)
+        self.index()
+        self.assertEqual(self.state("l1")[0], "log.2026-12-15.l2")
+        self.review("l2", "refuted", "2026-12-15")
+        self.index()
+        self.assertEqual(self.state("l1")[0], None)
 
     def test_nobody_writes_it_by_hand(self) -> None:
         self.write("## 교훈\n- [shop] 하나 -> 가 (corrected_by: ^l2, by: person) ^l1\n")

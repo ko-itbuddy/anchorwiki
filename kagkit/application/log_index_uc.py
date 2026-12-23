@@ -9,9 +9,12 @@ from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.ingest_uc import chunk_rows
+from kagkit.application.log_commits_uc import AWAY, FOUND, UNKNOWN, Look
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.log_lines import (
+    DONE,
+    GIT,
     RELATIONS,
     TYPES,
     Day,
@@ -24,12 +27,13 @@ from kagkit.domain.log_lines import (
     fitting,
     is_day,
     read_day,
+    said_by,
     with_ids,
 )
 from kagkit.domain.model import Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
-from kagkit.domain.row_hash import checked_by_person, compute_row_sha256, latest_verdicts, row_key_for_row
+from kagkit.domain.row_hash import checked_by_person, compute_row_sha256, latest_verdicts, passed_by_person, refuted_by_person, row_key_for_row
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 LINES = "doc_lines"
@@ -51,6 +55,7 @@ class Indexed:
     new_ids: tuple[tuple[str, int, str], ...] = ()
     gone: tuple[str, ...] = ()  # rows whose line is not there any more
     refused: tuple[str, ...] = ()
+    moved: tuple[tuple[str, int, str], ...] = ()  # lines whose commit has another hash now
     kept: tuple[str, ...] = ()  # ties that a line does not say any more, but that were reviewed
 
     @property
@@ -122,7 +127,44 @@ def _give_ids(
     return given
 
 
-def _wanted(rows: Rows, lines: list[Line], source: dict[str, Any], evidence: dict[str, list[dict[str, Any]]]) -> list[Drawn]:
+LookUp = Callable[[list[Line], set[str]], dict[str, Look]]
+
+
+def _marks(rows: Rows, lines: list[Line], look_up: LookUp | None, today: str) -> tuple[dict[str, dict[str, Any]], list[tuple[str, int, str]]]:
+    """What stands in the row of a line by git about its commit. Only this place writes it.
+
+    Found once, it stays with its day where the commit cannot be seen, as long as the line says the same: the clone may lie on
+    another computer. A commit that says something else takes it away.
+    """
+    of_git = [line for line in lines if line.by == GIT and line.type == DONE]
+    if not of_git:
+        return {}, []
+    before: dict[str, dict[str, Any]] = {}
+    for line in of_git:
+        row = rows.get("node", (line.node,))
+        attrs = json.loads(row["attrs_json"] or "{}") if row else {}
+        mark = {key: attrs[key] for key in ("commit_seen", "commit_note") if key in attrs}
+        if row and mark and (row["label"], row["summary"], attrs) == said_by(line, None, mark):
+            before[line.node] = mark
+    seen = {node for node, mark in before.items() if "commit_seen" in mark}
+    marks, moved = {}, []
+    looks = look_up(of_git, seen) if look_up else {}
+    for line in of_git:
+        look, old = looks.get(line.node, Look(AWAY, "nobody looked for it")), before.get(line.node)
+        if look.kind == FOUND:
+            marks[line.node] = old if line.node in seen else {"commit_seen": today}
+            if look.sha:
+                moved.append((line.doc, line.number, look.sha))
+        elif old and (look.kind == AWAY or look.kind == UNKNOWN and line.node in seen):
+            marks[line.node] = old
+        else:
+            marks[line.node] = {"commit_note": look.why}
+    return marks, moved
+
+
+def _wanted(
+    rows: Rows, lines: list[Line], source: dict[str, Any], evidence: dict[str, list[dict[str, Any]]], marks: dict[str, dict[str, Any]]
+) -> list[Drawn]:
     """What the lines say, with the grade that the reviews so far leave them."""
     cited = {
         key.removeprefix("node:"): {cited_by(json.loads(e["locator_json"]), json.loads(e["anchor_json"])) for e in items}
@@ -137,17 +179,31 @@ def _wanted(rows: Rows, lines: list[Line], source: dict[str, Any], evidence: dic
         return key in stored and compute_row_sha256(item.table, stored[key], evidence.get(key, [])) == compute_row_sha256(
             item.table, item.row, list(item.evidence))
 
-    lifted: set[str] = set()
+    # A person's yes belongs to what a line says by itself: that another one ends or corrects it later takes nothing from it.
+    passed = passed_by_person(rows)
+    alone = [d for line in lines if f"node:{line.node}" in passed for d in draw([line], name, kind, marks=marks, alone=True) if d.row.get("id") == line.node]
+    by_itself = {d.row["id"] for d in alone if compute_row_sha256(d.table, d.row, list(d.evidence)) in passed[d.key]}
+    reviews: dict[str, list[dict[str, Any]]] = {}
+    for review in rows.table("review"):
+        reviews.setdefault(str(review["row_key"]), []).append(review)
+
+    def is_refuted(item: Drawn) -> bool:
+        """A model refutes only what neither a person nor a commit stands behind."""
+        said = verdicts.get(item.key)
+        return bool(said and said["verdict"] == "refuted") and (
+            item.row["confidence"] == "heuristic" or refuted_by_person(reviews[item.key], str(said["row_sha256"])) is not None)
+
+    lifted: set[str] = by_itself
     refuted: set[str] = set()
     for _ in range(len(lines) + 2):  # what a confirmed line corrects says something else by that, and so on down a chain
-        known = [d for d in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited) if d.table == "node" and same(d)]
-        now = {d.row["id"] for d in known if d.key in by_person}, {
-            d.row["id"] for d in known if d.key in verdicts and verdicts[d.key]["verdict"] == "refuted"}
+        known = [d for d in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited, marks=marks) if d.table == "node" and same(d)]
+        gone = {d.row["id"] for d in known if is_refuted(d)}
+        now = (by_itself | {d.row["id"] for d in known if d.key in by_person}) - gone, gone
         if now == (lifted, refuted):
             break
         lifted, refuted = now
     result = []
-    for item in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited):
+    for item in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited, marks=marks):
         if same(item):
             # The review of a model may not lift the line of a model; a person's may.
             keep = stored[item.key]["confidence"] == "confirmed" and (item.key in by_person or item.row["confidence"] != "heuristic")
@@ -168,6 +224,8 @@ def index_log(
     kb_dir: str,
     dump_dir: str,
     new_id: Callable[[], str],
+    look_up: LookUp | None = None,
+    today: str = "",
 ) -> Indexed:
     """Every readable line of the log becomes its rows; the others are named. The same lines again change nothing."""
     if torn := [p for p in fs.list_files(dump_dir, "*.sql") if conflict_line(fs.read_bytes(p).decode("utf-8", "replace"))]:
@@ -193,7 +251,8 @@ def index_log(
     evidence: dict[str, list[dict[str, Any]]] = {}
     for proof in stored.table("evidence"):
         evidence.setdefault(str(proof["row_key"]), []).append(proof)
-    wanted = _wanted(stored, lines, source, evidence)
+    marks, moved = _marks(stored, lines, look_up, today)
+    wanted = _wanted(stored, lines, source, evidence, marks)
     changes = [] if stored.get("source", (source["name"],)) else [Change("upsert", "source", source)]
     added = 0
     for item in wanted:
@@ -226,7 +285,7 @@ def index_log(
     return Indexed(
         lines=len(lines), rows=added, removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
         new_ids=tuple(new_ids), gone=tuple(sorted(i for i in in_kb - in_file if not i.startswith(unread))),
-        refused=tuple(r.format() for r in refusals), kept=tuple(kept))
+        refused=tuple(r.format() for r in refusals), kept=tuple(kept), moved=tuple(moved))
 
 
 def _unsaid(stored: Rows, wanted: set[str], here: set[str]) -> tuple[list[tuple[str, dict[str, Any], str]], list[str]]:

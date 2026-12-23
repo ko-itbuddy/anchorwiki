@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import run_git
+from kagkit.domain.log_commits import Commit
 from kagkit.domain.log_lessons import same_file
 
 _ALONE = {"GIT_NO_LAZY_FETCH": "1"}  # a partial clone would load what is missing by itself
@@ -55,3 +56,48 @@ def changed_since(folder: str, files: Sequence[str], day: str, commits: Sequence
         elif (ask_clone(folder, "log", "-1", "--format=%cI", "HEAD", "--", *paths) or "")[:10] > day:
             changed.append(file)
     return Since(tuple(changed), tuple(gone))
+
+
+_FIELDS = "--format=%x01%H%x00%P%x00%ae%x00%at%x00%aI%x00%ct%x00%s"
+
+
+def _commits(said: str) -> list[Commit]:
+    found = []
+    for item in said.split("\1")[1:]:
+        sha, parents, email, at, day, stored, subject = item.rstrip("\n").split("\0")
+        found.append(Commit(sha, tuple(parents.split()), email, int(at), day[:10], int(stored), subject))
+    return found
+
+
+@dataclass(frozen=True)
+class OwnClone:
+    """The commits of a clone that the user named: on its own branches, without merges."""
+
+    name: str
+    folder: str
+    emails: tuple[str, ...] = ()
+    tickets: tuple[str, ...] = ()
+
+    def commits(self) -> list[Commit]:
+        shallow = ask_clone(self.folder, "rev-parse", "--is-shallow-repository")
+        if shallow is None:
+            raise RuntimeError("git cannot read it")
+        if shallow.strip() != "false":
+            raise RuntimeError("it holds only the newest commits; run `git fetch --unshallow` there first")
+        said = ask_clone(self.folder, "log", "--branches", "--no-merges", _FIELDS, "HEAD")
+        if said is None:
+            raise RuntimeError("it has no commit yet")
+        return _commits(said)
+
+    def commit(self, sha: str) -> Commit | None:
+        """Also one that no branch holds any more."""
+        if ask_clone(self.folder, "rev-parse", "--quiet", f"{sha}^{{commit}}") is None:
+            return None
+        said = ask_clone(self.folder, "log", "-1", _FIELDS, sha)
+        return next(iter(_commits(said or "")), None)
+
+    def files(self, sha: str) -> list[str]:
+        said = ask_clone(self.folder, "log", "-1", "--name-only", "--no-renames", "--format=%x00", "-z", sha)
+        if said is None:
+            raise RuntimeError("the files of this commit are not on this computer")
+        return [name for part in said.split("\0") if (name := part.strip("\n"))]
