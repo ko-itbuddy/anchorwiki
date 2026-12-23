@@ -68,6 +68,7 @@
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
    - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
 5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. `id-migration-*.json` 파일도 함께 커밋하세요. 어떤 id가 무엇으로 바뀌었는지 적혀 있어, 다른 브랜치의 옛 행을 옮기고 나중에 `held` 행을 고를 때 씁니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+   - 다른 사람도 각자 `uv run scripts/push_check.py --on --kb <dir>`를 한 번 실행하세요. KB를 공개 저장소로 push 하지 못하게 막는 기능은 컴퓨터마다 켜야 합니다. 4단계를 한 사람은 `update.py`가 이미 켰습니다.
    - 0.1.0에서 `kb.db`나 `.state` 폴더를 커밋했다면 이때 git에서만 뺍니다. 각자의 컴퓨터에서 다시 만드는 파일입니다. KB 폴더의 `.gitignore`에 `.state/`, `kb.db`, `kb.db-*`를 한 줄씩 적고, KB 폴더에서 `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'`를 실행한 뒤 함께 커밋하세요. 이 명령은 터미널에서 직접 실행합니다. 에이전트가 실행하면 가드 훅이 막습니다. 다른 사람의 `git pull`이 이 파일들 때문에 멈추면, 그 사람은 KB 폴더에서 멈춘 파일마다 `git checkout -- <파일>`을 실행하고 다시 받습니다.
 
 확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
@@ -155,6 +156,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
    - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
 5. The same person commits and pushes the changed KB, together with the `id-migration-*.json` files. They say which id became which, and are needed to move old rows from other branches and to choose for `held` rows later. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+   - The others also run `uv run scripts/push_check.py --on --kb <dir>` once each. What keeps a KB from being pushed to a public repository has to be put in on every computer. For the person of step 4, `update.py` has done it.
    - If `kb.db` or the `.state` folder was committed under 0.1.0, take it out of git now; every computer makes these files itself. Write `.state/`, `kb.db` and `kb.db-*` on a line each into `.gitignore` of the KB folder, run `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'` in the KB folder and commit that too. Run it yourself in a terminal: the guard hook refuses it to an agent. If someone's `git pull` stops because of these files, they run `git checkout -- <file>` in the KB folder for each file it names and pull again.
 
 Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.
