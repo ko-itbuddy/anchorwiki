@@ -280,7 +280,7 @@ class TestCommands(_Settings):
         self.assertTrue(program_line(ROOT).startswith(f"AnchorWiki {__version__} ("))
         for place, kind in (
             (".claude/plugins/cache/x/anchorwiki/0.3.0", "plugin"), (".codex/plugins/anchorwiki", "plugin"),
-            (".gemini/extensions/anchorwiki", "plugin"), ("work/anchorwiki", "clone"), ("Downloads/anchorwiki", "copy at"),
+            (".gemini/extensions/anchorwiki", "plugin"), (".gemini/config/plugins/anchorwiki", "plugin"), ("work/anchorwiki", "clone"), ("Downloads/anchorwiki", "copy at"),
         ):
             folder = self.top / "home" / place
             folder.mkdir(parents=True)

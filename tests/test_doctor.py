@@ -88,6 +88,10 @@ class JudgmentTest(unittest.TestCase):
         self.assertEqual(judge_guard(True, "/x", (), "").state, "ok")
         self.assertEqual(judge_guard(True, "/x", (), "it broke").state, WRONG)
         self.assertIn("Codex", judge_guard(True, "/x", ("Codex",), "").said)
+        self.assertIn("every folder", judge_guard(True, "/x", (), "", True).said)
+        for missing, broken in ((("Antigravity",), ""), ((), "it broke")):
+            found = judge_guard(True, "/x", missing, broken, True)
+            self.assertEqual((found.state, "install it again" in found.do), (WRONG, True))
 
 
 class ReadingTest(_Settings):
@@ -205,6 +209,14 @@ class DoctorTest(_Settings):
         with mock.patch.object(doctor, "_GUARD", "scripts/no_guard.py"):
             code, found = self.asked()
         self.assertEqual((code, found["guard"]["state"]), (1, WRONG))
+
+    def test_the_guard_of_the_plugin_is_tried_from_any_folder(self) -> None:
+        self.go(self.top)
+        with mock.patch.object(doctor, "kind_of", return_value="plugin"):
+            found = self.asked()[1]["guard"]
+            self.assertEqual((found["state"], "of the plugin works" in found["said"]), ("ok", True))
+            with mock.patch.dict(doctor._PLUGIN_HOOKS, {"Antigravity": "no/such/file.json"}):
+                self.assertIn("no guard for Antigravity", self.asked()[1]["guard"]["said"])
 
     def test_it_leaves_nothing_behind_and_asks_nobody(self) -> None:
         shop = self.kb("a/kb", "shop")

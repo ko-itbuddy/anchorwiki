@@ -9,7 +9,7 @@ from pathlib import Path
 from kagkit import __version__
 
 # Where the programs keep what they installed, below the home folder.
-_PLUGINS = ((".claude", "plugins"), (".codex", "plugins"), (".gemini", "extensions"))
+_PLUGINS = ((".claude", "plugins"), (".codex", "plugins"), (".gemini", "extensions"), (".gemini", "config", "plugins"))
 
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"

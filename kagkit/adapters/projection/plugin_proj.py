@@ -12,6 +12,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_frontmatter,
     parse_skillignore,
 )
+from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
 
@@ -30,11 +31,41 @@ def _with_notice(skill: str) -> str:
     return f"{head}{sep}\n{NEEDS_CLONE}{body.lstrip()}" if sep else NEEDS_CLONE + skill
 
 
+# The tools that agent-src/hooks/plugin_guard.py judges; all others start nothing. A test compares the two.
+GUARDED_TOOLS = (
+    "Bash", "Edit", "Grep", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "Read", "Write", "apply_patch", "edit_file", "exec_command",
+    "grep_search", "local_shell", "multi_replace_file_content", "read_file", "read_many_files", "replace", "replace_file_content", "run_command",
+    "run_shell_command", "shell", "view_file", "write_file", "write_to_file",
+)
+
+
+def _hook_files() -> dict[str, str]:
+    """hooks/hooks.json is read by Claude Code, Codex and Gemini CLI, each for the events it knows; hooks.json by Antigravity."""
+    tools = "|".join(GUARDED_TOOLS)
+
+    def shared(hook: tuple[str, str]) -> list[dict[str, object]]:
+        return [{"type": "command", "command": plugin_command(hook, "claude"), "commandWindows": plugin_command_windows(hook), "timeout": 10}]
+
+    def gemini(name: str, hook: tuple[str, str]) -> list[dict[str, object]]:
+        return [{"name": name, "type": "command", "command": plugin_command(hook, "gemini"), "timeout": 10000}]
+
+    both = {
+        "hooks": {
+            "PreToolUse": [{"matcher": tools, "hooks": shared(PLUGIN_GUARD)}],
+            "UserPromptSubmit": [{"hooks": shared(PLUGIN_HINT)}],
+            "BeforeTool": [{"matcher": f"^({tools})$", "hooks": gemini("anchorwiki-guard", PLUGIN_GUARD)}],
+            "BeforeAgent": [{"hooks": gemini("anchorwiki-skill-hint", PLUGIN_HINT)}],
+        }
+    }
+    agy = {"anchorwiki-guard": {"PreToolUse": [{"matcher": tools, "hooks": [{"type": "command", "command": plugin_command_agy(), "timeout": 10}]}]}}
+    return {name: json.dumps(what, indent=2, ensure_ascii=False) + "\n" for name, what in (("hooks/hooks.json", both), ("hooks.json", agy))}
+
+
 class PluginProjection:
     agent = "plugins"
 
     def render(self, agent_src: dict[str, str]) -> dict[str, str]:
-        out: dict[str, str] = {}
+        out: dict[str, str] = _hook_files()
         ignored = parse_skillignore(agent_src.get(".skillignore", ""))
 
         # Claude Code & Codex CLI plugin manifest + marketplace catalog

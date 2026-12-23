@@ -29,7 +29,7 @@ REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does
 
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "replace", "apply_patch"})
 _READ_TOOLS = frozenset({"Read", "Grep", "read_file", "view_file", "grep_search", "read_many_files", "NotebookRead"})
-_SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command", "run_shell_command", "local_shell"})
+_SHELL_TOOLS = frozenset({"Bash", "Monitor", "run_command", "shell", "exec_command", "run_shell_command", "local_shell"})
 _PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "SearchPath", "dir_path", "paths")
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
 _SHIM = "anchorwiki shim"

@@ -22,7 +22,8 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
         sys.path.insert(0, entry)
 
 import plugin_guard  # noqa: E402
-from kagkit.adapters.projection._hook_command import plugin_guard_command  # noqa: E402
+from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
 
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
 OURS = str(ROOT / "scripts")
@@ -197,12 +198,69 @@ class KeyFilesTest(_Folders):
             self.refused(f"rm {self.kb}/kb.db")
 
 
+class HookFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        rendered = PluginProjection().render({})
+        self.shared, self.agy = (json.loads(rendered[name]) for name in ("hooks/hooks.json", "hooks.json"))
+
+    def test_every_tool_that_is_judged_starts_the_guard_and_no_other(self) -> None:
+        judged = plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS
+        self.assertEqual(set(GUARDED_TOOLS), judged)
+        for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["anchorwiki-guard"])):
+            matcher = group[event][0]["matcher"]
+            for tool in judged:
+                self.assertTrue(re.fullmatch(matcher, tool), tool)
+            self.assertIsNone(re.fullmatch(matcher, "mcp__files__read"))
+
+    def test_the_file_has_the_command_of_each_program(self) -> None:
+        hooks = {event: group[0]["hooks"][0] for event, group in self.shared["hooks"].items()}
+        self.assertEqual(hooks["PreToolUse"]["command"], plugin_command(PLUGIN_GUARD, "claude"))
+        self.assertEqual(hooks["PreToolUse"]["commandWindows"], plugin_command_windows(PLUGIN_GUARD))
+        self.assertEqual(hooks["UserPromptSubmit"]["command"], plugin_command(PLUGIN_HINT, "claude"))
+        self.assertEqual(hooks["BeforeTool"]["command"], plugin_command(PLUGIN_GUARD, "gemini"))
+        self.assertEqual(hooks["BeforeAgent"]["command"], plugin_command(PLUGIN_HINT, "gemini"))
+        # Claude Code and Codex count seconds, Gemini CLI milliseconds.
+        self.assertEqual([hooks[event]["timeout"] for event in ("PreToolUse", "UserPromptSubmit", "BeforeTool", "BeforeAgent")], [10, 10, 10000, 10000])
+
+    def test_nothing_that_one_of_the_shells_would_read_in_another_way(self) -> None:
+        self.assertFalse(set("'\"$%`#<>&;\\") & set(plugin_command_agy()), "sh and cmd.exe read it")
+        inside = plugin_command_windows(PLUGIN_GUARD).partition(' -Command "')[2].removesuffix('"')
+        self.assertFalse(set('"$`#') & set(inside), "it stands between double quotes")
+        powershell = plugin_command(PLUGIN_GUARD, "claude").partition("#> | Out-Null; ")[2]
+        self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", powershell, "single quotes do not open what Claude Code makes of it")
+
+
+@unittest.skipIf(os.name == "nt", "the command of a hook is tried with sh here")
+class HintTest(_Folders):
+    def hint(self, agent: str, folder: Path, prompt: str = "지도 채워 줘") -> str:
+        command = plugin_command(PLUGIN_HINT, agent).replace("${extensionPath}", str(ROOT))
+        python = self.top / "python"
+        if not python.exists():
+            python.mkdir()
+            (python / "python3").symlink_to(sys.executable)
+        env = {"HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(ROOT), "PATH": f"{python}:/usr/bin:/bin"}
+        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(folder), "prompt": prompt}), env=env, cwd=self.work, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return done.stdout
+
+    def test_it_names_the_skill_of_the_plugin_in_any_folder(self) -> None:
+        for agent, event in (("claude", "UserPromptSubmit"), ("gemini", "BeforeAgent")):
+            said = json.loads(self.hint(agent, self.work))["hookSpecificOutput"]
+            self.assertEqual(said["hookEventName"], event)
+            self.assertIn("`map` skill of the plugin anchorwiki", said["additionalContext"])
+            self.assertEqual(self.hint(agent, self.work, "점심 뭐 먹지"), "")
+
+    def test_in_a_clone_the_hook_of_the_clone_speaks(self) -> None:
+        self.assertEqual(self.hint("claude", ROOT / "docs"), "")
+
+
 @unittest.skipIf(os.name == "nt", "the command of a hook is tried with sh here")
 class HookTest(_Folders):
     def ask(self, agent: str, given: dict, root: Path = ROOT, path: str = "", shell: str = "sh") -> subprocess.CompletedProcess[str]:
-        command = plugin_guard_command(agent, "${CLAUDE_PLUGIN_ROOT}")
+        """As the program does it: Codex starts what Claude Code starts, Gemini CLI writes the folder into the command, Antigravity goes into it."""
+        command = plugin_command_agy() if agent == "agy" else plugin_command(PLUGIN_GUARD, "gemini" if agent == "gemini" else "claude").replace("${extensionPath}", str(root))
         env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "CLAUDE_PLUGIN_ROOT": str(root), "PATH": path or self.with_python()}
-        return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=self.work, capture_output=True, text=True, timeout=60)
+        return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=root if agent == "agy" else self.work, capture_output=True, text=True, timeout=60)
 
     def with_python(self) -> str:
         """A PATH without uv, so that nothing is asked of its cache."""
@@ -238,10 +296,12 @@ class HookTest(_Folders):
         shutil.copy(GUARD, half / "guard.py")  # its rules are missing
         for shell in filter(shutil.which, ("sh", "bash", "zsh", "dash")):
             for agent in ("claude", "codex", "gemini", "agy"):
-                for root, path in ((ROOT, f"{broken}:/usr/bin:/bin"), (self.top / "gone", ""), (half.parents[1], "")):
+                gone = self.top / ("home" if agent == "agy" else "gone")
+                for root, path in ((ROOT, f"{broken}:/usr/bin:/bin"), (gone, ""), (half.parents[1], "")):
                     with self.subTest(shell=shell, agent=agent, root=root):
                         done = self.ask(agent, self.deny(), root, path, shutil.which(shell, path="/usr/bin:/bin") or shell)
-                        self.assertEqual((done.returncode, done.stdout), (0, ""))
+                        # Antigravity lets the call go on after any other ending, and it reads no decision then.
+                        self.assertEqual((done.returncode if agent != "agy" else 0, done.stdout), (0, ""))
 
     def test_uv_that_cannot_run_gives_way_to_python(self) -> None:
         folder = self.top / "sandbox"
@@ -258,6 +318,13 @@ class HookTest(_Folders):
             shutil.copy(GUARD.with_name(name), copy / name)
         self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
         self.assertEqual(sorted(p.name for p in (self.top / "plugin").rglob("*") if p.is_file()), ["guard.py", "plugin_guard.py"])
+
+    def test_the_folder_of_the_plugin_may_have_a_space_and_a_dollar(self) -> None:
+        copy = self.top / "a plug$in" / "agent-src" / "hooks"
+        copy.mkdir(parents=True)
+        for name in ("guard.py", "plugin_guard.py"):
+            shutil.copy(GUARD.with_name(name), copy / name)
+        self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
 
     def test_with_an_older_python(self) -> None:
         old = Path("/usr/bin/python3")
