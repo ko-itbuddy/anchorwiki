@@ -1,0 +1,44 @@
+name: 작업 만들기 (함께 만드는 사람용)
+description: 관련 이슈를 묶거나, 개선·개편·실험을 새 작업으로 올립니다. 현황판에 저절로 들어갑니다
+title: "[작업] "
+labels: [task]
+projects: ["ko-itbuddy/7"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        버그나 바라는 것 하나를 알릴 때는 이 양식 대신 「버그 신고」나 「기능 제안」을 쓰세요.
+        회사 데이터, 내부 주소, 비밀번호, 토큰 값은 붙이지 마세요.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 종류
+      options:
+        - 이슈 묶음
+        - 새 기능
+        - 개선
+        - 개편
+        - 실험
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 무엇을 왜 하나
+      description: 지금 무엇이 불편한지, 끝나면 무엇이 달라지는지 적습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: issues
+    attributes:
+      label: 함께 할 이슈
+      description: 이슈 묶음이면 할 순서대로 번호를 적습니다. 만든 뒤 「Add sub-issue」로 답니다. 이슈에서 나온 일이 아니면 비워 둡니다.
+    validations:
+      required: false
+  - type: textarea
+    id: done
+    attributes:
+      label: 끝났다는 증거와 바꾸지 않는 것
+      description: 이슈 묶음이면 이슈에 적힌 것을 따르므로 비워도 됩니다. 실험이면 어떤 숫자를 보고 정할지 적습니다.
+    validations:
+      required: false
