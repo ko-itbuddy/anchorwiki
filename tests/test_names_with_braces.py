@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.names import exact_names, is_called  # noqa: E402
@@ -51,10 +52,11 @@ class NameTest(unittest.TestCase):
 
     def test_what_goes_on_behind_or_before_is_said(self) -> None:
         for text in ("/v1/api/orders/~me", "/v1/api/orders/$id 는?", "/v1/api/orders/{id:[0-9]{2}}", "/v1/api/orders{id}", "/v1/api/orders/{a}-{b}", "/v1/api/orders/{id}:cancel", "/v1/api/orders:batch", "{base}/v1/api/orders",
-                     "/v1/api/orders[/{id}]", "/v1/api/orders/%7Bid%7D", "/v1/api/orders/{two words}", "/v1/api/orders/{" + "a" * 200 + "}", "<tenant>/v1/api/orders", "/v1/api/orders/*"):
+                     "/v1/api/orders[/{id}]", "/v1/api/orders/%7Bid%7D", "/v1/api/orders/{two words}", "/v1/api/orders/{" + "a" * 200 + "}", "<tenant>/v1/api/orders", "/v1/api/orders/*", "/order_items/~me", "/order_items:batch"):
             with self.subTest(text):
                 self.assertTrue(exact_names(text)[0].cut, exact_names(text))
-        for text in ("(/v1/api/orders)", "**/v1/api/orders/**", "\"/v1/api/orders\"", "a/b.py:12", "/v1/api/orders, /api/carts", "/v1/api/orders: 뭐야?", "GET:/v1/api/orders", "/v1/api/orders?a=1", "a.b</code>"):
+        for text in ("(/v1/api/orders)", "**/v1/api/orders/**", "\"/v1/api/orders\"", "a/b.py:12", "/v1/api/orders, /api/carts", "/v1/api/orders: 뭐야?", "GET:/v1/api/orders", "/v1/api/orders?a=1", "a.b</code>",
+                     "getOrders<Order> 는 뭘 불러?", "$order_items 는", "rows_of[0] 는", "${order_items}", "list_orders{x}"):  # as in code: the thing itself is meant
             with self.subTest(text):
                 self.assertEqual([n.typed for n in exact_names(text) if n.cut], [])
 
@@ -132,6 +134,14 @@ class AnswerTest(unittest.TestCase):
         ):
             with self.subTest(question):
                 self.assertEqual(self.asked(question), right)
+
+    def test_a_name_as_it_stands_in_code(self) -> None:
+        for question in ("list_orders<Order> 는 어디서 불러?", "$list_orders 는 어디서 불러?", "list_orders[0] 는 어디서 불러?"):
+            with self.subTest(question):
+                said = self.do(answer, question, "--format", "json")
+                self.assertEqual([r["id"] for r in json.loads(said[said.index("{"):])["relations"]], ["fn.shop/shop.py::list_orders"])
+                self.assertIn("## 1a.", self.do(answer, question))
+                self.assertIn("[relations]", self.do(query, question))
 
     def test_a_longer_name_that_is_not_there_lists_nothing(self) -> None:
         for question in ("/v1/api/orders/{orderId}/refunds", "/v1/api/orders/~me", "/v1/api/orders/{id:[0-9]{2}}", "/v1/api/orders:batch", "/v1/api/orders/{orderId}/items/{itemId}", "{base}/v1/api/orders"):

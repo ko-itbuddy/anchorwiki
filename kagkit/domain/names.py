@@ -156,7 +156,10 @@ def _names(question: str) -> list[Name]:
             words = [part for part in parts if not _PLACE.fullmatch(part)]
             if len(parts) < 2 or not words or not re.search("[A-Za-z가-힣]", words[0]) or set(between) == {"."} and all(len(p) == 1 for p in parts):
                 continue
-            cut = at > m.end() and bool(_GOES_ON.match(question, m.end())) or start == m.start() and bool(_BEGAN_BEFORE.search(question[max(0, start - 2) : start]))
+# Only an address goes on: `getOrders<Order>`, `$order_items` and `rows_of[0]` mean the thing itself.
+            address = "/" in name or "/" in (question[start - 1 : start], question[m.end() : m.end() + 1])
+            behind, before = at > m.end() and _GOES_ON.match(question, m.end()), start == m.start() and _BEGAN_BEFORE.search(question[max(0, start - 2) : start])
+            cut = address and bool(behind or before)
             found.append(_name(name, start, start + len(typed), parts, between, cut))
     return sorted(found, key=lambda name: name.start)
 
