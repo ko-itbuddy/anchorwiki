@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
 
 from kagkit import __version__
 
-# Where the programs keep what they installed, below the home folder.
-_PLUGINS = ((".claude", "plugins"), (".codex", "plugins"), (".gemini", "extensions"), (".gemini", "config", "plugins"))
+# Where the programs keep what they installed: the variable that moves their folder, that folder in the home folder
+# (GEMINI_CLI_HOME stands for the home folder itself), and the place in it.
+_PLUGINS = (
+    ("CLAUDE_CONFIG_DIR", ".claude", "plugins"), ("CODEX_HOME", ".codex", "plugins"),
+    ("GEMINI_CLI_HOME", "", ".gemini/extensions"), ("", "", ".gemini/config/plugins"),
+)
 
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
@@ -18,8 +23,9 @@ _NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/u
 
 def kind_of(root: Path) -> str:
     root = root.resolve()
-    home = Path.home().resolve()
-    if any(root.is_relative_to(home.joinpath(*place)) for place in _PLUGINS):
+    places = [Path.home() / folder / place for _, folder, place in _PLUGINS]
+    places += [Path(os.environ[name]) / place for name, _, place in _PLUGINS if os.environ.get(name)]
+    if any(root.is_relative_to(place.resolve()) for place in places):
         return "plugin"
     return "clone" if (root / ".git").exists() else "copy"
 

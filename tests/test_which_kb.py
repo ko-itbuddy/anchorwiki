@@ -287,6 +287,12 @@ class TestCommands(_Settings):
             if kind == "clone":
                 (folder / ".git").mkdir()
             self.assertIn(f"({kind}", program_line(folder))
+        for name, place in (("CLAUDE_CONFIG_DIR", "plugins/x"), ("CODEX_HOME", "plugins/x"), ("GEMINI_CLI_HOME", ".gemini/extensions/x")):
+            folder = self.top / "moved" / name / place
+            (folder / ".git").mkdir(parents=True)  # Codex and Gemini CLI copy it too
+            self.assertIn("(clone", program_line(folder))
+            with mock.patch.dict(os.environ, {name: str(self.top / "moved" / name)}):
+                self.assertIn("(plugin", program_line(folder))
 
 
 class TestEveryScript(unittest.TestCase):
