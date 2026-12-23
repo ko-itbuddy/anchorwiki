@@ -48,7 +48,7 @@ def spread(hits: Sequence[Hit], strong: Collection[str], held: Mapping[str, Coll
     """In which order passages take the places of an answer. `hits` are in order already, each for itself.
 
     First those of the document with the passage that holds most of the question, then of the one that holds most of it in all its
-    passages: a word counts more the fewer of these documents hold it. The passages in `second` take turns with the others. A file has `IN_ONE_FILE` places before others had theirs, and among these each word it holds.
+    passages: a word counts more the fewer of these documents hold it. The passages in `second` take turns with the others, and start when one of them holds more of the question. A file has `IN_ONE_FILE` places before others had theirs, and among these each word it holds.
     No source with a strong passage is shut out by another. Strong ones stay before weak ones,
     and weak ones keep the order they came in when there is a strong one: the answer is not to be put together from them.
     """
@@ -69,29 +69,42 @@ def spread(hits: Sequence[Hit], strong: Collection[str], held: Mapping[str, Coll
     fits = {doc: (best[doc], worth(mine)) for doc, mine in words.items()}
     fitting = any(h["chunk_id"] in strong for h in hits)
     out: list[Hit] = []
-    used: Counter[tuple[str, str]] = Counter()
-    for sound in (True, False):
-        if fitting and not sound and not second:
-            out += [h for h in hits if h["chunk_id"] not in strong]
-            continue
+    used: Counter[tuple[bool, tuple[str, str]]] = Counter()
+
+    def in_places(tier: Sequence[Hit]) -> tuple[list[Hit], list[Hit]]:
+        """(the first ones of each file, the others)"""
         waiting: dict[tuple[str, str], list[Hit]] = defaultdict(list)
-        tier = sorted((h for h in hits if (h["chunk_id"] in strong) == sound), key=lambda h: tuple(-n for n in fits[file(h)]))
+        tier = sorted(tier, key=lambda h: tuple(-n for n in fits[file(h)]))
         for hit in tier:
             waiting[file(hit)].append(hit)
         first: list[Hit] = []
         seen: dict[tuple[str, str], set[str]] = defaultdict(set)
         for doc in (file(h) for h in tier):
-            if used[doc] < IN_ONE_FILE:
+            at = (tier[0]["chunk_id"] in second, doc)
+            if used[at] < IN_ONE_FILE:
                 hit = next((h for h in waiting[doc] if {*held.get(h["chunk_id"], ())} - seen[doc]), waiting[doc][0])
                 waiting[doc].remove(hit)
                 seen[doc].update(held.get(hit["chunk_id"], ()))
-                used[doc] += 1
+                used[at] += 1
                 first.append(hit)
-        if second:
-            here, there = [h for h in first if h["chunk_id"] not in second], [h for h in first if h["chunk_id"] in second]
-            first = [h for pair in zip_longest(here, there) for h in pair if h is not None]
         taken = {h["chunk_id"] for h in first}
-        rest = [h for h in tier if h["chunk_id"] not in taken]
+        return first, [h for h in tier if h["chunk_id"] not in taken]
+
+    def most(side: Sequence[Hit]) -> float:
+        return max((worth(held.get(h["chunk_id"], ())) for h in side), default=0.0)
+
+    for sound in (True, False):
+        if fitting and not sound and not second:
+            out += [h for h in hits if h["chunk_id"] not in strong]
+            continue
+        tier = [h for h in hits if (h["chunk_id"] in strong) == sound]
+        if second:  # each side is in order for itself, so a name that one file holds has half of the places too
+            here, there = [h for h in tier if h["chunk_id"] not in second], [h for h in tier if h["chunk_id"] in second]
+            with_more = [h for h in there if len(held.get(h["chunk_id"], ())) > 1]
+            sides = [there, here] if with_more and most(with_more) > most(here) else [here, there]
+            first, rest = [h for pair in zip_longest(*(sum(in_places(side), []) for side in sides)) for h in pair if h is not None], []
+        else:
+            first, rest = in_places(tier)
         if sound:
             shown = [*first, *rest][:limit]
             for hit in first[limit:]:  # the best of a source that has no place takes the last one of a source that has several
