@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if wants_deleted(args):
-            print(deleted_text(deleted_of(args, ctx)))
+            print(deleted_text(deleted_of(args, ctx), args, ctx))
             return 0
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)

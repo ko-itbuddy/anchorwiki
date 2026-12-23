@@ -178,7 +178,7 @@ Derived at build only: `node_fts` (node id pieces, label, summary) and a **separ
 - **Notes** (`note.sql`) hold no text. The note of a cited text goes when no live row cites it any more; after a restore the next refresh notes the change anew, with the date of that refresh.
 - **Private text stays private:** `Deletions.held()` gives every text in the lines as rows. C14, C18 and the guard of other KBs all read it.
 
-`git merge` in a work tree joins these lines without a hand edit. A server that merges by itself does not read `.gitattributes` and stops when both sides wrote at one place: merge locally then. A confirmed row that was deleted and restored on one side and deleted on the other is a conflict in the core file, because it came back unconfirmed.
+`git merge` in a work tree joins these lines without a hand edit. A server that merges by itself may not read `.gitattributes` (git 2.43 does in a bare repository, 2.56 does not) and then stops when both sides wrote at one place: merge locally then. A confirmed row that was deleted and restored on one side and deleted on the other is a conflict in the core file, because it came back unconfirmed.
 
 ### 3.2 Pack layout
 

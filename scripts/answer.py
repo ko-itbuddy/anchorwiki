@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     try:
         if wants_deleted(args):
             gone = deleted_of(args, ctx)
-            print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone))
+            print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone, args, ctx))
             if asked:
                 print(program_line(ROOT), file=beside)
             return 0

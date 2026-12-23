@@ -98,7 +98,7 @@ Eine neue Version erscheint nur, wenn die automatisierten Tests unter Windows, L
 
 **Prüfung, die falsche Zeilen aussortiert:** Von 10 absichtlich eingebauten falschen Zeilen wurde keine bestätigt. Die KI-Prüfung hat 9 verworfen und eine offengelassen, weil die Belege nicht ausreichten. Diese eine ist eine Adresse, die gleichermaßen zu zwei Servern passt; nur ein Mensch kann sie bestätigen. Die vorige Version hatte genau diesen Fall übersehen (11 von 12 erkannt). Zehn ist eine kleine Zahl; das beweist nicht, dass keine falsche Zeile durchkommt.
 
-Manches kann es auch nicht lesen. Die Karte liest TypeScript, JavaScript, Vue, Angular-Templates, Java, PHP und Python. Dateien in anderen Sprachen wie Kotlin, Go und C# werden als ungelesene Dateien gezählt. Ebenso wenig kann es SQL und Adressen lesen, die erst zur Laufzeit zusammengesetzt werden, oder Abfragewerkzeuge wie Knex, Sequelize und Drizzle. Eine Antwort ohne Beleg bedeutet also nicht, dass es die Funktion nicht gibt.
+Manches kann es noch nicht lesen. Die Karte liest derzeit TypeScript, JavaScript, Vue, Angular-Templates, Java, PHP und Python. Dateien in anderen Sprachen wie Kotlin, Go und C# werden als ungelesene Dateien gezählt. Ebenso wenig kann es bisher SQL und Adressen lesen, die erst zur Laufzeit zusammengesetzt werden, oder Abfragewerkzeuge wie Knex, Sequelize und Drizzle. Eine Antwort ohne Beleg bedeutet also nicht, dass es die Funktion nicht gibt. Weitere Sprachen und Werkzeuge sollen Schritt für Schritt dazukommen.
 
 ## Wenn Sie nicht weiterkommen
 
@@ -126,9 +126,13 @@ Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissen
 
 RAG holte oft Stücke, die ähnlich aussahen, und erfand daraus etwas Plausibles. CAG, das das gesamte Material auf einmal hineingibt, wurde mit wachsendem Material auch teurer. Es gefiel mir auch nicht, dass mühsam gesammeltes Wissen ohne festes Format gespeichert wird.
 
-Die Suche nach einem Weg führte zu KAG (Knowledge-Augmented Generation). Wissen wird nur gespeichert, wenn es einem festen Format entspricht, und jede Antwort nennt, woher die Aussage stammt. Was nicht bestätigt ist, wird als „미확인“ (unbestätigt) vermerkt.
+Während ich nach einem Weg suchte, forschte und verschiedene Ansätze ausprobierte, wurde das Ergebnis [KAG (Knowledge-Augmented Generation)](https://github.com/openspg/kag) ähnlich. Deshalb habe ich die Stärken von KAG übernommen und den heutigen Funktionen des Wikis hinzugefügt.
 
-Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es. Ich möchte die Token, die die KI verbraucht, so weit wie möglich weiter senken.
+Wissen wird nur gespeichert, wenn es einem festen Format entspricht, und jede Antwort nennt, woher die Aussage stammt. Was nicht bestätigt ist, wird als „미확인“ (unbestätigt) vermerkt.
+
+Die Arbeit erledigen zuerst statische Analysewerkzeuge. Sie erkennen unter anderem anhand von Git-Hashes, was sich geändert hat, und suchen das Nötige heraus; die KI liest dieses Ergebnis und erklärt es.
+
+Künftig möchte ich die Leistung steigern und den Tokenverbrauch sowie Halluzinationen (von der KI erfundene, falsche Antworten) weiter verringern.
 
 Worin es sich von RAG und CAG unterscheidet, steht im [Vergleichsdokument](../rag-vs-cag-vs-kag.md). Der frühere Name ist KAG Wiki Harness.
 

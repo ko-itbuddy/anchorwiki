@@ -654,7 +654,7 @@ class TestMerges(_KB):
 
     def both(self, tree: str = "", server: str = "") -> Iterator[Deletions]:
         """Merges both ways; `tree` and `server` name the files at which a merge stops in a work tree and in a
-        bare repository. Gives the deletions after each merge in the work tree that ended."""
+        bare repository that reads no .gitattributes. Gives the deletions after each merge in the work tree that ended."""
         self.commit()
         for mine, theirs in (("one", "two"), ("two", "one")):
             with self.subTest(f"{mine} <- {theirs}"):
@@ -664,16 +664,21 @@ class TestMerges(_KB):
                 stops = self.git("diff", "--name-only", "--diff-filter=U").split()
                 self.assertEqual(" ".join(sorted(stops)), tree)
                 state = None if stops else self.codec.load(self.dumps)
-                self.on_a_server(mine, theirs, server, state)
                 if stops:
-                    self.git("merge", "--abort")
-                else:
+                    self.git("merge", "--abort")  # first, so that a failure below leaves no half merge behind
+                self.on_a_server(mine, theirs, tree, server, state)
+                if not stops:
                     self.assertEqual(self.git("status", "--porcelain"), "")
                     yield state.deletions
 
-    def on_a_server(self, mine: str, theirs: str, stops: str, state: Any) -> None:
+    def on_a_server(self, mine: str, theirs: str, tree_stops: str, stops: str, state: Any) -> None:
         bare = self.tmp / f"{mine}-{theirs}.git"
         subprocess.run(["git", "clone", "-q", "--bare", str(self.kb), str(bare)], check=True, capture_output=True)
+        # Some versions of git (2.43) read .gitattributes from HEAD in a bare repository, others not at all: ask the one that runs.
+        asked = subprocess.run(
+            ["git", "-C", str(bare), "check-attr", "merge", self.LINES], capture_output=True, text=True, check=True).stdout
+        if asked.strip().endswith(": union"):
+            stops = tree_stops
         done = subprocess.run(
             ["git", *self.MINE, "-C", str(bare), "merge-tree", "--write-tree", "--name-only", "--no-messages", mine, theirs],
             capture_output=True, text=True, check=False)
