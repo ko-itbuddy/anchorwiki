@@ -54,6 +54,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.told import one_line
 from kagkit.ports.protocols import Clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -132,7 +133,7 @@ def report_refused(refused: Iterable[Any]) -> int:
     """Print every refused item on stdout; the exit code is 1 when there is any."""
     code = 0
     for entry in refused:
-        print(entry.format())
+        print(one_line(entry.format()))
         code = 1
     return code
 

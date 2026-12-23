@@ -61,9 +61,14 @@ def to_copy(option: str, value: str, instead: str) -> str:
     return f"`{option} {quoted(value)}`{in_powershell(value)}"
 
 
+def one_line(text: object) -> str:
+    """For a message: a line end in a name would let it write a line of its own."""
+    return " ".join(str(text).splitlines())
+
+
 def _one_line(text: str) -> str:
     # A backslash that the value has before the sign would undo ours.
-    return re.sub(r"\\*\|", r"\\|", " ".join(text.splitlines())).strip()
+    return re.sub(r"\\*\|", r"\\|", one_line(text)).strip()
 
 
 def cell(text: object) -> str:

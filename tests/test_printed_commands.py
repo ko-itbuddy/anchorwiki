@@ -16,9 +16,11 @@ from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.deleted_list_uc import DeletedList
 from kagkit.application.drawn_again_uc import drawn_again
+from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain import shell_words
 from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, render_answer_markdown
 from kagkit.domain.model import Rows
@@ -284,6 +286,41 @@ class TestAStrangersId(PeersCase):
                             subprocess.run([shell, "-c", f"echo {line}"], cwd=empty, capture_output=True, timeout=20, check=False)
                 self.assertEqual(list(empty.iterdir()), [])
                 self.assertEqual(f"`--after {quoted(key)}`" == last, bad in (BAD, "rule.y"))
+
+    def test_a_line_end_in_a_name_writes_no_line_of_its_own(self) -> None:
+        self.forge(source="zz")  # our own writer takes no line end in a name
+        self.put("source", self.text("source").replace("'zz'", "'zz'||char(10)||'FORGED ok'"))
+        for command, *args in ((sync, "plan"), (check,), (update,)):
+            with self.subTest(command=command.__name__):
+                said = self.said(command, *args)
+                self.assertIn("FORGED", said)
+                self.assertNotRegex(said, r"(?m)^FORGED")
+        config = self.kb / "kb.toml"
+        text = re.sub(r"(?m)^pack = .*$", lambda _: r'pack = "x\nFORGED"', config.read_text(encoding="utf-8"))
+        config.write_text(text, encoding="utf-8")
+        for command, *args in ((sync, "plan"), (check,), (query, "x")):
+            with self.subTest(command=command.__name__, pack=True):
+                self.assertNotRegex(self.said(command, *args), r"(?m)^FORGED")
+
+    def test_a_time_of_the_last_fetch_that_is_none(self) -> None:
+        self.forge(source="docs")
+        stamp, right = self.kb / ".state" / "fetch-stamp.json", "2026-01-01T00:00:00+00:00"
+        for said, kept in (("9` <img src=x>\nFORGED", ""), ("2026-01-01T00:00:00", ""), (7, ""), (["x"], ""), (right, right), (right.replace("T", "\n"), right)):
+            with self.subTest(said=said):
+                stamp.write_text(json.dumps({"docs": said}), encoding="utf-8")
+                self.assertEqual(load_fetch_stamp(LocalFS(ROOT), str(self.kb)), {"docs": kept} if kept else {})
+                shown = self.said(sync, "plan")
+                self.assertIn(kept or "missing", shown)
+                self.assertNotIn("<img", shown)
+
+    def test_a_store_that_is_no_database(self) -> None:
+        self.forge(self.rule("rule.a"))
+        (self.kb / "kb.db").write_text("no database\n" * 100, encoding="utf-8")
+        line = next(x for x in self.said(check).splitlines() if "C4_store_fresh" in x)
+        self.assertRegex(line, r"^FAIL .*kb\.db cannot be read as a database of this program .*scripts/build\.py")
+        self.ok(build, "--kb", str(self.kb))
+        self.assertIn("ok C4_store_fresh", self.said(check))
+        self.assertEqual([p.read_text(encoding="utf-8")[:11] for p in self.kb.glob("kb.db-legacy-*")], ["no database"])
 
     def test_a_gap(self) -> None:
         reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]

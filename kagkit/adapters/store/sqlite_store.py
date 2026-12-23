@@ -33,6 +33,7 @@ from kagkit.domain.model import (
     VERDICT_VALUES,
     Rows,
     StoreDivergedError,
+    StoreUnreadableError,
 )
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
@@ -568,13 +569,16 @@ class SqliteStore:
     def term_rules(self) -> list[dict[str, str]]:
         if not self.db_path.is_file():
             return []
-        with self._read() as conn:
-            return [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT term, node_id, rule_kind FROM term_rule ORDER BY term, node_id, rule_kind"
-                ).fetchall()
-            ]
+        try:
+            with self._read() as conn:
+                return [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT term, node_id, rule_kind FROM term_rule ORDER BY term, node_id, rule_kind"
+                    ).fetchall()
+                ]
+        except sqlite3.DatabaseError as exc:
+            raise StoreUnreadableError(f"{self.db_path.name} cannot be read as a database of this program ({exc})") from exc
 
     def chunk_node_rules(self) -> list[dict[str, str]]:
         if not self.db_path.is_file():

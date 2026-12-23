@@ -18,7 +18,7 @@ from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.application.times_check_uc import times_and_deletions
+from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
@@ -31,6 +31,7 @@ from kagkit.domain.model import (
     DriftStatus,
     Locator,
     Rows,
+    StoreUnreadableError,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
@@ -38,6 +39,7 @@ from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
 from kagkit.domain.shell_words import quoted
+from kagkit.domain.told import one_line
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
@@ -68,7 +70,7 @@ class CheckResult:
 
     def format(self) -> str:
         status = "FAIL" if not self.ok else "WARN" if self.warning else "ok"
-        return f"{status} {self.name} {mask_values(self.detail)}"
+        return f"{status} {self.name} {one_line(mask_values(self.detail))}"
 
 
 def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
@@ -172,6 +174,10 @@ def run_checks(
 
     dumps = codec.load(dump_dir)
     rows = dumps.rows
+    if bad := unusable_keys(codec, rows):
+        more = f"; +{len(bad) - 5} more" if len(bad) > 5 else ""
+        results.append(CheckResult("C5_rows_match_pack", False, f"{'; '.join(bad[:5])}{more}. This program never writes such a row; nothing else was checked"))
+        return results
     deletions = codec.settled(dumps)
     in_deletions = list(deletions.held())  # C14 and C18 look at what is deleted as well, it is in the files
 
@@ -197,9 +203,13 @@ def run_checks(
     n_nodes = len(own.table("node"))
     n_chunks = len(rows.table("chunk"))
     n_ev = len(own.table("evidence"))
-    term_rules = store.term_rules() if store is not None else []
+    unreadable = ""
+    try:
+        term_rules = store.term_rules() if store is not None else []
+    except StoreUnreadableError as exc:
+        unreadable, store, term_rules = str(exc), None, []
     n_tr = len(term_rules)
-    missing = missing_inputs(own, pack, n_tr, unreached)
+    missing = missing_inputs(own, pack, n_tr or int(bool(unreadable)), unreached)
     if missing or not n_ev:
         if missing and n_sources:
             fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
@@ -214,7 +224,10 @@ def run_checks(
     # C4: Store fresh
     expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     actual_fp = store.fingerprint() if store is not None else None
-    if actual_fp is None:
+    if unreadable:
+        fix = "it is only made from the dumps: uv run scripts/build.py --kb <dir> keeps a copy of the file and makes it again"
+        results.append(CheckResult("C4_store_fresh", False, f"{unreadable}; {fix}"))
+    elif actual_fp is None:
         results.append(
             CheckResult(
                 "C4_store_fresh",

@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -53,9 +54,9 @@ def main(argv: list[str] | None = None) -> int:
         f"refetched_docs={len(res.refetched_docs or [])} refused={len(res.refused)}"
     )
     for item in res.downgraded:
-        print(f"  review_needed {item}")
+        print(one_line(f"  review_needed {item}"))
     for item in res.superseded:
-        print(f"  superseded {item}")
+        print(one_line(f"  superseded {item}"))
     return report_refused(res.refused)
 
 

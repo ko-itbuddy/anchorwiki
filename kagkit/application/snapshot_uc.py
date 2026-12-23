@@ -8,6 +8,7 @@ from datetime import datetime
 
 from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
+from kagkit.domain.told import one_line
 from kagkit.ports.protocols import DumpCodec, SourceSnapshotter, WorkspaceFS
 
 
@@ -44,7 +45,7 @@ def age_of_read(
         f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
         for name in sorted(set(names) - known)
     ]
-    return "; ".join(parts)
+    return one_line("; ".join(parts))
 
 
 def snapshot_sources(

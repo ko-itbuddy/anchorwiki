@@ -20,6 +20,7 @@ from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -197,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"{'SOURCE':<18} {'KIND':<8} {'LAST_FETCHED':<28} {'ACTION'}")
             for row in plan["sources"]:
-                print(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}")
+                print(one_line(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}"))
             print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
         for name, why in refused.items():
             print(f"FAIL sync plan source {name!r}: {why}", file=sys.stderr)
