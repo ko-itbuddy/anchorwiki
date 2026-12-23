@@ -17,7 +17,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.vcs.inside import refuse_kb_link
-from kagkit.domain.disclosure import Guard, RowKey
+from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.model import (
     DUMP_FORMATS,
     INT_COLUMNS,
@@ -280,8 +280,19 @@ def _times_file(times: Mapping[str, dict[str, Any]]) -> bytes:
     return _lines_file("row_time", [times[key] for key in sorted(times)])
 
 
+_MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
+
+
+def _refuse_newer(table: str, row: dict[str, Any]) -> None:
+    if needs_newer(table, row):
+        raise ValueError(
+            f"{table}.sql holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
+            "Nothing was changed; update AnchorWiki, then run this again"
+        )
+
+
 def _parse_files(
-    files: dict[str, bytes], known: tuple[str, ...], *, strict: bool
+    files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row."""
     tables: dict[str, list[dict[str, Any]]] = {}
@@ -315,6 +326,8 @@ def _parse_files(
                     raise ValueError(f"{table}.sql:{lineno}: {exc}") from exc
                 errors.append(f"{table}.sql:{lineno}: {exc}")
                 continue
+            if not apart:
+                _refuse_newer(table, row)
             rows.append(row)
             if table in SIDE_SPECS:
                 continue  # git may have joined the lines of two sides
@@ -327,7 +340,7 @@ def _parse_files(
 
 def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB, whatever its format is."""
-    tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True)[0]
+    tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True, apart=True)[0]
     known = {table: rows for table, rows in tables.items() if table not in SIDE_SPECS}
     for _, held in Deletions(tables.get(deleted.TABLE, ())).held():  # what it deleted it still does not want to be told
         for table, rows in held.items():
@@ -384,6 +397,19 @@ class SqlDumpCodec:
                 yield
             finally:
                 held.discard(path)
+
+    def refuse_newer(self, dump_dir: str) -> None:
+        """Raise ValueError for rows that only a later version understands, before a command does anything.
+
+        Only lines that can be one are parsed, so that it costs no second reading of a large KB.
+        """
+        if Path(dump_dir).is_dir():
+            with self.locked(dump_dir):
+                files = _files(Path(dump_dir))
+            for table in (t for t in KIND_COLUMNS if _MARK.encode("ascii") in files.get(t, b"")):
+                for line in _lines(files[table].decode("utf-8", errors="replace")):
+                    if _MARK in line and _INSERT_RE.match(line):
+                        _refuse_newer(table, parse_line(line, table))
 
     def read(self, dump_dir: str) -> Rows:
         return self.load(dump_dir).rows
@@ -485,6 +511,7 @@ class SqlDumpCodec:
             lines = _encoded(table, cols, items)
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
+                _refuse_newer(table, row)
                 parsed = parse_line(line, table)
                 if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
                     raise ValueError(f"{table}: row does not survive a dump round trip")

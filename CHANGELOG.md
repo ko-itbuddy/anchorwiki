@@ -29,6 +29,7 @@
 - **새 KB의 검사 결과:** 갓 만든 KB에서 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. 문서만 넣고 아무것도 기록하지 않은 KB나 코드만 넣은 KB는 전처럼 종료코드 1로 끝납니다.
 - **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
 - **KB의 이름과 공개 여부:** KB마다 이름과 공개 여부를 적을 수 있고, 내 컴퓨터의 KB 목록에 넣은 비공개 KB의 내용이 다른 KB에 적히는 것을 막습니다. 막지 못하는 경우는 [자세한 설명](docs/reference.md#kb의-이름과-공개-여부)에 있습니다.
+- **KB끼리 잇는 기능을 위한 준비:** 다른 KB로 이어지는 연결은 다음 버전에 들어갑니다. 그 버전에서 연결을 하나라도 적은 KB는 0.2.0으로 열 수 없고, AnchorWiki를 올리라고 알려 준 뒤 아무것도 바꾸지 않고 멈춥니다.
 - **안내:** README를 새로 쓰고 [작업별 안내](docs/guide/start-a-team-kb.md)와 연습용 서점 예제를 더했습니다.
 
 ### 0.1.0에서 올리기
@@ -98,6 +99,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Checks on a new KB:** a check that has nothing to look at yet shows `NOT YET` instead of a failure. A KB with documents only and nothing recorded, or with code only, still ends with exit code 1.
 - **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
 - **Name and visibility of a KB:** A KB can state its name and whether it is public. What identifies a private KB on your own list is kept from being written into another KB. [The reference](docs/reference.md#kb의-이름과-공개-여부) (Korean) says what this does not find.
+- **Room for links between KBs:** links from one KB to another come in the next version. A KB in which that version has stored even one link cannot be opened with 0.2.0: every command says that AnchorWiki has to be updated, and stops without changing anything.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
 **Upgrading from 0.1.0**
