@@ -362,7 +362,8 @@ def draw(
     refuted: Collection[str] = (),
     cited: Mapping[str, Collection[Cited]] | None = None,
 ) -> list[Drawn]:
-    """The rows of these lines. A line without a person or git behind it gives `heuristic` rows only.
+    """The rows of these lines. A line without a person behind it gives `heuristic` rows only,
+    also one that says `by: git`: nobody has looked yet whether there is such a commit.
 
     `lifted` and `refuted`: nodes that a person passed, or a review refuted, as they are now. `cited`: what proves
     a project so far; that stays while the line is there.
@@ -371,7 +372,7 @@ def draw(
     drawn: list[Drawn] = []
 
     def good(line: Line) -> bool:
-        return line.by in (PERSON, GIT) or line.node in lifted
+        return line.by == PERSON or line.node in lifted
 
     def add(table: str, row: Row, proof: Iterable[Line], sure: bool) -> None:
         row = {**row, "origin": "extract", "confidence": TOOL_CHECKED if sure else "heuristic"}

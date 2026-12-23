@@ -95,7 +95,7 @@ class TestTheGrade(LogCase):
             "답 대기": "- [{p}] 받나? ({by}whom: 담당) ^dd{n}",
             "교훈": "- [{p}] 짧았다 -> 먼저 시험한다 ({by}from: ^aa{n}) ^ee{n}",
         }
-        writers = (("m", "by: agent, "), ("u", ""), ("h", "by: person, "))
+        writers = (("m", "by: agent, "), ("u", ""), ("h", "by: person, "), ("g", "by: git, repo: shop, commit: 1a2b3c4, "))
         self.write("".join(
             f"## {name}\n" + "".join(line.format(p=p, by=by, n=n) + "\n" for n, (p, by) in enumerate(writers))
             for name, line in kinds.items()))
@@ -105,7 +105,7 @@ class TestTheGrade(LogCase):
         for table in ("node", "edge"):
             for row in rows.table(table):
                 grades.setdefault(row["id"] if table == "node" else row["src"], set()).add(row["confidence"])
-        self.assertEqual(len([k for k in grades if k.startswith("log.")]), 15)
+        self.assertEqual(len([k for k in grades if k.startswith("log.")]), 20)
         for key, found in grades.items():
             of_a_person = key == "project.h" or not key.startswith("project.") and key.split(".")[2][-1] == "2"
             self.assertEqual(found, {"tool-checked"} if of_a_person else {"heuristic"}, key)

@@ -61,7 +61,7 @@ uv run scripts/build.py --kb ~/anchorwiki/work
 | `by` | 답에 나오는 표시 |
 |---|---|
 | `person` | `tool-checked` |
-| `git` | `tool-checked`. `repo`와 `commits`를 함께 적어야 합니다. `index`는 git을 부르지 않으므로 커밋이 정말 있는지는 확인하지 않습니다 |
+| `git` | `미확인`. `repo`와 `commits`를 함께 적어야 합니다. 그 커밋이 정말 있는지 아직 아무도 확인하지 않았기 때문입니다 |
 | `agent` | `미확인`. 사람이 검토해 확정하기 전까지 그대로입니다 |
 | 없음 | `미확인` |
 
