@@ -53,7 +53,7 @@
 - **clone 하지 않고 받은 KB:** 압축 파일처럼 폴더째 받은 KB에는 보낸 사람의 컴퓨터에서 쓰던 `.state` 폴더가 들어 있을 수 있습니다. 거기에 적힌 마지막으로 가져온 시각은 미래가 아니면 그대로 믿습니다. `.git` 폴더까지 함께 들어 있으면, 끝나지 않은 쓰기를 묻지 않고 마저 실행해 `dumps`가 바뀔 수 있습니다. 되도록 clone 해서 받으세요. 폴더째 받았다면 첫 명령을 실행하기 전에 KB 폴더의 `.state`를 지우고 `fetch.py`를 실행하세요. `dumps`에 저장된 내용은 지워지지 않습니다.
 - **사람에게 묻는 질문:** AI가 실수로 대신 답하지 못하게 하는 장치입니다. 사람이 답했다는 증명은 아닙니다.
 - **모르는 사람에게 받은 폴더와 잇기:** git으로 받지 않은 폴더라면, 연결에 그 폴더의 주소가 아니라 다른 저장소의 주소가 저장될 수 있습니다. 저장된 주소를 확인하세요.
-- **터미널에 나오는 목록:** `map.py`, `ddl.py`, `delete.py`가 보여 주는 목록은 터미널에서 읽도록 만들었습니다. 모르는 사람이 만든 KB라면 이 목록을 위키 페이지나 문서에 붙여 넣지 마세요. KB에 든 글이 그 페이지에서 링크나 그림으로 바뀔 수 있습니다.
+- **터미널에 나오는 목록:** `map.py`, `ddl.py`, `delete.py`가 보여 주는 목록, `query.py`의 `read:` 줄, `fetch.py`, `sync.py`, `check.py`의 출력은 터미널에서 읽도록 만들었습니다. 모르는 사람이 만든 KB라면 이런 출력을 위키 페이지나 문서에 붙여 넣지 마세요. KB에 든 글이 그 페이지에서 링크나 그림으로 바뀔 수 있습니다.
 - **소스가 공개라는 표시:** 누군가 KB 파일에 소스가 공개라고 직접 적어 넣으면 `check.py`는 그대로 믿습니다. 남이 고친 KB를 공개하기 전에는 소스가 정말 공개인지 확인하세요.
 
 ### 0.3.0 in English
@@ -105,7 +105,7 @@ Known limits of 0.3.0:
 - **A KB that you did not clone:** a KB that came as a whole folder, such as an archive, can bring the `.state` folder that was used on the sender's computer. The time of the last fetch in it is believed unless it lies in the future. When the `.git` folder came along too, an unfinished write is carried out without a question and can change `dumps`. Clone the KB if you can. If you got a folder, delete `.state` in the folder of the KB before the first command, then run `fetch.py`. What is stored in `dumps` stays.
 - **Questions for a person:** they keep an AI from answering by mistake. They do not prove that a person answered.
 - **Linking to a folder from someone you do not know:** when the folder did not come through git, the link may store the address of another repository and not its own. Check the stored address.
-- **Lists in the terminal:** the lists of `map.py`, `ddl.py` and `delete.py` are made to be read in the terminal. When the KB is from someone you do not know, do not paste them into a wiki page or a document: text from the KB can turn into a link or a picture there.
+- **Lists in the terminal:** the lists of `map.py`, `ddl.py` and `delete.py`, the line `read:` of `query.py` and the output of `fetch.py`, `sync.py` and `check.py` are made to be read in the terminal. When the KB is from someone you do not know, do not paste them into a wiki page or a document: text from the KB can turn into a link or a picture there.
 - **Sources marked as public:** when someone writes into the files of a KB that a source is public, `check.py` believes it. Before you publish a KB that others have changed, check that its sources really are public.
 
 ## 0.2.2
