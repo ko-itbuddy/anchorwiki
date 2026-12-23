@@ -93,6 +93,19 @@ def unquoted(text: str, name: str) -> list[str]:
     return found
 
 
+def between_marks(text: str, name: str) -> list[str]:
+    """Quoted values between backticks: copied with the marks, a backtick in the value ends them for a shell, inside quotes too."""
+    tree = ast.parse(text)
+    holds = {
+        target.id for one in ast.walk(tree) if isinstance(one, ast.Assign) for target in ast.walk(one.targets[0])
+        if isinstance(target, ast.Name) and "quoted(" in ast.unparse(one.value)}
+    return [
+        f"{name}:{node.lineno} {before[-40:]!r} {{{ast.unparse(value)}}}"
+        for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for before, value in _pieces(node)
+        if before.count("`") % 2 and not ast.unparse(value).startswith("span(")  # it writes another mark for a backtick
+        and ("quoted(" in ast.unparse(value) or isinstance(value, ast.Name) and value.id in holds)]
+
+
 class TestEveryPrintedCommand(unittest.TestCase):
     def test_the_search_sees_what_it_is_for(self) -> None:
         for text in (
@@ -110,6 +123,18 @@ class TestEveryPrintedCommand(unittest.TestCase):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 found += unquoted(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
         self.assertEqual(found, [], "use quoted() of kagkit/domain/shell_words.py, and in_powershell() beside the command")
+
+    def test_no_command_with_a_value_stands_between_marks(self) -> None:
+        for text in ('f"run `map.py --kb {quoted(kb)}` next"', 'out = f"git -C {quoted(kb)} rm"\nf"`{out}` takes them out"'):
+            self.assertEqual(len(between_marks(text, "x.py")), 1, text)
+        for text in ('f"run map.py --kb {quoted(kb)}"', 'f"`map.py` --kb {quoted(kb)}"', 'f"`{name}` is no kind"', 'f"`{span(quoted(item))}`"'):
+            self.assertEqual(between_marks(text, "x.py"), [], text)
+        found = []
+        for folder in ("kagkit", "scripts"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                found += between_marks(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
+        # to_copy() itself, which gives words for a value that holds a backtick
+        self.assertEqual([x for x in found if not x.startswith("kagkit/domain/told.py:")], [], "use to_copy() of kagkit/domain/told.py in Markdown, no marks elsewhere")
 
 
 class TestQuoted(unittest.TestCase):
