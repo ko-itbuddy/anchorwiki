@@ -6,5 +6,10 @@
     "name": "ko-itbuddy"
   },
   "repository": "https://github.com/ko-itbuddy/anchorwiki",
-  "license": "SEE LICENSE IN LICENSE"
+  "license": "SEE LICENSE IN LICENSE",
+  "agents": [
+    "./claude-agents/kb-reader.md",
+    "./claude-agents/kb-reviewer.md",
+    "./claude-agents/kb-writer.md"
+  ]
 }
