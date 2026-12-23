@@ -21,7 +21,7 @@ def names_with_several(
     ids: Collection[str], nodes: Mapping[str, Mapping[str, Any]], rows: Rows, pack: Pack, sources: Mapping[str, Source],
     adapters: Mapping[str, EvidenceAdapter], evidence: Mapping[str, list[dict[str, Any]]],
 ) -> tuple[dict[str, str], int]:
-    """(node id -> the sentence, files nobody could look into because their parser is missing).
+    """(node id -> the sentence, files that nobody looked into: no parser, too large or too deeply nested).
 
     The files are read as the map read them, or as the row cites them when there is no map.
     """

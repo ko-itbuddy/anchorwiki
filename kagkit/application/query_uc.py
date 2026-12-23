@@ -113,7 +113,7 @@ class QueryOutcome:
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
     leads_left_out: int = 0
-    several_unread: int = 0  # files where nobody could look for several definitions of a name: no parser
+    several_unread: int = 0  # files where nobody could look for several definitions of a name
 
 
 def _shortest_path(
@@ -1243,7 +1243,7 @@ def execute_query(
         if item[end] in several:
             item[SEVERAL] = several[item[end]]
     if several_unread:
-        lines.append(f"not checked in {several_unread} file(s): whether a name has several definitions there; the parser packages (extra `map`) are missing")
+        lines.append(f"not checked in {several_unread} file(s): whether a name has several definitions there; no parser (extra `map`), or the file is too large or too deeply nested")
     dates: dict[Cited, SourceDate] = {}
     stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
