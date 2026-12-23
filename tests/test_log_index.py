@@ -266,7 +266,7 @@ class TestTheRows(LogCase):
         self.write(FULL.replace(next(x for x in FULL.split("\n") if "^w8c4" in x) + "\n", ""))
         out = self.index()
         self.assertIn("w8c4", self.nodes())
-        self.assertIn("delete.py 'node:log.2026-12-14.w8c4'", out)
+        self.assertIn("delete.py node:log.2026-12-14.w8c4", out)
 
 
 class TestIds(LogCase):
