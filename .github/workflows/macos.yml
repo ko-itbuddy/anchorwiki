@@ -22,5 +22,5 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify
         with:
-          shard: 1/1
+          part: 1/1
           checks: "true"
