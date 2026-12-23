@@ -233,11 +233,12 @@ class Filtered:
     order: str = ""
     next: str = ""  # give it to --after for the next page
     passages: int = 0  # passages that match the question and that the filter could not judge: left out
+    texts: int = 0  # of a list without a question and without rows: the passages that fit the filter
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "conditions": self.said, "matched": self.matched, ("unknown" if self.unknown_shown else "left_out_unknown"): dict(self.unknown),
-            "sort": self.order, "next": self.next, **({"passages": self.passages} if self.passages else {}),
+            "sort": self.order, "next": self.next, **({"passages": self.passages} if self.passages else {}), **({"texts": self.texts} if self.texts else {}),
         }
 
 

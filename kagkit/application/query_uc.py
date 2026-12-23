@@ -82,7 +82,7 @@ from kagkit.ports.protocols import (
 )
 
 
-PASSAGES = 1000  # how many matching passages a filter judges, best first
+AT_FIRST = 1000  # of how many passages, best first, the dates are asked for before those of all others
 FOUND, NOTHING, UNDECIDED = "found", "nothing", "undecided"
 
 
@@ -525,7 +525,7 @@ def execute_query(
                     errors=[err],
                 )
 
-    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where) -> tuple[list[dict[str, Any]], set[str]]:
+    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where, all_of_them: bool = False) -> tuple[list[dict[str, Any]], set[str]]:
         """(the passages that the filter leaves, best first, those whose date nobody knows).
 
         `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
@@ -533,16 +533,23 @@ def execute_query(
         brought = [c for c in linked if not asked.sources or c["source"] in asked.sources]
         known = {c["chunk_id"] for c in brought}
         others = [c for c in own if c["chunk_id"] not in known]
-        when = date_citations((chunk_as_cited(c, src_map) for c in others), pack, src_map, evidence_adapters, clock.now(), drift or {}) if asked.times else {}
         blank: set[str] = set()
-        for c in others:
+        when: dict[Cited, SourceDate] = {}
+        first = len(others) if all_of_them else AT_FIRST
+        for n, c in enumerate(others):
+            if n in (0, first):  # two steps and no more: each asks git again for every file that it touches
+                if len(brought) >= row_budget and not all_of_them:
+                    break
+                if asked.times:
+                    step_of = (chunk_as_cited(one, src_map) for one in (others[:first] if n == 0 else others[first:]))
+                    when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
             found = when.get((c["chunk_id"], 0))
             yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
             if yes:
                 brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
             elif unknown:
                 blank.add(c["chunk_id"])
-        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[:row_budget], blank
+        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[: None if all_of_them else row_budget], blank
 
     for step in active_plan.steps:
         op = step.op
@@ -583,8 +590,11 @@ def execute_query(
                 listed = store.list_nodes(filters["where"], page, start)
                 more = len(listed) > page.limit
                 listed = listed[: page.limit]
-                texts = sum(c["source"] in only.sources for c in chunk_by_id.values()) if free and not listed else 0
-                done[-1] = replace(done[-1], next=listed[-1] if more else "", passages=texts)
+                done[-1] = replace(done[-1], next=listed[-1] if more else "")
+                if free and not listed:  # no rows, and perhaps text: that is not "nothing"
+                    texts = [dict(c, score=0.0) for c in chunk_by_id.values() if not only.sources or c["source"] in only.sources]
+                    fit_too, blank = by_themselves([], texts, dated_by, all_of_them=True)
+                    done[-1] = replace(done[-1], texts=len(fit_too), passages=len(blank))
                 answers.update(listed)
                 env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
                 continue
@@ -597,7 +607,7 @@ def execute_query(
             chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
             if allowed is not None:
                 chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in chunk_to_nodes.get(c["chunk_id"], ()))]
-                own = store.search_chunks([*words.typed, *words.added], limit=PASSAGES, where=of_passages)
+                own = store.search_chunks([*words.typed, *words.added], limit=-1, where=of_passages)  # no bound: the only one that fits may rank last
                 if free:
                     chunk_hits, unjudged = by_themselves(chunk_hits, own, dated_by)
                 else:
@@ -1048,12 +1058,18 @@ def execute_query(
         lines.append(f"filter: {in_text(one.said)} (rows matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
         if one.passages:
-            lines.append(f"  {one.passages} passage(s) of the originals match the question and cannot be judged by this filter: left out, ask without it to see them")
+            lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
+        if one.texts:
+            lines.append(f"  {one.texts} passage(s) of the originals fit the filter: ask with words to see them")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
     result, near = FOUND, []
-    if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
+    empty = seeds and not any(d["items"] or d["chunk_hits"] for d in seeds)
+    if empty and any(one.passages or one.texts for one in done):  # not "nothing": what matches was not judged
+        result = WEAK
+        lines.append("RESULT weak: no row matches the filter, but there are passages of the originals, see above")
+    elif empty:
         result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:

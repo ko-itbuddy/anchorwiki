@@ -23,6 +23,7 @@ from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.filters import Condition, Where, read_where  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
@@ -83,19 +84,30 @@ class FilteredPassagesTest(unittest.TestCase):
         for name, args in OF_ROWS.items():
             with self.subTest(name):
                 found = self.ask("alpha deploy", *args)
-                self.assertEqual(found["result"], "nothing")
+                self.assertEqual((found["result"], found["facts"]), ("weak", []))
                 self.assertEqual(found["filter"][0]["passages"], 41)
                 self.assertTrue(any("41" in line and "문단" in line for line in found["about"]), found["about"])
                 code, text = run(query, "alpha deploy", *args, "--kb", self.kb)[:2]
                 self.assertEqual(code, 0, text)
                 self.assertIn("41 passage(s)", text)
+                self.assertIn("RESULT weak: no row matches the filter", text)
+                self.assertNotIn("RESULT nothing", text)
+
+    def test_nothing_is_said_when_no_text_matches_or_all_that_matches_was_judged(self) -> None:
+        for args in (["zebra", "--confidence", "heuristic"], ["number", "--source", "small"], ["zebra"]):
+            with self.subTest(args):
+                self.assertEqual(self.ask(*args)["result"], "nothing")
 
     def test_with_a_source_beside_it_only_its_passages_are_counted(self) -> None:
         self.assertEqual(self.ask("alpha deploy", "--source", "small", "--confidence", "heuristic")["filter"][0]["passages"], 1)
 
-    def test_a_list_of_the_rows_of_a_source_says_that_it_has_text(self) -> None:
+    def test_a_list_without_words_says_that_the_source_has_text(self) -> None:
         found = self.ask("--source", "small")
-        self.assertEqual((found["result"], found["filter"][0]["passages"]), ("nothing", 1))
+        self.assertEqual((found["result"], found["filter"][0]["texts"]), ("weak", 1))
+        self.assertTrue(any("찾을 말" in line for line in found["about"]), found["about"])
+        found = self.ask("--updated-since", "2020-01-01")  # outside git: no date is known
+        self.assertEqual((found["result"], found["filter"][0]["passages"]), ("weak", 41))
+        self.assertIn("have no date that is known", run(query, "--updated-since", "2020-01-01", "--kb", self.kb)[1])
 
     def test_every_filter_of_the_command_is_tried_here(self) -> None:
         text = run(answer, "--help")[1]
@@ -148,15 +160,29 @@ class MixedTest(unittest.TestCase):
         return [n["id"] for n in found["items"]], {c["chunk_id"] for c in found["chunk_hits"]}, done.filtered[0].passages
 
     def test_what_only_rows_have_leaves_the_passages_out_and_counts_them(self) -> None:
-        for given in ({"types": "decision"}, {"confidence": "heuristic"}, {"reviewed": "no"}, {"state": "valid"}, {"in_force": True}):
+        for given in ({"types": "decision"}, {"confidence": "heuristic"}, {"reviewed": "no"}, {"state": "valid"}, {"in_force": True},
+                      {"conditions": ("state = valid",)}, {"conditions": ("size > 1",)}):
             with self.subTest(given):
                 where = read_where(filters_of.WORK, **given)
                 self.assertFalse(where.fits_passages)
                 _, _, left = self.seen(self.ask(where, with_row=False))
                 self.assertEqual(left, 3)
                 nodes, _, left = self.seen(self.ask(where))
-                if given != {"in_force": True}:  # it rests on no evidence here
+                if given not in ({"in_force": True}, {"conditions": ("size > 1",)}):  # it rests on no evidence here, and is of no size
                     self.assertEqual((nodes, left), (["rule.a"], 2))
+
+    def test_a_group_leaves_the_passages_out_and_counts_them(self) -> None:
+        # What `--group` becomes before the search: its name and the rows in it.
+        for members, nodes, left in ((frozenset({"rule.a"}), ["rule.a"], 2), (frozenset(), [], 3)):
+            with self.subTest(members):
+                done = self.ask(Where(group="g", ids=(members,)))
+                self.assertEqual(self.seen(done)[::2], (nodes, left))
+                self.assertEqual(done.result, "found" if nodes else "weak")
+
+    def test_passages_whose_date_was_judged_and_failed_are_nothing(self) -> None:
+        old = dict.fromkeys(("linked", "free", "other"), SourceDate("2026-05-01T09:00:00+09:00"))
+        self.assertEqual(self.ask(self.when(">="), False, **old).result, "nothing")
+        self.assertEqual(self.ask(self.when(">="), False, **{**old, "free": unknown()}).result, "weak")
 
     def test_the_source_judges_rows_and_passages_each_by_their_own(self) -> None:
         nodes, passages, left = self.seen(self.ask(read_where(filters_of.WORK, sources="more")))
@@ -173,6 +199,14 @@ class MixedTest(unittest.TestCase):
                 self.assertEqual((passages & {"free", "other"}, left), ({"free"}, 1))  # `linked` has no date
                 _, passages, _ = self.seen(self.ask(self.when("<="), with_row, **dates))
                 self.assertEqual(passages & {"free", "other"}, {"other"})
+
+    def test_the_only_one_that_fits_is_found_however_low_it_ranks(self) -> None:
+        dates = {"free": SourceDate("2026-07-01T09:00:00+09:00"), "linked": SourceDate("2026-05-01T09:00:00+09:00"), "other": SourceDate("2026-05-01T09:00:00+09:00")}
+        with mock.patch.object(query_uc, "AT_FIRST", 1):
+            for lone in ("linked", "free", "other"):
+                late = {key: dates["free"] if key == lone else dates["other"] for key in dates}
+                with self.subTest(lone):
+                    self.assertEqual(self.seen(self.ask(self.when(">="), False, **late)), ([], {lone}, 0))
 
     def test_the_day_a_law_comes_into_force_is_no_change(self) -> None:
         law = {"free": SourceDate("2026-07-01", meaning=IN_FORCE)}

@@ -50,12 +50,14 @@ class AnswerOutcome:
     result: str = FOUND
 
 
-def _filter_lines(done: Filtered) -> list[str]:
+def _filter_lines(done: Filtered, listing: bool) -> list[str]:
     lines = [f"거른 조건: {done.said} (행 {done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
+    if done.texts:
+        lines.append(f"조건에 맞는 행은 없지만 조건에 맞는 원문 문단이 {done.texts}개 있음 (찾을 말을 함께 적으면 보임)")
     if done.passages:
-        lines.append(f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
+        lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
@@ -146,6 +148,8 @@ def produce_answer(
     if qres.result == NOTHING:
         hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
         warnings.append("조건에 맞는 기록이 없습니다." if qres.filtered else f"맞는 기록이 없습니다. {hint}")
+    elif qres.result == WEAK and any(one.passages or one.texts for one in qres.filtered) and not any(d.get("items") or d.get("chunk_hits") for d in qres.bundle.values()):
+        warnings.append("조건에 맞는 기록된 행은 없지만 원문 문단은 있습니다. 없다는 뜻이 아니니 위의 '거른 조건' 줄을 보세요.")
     elif qres.result == WEAK:
         warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
     elif qres.result == UNDECIDED:
@@ -221,5 +225,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)
