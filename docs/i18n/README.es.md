@@ -138,7 +138,7 @@ En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../r
 
 ## Descargo de responsabilidad
 
-AnchorWiki se ofrece tal cual. Una base de conocimiento guarda, literalmente y dividido en fragmentos, el texto de los documentos y el código Python que registras. Se omiten los fragmentos con un valor reconocido como contraseña o clave, pero no se reconocen todos, y no se filtran nombres, datos de contacto ni otra información confidencial. Quien usa AnchorWiki decide qué se guarda y quién lo ve, y responde de ello. La comprobación que detiene un push a un repositorio público reduce los errores, pero no garantiza que no haya filtraciones.
+AnchorWiki se ofrece tal cual. Una base de conocimiento guarda, literalmente y dividido en fragmentos, el texto de los documentos y el código Python que registras. Del código en otros lenguajes también se guardan, por ejemplo, nombres, comentarios de tablas y columnas y direcciones de servidores ([qué se guarda, en inglés](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)). Se omiten los fragmentos con un valor reconocido como contraseña o clave, pero no se reconocen todos, y no se filtran nombres, datos de contacto ni otra información confidencial. Quien usa AnchorWiki decide qué se guarda y quién lo ve, y responde de ello. La comprobación que detiene un push a un repositorio público reduce los errores, pero no garantiza que no haya filtraciones.
 
 En la medida en que la ley lo permita, el autor no responde de los daños derivados del uso de AnchorWiki, incluida la filtración de información confidencial. Las condiciones exactas están en "No Liability", en el archivo [LICENSE](../../LICENSE).
 

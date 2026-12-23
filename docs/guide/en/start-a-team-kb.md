@@ -35,7 +35,15 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.
 
-These SQL files contain the full text of registered documents, split into pieces. Python code goes in too, with the bodies of functions and classes. For code in other languages, bodies are not included: only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents or that code.
+Of what you register, these SQL files hold the following.
+
+- **Documents:** the full text, split into pieces.
+- **Python code:** the bodies of functions and classes as they are. A file with neither goes in whole.
+- **Code in other languages:** file paths and line numbers; names of functions, APIs, tables, columns and message queues; column types; the full comments of tables and columns; addresses of servers that the code calls; short summaries; commit numbers and checksums. When we tried Java, TypeScript, Vue, PHP, SQL and MyBatis code without language servers, no bodies went in.
+- **The place of a source:** the folder as you wrote it when you registered it. A full path can show the user name on your computer, so write a relative one such as `../docs`, as in step 3 below.
+- **What is recorded by hand:** what a person or an AI writes goes in as written.
+
+Do not give access to `team-wiki` to anyone who must not read this.
 
 ## 3. Add a document
 
