@@ -7,6 +7,7 @@ one of them can tell is no part of this: the plugin reads files and follows vari
 from __future__ import annotations
 
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -72,6 +73,21 @@ class AgreeTest(_Folders):
             f"grep public {toml}",
             f"cp {toml} /tmp/public.toml",
         )
+
+    def test_no_line_holds_the_guard_up(self) -> None:
+        """A hook that takes longer than its 10 seconds is ended, and the call goes on unguarded."""
+        toml, many = self.toml.as_posix(), "\\" * 4001
+        self.toml.write_text(PRIVATE + f'more = "{"a" * 200}"\n', encoding="utf-8")
+        for wanted, line in (
+            (False, f"sed -i 's/{many}' {toml}"), (False, f"sed -i 's/x/{many}' {toml}"), (False, "sed -i '" + "s/" * 2000 + f"' {toml}"),
+            (False, f"sed -i -E 's/(a+)+$/x/' {toml}"), (False, f"sed -i 's/{'a*' * 30}b/x/' {toml}"),
+            (True, f"sed -i -E 's/(a+)+$/x/; s/private/public/' {toml}"), (True, f"sed -i -E 's/(priv|ate)+/public/' {toml}"),
+        ):
+            began = time.process_time()
+            said = bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
+            with self.subTest(line=line[:60]):
+                self.assertLess(time.process_time() - began, 1)
+                self.assertEqual(said, wanted)
 
     def test_a_write_tool_and_a_kb_that_becomes_public(self) -> None:
         toml = str(self.toml)

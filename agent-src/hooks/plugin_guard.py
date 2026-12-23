@@ -851,7 +851,8 @@ def _is_public(text: str) -> bool:
     return isinstance(table, dict) and table.get("visibility") == "public"
 
 
-_SED = re.compile(r"(?:^|(?<=[;{}/$,\d\s]))s([^\w\s\\;])((?:\\.|(?!\1).)*)\1((?:\\.|(?!\1).)*)\1(\w*)")
+_SED = re.compile(r"(?:^|(?<=[;{}/$,\d\s]))s([^\w\s\\;])((?:\\.|(?!\1)[^\\\n])*)\1((?:\\.|(?!\1)[^\\\n])*)\1(\w*)")
+_LONG_TO_TRY = re.compile(r"\)[*+{]|(?:[*+}].*){6}")  # a repeated group, or many repeats: such a pattern can take longer than a hook may
 _REPLACE = re.compile(r"""(-[ic]?replace|\.Replace)\s*\(?\s*(['"])(.*?)\2\s*,\s*(['"])(.*?)\4""", re.IGNORECASE)
 
 
@@ -863,6 +864,11 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
         steps = [(re.sub(r"\\?[(){}|+?]", lambda sign: sign[0][1:] or "\\" + sign[0], old), new, small) for old, new, small in steps]
     steps += [(re.escape(old) if how[0] == "." else old, new, how[0] != ".") for how, _, old, _, new in _REPLACE.findall(text)]
     for old, new, small in steps:
+        if _LONG_TO_TRY.search(old):
+            if "public" in new:
+                return '[kb]\nvisibility = "public"'
+            continue
+
         def given(found: re.Match[str], new: str = new) -> str:
             return re.sub(r"[\\$](\d)|\\(.)|&", lambda part: (found[int(part[1])] or "") if part[1] else part[2] or found[0], new)
 
