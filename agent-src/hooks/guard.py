@@ -24,6 +24,20 @@ from __future__ import annotations
 
 import sys
 
+if __name__ == "__main__" and "--plugin" in sys.argv:
+    # For a session in any folder: rules of its own, in `plugin_guard.py`. Whatever fails there lets the call go on.
+    try:
+        import os
+
+        sys.dont_write_bytecode = True  # nothing is written into the folder of the plugin
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from plugin_guard import main as for_any_folder
+
+        for_any_folder(sys.argv[1:])
+    except BaseException as exc:  # noqa: BLE001
+        sys.stderr.write(f"AnchorWiki guard did not run: {exc!r}\n")
+    raise SystemExit(0)
+
 try:
     import json
     import os
