@@ -3,6 +3,7 @@
   uv run scripts/trust.py --kb DIR             shows each one and asks yes or no   (short: anc trust --kb DIR)
   uv run scripts/trust.py --list               the folders accepted on this machine
   uv run scripts/trust.py --remove FOLDER      takes back everything accepted for this folder
+  uv run scripts/trust.py --remove-missing     shows the accepted folders that are gone and asks once
 
 It answers to a person only: without a terminal it changes nothing, prints what is open and ends
 with 4. Nothing is fetched. "Yes" writes one line to trusted-folders.txt in your own settings.
@@ -21,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
+from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._wiring import closes_snapshots, what_is_open  # noqa: E402
 
 
@@ -63,6 +64,27 @@ def _ask(kb_dir: Path) -> int:
     return 0
 
 
+def _shown(folders: list[str]) -> str:
+    return "\n".join(spelled(folder) + (f" ({count} times)" if count > 1 else "") for folder, count in sorted(Counter(folders).items()))
+
+
+def _remove_missing() -> int:
+    there = accepted()
+    gone = set(missing(there))
+    if not gone:
+        print("ok no accepted folder is missing")
+        return 0
+    print(_shown([folder for folder in there if folder in gone]))
+    print(f"\nThese {len(gone)} folder(s) are not on this machine now. A drive that is not connected looks the same.")
+    print("What is taken back is asked about again when a knowledge base needs it.")
+    print("Take all of them out of the list? [y/N] ", end="", flush=True)
+    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+        print("\nnothing was changed")
+        return 0
+    print(f"ok took back {take_back(gone)} line(s)")
+    return 0
+
+
 @closes_snapshots("trust")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -70,18 +92,21 @@ def main(argv: list[str] | None = None) -> int:
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true", help="show the folders accepted on this machine")
     what.add_argument("--remove", metavar="FOLDER", help="take back everything accepted for this folder")
+    what.add_argument("--remove-missing", action="store_true", help="show the accepted folders that are gone and ask once whether to take them out")
     args = parser.parse_args(argv)
     kb_dir, person = Path(args.kb).resolve(), sys.stdin.isatty()
     try:
         if args.list:
-            for folder, count in sorted(Counter(accepted()).items()):
-                print(spelled(folder) + (f" ({count} times)" if count > 1 else ""))
+            if folders := accepted():
+                print(_shown(folders))
             return 0
+        if (args.remove or args.remove_missing) and not person:
+            print(f"FAIL trust --remove{'-missing' if args.remove_missing else ''} changes the list only for a person in a terminal; nothing was changed", file=sys.stderr)
+            return 4
+        if args.remove_missing:
+            return _remove_missing()
         if args.remove:
-            if not person:
-                print("FAIL trust --remove changes the list only for a person in a terminal; nothing was changed", file=sys.stderr)
-                return 4
-            gone = take_back(args.remove) or take_back(str(Path(args.remove).resolve()))
+            gone = take_back({args.remove}) or take_back({str(Path(args.remove).resolve())})
             print(f"ok took back {gone} line(s)" if gone else "FAIL trust this folder is not in the list; see --list")
             return 0 if gone else 1
         if person:

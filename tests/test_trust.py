@@ -266,6 +266,32 @@ class TestTrust(Case):
             self.answer("y")
             self.assertEqual(self.list.read_bytes(), kept)
 
+    def test_folders_that_are_gone_are_taken_out_after_one_yes(self) -> None:
+        self.answer("y", "y", "y")
+        gone, note = self.outside / "one", "# my note"
+        with self.list.open("a", encoding="utf-8") as out:
+            out.write(f"{note}\n{'0' * 64} {gone}\n")
+        before = self.lines()
+        self.assertEqual(self.answer("y", args=("--remove-missing",)), (0, "ok no accepted folder is missing\n"))
+        shutil.rmtree(gone)
+        self.assertEqual(self.answer(args=("--remove-missing",), stdin=io.StringIO("y\n"))[0], 4)
+        for typed in ("", "n", "yes please"):
+            with self.subTest(typed):
+                code, said = self.answer(typed, args=("--remove-missing",))
+                self.assertEqual((code, said.count("[y/N]"), f"{gone} (2 times)" in said, "nothing was changed" in said), (0, 1, True, True), said)
+                self.assertNotIn(str(self.outside / "two"), said)
+        self.assertEqual(self.lines(), before)
+        code, said = self.answer("y", args=("--remove-missing",))
+        self.assertEqual((code, "took back 2 line(s)" in said), (0, True), said)
+        self.assertEqual(self.lines(), [line for line in before if not line.endswith(str(gone))])
+        self.assertIn(note, self.lines())
+
+    def test_what_cannot_be_looked_at_is_not_missing(self) -> None:
+        there, gone = str(self.outside / "one"), str(self.outside / "gone")
+        self.assertEqual(trust_list.missing([there, gone, gone]), [gone])
+        with mock.patch.object(trust_list.os, "lstat", side_effect=PermissionError):
+            self.assertEqual(trust_list.missing([there, gone]), [])
+
     def test_show_and_take_back(self) -> None:
         self.answer("y", "y", "y")
         with self.list.open("a", encoding="utf-8") as out:

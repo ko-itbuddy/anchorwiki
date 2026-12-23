@@ -14,7 +14,7 @@ import re
 import shlex
 import stat
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -181,13 +181,26 @@ def accepted() -> list[str]:
     return [m.group(1) for line in lines if (m := _ACCEPTED.fullmatch(line.strip()))]
 
 
-def take_back(folder: str) -> int:
-    """Take out all lines of this folder; how many there were. Other lines and notes stay."""
+def missing(folders: Iterable[str]) -> list[str]:
+    """Those that are not there. One that cannot be looked at (no permission, a drive that fails) is not missing."""
+    gone = []
+    for folder in dict.fromkeys(folders):
+        try:
+            os.lstat(folder)
+        except (FileNotFoundError, NotADirectoryError):
+            gone.append(folder)
+        except (OSError, ValueError):
+            pass
+    return gone
+
+
+def take_back(folders: Collection[str]) -> int:
+    """Take out all lines of these folders; how many there were. Other lines and notes stay."""
     file = trust_file().resolve()  # people keep such files elsewhere and link to them
     if not file.exists():
         return 0
     lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
-    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) == folder)]
+    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) in folders)]
     if len(kept) < len(lines):
         handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
