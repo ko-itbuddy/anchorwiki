@@ -1,7 +1,6 @@
 ---
 name: change
 description: Bring a change into AnchorWiki, from the brief to the merge, and measure it when it changes wording or search. For its maintainers only.
-disable-model-invocation: true
 ---
 
 # change

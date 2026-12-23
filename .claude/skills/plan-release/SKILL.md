@@ -1,7 +1,6 @@
 ---
 name: plan-release
 description: Plan what goes into a version of AnchorWiki, and guide somebody who wants to add a feature. For its maintainers only.
-disable-model-invocation: true
 ---
 
 # plan-release

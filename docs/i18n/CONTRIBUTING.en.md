@@ -20,10 +20,15 @@ Contributions to `anchorwiki` are welcome.
 
 Contributors and maintainers keep to the same order.
 
-1. **Issue:** Pick an [issue](https://github.com/ko-itbuddy/anchorwiki/issues) or [open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
-2. **Comment:** Before you start, comment on the issue that you take it. A maintainer assigns it to you and names your files and the tests to run. An issue without a milestone gets one from a maintainer before anybody starts.
+The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what. Look there before you start.
+
+1. **Issue:** Pick an [issue](https://github.com/ko-itbuddy/anchorwiki/issues) or [open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why. An experiment gets an issue too.
+2. **Comment:** Before you start, comment on the issue, beginning with "I'll take this". A maintainer assigns it to you and names your files and the tests to run. An issue without a milestone gets one from a maintainer before anybody starts.
 3. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`.
 4. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+5. **Progress:** When you stop for the day or get stuck, say it once in the issue: what is done, what comes next, what you need. If you cannot go on, comment "I'm dropping this".
+
+A program sets the board from the issues and pull requests. Do not move cards by hand; they go back. The columns are: 할 일 (nobody has it), 하는 중 (assigned, or a draft is open), 확인 중 (ready for review), 합침 (merged, not released yet), 끝 (closed).
 
 A typo needs no issue. Send it to the open `release/X.Y.Z` with the lowest number.
 
@@ -41,8 +46,13 @@ If your work is not finished when the version comes out, a maintainer moves the 
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
 - A push starts no check on GitHub. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
+- `main` moves only with a release. The exception is `.github/` with its tests, because GitHub reads some automatic jobs only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
+
+## Turn on the maintenance skills
+
+The Claude Code skills `who-does-what`, `change` and `plan-release` are for people who build AnchorWiki together. They are **off by default**. If you contribute regularly, open Claude Code in this repository, type `/skills`, press Space on a skill until it says `on`, and save with Esc. This is stored only on your computer, in `.claude/settings.local.json`. Without it you can still type `/who-does-what` to use a skill once. `release`, `publish` and `newcomer-trial` run only when you type their names.
 
 ## Sign-off (DCO)
 

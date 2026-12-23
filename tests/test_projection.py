@@ -46,8 +46,10 @@ class TestProjection(unittest.TestCase):
         for name in names:
             places = [p for p in rendered if f"/{name}/" in p]
             self.assertEqual(places, [f".claude/skills/{name}/SKILL.md"])
-            text = ClaudeProjection().render(agent_src)[places[0]]
-            self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
+        claude = ClaudeProjection().render(agent_src)
+        locked = {n for n in names if "\ndisable-model-invocation: true\n" in claude[f".claude/skills/{n}/SKILL.md"].split("\n---\n")[0] + "\n"}
+        self.assertLessEqual({"release", "publish"}, locked)  # nobody turns these on by a setting
+        self.assertEqual(json.loads(claude[".claude/settings.json"])["skillOverrides"], dict.fromkeys(sorted(set(names) - locked), "user-invocable-only"))
 
     def test_a_contributor_skill_is_for_every_program_in_a_clone_and_not_in_the_plugins(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
@@ -112,7 +114,7 @@ class TestProjection(unittest.TestCase):
     def test_every_program_reads_at_the_start_where_work_on_anchorwiki_goes(self) -> None:
         for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".agents/rules/kag.md"):
             with self.subTest(name=name):
-                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki: comment on the issue first, branch from and PR into its `release/X\.Y\.Z`")
+                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki, experiments too: look who does what, take the issue by a comment first, branch from and PR into its `release/X\.Y\.Z`")
 
     def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
         agent_src = dict(LocalFS(ROOT).load_agent_src())
