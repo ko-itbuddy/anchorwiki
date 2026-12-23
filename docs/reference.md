@@ -117,12 +117,15 @@ uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 �
 
 `y`라고 답한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
 
-묻는 것은 네 가지입니다.
+묻는 것은 다섯 가지입니다.
 
 - **`git was not started`, 설정 이름이 나올 때**: 그 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 본인이나 쓰는 도구가 넣은 설정일 때만 허락하세요.
 - **`git was not started`, `is a folder on this computer`가 나올 때**: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 `git remote set-url <원격 이름> <서버 주소>`를 실행합니다. 일부러 폴더에서 clone 했다면 허락하면 됩니다.
 - **`names places outside its own repository`**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 링크를 거친 폴더라면 실제 폴더를 보여 줍니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
 - **`is a link that leads out of the knowledge base`**: KB 안의 `dumps`, `snapshots`, `.state`, `kb.db`가 KB 밖을 가리키는 링크입니다. 허락하면 프로그램이 그곳을 읽고 씁니다. 직접 만든 링크일 때만 허락하세요.
+- **`an unfinished write waits in`**: KB의 `.state/dumps-journal`에 끝나지 않은 쓰기가 남아 있습니다. 허락하면 이 내용이 `dumps`의 파일을 바꿉니다. 이 컴퓨터에서 명령이 중간에 끊겼다면 허락하세요. 받은 KB라서 어디서 온 것인지 모르겠다면 허락하지 말고 그 폴더를 지우세요. `dumps`는 그대로 남습니다. KB의 `dumps`가 git에 있고 git 이력에 `.state`가 한 번도 없었다면 묻지 않고 마저 씁니다.
+
+`git tracks files in ... .state`라고 나오면 허락할 것이 아니라 고칠 것입니다. `.state`는 컴퓨터마다 따로 만드는 폴더인데 git에 올라가 있으면, 저장소를 준 사람이 `dumps`에 없는 내용이나 가져온 시각을 끼워 넣을 수 있습니다. 메시지에 나온 `git rm -r --cached` 명령을 실행하면 파일은 남고 git에서만 빠집니다. 그다음 `.gitignore`에 `.state/`를 적고 커밋한 뒤 `fetch.py`를 실행하세요. `.state` 안에 KB 밖을 가리키는 링크가 있어도 멈춥니다. 그 링크를 지우면 됩니다.
 
 **GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. `check.py`가 KB의 git 이력까지 보게 하려면 `fetch-depth: 0`도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
 

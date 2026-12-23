@@ -35,12 +35,6 @@ from scripts.push_check import missing_push_check  # noqa: E402
 def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
     """Every check of a loaded KB."""
     code_vcs = make_vcs_by_kind()["code"]
-    if code_vcs.tracked(str(ctx.kb_dir / ".state")):
-        print(
-            f"warning: git keeps files of {ctx.kb_dir / '.state'}, which belong to one machine only. "
-            "Add `.state/` to .gitignore and run `git rm -r --cached` on that folder",
-            file=sys.stderr,
-        )
     return run_checks(
         fs=ctx.fs,
         codec=ctx.codec,

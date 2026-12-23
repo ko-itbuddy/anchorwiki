@@ -42,6 +42,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
+from kagkit.adapters.vcs.state_folder import open_journal_question, refuse_foreign_state, waits
 from kagkit.adapters.vcs.trust import Question, spelled
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.adapters.seen_kbs import note  # noqa: E402
@@ -468,10 +469,27 @@ def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
     return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
 
 
+def _beside_dumps(kb_dir: Path) -> Path:
+    """The state lies beside the dumps, also when the user accepted that they lie elsewhere."""
+    return (kb_dir / "dumps").resolve().parent
+
+
+def _about_state(kb_dir: Path) -> list[Question]:
+    """What to accept before anything in `.state` is used. ValueError when git tracks some of it."""
+    home = _beside_dumps(kb_dir)
+    if questions := open_questions(home, []):  # git has to be asked, so its settings come first
+        return questions
+    for place in dict.fromkeys((kb_dir.resolve(), home)):
+        refuse_foreign_state(place)
+    return open_journal_question(home)
+
+
 def what_is_open(kb_dir: Path) -> list[Question]:
     """All that the user has to accept before this KB can be used. Nothing is fetched to find out."""
     if linked := linked_folders(kb_dir):
         return linked  # what is behind them is asked about when they are accepted
+    if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):
+        return questions  # the sources are read from the dumps, which that write would replace
     return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True)
 
 
@@ -492,7 +510,11 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
     pack_path = resolve_pack_path(cfg.pack, kb_dir)
+    if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):  # before the sources are read from the dumps
+        raise UntrustedRepositoryError(refusal(kb_dir, questions))
     if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
+        raise UntrustedRepositoryError(refusal(kb_dir, questions))
+    if questions := _about_state(kb_dir):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
     peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
