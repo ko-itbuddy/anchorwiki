@@ -7,17 +7,28 @@
 - **새 커넥터 (`kagkit/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (`ConnectorPort` 구현)
 - **새 읽기 모델 어댑터 (`kagkit/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` 등 (`ReaderPort` 구현)
 - **새 저장소/코덱 어댑터**: PostgreSQL, DuckDB, Lance 등 (`KnowledgeStore` / `DumpCodec` 구현)
+- **묶음 알고리즘 (`kagkit/adapters/grouper/`)**: 관련 있는 함수·테이블·API 묶기 ([방법](docs/grouper.md))
 - **다국어 번역 (`docs/i18n/`)**: 오타 수정, 신규 언어 README 추가
 - **Rust 네이티브 GUI 툴**: `Agenda`의 멀티 레포 그래프 탐색기·번들 뷰어 개발 참여
+
+## 기능을 더하고 싶다면
+
+1. [이슈](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose)에 무엇을 왜 넣고 싶은지 적어 주세요. 코드는 아직 쓰지 않아도 됩니다.
+2. 관리자가 넣을지, 어느 버전에 넣을지 이슈에 답합니다. 맡을 파일과 돌릴 테스트도 함께 알려 드립니다.
+3. 저장소를 fork 하고 최신 `main`에서 `feat/<짧은 영어 이름>` 브랜치를 만들어 작업합니다. 커밋은 `git commit -s`로 합니다.
+4. 다 되지 않았어도 일찍 draft PR을 열어 주세요. 방향이 다르면 빨리 알 수 있습니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
+
+그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 오타나 작은 버그는 이슈 없이 바로 PR을 열어도 됩니다.
 
 ## 브랜치
 
 - 오래 두는 브랜치는 `main` 하나이고, `main`은 항상 검사를 통과한 상태로 둡니다.
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 짧은 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
-- `main`으로 PR을 열고, CI가 통과해야 합칩니다.
-- `main` 푸시의 CI는 Ubuntu와 Windows만 돌립니다. macOS는 GitHub 러너를 배정받지 못해 실패하는 일이 잦아, `main`에 푸시하기 전에 macOS 컴퓨터에서 전체 검사를 돌립니다. GitHub의 macOS 검사(`macos.yml`)는 PR, `v*` 태그, 수동 실행 때 돕니다.
+- `main`으로 PR을 열고, CI가 통과해야 합칩니다. PR의 CI는 서명(DCO)과 Linux 검사만 돕니다.
+- 전체 검사는 `main`에 올릴 것을 모은 뒤, 푸시하는 사람이 macOS나 Linux 한 곳에서 한 번 돌립니다(`uv run python tests/verify.py`). 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다.
+- Windows, Linux, macOS 세 곳의 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/shard.py`가 테스트 파일을 잰 시간(`tests/shard_seconds.json`)이 비슷하게 넷으로 나눠 함께 돌립니다. 새 `tests/test_*.py`는 자동으로 들어갑니다.
-- 관리자는 `uv run scripts/security_audit.py --include-git-history`가 통과하면 `main`에 바로 푸시할 수 있습니다.
+- 관리자는 전체 검사와 `uv run scripts/security_audit.py --include-git-history`를 통과한 커밋을 PR 없이 `main`에 푸시할 수 있습니다.
 - `main`에는 강제 푸시(force push)를 하지 않습니다.
 - 커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 `!`를 붙입니다.
 
@@ -26,7 +37,7 @@
 - 버전은 `MAJOR.MINOR.PATCH` 형식입니다.
 - 이미 만든 지식 베이스를 쓰는 사람이 무언가 해야 하는 변경이 "호환이 깨지는 변경"입니다.
 - 1.0.0 전에는 호환이 깨지는 변경이 있으면 `MINOR`를 올립니다.
-- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](CHANGELOG.md) 항목, CI가 통과한 커밋에 붙인 git 태그 `vX.Y.Z`.
+- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](CHANGELOG.md) 항목, Windows, Linux, macOS의 검사를 모두 통과한 커밋에 붙인 git 태그 `vX.Y.Z`.
 - 버전의 기준은 `kagkit/__init__.py`의 `__version__`입니다. 바꾼 뒤 `pyproject.toml`을 맞추고 `uv lock`과 `uv run scripts/project.py`를 실행합니다.
 - 태그와 릴리스까지의 순서, 되돌리는 방법은 [새 버전 내기](docs/releasing.md)에 있습니다.
 
@@ -50,21 +61,17 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 
 ## PR 전 필수 검증 체크리스트
 
+고친 것과 관련된 테스트와 아래 두 검사만 돌리면 됩니다. 전체 테스트를 돌릴 필요는 없습니다.
+
 ```bash
-uv run python -m unittest discover -s tests
-uv run scripts/pack.py lint packs/code-repo
-uv run scripts/pack.py lint packs/policy-docs
-uv run scripts/pack.py lint packs/ui-design
-uv run scripts/pack.py lint packs/confluence-wiki
-uv run scripts/pack.py lint packs/jira-tickets
-uv run scripts/build.py --kb examples/shop/kb
-uv run scripts/build.py --kb examples/town-library/kb
-uv run scripts/check.py --kb examples/shop/kb
-uv run scripts/check.py --kb examples/town-library/kb
+uv run python -m unittest discover -s tests -p test_version.py
 uv run scripts/project.py --check
-uv run scripts/skill_share.py budget
-uv run scripts/security_audit.py
+uv run scripts/security_audit.py --include-git-history
 ```
+
+`test_version.py` 자리에 관련된 테스트 파일 이름을 넣으세요. `git grep -l <바꾼 파일이나 함수의 이름> tests`로 찾을 수 있습니다. 문서도 읽어서 확인하는 테스트가 있으니, 글만 고쳤을 때도 찾아보세요. PR을 열면 CI가 Linux에서 전체를 돌립니다.
+
+전체를 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py`를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
 ## 핵심 규칙
 1. **헥사고날 경계 유지**: `kagkit/domain/`·`kagkit/application/`에는 I/O import를 넣지 않습니다(`C13_layers`가 자동 검증).

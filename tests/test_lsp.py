@@ -337,7 +337,9 @@ class TestPatience(unittest.TestCase):
         more = {} if os.name == "nt" else {"start_new_session": True}
         with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **more) as process:
             process.stdout.readline()
-            self.assertGreaterEqual(cpu_seconds(process) or 0, 0.6)
+            # Less than the 0.6 s of work: Linux counts user and system time apart, each cut off to whole
+            # ticks of 1/100 s. The launcher with an idle worker used 0.06 s.
+            self.assertGreaterEqual(cpu_seconds(process) or 0, 0.5)
             process.communicate(b"\n")
 
 

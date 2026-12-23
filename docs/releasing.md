@@ -14,11 +14,13 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 푸시한 태그를 옮기거나 지우지 않고, `main`에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.
 
+어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
+
 ## 1. 번호를 정하고 바꾸기
 
 번호를 정하는 기준은 [기여 가이드](../CONTRIBUTING.md#버전과-릴리스)에 있습니다. 이 페이지의 `X.Y.Z`는 새 번호로 바꿔 넣으세요.
 
-1. `kagkit/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 고칩니다.
+1. `kagkit/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 `X.Y.Z`로 고칩니다. 끝에 `.dev0`이 있으면 지웁니다. `.dev0`은 아직 내지 않은 버전이라는 표시입니다.
 2. 나머지는 명령이 고칩니다.
 
    ```bash
@@ -34,31 +36,46 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
    uv run python -m unittest tests.test_version tests.test_release_notes
    ```
 
+버전을 내기 전에 `main`의 번호를 먼저 올려 두려면 `X.Y.Z.dev0`으로 적습니다. Claude Code는 번호가 달라질 때만 플러그인을 바꾸므로, 표시 없이 `X.Y.Z`로 두면 그사이에 설치한 사람은 완성된 `X.Y.Z`를 업데이트로 받지 못합니다.
+
 `packs/*/pack.toml`의 `version`은 팩의 번호라서 함께 올리지 않습니다.
 
 ## 2. 검사하고 `main`에 푸시하기
 
-[기여 가이드의 검사 목록](../CONTRIBUTING.md#pr-전-필수-검증-체크리스트)을 macOS 컴퓨터에서 모두 돌리고, 기록까지 보는 보안 점검을 더합니다. 모두 종료코드 0이어야 합니다.
+바꾼 것을 커밋하고, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
+uv run python tests/verify.py
 git push origin main
 ```
 
-보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요.
+보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
 
-## 3. 같은 커밋이 CI를 통과했는지 보기
+## 3. 같은 커밋을 Linux와 Windows에서도 검사하기
 
-`main`에 푸시하면 Ubuntu와 Windows 검사가 저절로 돕니다. macOS 검사는 태그를 붙이면 돌지만, 그때 실패하면 이미 늦습니다. 태그를 붙이기 전에 직접 한 번 돌립니다.
+버전은 세 운영체제에서 모두 통과한 커밋으로만 냅니다. 평소에는 한 곳에서만 돌리므로, 다른 운영체제의 문제는 여기서 처음 보일 수 있습니다. 아래의 `<커밋>`은 2단계에서 검사하고 푸시한 커밋의 전체 번호입니다.
 
-```bash
-gh workflow run macos.yml --ref main
-git fetch origin
-git rev-parse origin/main
-gh run list --commit "$(git rev-parse origin/main)" --json workflowName,event,status,conclusion
-```
+1. Linux 컴퓨터의 AnchorWiki 폴더에서 돌립니다.
 
-`CI`와 `macOS`가 둘 다 `completed`, `success`여야 합니다. 하나라도 실패했으면 고쳐서 새 커밋을 푸시하고 2단계부터 다시 합니다. GitHub가 macOS 컴퓨터를 배정하지 않아 시작도 못 했다면, 2단계를 macOS에서 통과한 것으로 충분한지 주인이 정합니다.
+   ```bash
+   git fetch origin
+   uv run python tests/verify.py <커밋>
+   ```
+
+2. Windows는 GitHub에서 돌립니다.
+
+   ```bash
+   gh workflow run ci.yml --ref main
+   gh run list --workflow ci.yml --commit <커밋> --json databaseId,event,status,conclusion
+   gh run watch <번호> --exit-status
+   ```
+
+   둘째 명령에 나온 `databaseId`를 셋째 명령의 `<번호>`에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 `main`이 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.
+
+하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 **세 곳을 모두** 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/SKILL.md#when-a-run-is-red)(영어)에 있습니다.
+
+쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref main`으로 대신합니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다.
 
 ## 4. 릴리스 글 만들기
 
@@ -66,21 +83,22 @@ gh run list --commit "$(git rev-parse origin/main)" --json workflowName,event,st
 uv run scripts/release_notes.py X.Y.Z --out ../release-X.Y.Z.md
 ```
 
-`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
+`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
 
 ## 5. 태그 붙이기 (저장소 주인)
 
 3단계에서 본 커밋 번호를 직접 적습니다. 그사이 `main`이 나아갔어도 검사한 커밋에 붙습니다.
 
 ```bash
+git show <커밋>:kagkit/__init__.py
 git ls-remote --tags origin vX.Y.Z
 git tag -a vX.Y.Z <커밋> -m "AnchorWiki X.Y.Z"
 git push origin vX.Y.Z
 ```
 
-첫 명령은 아무것도 나오지 않아야 합니다. 무언가 나오면 이미 쓴 번호입니다.
+첫 명령에 `__version__ = "X.Y.Z"`가 보여야 합니다. `.dev0`이 붙어 있으면 태그를 붙이지 말고 1단계부터 다시 합니다. 둘째 명령은 아무것도 나오지 않아야 합니다. 무언가 나오면 이미 쓴 번호입니다.
 
-태그를 푸시하면 macOS 검사(`macos.yml`)만 저절로 시작합니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
+태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
 
 ## 6. 릴리스 공개하기 (저장소 주인)
 

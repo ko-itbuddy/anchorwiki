@@ -23,12 +23,14 @@ from kagkit.domain.alignment import (
     content_words,
     expand,
     expand_terms,
+    held_words,
     judge,
     letter_pairs,
     nearest,
     rank,
     said_words,
     standing_for,
+    telling,
     tokenize_question,
 )
 from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
@@ -198,8 +200,11 @@ def _known_words(rows: Rows) -> set[str]:
     )
 
 
-def _marks(item: Mapping[str, Any]) -> str:
-    """What a reader must know of a row, a passage, an excerpt or a relation before using it."""
+def _marks(item: Mapping[str, Any], told: set[str] | None = None) -> str:
+    """What a reader must know of a row, a passage, an excerpt or a relation before using it.
+
+    Which words a sound row holds is said once, `told` are the rows of which it was said.
+    """
     out = " [undecided]" if is_open(item.get("decision")) else ""
     if item.get("undecided"):  # it goes to such a row
         out += f" [undecided: {', '.join(item['undecided'])}]"
@@ -211,8 +216,15 @@ def _marks(item: Mapping[str, Any]) -> str:
         out += " [also in the answer, beside another row]"
     if item.get("same_heading"):
         out += f" [found by its heading, like {item['same_heading']} more below it]"
-    if item.get("holds"):
-        return f"{out} [weak: holds {', '.join(item['holds'])}, not {', '.join(item['lacks'])}]"
+    if held := ", ".join(item.get("holds") or ()):
+        if not item.get("weak"):
+            key = str(item.get("id") or item.get("chunk_id"))
+            if told is None or key in told:
+                return out
+            told.add(key)
+            return f"{out} [holds {held}]"
+        rest = f", not {item['lacks'][0]}" if len(item["holds"]) + len(item["lacks"]) == 2 else ""
+        return f"{out} [weak: holds {'' if rest else 'only '}{held}{rest}]"
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
@@ -550,6 +562,13 @@ def execute_query(
             searched.append(text)
 
             subject = content_words(text)
+            names, nameless = telling(subject), False
+            if names and names != subject and hasattr(store, "holders"):
+                if any(n for n, _ in store.holders(names, [])[1].values()) or any(standing_for(names, group.words) for group in words.means):
+                    subject = names
+                else:  # the KB knows nothing of what the question names: a row that holds the rest is no answer
+                    nameless = True
+            holding: dict[str, dict[str, float]] = {}  # row or passage -> the words of the question that it holds
 
             def fit(ids: Collection[str], named: Collection[str] = (), said: bool = False) -> tuple[dict[str, float], dict[str, list[str]]]:
                 """Which rows and chunks hold enough of the question, themselves or by the concepts it names, and the weak ones."""
@@ -585,7 +604,13 @@ def execute_query(
                     for nid, phrases in words.said.items():
                         for word in (w for phrase in phrases for w in standing_for(subject, phrase)):
                             ways.setdefault(word, []).append((max(1, held.get(word, (0, ()))[0]), {nid}))  # no rarer than the word is
-                return judge(subject, total, ways, ids, named, both=not said)
+                if not said:
+                    for key, mine in held_words(subject, total, ways).items():
+                        holding.setdefault(key, mine)
+                strong, weak = judge(subject, total, ways, ids, named, both=not said)
+                if nameless and not said:
+                    strong, weak = {}, {**{i: list(holding.get(i, ())) for i in strong}, **weak}
+                return strong, weak
 
             def word_scores(terms: list[str]) -> dict[str, float]:
                 """Rows found by their own words, or by a chunk that is linked to them."""
@@ -615,7 +640,7 @@ def execute_query(
             scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike(store.search_nodes)).items() if nid in keep}
             if use_alignment:
                 most = max(strong.values(), default=0.0) or 1.0
-                scored = {nid: score * strong.get(nid, most) / most for nid, score in scored.items()}
+                scored = {nid: score * strong.get(nid, sum(holding.get(nid, {}).values()) if len(subject) >= LONGER else most) / most for nid, score in scored.items()}
             if use_alignment and hasattr(store, "search_said"):
                 # Unreviewed words change nothing of the answer; the rows they lead to are kept apart.
                 hits = {str(n["id"]): float(n["score"]) for n in store.search_said(words.typed, types=types, limit=row_budget, **filters)}
@@ -632,12 +657,16 @@ def execute_query(
             shown = [nid for nid in order if nid in strong]
             sides = faint if len(subject) < LONGER else {}
             shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))
-            chunk_hits, below = one_for_each_heading(best_first(chunk_hits, strong))
+            chunk_hits, below = one_for_each_heading(best_first(chunk_hits, strong, {i: sum(mine.values()) for i, mine in holding.items()} if len(subject) >= LONGER else {}))
             same_heading.update(below)
             by_id = {c["chunk_id"]: c for c in chunk_hits}
-            chunk_hits = [c for c in chunk_hits if c["chunk_id"] in strong][:limit] or [by_id[i] for i in all_sides(list(by_id), sides, WEAK_ROWS)]
-            for key in faint:
-                parts.setdefault(key, (faint[key], [w for w in subject if w not in faint[key]]))
+            firm = [i for i in by_id if i in strong][:limit]
+            if len(subject) >= LONGER:  # these are often the right ones in other words
+                firm += [i for i in by_id if i not in strong][: limit - len(firm)]
+            chunk_hits = [by_id[i] for i in firm or all_sides(list(by_id), sides, WEAK_ROWS)]
+            for key in keep:
+                mine = holding.get(key, {})
+                parts.setdefault(key, ([w for w in subject if w in mine], [w for w in subject if w not in mine]))
             left_out |= offered - set(shown) - set(strong) - {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))}
             others: set[str] = set()  # they have a place on another page
             if page:
@@ -899,9 +928,9 @@ def execute_query(
             env[step.out] = {"kind": "bundle", "bundle": bundle}
 
     def found_how(key: str) -> dict[str, Any]:
-        """Which words of the question a weak row holds and which not, and how many more its heading alone brought."""
+        """Which words of the question a row holds and which not, and how many more its heading alone brought."""
         out: dict[str, Any] = {"same_heading": len(same_heading[key])} if key in same_heading else {}
-        holds, lacks = parts.get(key, ([], [])) if key in weak else ([], [])
+        holds, lacks = parts.get(key, ([], []))
         return {**out, "holds": holds, "lacks": lacks} if holds and lacks else out
 
     for data in env.values():
@@ -1021,10 +1050,12 @@ def execute_query(
     def when(key: str, seq: int) -> str:
         return f" · {describe(dates[key, seq], clock.now())}" if (key, seq) in dates else ""
 
+    told: set[str] = set()
+
     def node_line(n: dict[str, Any]) -> str:
         rk = format_row_key("node", (n["id"],))
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
-        return f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {', '.join(cites) or '미확인'}{written_at(rk)}{_marks(n)}{marks.get(rk, '')}"
+        return f"  - {grade_badge(n)} {n['id']} ({n['type']}): {n['label']} — {', '.join(cites) or '미확인'}{written_at(rk)}{_marks(n, told)}{marks.get(rk, '')}"
 
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
@@ -1047,7 +1078,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 key = s.get("row_key") or s["id"]
-                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(key, s.get('seq', 0))} ({s['label']}){_marks(s)}{marks.get(key, '')}")
+                lines.append(f"  - {grade_badge(s)} {s['citation']}{when(key, s.get('seq', 0))} ({s['label']}){_marks(s, told)}{marks.get(key, '')}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {s['read_error']}>")
                 else:
@@ -1067,7 +1098,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch)}: {first_line[:100]}")
+                lines.append(f"  - {cite}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, told)}: {first_line[:100]}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:

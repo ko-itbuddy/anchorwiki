@@ -43,7 +43,7 @@ PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 WORDS = "환불 기간 주문 취소 배송 쿠폰 회원 등급 결제 주차 예약 반납 refund order parking gizmo desk lane coupon".split()
 STRANGE = "언제 어떻게 sprocket 점심 schedule holiday 날씨 speed".split()  # in no row
 OWN = (("term", "concept"), ("node_concept", "concept"), ("concept", "key"))
-KBS = 40  # random KBs, each asked three times
+KBS = 60  # random KBs, each asked three times
 
 
 def said(rows: Rows, node: str, word: str, confidence: str = "heuristic") -> None:

@@ -81,7 +81,7 @@ Language Server werden nur zum Zeichnen der Karte benötigt. `uv run scripts/anc
 
 Die Java-Seite braucht den meisten Arbeitsspeicher. Die Karte zweier öffentlicher Beispiele (ein Spring-Server und eine Angular-Oberfläche, 335 Codedateien) zum ersten Mal zu zeichnen, dauerte 43,5 Sekunden und belegte bis zu etwa 1,7 GB Arbeitsspeicher. Das wurde einmal gemessen, auf einem Mac mit 12 Kernen und 36 GB Arbeitsspeicher. Ohne Änderungen dauerte das erneute Zeichnen 1,4 Sekunden und eine Frage etwa 1 Sekunde.
 
-Automatisierte Tests laufen unter Linux und Windows nach jeder Änderung und unter macOS für Pull Requests und Versions-Tags. Wie lange es bei einem großen Firmen-Repository dauert, wurde noch nicht gemessen.
+Eine neue Version erscheint nur, wenn die automatisierten Tests unter Windows, Linux und macOS bestehen. Änderungen dazwischen durchlaufen alle Tests auf einem dieser Systeme. Wie lange es bei einem großen Firmen-Repository dauert, wurde noch nicht gemessen.
 
 ## Wie weit es geprüft ist
 
