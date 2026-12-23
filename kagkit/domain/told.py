@@ -23,7 +23,7 @@ _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end th
 _INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK, "[": "&#91;", "(": "&#40;"}
 # "[name]: address" at the start of a line, or its end when the name began on the line before.
 _DEFINES = re.compile(r"((?:(?:\s|>|[-*+]\s|\d+[.)]\s)*\[)?(?:[^\[\]\\]|\\.)*\]):")
-_HEADING = re.compile(r"((?:\s|>|[-*+]\s|\d+[.)]\s)*)#")
+_HEADING = re.compile(r"\A((?:\s|>|[-*+]\s|\d+[.)]\s)*)#")
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 

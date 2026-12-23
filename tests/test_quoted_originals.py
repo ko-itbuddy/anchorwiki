@@ -117,8 +117,8 @@ class TestInAnAnswer(unittest.TestCase):
         for bad in ("# Big", "> - ## Big", "1. # Big", "[x]: https://a.invalid/", "> - [x]: https://a.invalid/", "[\u00ad]: https://a.invalid/"):
             line = starts_line(bad)
             self.assertFalse(re.match(r"(?:\s|>|[-*+]\s|\d+[.)]\s)*(?:#|\[[^\]]*\]:)", line), line)
-        for text in ("rule.x: 7 days", "#", "C#", "a [b] c: d"):
-            self.assertEqual(html.unescape(starts_line(text)), text)
+        for text in ("rule.x: 7 days", "C#", "a [b] c: d", "대체된 근거: `a.md#b` -> a.md#c", "- a.md#b", "1. see #7"):
+            self.assertEqual(starts_line(text), text)
         self.assertEqual(starts_line("rule.x"), plain("rule.x"))
 
 
