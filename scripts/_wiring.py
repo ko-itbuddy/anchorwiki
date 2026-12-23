@@ -65,7 +65,6 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
-    grouper: Any = None
     peers: PeersOfThisMachine | None = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
@@ -293,7 +292,11 @@ def make_grouper(name: str) -> Any:
         from kagkit.adapters.grouper.none import NoGrouper
 
         return NoGrouper()
-    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none'; see docs/grouper.md)")
+    if name == "by-table":
+        from kagkit.adapters.grouper.by_table import ByTable
+
+        return ByTable()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -454,7 +457,6 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
-    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
@@ -490,6 +492,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         clock=clock,
         codec=codec,
         store=store,
-        grouper=grouper,
         peers=peers,
     )

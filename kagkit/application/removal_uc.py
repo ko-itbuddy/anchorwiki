@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import upgraded_rows
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
@@ -95,6 +96,9 @@ def delete_rows(
         named = _known(keys)
         if problem := _reason_problem(codec, state, reason):
             return Removal(False, problem, named)
+        for key in named:
+            if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
+                raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
         back = back_in_force(state.rows, pack, named)
         given, blocked = sorted(set(reinstates or ()) - {NO_ID}), _format_problem(codec)
         if blocked and apply:

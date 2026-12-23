@@ -14,6 +14,7 @@ from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
+from kagkit.domain.grouping import is_calculated, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -214,8 +215,9 @@ class _Merge:
 
     def __init__(
         self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter,
-        choices: Mapping[str, set[str]],
+        choices: Mapping[str, set[str]], pack: Pack,
     ) -> None:
+        self.pack = pack
         self.choices = choices  # gap id of an uncertain call -> its candidates
         self.unread = {i.source: i.unread for i in indexes}
         self.called = {i.source: i.called for i in indexes}
@@ -354,6 +356,7 @@ class _Merge:
         used = {
             str(row[c]) for t, row in self.stored.values() for c in ("src", "dst")
             if t == "edge" and row["origin"] == "extract" and row["rel"] not in _MAP_RELS | _CALL_RELS
+            and not is_calculated(self.pack, t, row)
         }
         return used | {
             str(attrs.get("from")) for _, row in self.stored.values()
@@ -378,7 +381,7 @@ class _Merge:
         used: set[str] = {str(attrs_of(r).get("from")) for k, (_, r) in self.stored.items() if r.get("type") == GAP and k not in gone}
         for table, columns in NODE_REFERENCES.items():
             for row in self.rows.table(table):
-                if row_key_for_row(table, row) not in old - kept:
+                if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row):
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
         others = self._used_by_others()
@@ -494,14 +497,14 @@ def write_map(
     except (_MapError, RuntimeError, OSError) as exc:
         return MapOutcome(ok=False, errors=(str(exc),))
 
-    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices)
+    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack)
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
     if not result.ok:
         return MapOutcome(ok=False, errors=(result.error,))
     after = {row_key_for_row(t, r) for t in ("node", "edge") for r in updated.table(t)}
-    if set(merge.stored) - after != set(merge.deleted):
+    if set(merge.stored) - after - set(stored_rows(rows, pack)) != set(merge.deleted):
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     refused = () if dry_run else codec.write(dump_dir, updated)

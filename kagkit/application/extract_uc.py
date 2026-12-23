@@ -446,7 +446,7 @@ def extract_sources(
                 working.upsert(
                     "node", index_row(working, vcs, read.source, read.commit, read.analyzers, read.coverage)
                 )
-        dropped = drop_misread(working, vcs, all_code_sources, code.made)
+        dropped = drop_misread(working, vcs, all_code_sources, code.made, pack)
         matches += code.parsed
         nodes_added += code.nodes
         edges_added += code.edges

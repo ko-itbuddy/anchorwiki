@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
@@ -611,6 +612,8 @@ class _PutBack:
     def _why_not(self, table: str, pk: Pk, key: str) -> str:
         if key not in self.keys and self.deletions.status(key) != LIVE:
             return f"it is {self.deletions.status(key)} itself"
+        if is_calculated(self.pack, table, self.rows[table][pk]):
+            return "groups are calculated: scripts/group.py puts it back if it still belongs there"
         if why := self._ends(table, pk):
             return why
         proof = self.proof.get(key, [])

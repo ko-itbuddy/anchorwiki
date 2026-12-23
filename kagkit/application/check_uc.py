@@ -1,4 +1,4 @@
-"""Verification checks C1-C19. Every check fails on empty input; C15 to C19 may have nothing to check."""
+"""Verification checks C1-C19 and C21. Every check fails on empty input; those from C15 on may have nothing to check."""
 
 from __future__ import annotations
 
@@ -20,12 +20,14 @@ from kagkit.application.times_check_uc import times_and_deletions
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
+from kagkit.domain.grouping import NO_GROUPER, look
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Anchor,
     Drift,
     DriftStatus,
     Locator,
+    Rows,
     Source,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
@@ -154,6 +156,7 @@ def run_checks(
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
     peers: PeerGuard | None = None,
     now: datetime | None = None,
+    grouper: str = NO_GROUPER,  # the name in kb.toml; no check loads the algorithm
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     unreached = unreached or {}
@@ -532,4 +535,18 @@ def run_checks(
     sources = {str(s["name"]): _source_obj(s, kb_dir, fs) for s in rows.table("source") if s["name"] not in unreached}
     again = drawn_again(dumps, files_now(sources, code_vcs))
     results.append(CheckResult("C19_times_and_deletions", *times_and_deletions(fs, codec, dumps, dump_dir, now, again)))
+
+    # C21: the stored groups are the result of one run, from the rows there are now
+    results.append(_groups(rows, pack, grouper, merge_gate))
     return results
+
+
+def _groups(rows: Rows, pack: Pack, named: str, merge_gate: bool) -> CheckResult:
+    found = look(rows, pack, named)
+    again = "uv run scripts/group.py calculates them anew, --clear removes them"
+    if not found.stored:
+        waits = named != NO_GROUPER
+        return CheckResult("C21_groups", True, f"kb.toml names {named!r}, and it has not run: uv run scripts/group.py" if waits else "no groups", warning=waits)
+    if why := [*found.broken, *found.old]:
+        return CheckResult("C21_groups", not (found.broken or merge_gate), f"{'; '.join(why)}. {again}", warning=True)
+    return CheckResult("C21_groups", True, f"{found.name}@{found.version}: {found.groups} group(s), {found.members} member(s)")

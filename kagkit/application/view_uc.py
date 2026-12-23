@@ -21,6 +21,7 @@ from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.logical_form import QueryPlan
+from kagkit.domain.grouping import without_calculated
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
@@ -325,7 +326,7 @@ def build_view(
     refuted = refuted_rows(stored) | refuted_rows(rows)
     everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without(rows, refuted - shown)
+    rows = without_calculated(without(rows, refuted - shown), pack)  # a group is no fact: no answer is made of one
     cut: dict[str, str] = {}
     adapter_of = {str(s["name"]): _adapter_name(pack, str(s["kind"])) for s in rows.table("source")}
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):

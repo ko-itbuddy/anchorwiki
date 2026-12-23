@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 
+from kagkit.domain.grouping import drop_memberships, is_calculated
 from kagkit.domain.model import Rows, Source
 from kagkit.domain.node_id import NODE_REFERENCES
+from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.protocols import VersionControl
@@ -29,7 +31,7 @@ def misread_rows(rows: Rows, vcs: VersionControl, sources: Mapping[str, Source])
     return sorted(found)
 
 
-def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], made: set[str]) -> list[str]:
+def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], made: set[str], pack: Pack) -> list[str]:
     """Delete what a tool drew from the wrong file and does not find in the right one.
 
     What a person wrote, confirmed or reviewed stays, and so does a node that another row rests on.
@@ -50,7 +52,7 @@ def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], mad
     for table, columns in NODE_REFERENCES.items():
         for row in rows.table(table):
             key = row_key_for_row(table, row)
-            if key in drop:
+            if key in drop or is_calculated(pack, table, row):
                 continue
             ends = {str(row[c]) for c in columns}
             # A link that extraction itself made between a chunk and the wrong node goes with the node.
@@ -64,4 +66,5 @@ def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], mad
     for name in ("node", "edge", "chunk_node"):
         rows.set_table(name, [r for r in rows.table(name) if row_key_for_row(name, r) not in drop.keys() | lost.keys()])
     rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] not in drop.keys() | lost.keys()])
+    drop_memberships(rows, pack, gone)
     return sorted(drop)
