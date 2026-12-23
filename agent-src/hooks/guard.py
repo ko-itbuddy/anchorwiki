@@ -44,11 +44,13 @@ try:
     import json
     import os
     import re
-    import signal
     import time
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
     from typing import Any
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import bounds
 except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call through
     sys.stderr.write(f"guard hook cannot start (fail-closed): {exc!r}\n")
     if {"agy", "gemini"} & set(sys.argv):  # these two read the decision from stdout
@@ -82,7 +84,7 @@ _READ_TOOLS = frozenset(
 )
 _SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
 _WINDOWS = os.name == "nt"
-_SECONDS = 5.0  # of the 10 that the hook has; Python has to start too
+_TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
 
 _PROTECTED_WRITE_RE = re.compile(
@@ -581,11 +583,13 @@ def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
     if isinstance(tool_input.get("content"), str):
         return tool_input["content"]
     edits = tool_input.get("edits", [tool_input])
+    if isinstance(edits, list) and len(edits) > bounds.STEPS:
+        raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
         old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
-        before = before.replace(old, new) if edit.get("replace_all") else before.replace(old, new, 1)
+        before = bounds.swapped(before, old, new, -1 if edit.get("replace_all") else 1)
     return before
 
 
@@ -616,7 +620,10 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
             before = ""
         if _declares(before):
             continue  # a person has said so already
-        after = None if patched else _after_the_edit(before, tool_input)
+        try:
+            after = None if patched else _after_the_edit(before, tool_input)
+        except bounds.TooMuch:
+            return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
         if _declares(after) if after is not None else re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
             return _ONLY_PUBLIC_BY_A_PERSON
@@ -820,28 +827,6 @@ def _parse_agent(argv: list[str]) -> str:
     return agent if agent in ("claude", "codex", "agy", "gemini") else "claude"
 
 
-class _Late(BaseException):
-    """No answer in time. No `except Exception` on the way takes it for an ordinary mistake."""
-
-
-def _in_time(work: Callable[[], Any]) -> Any:
-    """What `work` gives, or `_Late` after `_SECONDS`: a hook that takes 10 is ended, and the call would go on unjudged.
-    A signal also ends a search inside of `re`. Windows has none: there only the patterns keep the time."""
-    if not hasattr(signal, "setitimer"):
-        return work()
-
-    def ring(*_: object) -> None:
-        raise _Late
-
-    before = signal.signal(signal.SIGALRM, ring)
-    signal.setitimer(signal.ITIMER_REAL, _SECONDS)
-    try:
-        return work()
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, before)
-
-
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["--replay"]:
@@ -851,17 +836,24 @@ def main(argv: list[str] | None = None) -> int:
         return replay(args[1])
     agent = _parse_agent(args)
     try:
-        raw = sys.stdin.buffer.read().decode("utf-8")
+        given = sys.stdin.buffer.read()
+        if bounds.needs_child(given, args):
+            code, out, errors = bounds.ask_child(given, args)
+            for stream, said in ((sys.stdout, out), (sys.stderr, errors)):
+                stream.buffer.write(said)
+                stream.flush()
+            return code
+        raw = given.decode("utf-8")
         if not raw.strip():
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
-        deny_reason = _in_time(lambda: _evaluate(tool_name, tool_input))
+        deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input), args)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
         return _emit(agent, "allow")
-    except _Late:
+    except bounds.Late:
         return _emit(agent, "deny", _TOO_LATE)
     except BaseException as exc:  # noqa: BLE001
         return _emit(agent, "deny", f"guard hook error (fail-closed): {exc}")

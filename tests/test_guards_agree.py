@@ -79,7 +79,7 @@ class AgreeTest(_Folders):
         toml, many = self.toml.as_posix(), "\\" * 4001
         self.toml.write_text(PRIVATE + f'more = "{"a" * 200}"\n', encoding="utf-8")
         for wanted, line in (
-            (False, f"sed -i 's/{many}' {toml}"), (False, f"sed -i 's/x/{many}' {toml}"), (False, "sed -i '" + "s/" * 2000 + f"' {toml}"),
+            (False, f"sed -i 's/{many}' {toml}"), (False, f"sed -i 's/x/{many}' {toml}"), (True, "sed -i '" + "s/" * 2000 + f"' {toml}"),
             (False, f"sed -i -E 's/(a+)+$/x/' {toml}"), (False, f"sed -i 's/{'a*' * 30}b/x/' {toml}"),
             (True, f"sed -i -E 's/(a+)+$/x/; s/private/public/' {toml}"), (True, f"sed -i -E 's/(priv|ate)+/public/' {toml}"),
         ):
