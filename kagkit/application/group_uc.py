@@ -1,0 +1,132 @@
+"""Run a grouping algorithm and store its result. Nothing else writes groups; see domain/grouping.py."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Protocol, TypeVar
+
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.locking import locks_dumps
+from kagkit.domain.grouping import (
+    Group,
+    GroupEdge,
+    GroupingFailed,
+    GroupNode,
+    Stored,
+    UnknownGrouper,
+    broken_rules,
+    grouping_input,
+    input_hash,
+    look,
+    missing_places,
+    renamed_groups,
+    rows_of,
+    stored_rows,
+)
+from kagkit.domain.model import Change, Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.ports.protocols import DumpCodec
+
+Item = TypeVar("Item", GroupNode, GroupEdge)
+Answer = tuple[str, str, list[Group]]  # name and version that the algorithm gives itself, and its groups
+
+
+class Run(Protocol):
+    def __call__(self, nodes: Sequence[GroupNode], edges: Sequence[GroupEdge], seed: int = 0) -> Answer:
+        """Let the algorithm work once. `seed` differs between two runs whose results have to be the same."""
+        ...
+
+
+@dataclass(frozen=True)
+class Grouped:
+    ok: bool
+    error: str = ""
+    version: str = ""
+    nodes: int = 0  # what the algorithm was given
+    edges: int = 0
+    groups: int = 0
+    members: int = 0
+    added: int = 0  # rows, also those that say something else now
+    removed: int = 0
+    written: bool = False
+    renamed: tuple[tuple[str, str], ...] = ()  # (old key, new key) of groups with the same members
+
+
+def _same(groups: Sequence[Group]) -> list[tuple[str, str, list[str]]]:
+    return sorted((name, label, sorted(members)) for name, label, members in groups)
+
+
+def _mixed(items: Sequence[Item]) -> list[Item]:
+    """In an order that has nothing to do with the one they came in, and is the same everywhere."""
+    return sorted(items, key=lambda item: hashlib.sha256(repr(item).encode("utf-8", "surrogatepass")).digest())
+
+
+def _calculate(named: str, run: Run, nodes: list[GroupNode], edges: list[GroupEdge]) -> tuple[str, list[Group]]:
+    """Version and groups, once they keep the contract of docs/grouper.md."""
+    name, version, groups = run(nodes, edges, 0)
+    if name != named:
+        raise GroupingFailed(f"kb.toml names {named!r}, and the algorithm calls itself {name!r}")
+    if not version.strip():
+        raise GroupingFailed(f"{named!r} gives no version")
+    if wrong := broken_rules(nodes, groups):
+        more = f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""
+        raise GroupingFailed(f"{named!r} gave a result that cannot be stored: {'; '.join(wrong[:5])}{more}")
+    if _same(run(_mixed(nodes), _mixed(edges), 1)[2]) != _same(groups):
+        raise GroupingFailed(f"{named!r} gives another result when the same input comes in another order")
+    return version, groups
+
+
+def is_current(rows: Rows, pack: Pack, named: str, run: Run) -> bool:
+    """Whether a run would give what is stored. The algorithm only says its version, on an empty input."""
+    found = look(rows, pack, named)
+    try:
+        return found.current and run([], [], 0)[:2] == (named, found.version)
+    except UnknownGrouper:
+        raise
+    except GroupingFailed:
+        return False  # the run on the whole input says why
+
+
+def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, named: str, run: Run, *, dry_run: bool = False) -> Grouped:
+    """The whole result replaces the stored one, or nothing is written. The dumps are locked only for the write."""
+    if missing := missing_places(pack):
+        return Grouped(False, f"pack {pack.name!r} has no place for groups; copy {', '.join(missing)} from packs/code-repo/types.toml")
+    try:
+        nodes, edges = grouping_input(codec.read(dump_dir), pack)
+        version, groups = _calculate(named, run, nodes, edges)
+        given = input_hash(nodes, edges)
+        done = Grouped(
+            True, version=version, nodes=len(nodes), edges=len(edges), groups=len(groups), members=sum(len(g.members) for g in groups))
+        return _replace(codec, dump_dir, pack, rows_of(named, version, given, groups), given, dry_run, done)
+    except UnknownGrouper:
+        raise
+    except ValueError as exc:  # also text that no file can hold
+        return Grouped(False, str(exc))
+
+
+def clear_groups(codec: DumpCodec, dump_dir: str, pack: Pack, *, dry_run: bool = False) -> Grouped:
+    """Take every stored group out, of whatever algorithm."""
+    return _replace(codec, dump_dir, pack, {}, "", dry_run, Grouped(True))
+
+
+@locks_dumps
+def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, wanted: Stored, given: str, dry_run: bool, done: Grouped) -> Grouped:
+    rows = codec.read(dump_dir)
+    if given and input_hash(*grouping_input(rows, pack)) != given:
+        return Grouped(False, "the knowledge base changed while the groups were calculated; run it again")
+    stored = stored_rows(rows, pack)
+    new = [Change("upsert", *wanted[k]) for k in sorted(wanted) if stored.get(k) != wanted[k]]
+    gone = [Change("delete", *stored[k]) for k in sorted(stored.keys() - wanted.keys())]
+    done = replace(done, added=len(new), removed=len(gone), renamed=renamed_groups(stored, wanted) if wanted else ())
+    if not new and not gone:
+        return done
+    updated, result = apply_gateway_changes(rows, [*gone, *new], pack, by_tool=True)
+    if not result.ok:
+        return Grouped(False, result.error)
+    if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result
+        return Grouped(False, f"nothing was written: {'; '.join(r.format() for r in refused[:5])}")
+    if not dry_run:
+        codec.write(dump_dir, updated)
+    return replace(done, written=not dry_run)

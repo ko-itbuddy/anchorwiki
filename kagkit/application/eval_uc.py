@@ -19,6 +19,7 @@ from kagkit.application.query_uc import execute_query
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.alignment import OWN_WORDS, WEAK
 from kagkit.domain.logical_form import PlanStep, QueryPlan
+from kagkit.domain.grouping import without_calculated
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
@@ -153,7 +154,7 @@ def run_eval(
 
     Expected rows that the KB does not have raise ValueError: the set is out of date.
     """
-    rows = without_refuted(codec.read(dump_dir))
+    rows = without_calculated(without_refuted(codec.read(dump_dir)), pack)
     bare = rows.copy()
     for table, column in OWN:
         bare.set_table(table, [r for r in rows.table(table) if not str(r[column]).startswith(OWN_WORDS)])
