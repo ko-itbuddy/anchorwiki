@@ -71,6 +71,12 @@ uv run scripts/security_audit.py --include-git-history
 
 `test_version.py` 자리에 관련된 테스트 파일 이름을 넣으세요. `git grep -l <바꾼 파일이나 함수의 이름> tests`로 찾을 수 있습니다. 문서도 읽어서 확인하는 테스트가 있으니, 글만 고쳤을 때도 찾아보세요. PR을 열면 CI가 Linux에서 전체를 돌립니다.
 
+macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커밋하지 않은 변경도 함께 시험합니다. 시험을 돌리는 스크립트를 따로 만들지 마세요. 이유와 규칙은 [직접 쓰는 스크립트의 규칙](docs/maintainers/scripts.md)(영어)에 있습니다.
+
+```bash
+uv run python tests/verify.py --files test_version test_guard
+```
+
 전체를 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py`를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
 ## 핵심 규칙

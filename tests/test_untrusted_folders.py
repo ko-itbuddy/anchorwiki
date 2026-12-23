@@ -27,6 +27,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+from folders import remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
@@ -231,7 +232,7 @@ class TestSettingsOfTheFolder(Case):
                 both = self.use(folder)
                 self.assertIn("is a folder on this computer", both)
                 self.assertIn("a plain clone does not have (core.sshcommand)", both)
-            shutil.rmtree(folder)
+            remove_tree(folder)
 
     def test_an_address_may_only_use_known_ways_to_a_server(self) -> None:
         """`GIT_ALLOW_PROTOCOL` reaches git: an address that names a helper program is not followed."""
@@ -440,7 +441,7 @@ class TestSettingsThatCameWithGit(Case):
         file = own.removeprefix("file:")
         for origin in (
             "", "file:", file, f"blob:{file}", "standard input:", f"standard input:{file}", "command line:",
-            f"command line:{file}", f"FILE:{file}", f'file:"{file}"', f"file: {file}", f"{own} ", f"{own}\n",
+            f"command line:{file}", f"FILE:{file}", f'file:"{file}"', f"file: {file}", f"{own} ", f"{own}.", f"{own}\n",
             f"{own}.d/x", f"file:{own}", "file:.git/config", "file:share/git-core/gitconfig", f"{own}\udcff",
             f"file:{os.path.relpath(file, self.user)}", self.beside(self.lay_out(self.tmp / "other")),
             f"file:{self.user / '.git' / 'config'}", f"file:{self.prefix / 'etc' / 'gitconfig'}",
@@ -470,6 +471,10 @@ class TestSettingsThatCameWithGit(Case):
         link.symlink_to(self.prefix)
         self.assertEqual(self.said(self.beside(link), programs=link / "libexec" / "git-core"), "")
         self.assertEqual(self.said(self.beside(), programs=link / "libexec" / "git-core"), "")
+        for end in (" ", "."):  # Windows drops them, so it is the same file there; a link makes it so here
+            same = self.prefix / "share" / "git-core" / f"gitconfig{end}"
+            same.symlink_to("gitconfig")
+            self.assertIn("credential.helper", self.said(f"file:{same}"))
         out = self.user / "out"  # the repository leads to the file of git
         out.symlink_to(self.prefix)
         self.assertIn("credential.helper", self.said(self.beside(out)))
@@ -618,7 +623,7 @@ class TestOtherPlaces(Case):
                 self.assertIn(word, said)
                 self.assertEqual(git(mine, "for-each-ref"), before)
                 if real.is_dir() and not real.is_symlink():
-                    shutil.rmtree(real)
+                    remove_tree(real)
                 else:
                     real.unlink()
 

@@ -63,7 +63,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.passages import best_first, one_for_each_heading
+from kagkit.domain.passages import beside_rows, best_first, one_for_each_heading
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
@@ -365,6 +365,10 @@ def execute_query(
 
                 cache.prune(_is_servable)
                 cache.mark_pruned(newest)
+
+    def evidence_kind(source: str) -> str:
+        kind = str(src_map[source].kind) if source in src_map else ""
+        return pack.evidence_kinds[kind].adapter if kind in pack.evidence_kinds else kind
 
     env: dict[str, Any] = {}
     searched: list[str] = []
@@ -671,6 +675,10 @@ def execute_query(
             if len(subject) >= LONGER:  # these are often the right ones in other words
                 firm += [i for i in by_id if i not in strong][: limit - len(firm)]
             chunk_hits = [by_id[i] for i in firm or all_sides(list(by_id), sides, WEAK_ROWS)]
+            if shown and not only:  # who filters asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
+                cited = {(str(ev["source"]), str(ev["locator_json"])) for nid in shown[:5] if nid in strong for ev in ev_by_key.get(format_row_key("node", (nid,)), [])}
+                documents = [by_id[i] for i in by_id if evidence_kind(by_id[i]["source"]) != "code"]
+                chunk_hits = beside_rows(documents, strong, cited)
             for key in keep:
                 mine = holding.get(key, {})
                 parts.setdefault(key, ([w for w in subject if w in mine], [w for w in subject if w not in mine]))
@@ -725,8 +733,7 @@ def execute_query(
                 "items": in_order(nodes[:row_budget]),
                 "edges": edges[:row_budget],
             }
-            if not seed_ids and var_data.get("chunk_hits"):
-                out_graph["chunk_hits"] = list(var_data.get("chunk_hits", []))
+            out_graph["chunk_hits"] = [ch for ch in var_data.get("chunk_hits", []) if not seed_ids or ch.get("beside")]
             env[step.out] = out_graph
 
         elif op == "Path":
@@ -747,7 +754,7 @@ def execute_query(
 
         elif op == "Chunks":
             var_data = env[str(args["var"])]
-            collected: dict[str, dict[str, Any]] = {}
+            collected: dict[str, dict[str, Any]] = {ch["chunk_id"]: ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")}
             for item in var_data.get("items", []):
                 nid = item.get("id")
                 if not nid:
@@ -870,12 +877,12 @@ def execute_query(
                                 "read_error": read_error,
                             }
                         )
-            # Docs-only fallback: if no node snippets were gathered, surface chunk hits.
+            # Passages: beside rows those that answer too, without any row all that were found.
+            passages = [ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")]
             if not snippets:
-                fallback_chunks = [
-                    it for it in var_data.get("items", []) if "chunk_id" in it
-                ] or list(var_data.get("chunk_hits", []))
-                for ch in fallback_chunks[:limit]:
+                passages = ([it for it in var_data.get("items", []) if "chunk_id" in it] or list(var_data.get("chunk_hits", [])))[:limit]
+            if passages:
+                for ch in passages:
                     src_name = str(ch.get("source", ""))
                     src = src_map.get(src_name)
                     cite = str(ch["chunk_id"])
@@ -956,7 +963,7 @@ def execute_query(
         elif data.get("kind") == "edges":
             data["items"] = [to_undecided(e) for e in data["items"]]
         elif data.get("kind") == "chunks":
-            data["items"] = [dict(c, **found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
+            data["items"] = [dict(c, **found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or not c.get("beside") and bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
                                   undecided=sorted(undecided & linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
         elif data.get("kind") == "sources":
             data["items"] = [dict(s, **found_how(s["id"]), weak=s["id"] in weak, decision=decision_of(s["id"]),
@@ -1100,7 +1107,7 @@ def execute_query(
                     for ln in str(s["text"]).splitlines()[:4]:
                         lines.append(f"      {ln}")
         elif kind == "chunks":
-            lines.append(f"[{vname}] {len(items)} chunk(s)")
+            lines.append(f"[{vname}] {len(items)} chunk(s){', text of the sources and no reviewed rows' if any(c.get('beside') for c in items) else ''}")
             for ch in items[:10]:
                 src = src_map.get(ch["source"])
                 cite = ch["chunk_id"]

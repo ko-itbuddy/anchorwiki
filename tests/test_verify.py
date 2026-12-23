@@ -24,6 +24,10 @@ import verify  # noqa: E402
 
 
 class TestVerify(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(verify.RUNS, None)  # a whole run sets it, and these tests start small runs of their own
+
     def test_every_command_of_the_ci_checks_is_taken(self) -> None:
         action = (ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8")
         found = verify.ci_checks(action)
@@ -144,9 +148,8 @@ class TestVerify(unittest.TestCase):
             for one in stay:
                 self.assertTrue((one / "tests" / "closed" / "file").is_file(), one)
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
-    def test_two_failed_runs_leave_no_more_than_one(self) -> None:
-        """Whole runs of a small repository: nothing but the logs of the last failure stays."""
+    def small_repository(self):
+        """(folder, cache, commit, run) of a repository with one test, whose whole runs take a moment."""
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         repo, place, cache = root / "repo", root / "place", root / "cache"
         place.mkdir()
@@ -179,29 +182,78 @@ class TestVerify(unittest.TestCase):
 
         for ending in (signal.SIGTERM, signal.SIGHUP):
             self.addCleanup(signal.signal, ending, signal.getsignal(ending))
-        with mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice"), \
-                mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cache)):
-            for result in ("first", "second"):
-                commit(result)
-                code, said = run()
-                self.assertEqual(code, 1, said)
-                [log] = cache.rglob("*.log")
-                self.assertIn(str(log), said)
-                self.assertIn(f"'{result}' != 'good'", log.read_text(encoding="utf-8"))
-            code, said = run("--no-tests")
-            self.assertEqual(code, 0, said)
-            self.assertRegex(said, "ok commit=.* tests=not-run checks=1 failed=0")
-            self.assertEqual(list(cache.rglob("*.log")), [])
-            commit("good")
-            code, said = run()
-            self.assertEqual(code, 0, said)
-            self.assertIn("tests=1/1", said)
-            commit("good", "        import sys; print('Ran 1 test in 0.1s', file=sys.stderr)\n")
+        for change in (mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice"),
+                       mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cache))):
+            self.enterContext(change)
+        return repo, cache, commit, run
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_two_failed_runs_leave_no_more_than_one(self) -> None:
+        """Whole runs of a small repository: nothing but the logs of the last failure stays."""
+        _, cache, commit, run = self.small_repository()
+        for result in ("first", "second"):
+            commit(result)
             code, said = run()
             self.assertEqual(code, 1, said)
-            self.assertIn("1 tests are known and 2 ran", said)
-            self.assertIn("test_small.py: 1 known, 2 ran", said)
-            self.assertEqual(len(list(cache.rglob("*test_small.py.log"))), 1)
+            [log] = cache.rglob("*.log")
+            self.assertIn(str(log), said)
+            self.assertIn(f"'{result}' != 'good'", log.read_text(encoding="utf-8"))
+        code, said = run("--no-tests")
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, "ok commit=.* tests=not-run checks=1 failed=0")
+        self.assertEqual(list(cache.rglob("*.log")), [])
+        commit("good")
+        code, said = run()
+        self.assertEqual(code, 0, said)
+        self.assertIn("tests=1/1", said)
+        commit("good", "        import sys; print('Ran 1 test in 0.1s', file=sys.stderr)\n")
+        code, said = run()
+        self.assertEqual(code, 1, said)
+        self.assertIn("1 tests are known and 2 ran", said)
+        self.assertIn("test_small.py: 1 known, 2 ran", said)
+        self.assertEqual(len(list(cache.rglob("*test_small.py.log"))), 1)
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_chosen_files_of_the_work_folder_or_of_a_commit(self) -> None:
+        repo, cache, commit, run = self.small_repository()
+        test = "import unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        import helper\n"
+        (repo / "tests").mkdir(parents=True)
+        (repo / "tests" / "test_other.py").write_text(test.replace("import helper", "self.fail('not chosen')"), encoding="utf-8")
+        (repo / "tests" / "old.py").write_text("", encoding="utf-8")
+        commit("good")
+        code, said = run("--files", "test_small")
+        self.assertEqual((code, "+0-changed-files" in said, "only-chosen-files=1 tests=1/1" in said, "checks=not-run" in said), (0, True, True, True), said)
+
+        (repo / "tests" / "test_new.py").write_text(test, encoding="utf-8")  # a new file, one that is changed and one that is gone
+        (repo / "tests" / "helper.py").write_text("from pathlib import Path\nassert not Path('tests/old.py').exists()\n", encoding="utf-8")
+        (repo / "tests" / "old.py").unlink()
+        small = repo / "tests" / "test_small.py"
+        small.write_text(small.read_text(encoding="utf-8").replace("'good', 'good'", "'edited', 'good'"), encoding="utf-8")
+        code, said = run("--files", "test_new.py", "tests/test_new.py")
+        self.assertEqual((code, "+4-changed-files" in said, "files=1 tests=1/1" in said), (0, True, True), said)
+        code, said = run("--files", "test_new", "test_small")
+        self.assertEqual((code, "FAIL test_small.py" in said, "FAIL test_new.py" in said), (1, True, False), said)
+        [log] = cache.rglob("*.log")
+        self.assertIn("'edited' != 'good'", log.read_text(encoding="utf-8"))
+        self.assertEqual(run("HEAD", "--files", "test_small")[0], 0)  # the commit does not hold the edit
+        with contextlib.redirect_stderr(io.StringIO()) as told:
+            self.assertEqual(run("HEAD", "--files", "test_new")[0], 2)
+        self.assertIn("no such test file: test_new.py", told.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_it_does_not_start_inside_itself(self) -> None:
+        """A script of ours once started itself until the computer had 5,000 processes."""
+        repo, _, commit, run = self.small_repository()
+        commit("good")
+        (repo / "tests" / "test_small.py").write_text(
+            f"import os, unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(os.environ[{verify.RUNS!r}], '1')\n",
+            encoding="utf-8")
+        self.assertEqual(run("--files", "test_small")[0], 0)
+        os.environ[verify.RUNS] = "1"
+        for more in ((), ("--files", "test_small")):
+            with contextlib.redirect_stderr(io.StringIO()) as told:
+                self.assertEqual(run(*more), (2, ""))
+            self.assertIn("running already", told.getvalue())
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_an_unknown_commit_ends_with_2(self) -> None:

@@ -423,6 +423,7 @@ def build_answer_packet(
             kb=home,
         )
 
+    asked_for: set[str] = set()
     for vdata in bundle.values():
         vkind = vdata.get("kind")
         if vkind in ("nodes", "graph"):
@@ -432,6 +433,8 @@ def build_answer_packet(
                     continue
                 seen_ids.add(nid)
                 facts.append(_fact(n))
+                if vkind == "nodes":
+                    asked_for.add(nid)
             for e in vdata.get("edges", []):
                 key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
                 if key not in seen_edges:
@@ -447,16 +450,19 @@ def build_answer_packet(
             counts.extend(dict(c) for c in vdata.get("items", []))
         elif vkind == "drifts":
             drifts_out.extend(dict(d) for d in vdata.get("items", []))
-        elif vkind == "chunks" and not facts:
+        elif vkind == "chunks":
+            found, facts = facts, []  # the rows
             for ch in vdata.get("items", []):
                 cid = str(ch.get("chunk_id") or "")
-                if not cid or cid in seen_ids:
+                if not cid or cid in seen_ids or found and not ch.get("beside"):
                     continue
                 seen_ids.add(cid)
                 loc_obj = json.loads(str(ch.get("locator_json") or "{}"))
                 anc_obj = json.loads(str(ch.get("anchor_json") or "{}"))
                 ad_kind = _infer_chunk_kind(ch, loc_obj, adapter_by_kind, sk_map)
                 loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
+                if any(ev.source == ch.get("source") and ev.locator == loc_s and ev.excerpt for f in found if not f.weak for ev in f.evidence):
+                    continue  # that row brings its text
                 origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
                 txt = str(ch.get("text") or "")
                 ch_status = drifts_map.get((cid, 0), ("same", ""))[0]
@@ -489,6 +495,10 @@ def build_answer_packet(
                         ),
                     )
                 )
+
+            # Behind the rows that the question itself found, before those that are only beside them.
+            first = sum(1 for f in found if f.id in asked_for)
+            facts = [*found[:first], *facts, *found[first:]]
 
     facts.sort(key=lambda f: (f.weak, place(f.decision)))
     return AnswerPacket(
@@ -710,6 +720,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         confirmed = [x for x in (*(f.to_dict() for f in packet.facts), *packet.edges) if x.get("confidence") == "confirmed"]
         if any(x.get("confirmed_by") != PERSON for x in confirmed):
             lines.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
+        if len({f.node_type == "chunk" for f in packet.facts}) > 1:
+            lines.append("- `(chunk)` 행은 원본 문서의 구절을 그대로 옮긴 것이고, 검토한 사실이 아닙니다.")
         if any(e.get("rests_on") for e in packet.edges):
             lines.append("- `[address ...]` 가 붙은 관계는 도구가 이었지만, 그 주소가 어느 서버인지는 사람이 확인하지 않았습니다.")
         if any(x.get("confirmed_by") == PERSON for x in confirmed):
