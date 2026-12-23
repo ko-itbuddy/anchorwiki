@@ -7,21 +7,29 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import unittest
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.application.deleted_list_uc import DeletedList
 from kagkit.application.drawn_again_uc import drawn_again
+from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain import shell_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, render_answer_markdown
 from kagkit.domain.model import Rows
 from kagkit.domain.removal import Deletions
 from kagkit.domain.shell_words import in_powershell, quoted
-from scripts import answer, build, check, delete, query, record, restore, sync, update
+from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table
+from scripts import _filters, answer, build, check, delete, query, record, restore, sync, update
 from scripts import map as map_script
+from scripts._filters import deleted_table
 from scripts.ddl import _as_path_text
 from tests.test_peers import PeersCase, a_node, run
 
@@ -37,7 +45,7 @@ _OURS = {
     ("kagkit/application/map_uc.py", "use.server"), ("scripts/lsp.py", "parser['extra']"),  # names in this program
     ("kagkit/adapters/peers.py", "peer.name"), ("scripts/peers.py", "twin"),  # letters, digits and "-" only
     ("scripts/add_source.py", "args.kind"),  # a kind of the pack that has just been found there
-    ("scripts/sync.py", "sec"), ("scripts/sync.py", "cron_kb"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
+    ("scripts/sync.py", "sec"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
     ("kagkit/adapters/lsp/installer.py", "_REGISTRY"), ("kagkit/application/skill_budget_uc.py", "profile"),
     # files that the installer writes with the folder of the program itself, quoted there in their own way
     *(("scripts/anc.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
@@ -87,6 +95,19 @@ def unquoted(text: str, name: str) -> list[str]:
     return found
 
 
+def between_marks(text: str, name: str) -> list[str]:
+    """Quoted values between backticks: copied with the marks, a backtick in the value ends them for a shell, inside quotes too."""
+    tree = ast.parse(text)
+    holds = {
+        target.id for one in ast.walk(tree) if isinstance(one, ast.Assign) for target in ast.walk(one.targets[0])
+        if isinstance(target, ast.Name) and "quoted(" in ast.unparse(one.value)}
+    return [
+        f"{name}:{node.lineno} {before[-40:]!r} {{{ast.unparse(value)}}}"
+        for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for before, value in _pieces(node)
+        if before.count("`") % 2 and not ast.unparse(value).startswith("span(")  # it writes another mark for a backtick
+        and ("quoted(" in ast.unparse(value) or isinstance(value, ast.Name) and value.id in holds)]
+
+
 class TestEveryPrintedCommand(unittest.TestCase):
     def test_the_search_sees_what_it_is_for(self) -> None:
         for text in (
@@ -104,6 +125,18 @@ class TestEveryPrintedCommand(unittest.TestCase):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 found += unquoted(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
         self.assertEqual(found, [], "use quoted() of kagkit/domain/shell_words.py, and in_powershell() beside the command")
+
+    def test_no_command_with_a_value_stands_between_marks(self) -> None:
+        for text in ('f"run `map.py --kb {quoted(kb)}` next"', 'out = f"git -C {quoted(kb)} rm"\nf"`{out}` takes them out"'):
+            self.assertEqual(len(between_marks(text, "x.py")), 1, text)
+        for text in ('f"run map.py --kb {quoted(kb)}"', 'f"`map.py` --kb {quoted(kb)}"', 'f"`{name}` is no kind"', 'f"`{span(quoted(item))}`"'):
+            self.assertEqual(between_marks(text, "x.py"), [], text)
+        found = []
+        for folder in ("kagkit", "scripts"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                found += between_marks(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
+        # to_copy() itself, which gives words for a value that holds a backtick
+        self.assertEqual([x for x in found if not x.startswith("kagkit/domain/told.py:")], [], "use to_copy() of kagkit/domain/told.py in Markdown, no marks elsewhere")
 
 
 class TestQuoted(unittest.TestCase):
@@ -231,10 +264,88 @@ class TestAStrangersId(PeersCase):
     def test_a_lone_backtick_becomes_no_quote_in_a_command(self) -> None:
         self.forge(*(self.rule(i) for i in ("rule.a", "rule.x`; touch PWNED #", "rule.z")))
         self.ok(build, "--kb", str(self.kb))
-        for command in (query, answer):
-            line = next(x for x in self.said(command, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
-            words = shlex.split(line.partition("--after ")[2])
-            self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
+        line = next(x for x in self.said(query, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
+        words = shlex.split(line.partition("--after ")[2])
+        self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
+        # Between the marks of Markdown the same command would run what stands in the id.
+        said = self.said(answer, "--created-since", "7d", "--limit", "2")
+        self.assertNotIn("--after", said)
+        self.assertIn("다음 쪽: JSON 답의 filter 에 있는 next 값 다음부터", said)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+    def test_nothing_of_an_id_runs_with_the_marks_and_without(self) -> None:
+        for value in ("x``touch PWNED #", "x`` touch PWNED ``y", "x`touch PWNED`", "x'; touch PWNED; '", "$(touch PWNED)", "x\\'; touch PWNED #",
+                      "x\\`touch PWNED\\`", "x\ntouch PWNED\n", "x; touch PWNED"):
+            group = {"id": value, "key": "k", "label": "l", "grouper": "g", "version": "1", "calculated_at": None, "current": True, "size": 1, "of": [], "members": []}
+            page = replace(build_answer_packet(question="q", kb="kb", bundle={}, ev_by_key={}, adapter_by_kind={}),
+                           about=(f"{NEXT_PAGE} --after {quoted(value)}",), filter=({"next": value},))
+            deleted = mock.Mock(items=(), asked=(), total=0, undated=0, next=value)
+            with mock.patch.object(_filters, "_zone", return_value=None):
+                texts = (*lines_beside(Beside((group,)), True), list_table(GroupList("r", (), (), 1, value)),
+                         render_answer_markdown(page), _filters.deleted_table(deleted, mock.Mock(), mock.Mock()))
+            for text in texts:
+                for line in text.splitlines():
+                    if not (code := re.search(r"`+--(?:after|group-of) .*`", line)):
+                        continue
+                    for pasted in (code[0], code[0].strip("`")):
+                        with self.subTest(pasted=pasted):
+                            subprocess.run(["sh", "-c", f"echo {pasted}"], cwd=self.tmp, capture_output=True, timeout=20)
+                            self.assertFalse((self.tmp / "PWNED").exists())
+            safe = "`" not in value and value.isprintable()
+            self.assertEqual([("--after" in text or "--group-of" in text) for text in texts], [safe] * 4, value)
+
+    @unittest.skipIf(os.name == "nt", "for a POSIX shell")
+    def test_the_next_page_of_deleted_rows_copied_with_its_marks(self) -> None:
+        for bad in ("rule.x`;touch PWNED;`y", "rule.x`\ntouch PWNED\n`y", "rule.x`<img src=x>`y", "rule.x\n\n<img src=x>", BAD, "rule.y"):
+            with self.subTest(bad=bad):
+                key, empty = f"node:{bad}", self.tmp / "empty"
+                empty.mkdir(exist_ok=True)
+                shown = deleted_table(
+                    DeletedList((), ({"row_key": key, "label": "", "deleted_at": None, "reason": "", "with_it": 0, "state": "purged"},), 2, 0, key),
+                    mock.Mock(tz=None), mock.Mock(cfg=mock.Mock(timezone="")))
+                last = shown.partition("다음 쪽: ")[2]
+                self.assertNotIn("<img", last)
+                for line in (last, last.strip("`")):
+                    for shell in ("sh", "bash"):
+                        if shutil.which(shell):
+                            subprocess.run([shell, "-c", f"echo {line}"], cwd=empty, capture_output=True, timeout=20, check=False)
+                self.assertEqual(list(empty.iterdir()), [])
+                self.assertEqual(f"`--after {quoted(key)}`" == last, bad in (BAD, "rule.y"))
+
+    def test_a_line_end_in_a_name_writes_no_line_of_its_own(self) -> None:
+        self.forge(source="zz")  # our own writer takes no line end in a name
+        self.put("source", self.text("source").replace("'zz'", "'zz'||char(10)||'FORGED ok'"))
+        for command, *args in ((sync, "plan"), (check,), (update,)):
+            with self.subTest(command=command.__name__):
+                said = self.said(command, *args)
+                self.assertIn("FORGED", said)
+                self.assertNotRegex(said, r"(?m)^FORGED")
+        config = self.kb / "kb.toml"
+        text = re.sub(r"(?m)^pack = .*$", lambda _: r'pack = "x\nFORGED"', config.read_text(encoding="utf-8"))
+        config.write_text(text, encoding="utf-8")
+        for command, *args in ((sync, "plan"), (check,), (query, "x")):
+            with self.subTest(command=command.__name__, pack=True):
+                self.assertNotRegex(self.said(command, *args), r"(?m)^FORGED")
+
+    def test_a_time_of_the_last_fetch_that_is_none(self) -> None:
+        self.forge(source="docs")
+        stamp, right = self.kb / ".state" / "fetch-stamp.json", "2026-01-01T00:00:00+00:00"
+        for said, kept in (("9` <img src=x>\nFORGED", ""), ("2026-01-01T00:00:00", ""), (7, ""), (["x"], ""), (right, right), (right.replace("T", "\n"), right)):
+            with self.subTest(said=said):
+                stamp.write_text(json.dumps({"docs": said}), encoding="utf-8")
+                self.assertEqual(load_fetch_stamp(LocalFS(ROOT), str(self.kb)), {"docs": kept} if kept else {})
+                shown = self.said(sync, "plan")
+                self.assertIn(kept or "missing", shown)
+                self.assertNotIn("<img", shown)
+
+    def test_a_store_that_is_no_database(self) -> None:
+        self.forge(self.rule("rule.a"))
+        (self.kb / "kb.db").write_text("no database\n" * 100, encoding="utf-8")
+        line = next(x for x in self.said(check).splitlines() if "C4_store_fresh" in x)
+        self.assertRegex(line, r"^FAIL .*kb\.db cannot be read as a database of this program .*scripts/build\.py")
+        self.ok(build, "--kb", str(self.kb))
+        self.assertIn("ok C4_store_fresh", self.said(check))
+        self.assertEqual([p.read_text(encoding="utf-8")[:11] for p in self.kb.glob("kb.db-legacy-*")], ["no database"])
 
     def test_a_gap(self) -> None:
         reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]
@@ -266,13 +377,12 @@ class TestAStrangersId(PeersCase):
 
     @unittest.skipIf(os.name == "nt", "a path there has backslashes, and this is for a POSIX shell")
     def test_the_schedules(self) -> None:
-        strange = self.tmp / "a b $(touch PWNED) %h"
+        strange = self.tmp / "a b $(touch PWNED) h"
         made = json.loads(self.ok(sync, "schedule", "--kb", str(strange)))
         self.assertIn(str(strange), shlex.split(made["herdr_core"]))
-        self.assertNotRegex(made["cron"], r"(?<!\\)%")
-        self.assertIn(str(strange), shlex.split(made["cron"].replace("\\%", "%")))
-        self.assertIn('$$(touch PWNED) %%h"', made["linux_systemd_user_exec"])
-        for name in ("a\nb", "a'b", 'a"b', "a\\b"):
+        self.assertIn(str(strange), shlex.split(made["cron"]))
+        self.assertIn('$$(touch PWNED) h"', made["linux_systemd_user_exec"])
+        for name in ("a\nb", "a'b", 'a"b', "a\\b", "a%b"):
             self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / name)))
 
     def test_the_schedules_of_a_windows_path(self) -> None:

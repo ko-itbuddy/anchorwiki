@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
@@ -17,6 +18,19 @@ class FetchOutcome:
     fetched: dict[str, str]
     errors: list[str]
     failed: dict[str, str] = field(default_factory=dict)  # source -> why; the others were fetched
+
+
+def _times(loaded: Mapping[object, object]) -> dict[str, str]:
+    """Source -> time. The file can have come with the folder: what is no time with a zone counts as not there."""
+    found = {}
+    for name, said in loaded.items():
+        try:
+            at = datetime.fromisoformat(str(said))
+        except ValueError:
+            continue
+        if at.tzinfo is not None:
+            found[str(name)] = at.isoformat()
+    return found
 
 
 def fetch_sources(
@@ -42,7 +56,7 @@ def fetch_sources(
         try:
             loaded = fs.read_json(stamp_path)
             if isinstance(loaded, dict):
-                stamp = {str(k): str(v) for k, v in loaded.items()}
+                stamp = _times(loaded)
         except Exception:  # noqa: BLE001
             stamp = {}
 
@@ -91,7 +105,7 @@ def load_fetch_stamp(fs: WorkspaceFS, kb_dir: str) -> dict[str, str] | None:
     try:
         loaded = fs.read_json(stamp_path)
         if isinstance(loaded, dict):
-            return {str(k): str(v) for k, v in loaded.items()}
+            return _times(loaded)
     except Exception:  # noqa: BLE001
         return None
     return None

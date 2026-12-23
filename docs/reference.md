@@ -100,7 +100,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 
 ## 처음 여는 폴더와 받은 KB
 
@@ -275,6 +275,8 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 - `scan`은 Jira 티켓, 위키 페이지, Figma 화면을 번호로 비교합니다. 같은 사이트의 같은 번호를 양쪽에서 한 항목씩만 갖고 있을 때만 잇습니다. 이름이 같다는 이유로는 잇지 않습니다. 먼저 보여 주기만 하고, `--apply`를 붙이면 저장합니다.
 - `scan`이 저장한 연결은 검토를 통과해야 쓸 수 있습니다. 그전에는 답에 "아직 검토 전"이라고 나옵니다.
 - 같은 번호를 가진 항목이 여럿이거나 어느 사이트의 번호인지 알 수 없으면 잇지 않고 `gap`으로 보여 줍니다. 맞는 짝을 알면 `add`에 `--rel same_as`를 붙여 직접 이어 주세요.
+- 맞는 짝이 없으면 `uv run scripts/link.py none shop PAY-12 --reason "다른 항목" --kb kb`로 답합니다. 같은 질문은 다시 나오지 않고, 그 번호를 가진 새 항목이 생기면 새로 묻습니다.
+- 두 사이트에 같은 번호가 있어서 나온 질문에 `none`으로 답하면 두 사이트를 서로 다른 시스템으로 봅니다. 답을 거두려면 `--reason` 대신 `--ask-again`을 붙입니다.
 - `scan`을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.
 - 지운 연결은 다른 행처럼 `restore.py`로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 `remove`가 알려 주는 `delete.py --purge` 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.
 

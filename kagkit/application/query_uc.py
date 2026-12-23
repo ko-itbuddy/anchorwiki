@@ -1140,7 +1140,7 @@ def execute_query(
         lines.append(f"[leads] {len(led_rows)} of {len(behind)} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")
         lines.extend(node_line(n) for n in led_rows)
     for url in dict.fromkeys(stated.values()):
-        lines.append(f"link given in the document, not checked: {url} (for {', '.join(dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url))})")
+        lines.append(f"link given in the document, not checked: {url} (for {told(', '.join(dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url)))})")
     if any(d.meaning == CHANGED and d.at for d in dates.values()):
         lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
 

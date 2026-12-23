@@ -1,4 +1,4 @@
-"""`link.py scan`: stores the links that equal keys prove, and keeps the questions that are left on this machine.
+"""`link.py scan` and `link.py none`: stores the links that equal keys prove, and keeps the questions that are left on this machine.
 
 The scan owns only what it wrote itself and nobody reviewed. What a person linked, removed or refuted, and every
 link that a review names, is not touched. Such a link counts only after a review (`Link.waits`).
@@ -10,20 +10,24 @@ import hashlib
 import json
 from collections.abc import Collection
 from dataclasses import dataclass
+from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.links_uc import Kept, name_here, with_place
 from kagkit.application.locking import locks_dumps
-from kagkit.domain.disclosure import PEER_ITEM, SAME_AS, STAND_IN
-from kagkit.domain.link_scan import Gap, Keyed, key_of, matched
-from kagkit.domain.links import Link, link_rows, links_of, older_copy, stand_in, unfit, without_unused
+from kagkit.application.removal_uc import reason_problem
+from kagkit.domain.disclosure import PEER_ITEM, REFERS_TO, SAME_AS, STAND_IN
+from kagkit.domain.link_scan import OTHER_SITE, Gap, Keyed, key_of, matched
+from kagkit.domain.links import OTHER_SYSTEMS, Link, link_rows, links_of, older_copy, stand_in, two_systems, unfit, without_unused
 from kagkit.domain.model import Change, DumpState, Rows, canonical_json, row_pk_tuple, way_to_times
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.removal import LIVE, take_out
-from kagkit.ports.protocols import DumpCodec, WorkspaceFS
+from kagkit.domain.row_time import as_text, times_of
+from kagkit.domain.shell_words import quoted
+from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
 
 GAPS_REL = ".state/link-gaps.json"
 _FORMAT = 2
@@ -62,7 +66,16 @@ def _my_keys(rows: Rows, refuted: Collection[str]) -> list[Keyed]:
     return [k for n in nodes if not str(n["id"]).startswith(STAND_IN) and (k := key_of(str(n["id"]), str(n["type"]), str(n["attrs_json"] or "")))]
 
 
-def _plan(state: DumpState, reading: PeerReading, name: str) -> Scan:
+def _sites(gap: Gap) -> set[tuple[str, str, str]]:
+    return {(gap.kind, m.site, t.site) for m in gap.mine for t in gap.theirs}
+
+
+def _answered_sites(rows: Rows, name: str) -> set[tuple[str, str, str]]:
+    return {(str(x.get("kind")), str(x.get("here")), str(x.get("there"))) for x in two_systems(rows, name)}
+
+
+def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bool = False) -> Scan:
+    """`answered_too`: also the questions about two sites that a person has answered."""
     rows = state.rows
     refuted, reviewed = refuted_rows(rows), {str(r["row_key"]) for r in rows.table("review")}
     links = [link for link in links_of(rows) if link.kb_id == reading.peer.id]
@@ -73,12 +86,16 @@ def _plan(state: DumpState, reading: PeerReading, name: str) -> Scan:
     decided = {(x.node, x.item) for x in links} - own.keys()
     said_same = {(x.node, x.item) for x in links if x.rel == SAME_AS and x.row_key not in refuted} - own.keys()
 
+    two = set() if answered_too else _answered_sites(rows, name)
+
     def closed(mine: Keyed, theirs: Keyed) -> bool:
         there = stand_in(name, theirs.id)
         return (mine.id, theirs.id) in decided or any(
             state.deletions.state_of(key)[0] != LIVE for key in (f"edge:{mine.id}|{SAME_AS}|{there}", f"node:{there}"))
 
     def answered(gap: Gap) -> bool:
+        if gap.why == OTHER_SITE and _sites(gap) <= two:
+            return True
         pairs = [(m, t) for m in gap.mine for t in gap.theirs]
         return gap.keys == 1 and (any((m.id, t.id) in said_same for m, t in pairs) or all(closed(m, t) for m, t in pairs))
 
@@ -113,15 +130,8 @@ def scan_links(
     if not apply:
         return plan
     if plan.added or plan.updated or plan.removed:
-        rows, made = state.rows, {}
-        for mine, theirs in (*plan.added, *plan.updated):
-            for table, some in link_rows(mine.id, SAME_AS, reading, reading.items[theirs.id], name=here, by_tool=True).items():
-                made |= {(table, row_pk_tuple(table, row)): row for row in some}
-        for (table, pk), row in made.items():
-            if table == "source":
-                before = json.loads(known["settings_json"]) if (known := rows.get("source", pk)) else {}
-                row["settings_json"] = canonical_json({**with_place(before, kept), **json.loads(row["settings_json"])})
-        rows, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, by_tool=True)
+        made = _rows_of((*plan.added, *plan.updated), state.rows, reading, here, kept, by_tool=True)
+        rows, done = apply_gateway_changes(state.rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, by_tool=True)
         if not done.ok:
             return Scan(done.error)
         rows = take_out(rows, [link.row_key for link in plan.removed])[0]
@@ -138,6 +148,93 @@ def scan_links(
 
 def _seal(kb_id: str) -> str:
     return hashlib.sha256(f"gaps of {kb_id}".encode()).hexdigest()
+
+
+def _rows_of(
+    pairs: Collection[tuple[Keyed, Keyed]], rows: Rows, reading: PeerReading, name: str, kept: Kept, *, by_tool: bool,
+) -> dict[tuple[str, tuple[Any, ...]], dict[str, Any]]:
+    """The rows of these links. What the row of the other KB holds besides, by a person or a later version, stays."""
+    made = {}
+    for mine, theirs in pairs:
+        for table, some in link_rows(mine.id, SAME_AS, reading, reading.items[theirs.id], name=name, by_tool=by_tool).items():
+            made |= {(table, row_pk_tuple(table, row)): row for row in some}
+    for (table, pk), row in made.items():
+        if table == "source":
+            before = json.loads(known["settings_json"]) if (known := rows.get("source", pk)) else {}
+            row["settings_json"] = canonical_json({**with_place(before, kept), **json.loads(row["settings_json"])})
+    return made
+
+
+@dataclass(frozen=True)
+class Answered:
+    error: str = ""
+    pairs: tuple[tuple[str, str], ...] = ()  # not the same thing
+    sites: tuple[tuple[str, str, str], ...] = ()  # kind, site here, site there: not one system
+    named: tuple[str, ...] = ()  # the row keys of `pairs`
+
+
+@locks_dumps
+def answer_none(
+    codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
+    value: str, reason: str, ask_again: bool = False, name: str = "", kept: Kept = Kept(), stored_as: str = "",
+) -> Answered:
+    """A person's "none of these" to the gap of the key `value`, so that no scan asks it again.
+
+    Of items, each pair is stored as a removed link, so a new holder of the key makes a new question. Of two sites only
+    that they are two systems is stored, once for all their keys. `ask_again` takes such an answer about sites back.
+    """
+    if problem := _why_not(codec, reading, me, stored_as):
+        return Answered(problem)
+    state = codec.load(dump_dir)
+    rows = state.rows
+    here, problem = name_here(rows, reading, name, "")
+    if problem := problem or ("" if ask_again else reason_problem(codec, state, reason)):
+        return Answered(problem)
+    gaps = [g for g in _plan(state, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
+    sites = {s for g in gaps if g.why == OTHER_SITE for s in _sites(g)}
+    if ask_again:
+        sites &= _answered_sites(rows, here)
+    if not (sites if ask_again else gaps):
+        what = "answer about two sites" if ask_again else "open gap"
+        return Answered(f"there is no {what} for {value}; link.py scan {quoted(reading.peer.name)} shows the gaps")
+    reviewed = {str(r["row_key"]) for r in rows.table("review")}
+
+    def is_open(mine: Keyed, theirs: Keyed) -> bool:
+        there = stand_in(here, theirs.id)
+        row_key = f"edge:{mine.id}|{SAME_AS}|{there}"
+        if rows.get("edge", (mine.id, REFERS_TO, there)) or state.deletions.state_of(row_key)[0] != LIVE:
+            return False
+        edge = rows.get("edge", (mine.id, SAME_AS, there))
+        return edge is None or edge["origin"] == "extract" and edge["confidence"] != "confirmed" and row_key not in reviewed
+
+    pairs = [] if ask_again else [(m, t) for g in gaps if g.why != OTHER_SITE for m in g.mine for t in g.theirs if is_open(m, t)]
+    made = _rows_of(pairs or [(gaps[0].mine[0], gaps[0].theirs[0])], rows, reading, here, kept, by_tool=False)
+    if not pairs:  # only the row of the other KB, which holds what is said of its sites
+        made = {k: row for k, row in made.items() if k[0] == "source"}
+    if sites:
+        said = [x for x in two_systems(rows, here) if (x.get("kind"), x.get("here"), x.get("there")) not in sites]
+        said += [] if ask_again else [{"kind": kind, "here": a, "there": b, "reason": reason} for kind, a, b in sorted(sites)]
+        for (table, _), row in made.items():
+            if table == "source":
+                row["settings_json"] = canonical_json({**json.loads(row["settings_json"]), OTHER_SYSTEMS: said})
+    after, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, by_tool=True)
+    if not done.ok:
+        return Answered(done.error)
+    if refused := codec.screen(after, rows, set(made))[1]:
+        return Answered("; ".join(r.format() for r in refused))
+    named = tuple(f"edge:{m.id}|{SAME_AS}|{stand_in(here, t.id)}" for m, t in pairs)
+    try:
+        deletions = None
+        if named:
+            times = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(after, state.times, named).items()}
+            applied = [str(m["version"]) for m in after.table("schema_migration")]
+            after, deletions = codec.settled(state).delete(after, named, as_text(clock.now()), reason, times, applied)
+        if refused := codec.write(dump_dir, after, {k for k in made if after.get(*k)}, deletions=deletions):
+            return Answered("; ".join(r.format() for r in refused))
+    except ValueError as exc:
+        return Answered(str(exc))
+    _keep_gaps(fs, kb_dir, reading, _plan(codec.load(dump_dir), reading, here).gaps)
+    return Answered(pairs=tuple((m.id, t.id) for m, t in pairs), sites=tuple(sorted(sites)), named=named)
 
 
 def _keep_gaps(fs: WorkspaceFS, kb_dir: str, reading: PeerReading, gaps: Collection[Gap]) -> None:

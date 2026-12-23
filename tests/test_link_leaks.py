@@ -152,7 +152,6 @@ class TestWords(unittest.TestCase):
         self.assertNotIn("a.invalid", self.rendered(url="https://w.example/a![p](https://a.invalid/p.png)")[0])
         self.assertIn(" https://w.example/a/b", self.rendered(url="https://w.example/a/b")[0])
 
-    @unittest.expectedFailure  # until plain() of told.py takes pictures and links too, in 0.3.0; then this mark must go
     def test_their_words_bring_no_picture(self) -> None:
         bad = "![p](https://a.invalid/p.png)"
         self.assertNotIn(bad, "\n".join(self.rendered(name=bad, name_when_linked=bad + "2", says=bad)))
@@ -197,6 +196,15 @@ class TestStrangers(ScanCase):
         for command, end in (("uv run scripts/restore.py ", " brings it back"), ("uv run scripts/delete.py --purge ", " --apply")):
             line = next(x for x in said.splitlines() if command in x)
             self.assertEqual(shlex.split(line.split(command, 1)[1].rsplit(end, 1)[0]), [key], line)
+
+    def test_an_id_ends_no_quotes_after_none(self) -> None:
+        bad = "ticket.a'; touch PWNED; '"
+        self.ticket(self.plan, "a", "PAY-12")
+        self.forge(bad, "ticket.x")
+        with mock.patch.object(shell_words, "on_windows", False):
+            said = self.ok(link, "none", "dev", "PAY-12", "--reason", "no", "--kb", str(self.plan))
+        line = next(x for x in said.splitlines() if "scripts/restore.py " in x)
+        self.assertEqual(shlex.split(line.split("scripts/restore.py ", 1)[1]), [f"edge:ticket.a|ext.same_as|ext.kb.dev/{bad}", "--apply"], line)
 
     def test_an_id_that_came_by_a_merge_moves_no_terminal(self) -> None:
         """No command links such an item any more; the rows of an older version or of a branch may hold one."""

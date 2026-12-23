@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.times_uc import WITH_TIMES, migrate_times  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -80,14 +81,14 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
             print(f"FAIL migrate --ids {err}", file=sys.stderr)
         return res.exit_code
     for key, reason in sorted(res.held.items()):
-        print(f"held: {key} ({reason})")
+        print(one_line(f"held: {key} ({reason})"))
     if res.held:
         print("to choose, add --resolve '<row>=<new id>'; the relations of a function follow the choice made for it")
     for label, items in (("lowered", res.lowered), ("deleted", res.deleted), ("replaced", res.replaced)):
         for item in items:
-            print(f"{label}: {item}")
+            print(one_line(f"{label}: {item}"))
     for old, new in sorted(res.moved.items()):
-        print(f"moved: {old} -> {new}")
+        print(one_line(f"moved: {old} -> {new}"))
     for key in res.still_deleted:
         print(f"still deleted at its new place: {key}")
     names = ("mapped", "merged", "regenerated", "deleted")

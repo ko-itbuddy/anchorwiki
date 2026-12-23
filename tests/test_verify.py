@@ -39,10 +39,64 @@ class TestVerify(unittest.TestCase):
     def test_each_test_is_in_exactly_one_job(self) -> None:
         names = {"test_a.py": [f"test_a.T.test_{i}" for i in range(7)], "test_b.py": ["test_b.T.test_x"], "test_c.py": ["c", "c"]}
         jobs = verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER, "test_b.py": 900.0, "test_c.py": 900.0})
-        parts = [tests for file, tests in jobs if file == "test_a.py"]
+        parts = [tests for _, file, tests in jobs if file == "test_a.py"]
         self.assertEqual(len(parts), 3)
         self.assertEqual(sorted(t for part in parts for t in part), names["test_a.py"])
-        self.assertEqual([tests for file, tests in jobs if file != "test_a.py"], [[], []])
+        self.assertEqual([tests for _, file, tests in jobs if file != "test_a.py"], [[], []])
+        for total in range(1, 9):
+            dealt = verify.deal(jobs, total)
+            self.assertEqual((len(dealt), sorted(job for part in dealt for job in part)), (total, sorted((file, tests) for _, file, tests in jobs)))
+
+    def test_the_parts_are_even_and_no_file_is_out_of_sight(self) -> None:
+        folder = ROOT / "tests"
+        files = sorted(p.name for p in folder.glob("test_*.py"))
+        names = {file: [f"{file}.{n}" for n in range(len(re.findall(r"(?m)^    def test_", (folder / file).read_text(encoding="utf-8"))) or 1)] for file in files}
+        jobs = verify.plan(names, verify.weights(folder, files))
+        took = {(file, tuple(tests)): seconds for seconds, file, tests in jobs}
+        loads = [sum(took[file, tuple(tests)] for file, tests in part) for part in verify.deal(jobs, 8)]
+        self.assertLess(max(loads) / min(loads), 1.2, loads)
+        self.assertEqual([p for p in folder.glob("*/**/test_*.py") if (p.parent / "__init__.py").exists()], [], "verify.py looks into the top folder only")
+
+    def part(self, bodies: dict[str, str], part: str) -> tuple[int, str, str]:
+        """(exit code, what is printed, what the job hands on) of a part in a checkout with these tests."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "tests").mkdir()
+            for name, body in bodies.items():
+                (root / "tests" / f"test_{name}.py").write_text(f"import unittest\n\nclass T(unittest.TestCase):\n{body}", encoding="utf-8")
+            (root / "tests" / verify.SECONDS).write_text(json.dumps({"test_slow": 3 * verify.SPLIT_OVER}), encoding="utf-8")
+            with mock.patch.object(verify, "ROOT", root), mock.patch.dict(os.environ, GITHUB_OUTPUT=str(root / "out")), \
+                    contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
+                code = verify.main(["--jobs", "2", "--part", part])
+            return code, said.getvalue(), (root / "out").read_text(encoding="utf-8") if (root / "out").exists() else ""
+
+    def test_the_parts_run_every_test_once_and_say_so(self) -> None:
+        good = {"slow": "".join(f"    def test_{n}(self): pass\n" for n in range(7)), "small": "    def test_it(self): pass\n"}
+        told, printed = [], ""
+        for n in (1, 2):
+            code, said, out = self.part(good, f"{n}/2")
+            self.assertEqual(code, 0, said)
+            told.append(out.removeprefix("part=").split())
+            printed += said
+        self.assertEqual([place for place, *_ in told], ["1/2", "2/2"])
+        self.assertEqual((sum(int(ran) for _, ran, _, _ in told), {known for *_, known, _ in told}, len({plan for *_, plan in told})), (8, {"8"}, 1))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            log, table = Path(tmp) / "log", Path(tmp) / "table.json"
+            log.write_text(re.sub(r"(?m)^ok ", "tests (windows-latest, 1/2)\tstep\t2026-12-23T04:36:12.39Z ok ", printed) + "9.0s test_half 3/7\n", encoding="utf-8")
+            self.assertEqual(verify.read_times([log], table), 0)
+            self.assertEqual(sorted(json.loads(table.read_text(encoding="utf-8"))), ["test_slow", "test_small"])
+
+    def test_a_part_that_failed_or_left_a_test_out_is_told_with_its_log(self) -> None:
+        for body, why in (("    def test_it(self): self.fail('broken here')\n", "broken here"),
+                          ("    def test_it(self): pass\n    @classmethod\n    def setUpClass(cls): raise unittest.SkipTest('left out')\n", "0 of 1 tests ran")):
+            with self.subTest(why=why):
+                code, said, _ = self.part({"small": body}, "1/1")
+                self.assertEqual(code, 1, said)
+                self.assertIn(why, said)
+        for wrong in ("3/2", "0/2", "two"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.part({"small": body}, wrong)[0], 2)
+
 
     def test_a_private_word_is_told_by_its_place_only(self) -> None:
         diff = ("diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,2 +3,3 @@\n same\n-old Quillfeather\n+new\n+by QUILLFEATHER\n"

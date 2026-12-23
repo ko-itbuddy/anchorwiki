@@ -5,14 +5,26 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from kagkit.domain.model import DumpState
+from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.removal import LIVE, PURGED
-from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.row_time import MERGE_ATTRIBUTES, TIMED_TABLES, as_text, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import DumpCodec, WorkspaceFS
 
 _SLOW_CLOCK = timedelta(minutes=5)  # two computers never agree to the second
+
+
+def unusable_keys(codec: DumpCodec, rows: Rows) -> list[str]:
+    """Rows whose name no key can hold, so that nothing can be said about their times. Our own writer refuses them."""
+    found = []
+    for table in TIMED_TABLES if "row_time" in codec.tables else ():
+        for row in rows.table(table):
+            try:
+                row_key_for_row(table, row)
+            except ValueError as exc:
+                found.append(f"{table}: {exc}")
+    return found
 
 
 def _wrong(state: DumpState) -> list[str]:

@@ -150,6 +150,10 @@ class StoreDivergedError(Exception):
     """The derived database holds content that its build did not put there."""
 
 
+class StoreUnreadableError(Exception):
+    """The file of the derived database cannot be read as one."""
+
+
 class DumpFormatError(ValueError):
     """A line in the dumps that this program does not write."""
 

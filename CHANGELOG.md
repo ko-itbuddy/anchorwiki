@@ -7,7 +7,8 @@
 ### 새로워진 점
 
 - **다른 KB의 항목과 잇기:** 내 KB의 항목에서 다른 KB의 항목으로 연결을 달 수 있습니다. 답에 그 항목이 지금도 그대로인지, 바뀌었는지, 없어졌는지가 함께 나옵니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 공개 KB에는 비공개 KB로 가는 연결을 저장하지 않습니다. 명령은 `link.py`이고, 쓰는 법은 [다른 KB의 항목과 잇기](docs/reference.md#다른-kb의-항목과-잇기)에 있습니다.
-- **이어질 항목 찾기:** `link.py scan <이름>`이 다른 KB에서 같은 Jira 티켓, 위키 페이지, Figma 화면을 찾아 보여 줍니다. `--apply`를 붙이면 연결로 저장합니다. 이렇게 찾은 연결은 검토를 통과해야 쓸 수 있고, 확실하지 않은 것은 잇지 않고 물어봅니다.
+- **이어질 항목 찾기:** `link.py scan <이름>`이 다른 KB에서 같은 Jira 티켓, 위키 페이지, Figma 화면을 찾아 보여 줍니다. `--apply`를 붙이면 연결로 저장합니다. 이렇게 찾은 연결은 검토를 통과해야 쓸 수 있고, 확실하지 않은 것은 잇지 않고 물어봅니다. 맞는 짝이 없으면 `link.py none`으로 답하고, 같은 질문은 다시 나오지 않습니다.
+- **소스의 저장소 주소:** 소스를 등록하면 그 저장소의 주소를 로그인 정보 없이 함께 저장합니다. `private`이라고 적지 않은 KB에는 누구나 읽을 수 있는 저장소의 주소만 저장합니다. 이미 등록한 소스는 `add_source.py <이름> --address`로 저장하세요.
 - **이름으로 KB 고르기:** `--kb`에 폴더 대신 내 KB 목록의 이름을 쓸 수 있습니다. `anc default <이름>`으로 기본 KB를 정하면 어느 폴더에서든 `anc ask`로 물을 수 있고, 답의 첫 줄에 어느 KB가 왜 답했는지 나옵니다. KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.
 - **옮긴 KB 찾기:** 이름으로 부른 KB가 제자리에 없으면 이 컴퓨터의 어느 폴더에서 봤는지 알려 줍니다. `peers.py list --copies`로 본 KB를 모두 보고, `peers.py find <폴더>`로 찾을 수 있습니다. 알려 주기만 하고 저절로 바꾸지는 않습니다.
 - **버전 확인:** `anc doctor`가 이 컴퓨터의 AnchorWiki 버전들이 서로 맞는지 알려 줍니다. 프로그램, 터미널의 `anc`, 플러그인 파일, uv와 Python, 목록에 있는 KB를 비교하고, 맞지 않는 것마다 할 일을 한 줄로 보여 줍니다. `--json`과 종료코드 0·1이 있어 사람 없이도 돌릴 수 있습니다.
@@ -21,18 +22,25 @@
 - **플러그인에 함께 오는 보호 장치:** 플러그인으로 설치해도, 에이전트가 KB에 저장된 파일을 직접 고치거나, 사람만 할 수 있는 허락을 대신 하거나, 키와 비밀번호 파일을 읽으려 하면 막습니다. 어느 폴더에서 열든 같습니다. 무엇을 하는지 알아낼 수 없는 명령과 보호 장치가 시작되지 못한 때는 막지 않습니다. Codex에서는 사용자가 훅을 허락해야 켜지고, 업데이트로 훅이 바뀌면 다시 허락해야 합니다.
 - **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다. 뺀 폴더가 다시 생기면 허락할지 새로 묻습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
+- **모르는 사람이 만든 KB와 답:** 0.2.2에서 남아 있다고 적은 두 가지를 막았습니다. 답에서 KB 글에 든 그림과 주소를 숨긴 링크는, 인용한 원문을 빼고 글자로만 나옵니다. JSON 출력에서는 이름, 요약, 경고에 든 글이 AnchorWiki의 확인 표시처럼 보이지 않습니다. 그래도 알아 둘 점이 있습니다.
+  - 그냥 적힌 웹 주소는 보는 프로그램에 따라 링크가 될 수 있습니다. 이때는 어디로 가는지 주소가 그대로 보입니다.
+  - 인용한 원문은 원본 그대로 보여 줍니다. 그래서 원문에 든 그림과 주소를 숨긴 링크는 답에서 여전히 그림과 링크로 나올 수 있고, JSON에서도 원문에 확인 표시처럼 보이는 글이 있을 수 있습니다. 다만 원문이 다른 글의 링크 주소를 정하지는 못합니다. JSON의 id와 위치도 그대로입니다.
+  - 달러 기호(`$`) 사이에 적힌 글은 보는 프로그램에 따라 수식으로 그려질 수 있습니다.
+- **정기 동기화 명령:** `sync.py schedule`은 폴더 이름에 퍼센트 기호(`%`)가 있으면 명령을 보여 주지 않고 이름을 바꾸라고 알려 줍니다. cron이 그 기호에서 명령을 끊기 때문입니다.
+- **모르는 사람이 만든 KB와 메시지:** 소스와 항목, 팩의 이름이 터미널 메시지에 거짓 줄을 넣을 수 있던 곳을 찾아 고쳤습니다. 0.2.2에서 남아 있다고 적은 오류 메시지 문제입니다. 모든 메시지를 확인한 것은 아닙니다. 마지막 동기화 시각은 시간대까지 적힌 제대로 된 시각일 때만 믿고, 아니면 한 번도 가져오지 않은 것으로 봅니다. `check.py`는 검색용 파일(`kb.db`)이 데이터베이스가 아니거나 소스 이름에 줄바꿈이 들어 있어도 긴 오류로 끝나지 않고, 무엇이 문제인지 알려 줍니다. 파일이 데이터베이스가 아니면 다시 만드는 명령도 보여 줍니다. 따로 할 일은 없습니다.
 
-### 0.2.0이나 0.2.1에서 올릴 때
+### 0.2.x에서 올릴 때
 
 - 플러그인을 설치해 두었다면 지웠다가 다시 깔 필요 없이 업데이트하면 됩니다. Claude Code에서는 `claude plugin marketplace update anchorwiki-marketplace`를 먼저, `claude plugin update anchorwiki@anchorwiki-marketplace`를 그다음에 실행하고 다시 시작하세요. 첫 명령을 빼면 옛 버전이 최신이라고 나옵니다. Codex에서는 `codex plugin marketplace upgrade anchorwiki-marketplace`를 실행하고, 새로 시작한 뒤 `/hooks`에서 보호 장치를 허락하세요.
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
-- 연결이 하나라도 있는 KB는 0.2.0과 0.2.1에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
-- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0과 0.2.1은 짧은 경로로 적은 팩을 찾지 못합니다.
+- 연결이 하나라도 있는 KB는 0.2.x에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
+- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.x는 짧은 경로로 적은 팩을 찾지 못합니다.
 
 ### 0.3.0 in English
 
 - **Link to an item of another KB:** an item of your KB can point to one of another KB. The answer says whether that item is unchanged, changed or gone. The link is stored in your KB only; the other one is read and never changed. A public KB stores no link to a private one. The command is `link.py`.
-- **Find items to link:** `link.py scan <name>` looks in another KB for the same Jira ticket, wiki page or Figma frame and shows what it finds; `--apply` stores the links. Such a link counts only after a review, and what is not certain is asked and not linked.
+- **Find items to link:** `link.py scan <name>` looks in another KB for the same Jira ticket, wiki page or Figma frame and shows what it finds; `--apply` stores the links. Such a link counts only after a review, and what is not certain is asked and not linked. `link.py none` answers that none of them fits, and the same question does not come again.
+- **The address of a source's repository:** registering a source also stores the address of its repository, without a login. A knowledge base that does not say it is `private` stores only the address of a repository that anyone can read. For a source that is registered already: `add_source.py <name> --address`.
 - **Choose a KB by name:** `--kb` takes a name from your list as well as a folder. After `anc default <name>` you can ask with `anc ask` from any folder; the first line of the answer says which KB answered and why. Commands that write to a KB never use the default.
 - **Find a KB that was moved:** when a named KB is not in its place, the message says in which folder of this computer it was seen. `peers.py list --copies` shows all that were seen, `peers.py find <folder>` looks for them. It only tells you and changes nothing by itself.
 - **Check the versions:** `anc doctor` says whether the versions of AnchorWiki on this computer fit together: the program, `anc` in your terminal, the plugin files, uv and Python, and the KBs on your list. For each mismatch it shows one line with what to do. `--json` and the exit codes 0 and 1 let it run unattended.
@@ -46,10 +54,40 @@
 - **The plugin brings its guard along:** installed as a plugin, too, AnchorWiki stops an agent that wants to edit the stored files of a KB by hand, to give a permission that only a person gives, or to read files of keys and passwords, in whatever folder you open it. It does not stop a command whose effect it cannot tell, nor anything when the guard itself cannot start. In Codex the hooks run only after you have accepted them, and again after an update that changes them.
 - **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`. If such a folder comes back, you are asked about it anew.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
+- **Answers and KBs made by someone you do not know:** two things that 0.2.2 named as still open are closed. In an answer, pictures and links with a hidden address that stand in the text of a KB are shown as plain text, except in quoted originals. In JSON output, the text in names, summaries and warnings no longer looks like a mark of AnchorWiki that says "confirmed". Some things to know:
+  - A bare web address may still become a link in some viewers; you then see where it leads.
+  - Quoted originals are shown as they are, so a picture or a link with a hidden address in one can still appear in an answer, and in JSON an original can still hold text that looks like the mark. They can no longer set the address of a link elsewhere in the answer. Ids and places in JSON are unchanged too.
+  - Text between dollar signs (`$`) may be drawn as a formula in some viewers.
+- **The command for a regular sync:** when the name of the folder holds a percent sign (`%`), `sync.py schedule` shows no command and asks you to rename the folder, because cron cuts a command at that sign.
+- **Messages and KBs made by someone you do not know:** names of sources, items and packs no longer add a false line to the messages in the terminal where we found this. It is the problem with error messages that 0.2.2 named as still open; not every message was checked. The time of the last sync counts only when it is a real time with a time zone; anything else is taken as never fetched. When the file for searching (`kb.db`) is not a database, or the name of a source holds a line break, `check.py` no longer ends in a long error but says what is wrong. For such a file it also shows the command that makes it again. There is nothing for you to do.
 
-When you upgrade from 0.2.0 or 0.2.1: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 and 0.2.1 do not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 and 0.2.1 do not find such a pack.
+When you upgrade from 0.2.x: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.x does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.x does not find such a pack.
 
 If you have the plugin, update it; you need not remove it first. In Claude Code run `claude plugin marketplace update anchorwiki-marketplace`, then `claude plugin update anchorwiki@anchorwiki-marketplace`, and restart. Without the first command it says that the old version is the latest. In Codex run `codex plugin marketplace upgrade anchorwiki-marketplace`, start it again and accept the guard in `/hooks`.
+
+## 0.2.2
+
+2026-12-23 · [English](#022-in-english)
+
+모르는 사람이 만든 KB를 열 때 생길 수 있는 보안 문제 두 가지를 더 고쳤습니다. **그런 KB를 연다면 올리세요.** 나와 우리 팀만 고치는 KB를 쓴다면 해당하지 않습니다. KB를 바꿀 일은 없습니다.
+
+- **지운 항목의 다음 쪽 명령:** `answer.py --deleted`의 목록이 한 쪽을 넘으면 다음 쪽을 보는 명령이 나옵니다. KB를 만든 사람이 항목의 id를 꾸며 이 줄에 자기 명령을 넣을 수 있었습니다. 줄을 앞뒤 표시까지 통째로 복사해 bash나 Mac의 sh에 붙여 넣으면 그 명령이 실행됩니다. 화면에 나오는 것만으로는 실행되지 않습니다. 이제 id에 명령으로 안전하게 옮길 수 없는 글자가 있으면 명령을 보여 주지 않고 이유를 알려 줍니다. 0.2.0과 0.2.1이 해당하고, 0.1.0에는 이 목록이 없습니다.
+- **답에 나오는 동기화 시각:** 이 시각은 KB 폴더에 든 파일에서 읽습니다. KB를 만든 사람이 시각 자리에 HTML이나 "사람이 확인함"처럼 보이는 표시를 넣을 수 있었습니다. 이 줄로 명령이 실행되지는 않습니다. 이제 KB에서 온 다른 값처럼 글자로만 보여 줍니다. 0.2.0과 0.2.1이 해당합니다. 0.1.0에도 같은 줄이 있지만 코드만 읽었고 실행해 보지는 않았습니다.
+
+**할 일:** AnchorWiki 폴더에서 `git pull`을 실행하세요. 플러그인에는 프로그램이 들어 있지 않아서 플러그인만 업데이트해서는 고쳐지지 않습니다. 0.1.0에서 올린다면 아래 [올리는 순서](#010에서-올리기)를 먼저 보세요.
+
+**아직 남은 것:** 답에는 KB 글에 든 링크와 그림이 그대로 나와서, 글이 실제와 다르게 보일 수 있습니다. JSON 출력에서도 KB의 글이 확인 표시처럼 보일 수 있습니다. 모르는 사람이 만든 KB라면 확인 표시만 믿지 말고 인용된 원본을 직접 확인하세요. 둘 다 0.3.0에서 막을 예정입니다.
+
+### 0.2.2 in English
+
+This release fixes two more security problems that can appear when you open a KB made by someone you do not know. **Upgrade if you open such KBs.** It does not concern you if only you and your team change the KB. No KB has to be converted.
+
+- **The command for the next page of deleted items:** when the list of `answer.py --deleted` is longer than one page, it shows a command for the next one. Whoever made the KB could craft the id of an item so that this line held a command of their own. Copying the whole line, with the marks around it, into bash or into sh on a Mac ran that command. Showing it on the screen alone runs nothing. When the id holds a character that cannot safely stand in a command, you now get the reason instead of a command. This concerns 0.2.0 and 0.2.1; version 0.1.0 has no such list.
+- **The time of the last sync in answers:** it is read from a file in the folder of the KB. Whoever made the KB could put HTML there, or text that looks like the mark for "confirmed by a person". No command runs through this line. It is now shown as plain text, like every other value from a KB. This concerns 0.2.0 and 0.2.1. Version 0.1.0 has the same line; there the code was only read, not run.
+
+**What to do:** run `git pull` in the AnchorWiki folder. The plugin does not contain the program, so updating only the plugin does not fix it. If you come from 0.1.0, first read [how to upgrade](#upgrading-from-010).
+
+**Still open:** answers show links and pictures that stand in the text of a KB, and these can make a text look different from what it is. In JSON output, too, text from a KB can still look like a mark that says "confirmed". With a stranger's KB, do not rely on the mark: open the cited original. Version 0.3.0 is planned to close both.
 
 ## 0.2.1
 

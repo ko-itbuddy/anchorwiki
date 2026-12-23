@@ -54,6 +54,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.told import one_line
 from kagkit.ports.protocols import Clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -132,7 +133,7 @@ def report_refused(refused: Iterable[Any]) -> int:
     """Print every refused item on stdout; the exit code is 1 when there is any."""
     code = 0
     for entry in refused:
-        print(entry.format())
+        print(one_line(entry.format()))
         code = 1
     return code
 
@@ -141,10 +142,10 @@ def report_refused(refused: Iterable[Any]) -> int:
 # model reads. U+200C and U+200D stay: some scripts and emoji need them.
 _CONTROLS = {
     c: "\N{REPLACEMENT CHARACTER}"
-    for c in (*range(9), *range(11, 32), *range(127, 160), 0x061C, 0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2060, 0x2070), 0xFEFF, *range(0xE0000, 0xE0080))
+    for c in (*range(9), *range(11, 32), *range(127, 160), 0x034F, 0x061C, 0x17B4, 0x17B5, 0x180E, 0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2060, 0x2070), 0x3164, 0xFEFF, 0xFFA0, *range(0xE0000, 0xE0080))
 }
 # One of these shapes or joins the characters beside it; a row of them can only carry hidden text.
-_SHAPES, _JOINERS = "\ufe00-\ufe0f\U000e0100-\U000e01ef", "\u200c\u200d"
+_SHAPES, _JOINERS = "\ufe00-\ufe0f\U000e0100-\U000e01ef", "\u00ad\u200c\u200d"
 _HIDDEN = re.compile(f"[{_SHAPES}{_JOINERS}]{{3,}}|[{_SHAPES}]{{2,}}|[{_JOINERS}]{{2,}}")
 
 
