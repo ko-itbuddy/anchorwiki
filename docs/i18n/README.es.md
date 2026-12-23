@@ -142,7 +142,6 @@ En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../r
   - **No como servicio en la nube:** para ofrecer AnchorWiki a otros como servicio alojado o gestionado se necesita una licencia de pago. Pregunte a [ko-itbuddy](https://github.com/ko-itbuddy) en GitHub.
   - **Al distribuirlo:** entregue también la licencia y conserve los avisos de copyright y de licencia. Si modificó AnchorWiki, indíquelo.
   - **Anthropic, PBC y sus afiliados:** necesitan una licencia de pago, como antes.
-  - Se aplica desde la versión 0.2.0. Lo publicado antes sigue con las condiciones anteriores.
 - Licencias de las herramientas que se usan con él: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
