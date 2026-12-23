@@ -1,6 +1,6 @@
 {
   "name": "anchorwiki",
-  "version": "0.3.2.dev0",
+  "version": "0.4.0.dev0",
   "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
   "author": {
     "name": "ko-itbuddy"
