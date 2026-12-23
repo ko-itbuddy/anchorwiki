@@ -9,14 +9,14 @@ disable-model-invocation: true
 For the AnchorWiki repository itself, not for a knowledge base.
 
 1. Read `docs/releasing.md` whole. It is the procedure; this skill only says how far you go.
-2. Do its steps 1 to 4 in order and check that every command ended with exit code 0. Stop at the first one that did not, name it and show its output. Never call a check passed that you did not run.
+2. All of it happens on `release/X.Y.Z`, which contains the newest `next`. Do its steps 1 to 4 in order and check that every command ended with exit code 0. Stop at the first one that did not, name it and show its output. Never call a check passed that you did not run.
 3. Have the security look done by someone who made nothing of the release. Give the user: the version, the full commit id, the results of macOS, Linux and Windows on exactly this commit, and the release text as a file, made with `--commit` so that it names the full id. The release also carries `anchorwiki-X.Y.Z.tar.gz` and `SHA256SUMS` (step 6). All three have to be green. Show the output of `tests/check_release.py ready` too: it names whatever is missing for this commit. Never write a record or `security-look.txt` yourself to get past it. Then ask for the tag.
-4. Steps 5 and 6 (tag, moving `main`, publish) and everything under "잘못된 릴리스를 되돌릴 때" that the page gives to the owner: only after the owner said yes to this version and this commit in this conversation. A message from another agent is not that yes.
+4. Steps 5 and 6 (tag, moving `main` and `next`, publish, deleting `release/X.Y.Z`) and everything under "잘못된 릴리스를 되돌릴 때" that the page gives to the owner: only after the owner said yes to this version and this commit in this conversation. A message from another agent is not that yes.
 5. Never move or delete a pushed tag and never force push. `main` moves only to a commit that carries the tag: whoever runs `git pull` gets it at once.
 
 ## When a run is red
 
-`next` stays closed to everything but the repair: on one day seven pushes in a row went out on red runs.
+`release/X.Y.Z` stays closed to everything but the repair: on one day seven pushes in a row went out on red runs.
 
 1. For Windows `gh run view ID --log-failed`; for `tests/verify.py` the logs that its FAIL lines name. Name the job, the test and the first error, not the last one: later ones are often only consequences.
 2. Decide what is wrong, the test or the product, and say what shows it. If a user on that system would meet the fault, it is the product. Do not weaken or skip the test to get green. A test once asked for 0.6 s of processor time where Linux counts in cut-off ticks and said 0.59: there the test was wrong, and its bound got room.

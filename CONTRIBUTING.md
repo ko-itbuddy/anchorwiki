@@ -26,7 +26,15 @@
 
 ## 브랜치
 
-- 오래 두는 브랜치는 둘입니다. `main`에는 정식으로 낸 버전만 있고, 사용자는 `main`을 받습니다. 평소 작업은 `next`에 모읍니다.
+| 브랜치 | 들어 있는 것 |
+|---|---|
+| `main` | 정식으로 낸 버전만. 사용자는 이것을 받습니다 |
+| `next` | 평소 작업. 모든 PR의 대상입니다 |
+| `release/X.Y.Z` | 다음 버전에 넣으려고 고치거나 마무리하는 것. `next`의 내용을 모두 담고, 하나를 합칠 때마다 푸시합니다. 버전을 내면 `next`와 `main`에 들어가고 지워집니다 |
+| `feat/`, `fix/`, `perf/`, `docs/` | 작업 하나 |
+
+- 버전을 시작하는 날 관리자가 마일스톤, 할 일을 체크 상자로 적어 고정한 이슈 하나([예](https://github.com/ko-itbuddy/anchorwiki/issues/39)), `release/X.Y.Z` 브랜치를 만듭니다. 무엇을 하고 있는지 누구나 볼 수 있습니다.
+- 기여하는 분은 그동안에도 `next`에서 브랜치를 만들고 `next`로 PR을 엽니다.
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 최신 `next`에서 만듭니다. 예: `fix/stale-fetch`
 - 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
 - `next`로 PR을 열고, CI가 통과해야 합칩니다. `main`으로 연 PR에는 대상 브랜치를 바꾸라는 안내만 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
@@ -34,7 +42,7 @@
 - Windows, Linux, macOS 세 곳의 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
 - 관리자는 전체 검사와 `uv run scripts/security_audit.py --include-git-history`를 통과한 커밋을 PR 없이 `next`에 푸시할 수 있습니다. `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다.
-- `main`과 `next`에는 강제 푸시(force push)를 하지 않습니다.
+- `main`, `next`, `release/X.Y.Z`에는 강제 푸시(force push)를 하지 않습니다.
 - 커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 `!`를 붙입니다.
 
 ## 버전과 릴리스
