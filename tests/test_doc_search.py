@@ -97,9 +97,6 @@ class DocKbCase(unittest.TestCase):
         for command, *args in ((init, "--pack", "packs/code-repo"), (record, "source", "--json", json.dumps(source)), (fetch,), (ingest,)):
             cls.ask(command, *args)
 
-    def runTest(self) -> None:
-        """Only there to make one instance for the class."""
-
     @classmethod
     def ask(cls, command, *args: str) -> str:
         out, err = io.StringIO(), io.StringIO()
