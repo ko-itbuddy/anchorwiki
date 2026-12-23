@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Iterator
+from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 from kagkit.adapters.fs import is_closed
@@ -38,16 +39,16 @@ class NoneVersionControl:
 
     def fetch(self, src: Source) -> tuple[bool, str]:
         base = self._base(src)
-        if is_closed(base):  # its content would look empty, and be taken for read
+        if is_closed(base) or isdir(base) and not os.access(base, os.R_OK | os.X_OK):  # its content would look empty, and be taken for read
             return False, FOLDER_CLOSED
-        if not base.exists():
+        if not exists(base):
             return False, f"source path missing: {base}"
         return True, self.head(src)
 
     def head(self, src: Source, branch: str | None = None) -> str:
         base = self._base(src)
         h = hashlib.sha256()
-        if base.is_file():
+        if isfile(base):
             h.update(base.name.encode("utf-8"))
             h.update(b"\0")
             h.update(base.read_bytes())
@@ -74,7 +75,7 @@ class NoneVersionControl:
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         base = self._base(src)
-        target = base if base.is_file() else (base / rel_path).resolve()
+        target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target)
@@ -100,9 +101,9 @@ class NoneVersionControl:
 
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         base = self._base(src)
-        if base.is_file():
+        if isfile(base):
             return [base.name]
-        if not base.is_dir():
+        if not isdir(base):
             return []
         return sorted(
             p.relative_to(base).as_posix()

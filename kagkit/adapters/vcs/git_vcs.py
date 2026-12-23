@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import io
 import re
 import subprocess
@@ -9,7 +10,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO
 
-from kagkit.adapters.fs import within_reach
+from kagkit.adapters.fs import is_closed, within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
@@ -134,8 +135,8 @@ class GitVersionControl:
 
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
-        search_dir = loc if loc.is_dir() else loc.parent
-        if not within_reach(search_dir):
+        search_dir = loc if os.path.isdir(loc) else loc.parent
+        if is_closed(loc) or not within_reach(search_dir):
             raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
         try:
             known = repository_at(search_dir)

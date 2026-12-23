@@ -6,7 +6,9 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from kagkit.application.snapshot_uc import is_emptied
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.not_seen import FOLDER_EMPTY
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
@@ -75,6 +77,9 @@ def fetch_sources(
         if src.kind == "web":
             stamp[src.name] = now_iso
             fetched[src.name] = "snapshot"
+            continue
+        if is_emptied(fs, raw, kb_dir, lambda table: codec.read_table(dump_dir, table)):  # to read it again would drop all of it
+            failed[src.name] = FOLDER_EMPTY
             continue
         vcs = vcs_by_kind.get(src.kind) or vcs_by_kind.get("none")
         if vcs is None:

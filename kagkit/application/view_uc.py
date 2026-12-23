@@ -121,7 +121,7 @@ def refresh_stamp(
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
     sources = own_sources(codec.read_table(dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
-    away = folders_away(fs, sources, kb_dir)
+    away = folders_away(fs, sources, kb_dir, lambda table: codec.read_table(dump_dir, table))
     names = [str(s["name"]) for s in sources if s["name"] not in away]
     if away and not names:
         return [], []
