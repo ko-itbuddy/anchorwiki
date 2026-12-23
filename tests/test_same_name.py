@@ -158,6 +158,16 @@ class TestReading(unittest.TestCase):
         with mock.patch.object(definitions, "parse_code", side_effect=MissingParsers("none")):
             self.assertIsNone(definitions.definitions_in("a/Price.java", PRICE))
 
+    def test_a_file_that_would_take_long_is_not_read(self) -> None:
+        for path, text in {
+            "a.py": "if a: pass\n" + "elif a: pass\n" * 15_000, "b.py": "x=" + "-" * 9_000, "c.py": "a = 1\n" * 40_000, "d.py": "x=a" + ".b()" * 3_000,
+            "A.java": "class A{" * 20_000 + "}" * 20_000, "B.java": "class A{" * 101 + "}" * 101,
+            "a.vue": "<script>" * 20_000, "b.vue": "<SCRIPT " * 21,
+        }.items():
+            with self.subTest(path):
+                self.assertIsNone(definitions.definitions_in(path, text))
+        self.assertEqual(len(definitions.definitions_in("A.java", "class A{" * 90 + "}" * 90)), 90)
+
     def test_a_broken_file_and_an_unknown_kind_hold_nothing(self) -> None:
         self.assertEqual(definitions.definitions_in("a.py", "def ("), {})
         self.assertEqual([definitions.has_definitions(p) for p in ("a.py", "b.blade.php", "c.kt", "d.vue")], [True, False, False, True])
