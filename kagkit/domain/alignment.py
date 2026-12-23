@@ -99,6 +99,9 @@ _CARRYING = re.compile(
     "|관련[된해]?|관련해서|대[해한]|대해서|내용"
     "|did|done|i|we|you|me|my|our|it|this|that|there|was|were|has|have|had|been|at|on|by|with|from|about|and|or|tell|show|happened"
 )
+# Words that ask for code and not for a rule, and names that only code has: `refund_window`, `refundWindow`.
+_CODE = frozenset("함수 메서드 메소드 클래스 모듈 코드 소스 소스코드 파일 구현 호출 function functions method methods class classes module modules code source file files".split())
+_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]|[a-z][A-Z]")
 PART = 0.5  # a row that holds less of what the KB knows of a longer question is weak
 ENOUGH = 1.5  # what a row must hold of the question, see `fitting`
 OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
@@ -206,6 +209,11 @@ def find_named(question: str, phrases: dict[str, set[str]], *, every: bool = Fal
 def content_words(question: str) -> list[str]:
     """The words that say what a question is about, without particles, endings of asking and such."""
     return list(dict.fromkeys(t.stem for t in _tokens(question) if t.raw not in _ASKING and t.stem not in _ASKING))
+
+
+def asks_for_code(question: str) -> bool:
+    """Whether it says that it wants code, or writes a name of it. `어디` does not say so: a rule stands somewhere too."""
+    return bool(_IDENTIFIER.search(question)) or any(t.stem in _CODE for t in _tokens(question))
 
 
 def telling(words: list[str]) -> list[str]:

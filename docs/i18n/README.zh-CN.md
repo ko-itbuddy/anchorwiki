@@ -138,7 +138,11 @@ RAG 常常拿来看似相似的片段，然后编得像模像样。把资料整�
 
 ## 许可证
 
-- **[MIT License with Anthropic Commercial Exception](../../LICENSE)**（除 Anthropic, PBC 及其关联方外，所有人均可免费使用 MIT 许可；Anthropic, PBC 及其关联方须另行取得付费商业许可）。
+- 本仓库的许可证：**[Elastic License 2.0](../../LICENSE)**。您可以免费使用、修改和分发，在工作中和公司里也可以。源代码是公开的，但这不是开源许可证。准确条款以 `LICENSE` 文件为准。
+  - **不得作为云服务提供：** 要将 AnchorWiki 作为托管服务或代管服务提供给他人，须取得付费许可。请在 GitHub 上联系 [ko-itbuddy](https://github.com/ko-itbuddy)。
+  - **分发给他人时：** 须附上许可证，并保留版权声明和许可声明。如果修改过 AnchorWiki，须加以说明。
+  - **Anthropic, PBC 及其关联方：** 与以前一样，须取得付费许可。
+  - 自 0.2.0 起适用。此前发布的内容仍适用原来的条款。
 - 配套工具的许可证：[THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

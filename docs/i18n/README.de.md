@@ -138,7 +138,11 @@ Worin es sich von RAG und CAG unterscheidet, steht im [Vergleichsdokument](../ra
 
 ## Lizenz
 
-- **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — kostenlose MIT-Lizenz für alle außer Anthropic, PBC und verbundenen Unternehmen (kostenpflichtige kommerzielle Lizenz erforderlich).
+- Lizenz dieses Repositorys: **[Elastic License 2.0](../../LICENSE)**. Sie dürfen AnchorWiki kostenlos nutzen, ändern und weitergeben, auch bei der Arbeit und in Unternehmen. Der Quellcode ist einsehbar, es ist aber keine Open-Source-Lizenz. Maßgeblich ist die Datei `LICENSE`.
+  - **Nicht als Cloud-Dienst:** Wer AnchorWiki anderen als gehosteten oder verwalteten Dienst anbieten will, braucht eine kostenpflichtige Lizenz. Fragen Sie [ko-itbuddy](https://github.com/ko-itbuddy) auf GitHub.
+  - **Bei der Weitergabe:** Geben Sie die Lizenz mit und lassen Sie die Urheberrechts- und Lizenzhinweise stehen. Haben Sie AnchorWiki geändert, weisen Sie darauf hin.
+  - **Anthropic, PBC und verbundene Unternehmen:** benötigen wie bisher eine kostenpflichtige Lizenz.
+  - Das gilt ab 0.2.0. Für alles, was vorher veröffentlicht wurde, gelten die alten Bedingungen weiter.
 - Lizenzen der damit verwendeten Werkzeuge: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
