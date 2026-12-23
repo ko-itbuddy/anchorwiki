@@ -6,9 +6,17 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **이름과 다른 낱말을 함께 물을 때:** 질문 전체에 맞는 문단이 없으면, 이름과 낱말 일부가 함께 든 문단이 둘째 줄로 밀렸습니다. 이제 질문에 더 많이 맞으면 첫 줄에 나옵니다. 이름이 한 파일에만 있어도 이름이 든 문단이 자리의 절반을 받습니다. 전에는 3개까지만 나왔습니다([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
+
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **A name together with other words:** when no passage fits the whole question, a passage with the name and some of the words came second. It comes first now if it holds more of the question. Passages with the name get half of the places also when only one file has the name; before, there were at most 3 ([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
 
 ## 0.4.1
 
