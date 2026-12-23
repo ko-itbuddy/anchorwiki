@@ -49,9 +49,15 @@ class DumpCodec(Protocol):
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
         moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
     ) -> tuple[Refusal, ...]:
         """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
-        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before."""
+        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before;
+        `restored`: the key of a row that comes back -> when it was created and last changed."""
+        ...
+
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
         ...
 
     def screen(self, rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:

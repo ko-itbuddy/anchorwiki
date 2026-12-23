@@ -26,7 +26,7 @@ from kagkit.domain.model import (
     row_pk_tuple,
 )
 from kagkit.domain.redaction import Refusal, refuse_rows
-from kagkit.domain.row_time import by_key, line_problem, stamp
+from kagkit.domain.row_time import by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock
 
@@ -385,25 +385,31 @@ class SqlDumpCodec:
         return [parse_line(line, table) for line in _lines(text) if line]
 
     def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None
+        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
     ) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
         Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
         what this one may not say, are left out and returned. `by_hand` are rows that a person or
-        a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before.
+        a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
+        `restored`: the key of a row that comes back -> when it was created and last changed.
         """
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             rows, refused = self.screen(rows, state.rows, by_hand)
-            self._write_locked(Path(dump_dir), rows, state, moved)
+            self._write_locked(Path(dump_dir), rows, state, moved, restored)
         return refused
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
         """What `write` would keep of `rows`, and what it would refuse."""
         return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
 
-    def _write_locked(self, base: Path, rows: Rows, state: DumpState, moved: Mapping[str, Collection[str]] | None) -> None:
+    def _write_locked(
+        self, base: Path, rows: Rows, state: DumpState | None = None, moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
+    ) -> None:
+        state = state or self.load(str(base))
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
@@ -432,10 +438,20 @@ class SqlDumpCodec:
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
         if "row_time" in self.tables:
-            times = stamp(state.rows, rows, state.times, self._clock.now(), moved)
-            contents["row_time"] = _times_file(times)
+            contents["row_time"] = _times_file(stamp(state.rows, rows, state.times, self._clock.now(), moved, restored))
             if differs("row_time"):
                 changed["row_time.sql"] = contents["row_time"]
+        self._replace(base, changed)
+
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
+        with self.locked(dump_dir):
+            state = self.load(dump_dir)
+            if state.times:
+                raise ValueError("this KB has times already")
+            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, known))})
+
+    def _replace(self, base: Path, changed: Mapping[str, bytes]) -> None:
         # All-or-nothing: stage every file, commit with one rename, then move them into place.
         # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
         journal = _journal_dir(base.resolve())

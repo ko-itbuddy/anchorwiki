@@ -25,7 +25,7 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
-from kagkit.domain.row_time import MERGE_ATTRIBUTES
+from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
@@ -147,7 +147,8 @@ def init_kb(
         fs.write_text(ignore, "\n".join([*ignored, *missing]) + "\n")
 
     if "row_time" in DUMP_FORMATS.get(codec_name, ()):
-        fs.write_text(fs.join_path(dump_dir, ".gitattributes"), MERGE_ATTRIBUTES)
+        attributes = fs.join_path(dump_dir, ".gitattributes")
+        fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()

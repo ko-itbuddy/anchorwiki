@@ -1,4 +1,4 @@
-"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--ids [--apply] [--resolve ...]]
+"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--ids [--apply] [--resolve ...] | --times [--apply]]
 
 `--extra map` brings the parsers that find the new ids of hand-written rows about Java, PHP and
 TypeScript code; without it those rows are held and the output says so.
@@ -16,13 +16,16 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
+from kagkit.application.times_uc import WITH_TIMES, migrate_times  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     closes_snapshots,
     load_kb_context,
     make_code_analyzers,
+    make_codec,
     make_definition_reader,
     make_evidence_adapters,
+    make_records,
     make_vcs_by_kind,
     report_refused,
 )
@@ -96,12 +99,33 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
     return 0
 
 
+def _migrate_times(ctx: KBContext, args: argparse.Namespace) -> int:
+    done = migrate_times(
+        LocalFS(ROOT), make_codec(WITH_TIMES, clock=ctx.clock), make_records(ctx.cfg, ctx.kb_dir, ctx.dump_dir)["records"], ctx.clock,
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stored_as=ctx.cfg.codec, apply=args.apply, unknown=args.unknown,
+    )
+    if done.error:
+        print(f"FAIL migrate --times {done.error}", file=sys.stderr)
+        return 1
+    if done.already:
+        print("ok migrate --times nothing to do: the rows have their times")
+        return 0
+    if done.why_unknown:
+        print(f"note no dates: {done.why_unknown}")
+    counts = " ".join(f"{name}={done.counts.get(name, 0)}" for name in ("both", "one", "unknown"))
+    print(f"{'ok migrate --times applied' if args.apply else 'preview migrate --times'} {counts} (dates of commits; a later change of a row gets its exact time)")
+    print("run build.py, then commit kb.toml and dumps/" if args.apply else "nothing written; rerun with --apply")
+    return 0
+
+
 @closes_snapshots("migrate")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply pending pack migrations, or re-key old code node ids.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--ids", action="store_true", help="Move pre-0.2.0 code node ids (preview by default)")
-    parser.add_argument("--apply", action="store_true", help="With --ids: write the result")
+    parser.add_argument("--times", action="store_true", help="Move the KB to the format with a time for each row (preview by default)")
+    parser.add_argument("--unknown", action="store_true", help="With --times: do not read the history; all dates stay unknown")
+    parser.add_argument("--apply", action="store_true", help="With --ids or --times: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
     parser.add_argument("--resolve-path", action="append", default=[], metavar="SOURCE:OLD=NEW", help="A file moved")
     parser.add_argument(
@@ -112,11 +136,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep rows of commits that are gone for good under the old id",
     )
     args = parser.parse_args(argv)
+    if args.ids and args.times:
+        parser.error("--ids first, commit, then --times")
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")
         if args.ids:
             return _migrate_ids(ctx, args)
+        if args.times:
+            return _migrate_times(ctx, args)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate {exc}", file=sys.stderr)
         return 1

@@ -20,7 +20,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.keep_anchors import keep_stored_anchors  # noqa: E402
-from kagkit.application.migrate_uc import _set_codec  # noqa: E402
+from kagkit.application.migrate_uc import set_codec  # noqa: E402
 from kagkit.domain.model import Rows, Source  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
@@ -267,7 +267,7 @@ class FormatTest(unittest.TestCase):
         for before, after in (("sqldump", "sqldump-2"), ("sqldump-2", "sqldump-2"), ("sqldump-3", "sqldump-3")):
             with self.subTest(before):
                 (self.dir / "kb.toml").write_text(f'pack = "p"\ncodec = "{before}"\n', encoding="utf-8")
-                _set_codec(LocalFS(ROOT), str(self.dir))
+                set_codec(LocalFS(ROOT), str(self.dir))
                 self.assertIn(f'codec = "{after}"', (self.dir / "kb.toml").read_text(encoding="utf-8"))
 
     def test_an_unknown_table_stops_every_read_and_write(self) -> None:

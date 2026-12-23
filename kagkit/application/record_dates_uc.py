@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from kagkit.domain.model import Rows
 from kagkit.domain.record_date import RecordDate, Seen, record_date
 from kagkit.domain.row_hash import content_key, parse_row_key, row_key_for_row
 from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, UNREADABLE
@@ -154,6 +155,24 @@ def _known(lines: _Lines, history: RecordHistory, wanted: dict[str, set[str]], k
         known.read(lines, history, "", None)
     kept.put("", "records", kept.program, known.dump(head))
     return known
+
+
+def dates_of_all(rows: Rows, codec: DumpCodec, history: RecordHistory) -> dict[str, tuple[Seen | None, Seen | None]]:
+    """Row key of every node and edge -> since when it exists, and since when it says what it says."""
+    keys = {row_key_for_row(table, row) for table in _ROWS for row in rows.table(table)}
+    wanted: dict[str, set[str]] = {"evidence": keys}
+    for key in keys:
+        table, pk = parse_row_key(key)
+        wanted.setdefault(table, set()).add(pk[0])
+    lines, known = _Lines(codec), _Known()
+    known.read(lines, history, "", None)
+    said = lines.said(history.now(wanted))
+    found = {}
+    for key in keys:
+        short = _short(key)
+        contents, when = known.held.get(short, ((), None))
+        found[key] = known.first.get(short), when if contents and contents == said.get(short) else None
+    return found
 
 
 def date_records(
