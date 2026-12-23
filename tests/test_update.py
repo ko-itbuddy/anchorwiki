@@ -22,7 +22,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
-from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
+from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
@@ -140,10 +140,10 @@ class TestUpdate(KbCase):
         self.assertRegex(self.step(out, "check"), r"^\[check\] NOT YET, .*2 check\(s\) had nothing to check")
         for name, step in ((C9, "promote.py"), (C10, "record.py concept_rel")):
             alone, here = self.begun(name)
-            self.assertTrue(alone.startswith(f"FAIL {name} empty input"), alone)
             self.assertTrue(here.startswith(f"NOT YET: {name}, nothing was checked here; "), here)
             self.assertIn(step, here)
-        self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 1)
+            self.assertEqual(alone, here)
+        self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 0)
 
     def records(self) -> GitDumpHistory:
         return GitDumpHistory(Path(self.dumps))
@@ -171,8 +171,27 @@ class TestUpdate(KbCase):
                 out, _ = self.update(code=1)
                 self.assertIn(f"FAIL {lost} empty input", out)
                 self.assertIn(f"NOT YET: {other}", out)
+                code, alone, _ = run(check.main, "--kb", str(self.kb))
+                self.assertEqual(code, 1)
+                self.assertIn(f"FAIL {lost} empty input", alone)
                 git(self.kb, "reset", "-q", "--hard", "HEAD~2")
         self.assertIn("NOT YET", self.update()[0])
+
+    def test_without_a_repository_the_rows_themselves_tell_of_a_loss(self) -> None:
+        self.update()
+        kept = SqlDumpCodec("sqldump-3").read(self.dumps)
+        empty = [CheckResult(name, False, "empty input", empty=True) for name in (C3, C6, C7, C8, C9, C10)]
+        bare = kept.copy()
+        for table in ("evidence", "review", "concept_rel", "edge"):
+            bare.set_table(table, [])
+        fact = next(n for n in kept.table("node") if n["type"] == "function")
+        for grade, waits in (("heuristic", {C3, C6, C7, C8, C9, C10}), ("tool-checked", {C9, C10}), ("confirmed", {C10})):
+            with self.subTest(grade):
+                rows = bare.copy()
+                rows.set_table("node", [{**fact, "confidence": grade}])
+                self.assertEqual(set(not_begun(rows, empty, self.records())), waits)
+        rows.set_table("node", [])
+        self.assertEqual(set(not_begun(rows, empty, self.records(), timed=["concept_rel:a|isA|b"])), {C3, C6, C7, C8, C9})
 
     def test_what_was_lost_is_a_failure(self) -> None:
         self.update()
@@ -517,7 +536,7 @@ class TestBeginnings(unittest.TestCase):
         self.assertNotIn("FAIL", out)
         for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable", C9, C10):
             self.assertIn(f"NOT YET: {name}", out)
-        self.assertEqual(run(check.main, "--kb", str(kb))[0], 1)  # check.py stays as it is
+        self.assertEqual(run(check.main, "--kb", str(kb))[0], 0)
         git(kb.parent, "init", "-b", "main")
         (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
         codec, dumps = SqlDumpCodec("sqldump-3"), str(kb / "dumps")

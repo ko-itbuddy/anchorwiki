@@ -409,6 +409,14 @@ class GitVersionControl:
             return False
         return self._run(repo_root, ["cat-file", "-e", f"{commit}^{{commit}}"]).returncode == 0
 
+    def has_any_commit(self, src: Source) -> bool:
+        """False in a new repository. RuntimeError when git cannot say."""
+        repo_root, _ = self._repo_and_prefix(src)
+        cp = self._run(repo_root, ["rev-parse", "--quiet", "HEAD"])
+        if cp.returncode not in (0, 1):
+            raise RuntimeError(f"git cannot tell the latest commit: {cp.stderr.strip()}")
+        return cp.returncode == 0
+
     def is_shallow(self, src: Source) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
         return self._read(repo_root, ["rev-parse", "--is-shallow-repository"]).strip() != "false"

@@ -21,10 +21,10 @@ from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.review_uc import count_review_items
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.model import Rows, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Rows, SourceUnreachableError, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import FACT_TABLES, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 from kagkit.ports.record_history import RecordHistory
@@ -170,35 +170,48 @@ def what_is_left(rows: Rows, statuses: Collection[SourceStatus], for_model: int,
     return Left(gaps, for_model, count_review_items(rows), stale)
 
 
-def _had(records: RecordHistory, table: str, value: str = "") -> bool:
-    """Whether the KB once held such a row; True when its history is cut off and cannot say."""
+def why_unread(records: RecordHistory) -> str:
+    """Why git does not tell the history of the KB; "" when it does, or when there is none yet."""
     try:
+        if records.started():
+            records.head()
+    except (OSError, RuntimeError, SourceUnreachableError) as exc:
+        return str(exc)
+    return ""
+
+
+def _had(records: RecordHistory, table: str, value: str = "") -> bool:
+    """Whether the KB once held such a row; True when its history is cut off or cannot be read, and so cannot say."""
+    try:
+        if not records.started():
+            return False
         _, whole = records.head()
-    except RuntimeError:
-        return False  # the KB is in no git repository, or not committed yet: nothing says that it had one
-    if not whole:
+        # A row that is gone now was added by some commit; what else the file holds is no row.
+        return not whole or any(
+            line.table == table and line.text.startswith("INSERT ") and (not value or f"'{value}'" in line.text)
+            for change in records.changes() for line in change.added)
+    except (OSError, RuntimeError, SourceUnreachableError):
         return True
-    # A row that is gone now was added by some commit; what else the file holds is no row.
-    return any(
-        line.table == table and line.text.startswith("INSERT ") and (not value or f"'{value}'" in line.text)
-        for change in records.changes() for line in change.added)
 
 
-def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHistory) -> dict[str, str]:
+def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHistory, timed: Collection[str] = ()) -> dict[str, str]:
     """Checks that fail only because this KB has not come that far yet -> the next step.
 
     Each check is judged by itself, whatever else fails. Where there was something once (evidence, a review that
     passed, a relation between concepts), now or in the git history of the KB, nothing to check is a loss
-    and stays a failure.
+    and stays a failure. What is left of the KB is asked first, for it may lie in no repository: a graded or
+    reviewed row had evidence, and `timed`, the keys with a stored time, may name a relation that is gone.
     """
+    grades = {str(row["confidence"]) for table in FACT_TABLES for row in rows.table(table)}
+    proven = bool(grades & {TOOL_CHECKED, "confirmed"} or rows.table("review"))
     empty = {r.name for r in results if not r.ok and r.empty}
     steps = {}
-    if empty & {C3, C6, C7, C8} and not rows.table("evidence") and not _had(records, "evidence"):
+    if empty & {C3, C6, C7, C8} and not (rows.table("evidence") or proven) and not _had(records, "evidence"):
         for name in (C3, C6, C7, C8):
             if name in empty:
                 steps[name] = "no fact with evidence was recorded yet: uv run scripts/record.py"
-    if C9 in empty and not any(r["verdict"] == "pass" for r in rows.table("review")) and not _had(records, "review", "pass"):
+    if C9 in empty and "confirmed" not in grades and not any(r["verdict"] == "pass" for r in rows.table("review")) and not _had(records, "review", "pass"):
         steps[C9] = "no row was reviewed and confirmed yet: uv run scripts/review.py add, then uv run scripts/promote.py"
-    if C10 in empty and not rows.table("concept_rel") and not _had(records, "concept_rel"):
+    if C10 in empty and not rows.table("concept_rel") and not any(key.startswith("concept_rel:") for key in timed) and not _had(records, "concept_rel"):
         steps[C10] = "no relation between concepts was recorded yet: uv run scripts/record.py concept_rel"
     return steps

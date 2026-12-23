@@ -1,4 +1,7 @@
-"""CLI: uv run scripts/ingest.py [--source NAME] [--kb DIR]"""
+"""CLI: uv run scripts/ingest.py [--source NAME] [--kb DIR]
+
+A new source without any text is named and is no error. One that gave pieces before and gives none now is a FAIL with
+exit code 1: its pieces stay, and the other sources are stored."""
 
 from __future__ import annotations
 
@@ -49,8 +52,12 @@ def main(argv: list[str] | None = None) -> int:
         for err in res.errors:
             print(f"FAIL ingest {err}", file=sys.stderr)
         return 1
-    print(f"{'FAIL' if res.refused else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
-    return report_refused(res.refused)
+    for name in res.without_text:
+        print(f"source {name!r}: no text was found in it. If there should be some, look at its folder and at the kind it was added with")
+    for name, had in res.lost.items():
+        print(f"FAIL ingest source {name!r} gave {had} piece(s) before and gives none now; they stay as they were. Look at its folder", file=sys.stderr)
+    print(f"{'FAIL' if res.refused or res.lost else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
+    return report_refused(res.refused) or int(bool(res.lost))
 
 
 if __name__ == "__main__":

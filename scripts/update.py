@@ -23,7 +23,7 @@ model can do is counted at the end.
 When the KB needs something that you have not accepted on this machine, it says so before it fetches
 anything, and scripts/trust.py asks you about all of it.
 A new KB has no confirmed row and no relation between concepts yet: these two checks are then shown as
-NOT YET with the next step, not as passed. check.py itself fails for them.
+NOT YET with the next step, not as passed. check.py does the same.
 It also puts in the check that stops a push of this KB to a public repository, where it is missing
 (scripts/push_check.py), and warns when the KB's own repository can be read by anyone already.
 Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched.
@@ -63,7 +63,6 @@ from kagkit.application.update_uc import (  # noqa: E402
     first_time,
     load_states,
     map_reason,
-    not_begun,
     save_states,
     source_states,
     what_is_left,
@@ -81,11 +80,10 @@ from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
-    make_records,
     make_vcs_by_kind,
     program_version,
 )
-from scripts.check import check_results  # noqa: E402
+from scripts.check import check_results, print_checks  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
@@ -372,14 +370,11 @@ class Update:
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"
         self.stale = sum(r.stale for r in results)
-        records = make_records(self.ctx.dump_dir)
-        waits = not_begun(self.ctx.codec.read(self.dump_dir), results, records)
-        for r in results:
-            print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
-        if any(not r.ok and r.name not in waits for r in results):
+        failed, waits = print_checks(self.ctx, results)
+        if failed:
             return 1, "exit 1", "the FAIL lines above need someone"
         if waits:
-            return 0, "NOT YET", f"{len(waits)} check(s) had nothing to check, every other one passes"
+            return 0, "NOT YET", f"{waits} check(s) had nothing to check, every other one passes"
         return 0, "ok", "every check passes"
 
     def left(self) -> Iterator[str]:
