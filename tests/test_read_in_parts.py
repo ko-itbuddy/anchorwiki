@@ -12,7 +12,7 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.domain import reading_parts
-from scripts import add_source, answer, build, ingest, init
+from scripts import add_source, answer, build, delete, ingest, init, record, review
 from tests.test_peers import run
 
 QUESTION = "who may open the greenhouse"
@@ -93,7 +93,7 @@ class TestReadInParts(unittest.TestCase):
         replies = [f"{n}: " + " ".join(written[n - 1].format(mark, "+" * (at == 0)) for at, mark in enumerate(some)) for n, some in enumerate(marks, 1)]
         said = self.ask(0, "--in-parts", "--of", reading, *(one for reply in replies for one in ("--read", reply)))
         self.assertIn("read 3 of 3 parts, 48 of 48 passages", said)
-        self.assertIn("3 passage(s) fit", said)
+        self.assertIn("3 fit by the reader", said)
 
     def test_what_was_not_read_is_named(self) -> None:
         reading, parts, _ = self.begin()
@@ -139,22 +139,28 @@ class TestReadInParts(unittest.TestCase):
         self.assertEqual(code, 0, said)
         return json.loads(said).get("parts")
 
-    def test_an_answer_says_when_passages_as_good_as_those_shown_are_left_out(self) -> None:
+    def test_an_answer_says_when_passages_with_every_word_of_the_question_are_left_out(self) -> None:
         said = self.parts_of("greenhouse water")
         self.assertEqual(said["hold_a_word"], 48)
-        self.assertGreater(said["not_shown_and_as_good"], 20)
+        self.assertGreater(said["not_shown_with_every_word"], 20)
         code, text = run(answer, "--kb", str(self.kb), "greenhouse water")
         self.assertEqual((code, text.count("read in parts")), (0, 1), text)
 
-    def test_when_everything_shown_is_weak_the_others_like_it_count(self) -> None:
+    def test_a_weak_answer_tells_how_many_are_not_shown(self) -> None:
         code, said = run(answer, "--kb", str(self.kb), "greenhouse permission", "--format", "json")
         self.assertEqual((code, json.loads(said)["result"]), (0, "weak"), said)
-        self.assertGreater(json.loads(said)["parts"]["not_shown_and_as_good"], 20)
+        shown = sum("greenhouse" in str(f).lower() for f in json.loads(said)["facts"])
+        self.assertEqual(json.loads(said)["parts"], {"hold_a_word": 48, "not_shown": 48 - shown, "not_shown_with_every_word": 0})
+
+    def test_one_common_word_alone_starts_nothing(self) -> None:
+        self.assertEqual(self.parts_of("greenhouse?")["not_shown_with_every_word"], 0)
 
     def test_weaker_ones_are_counted_and_start_nothing(self) -> None:
         said = self.parts_of("greenhouse Bed 31 gets water at 31")
-        self.assertEqual(said, {"hold_a_word": 48, "not_shown_and_as_good": 0})
-        self.assertNotIn("read in parts", run(answer, "--kb", str(self.kb), "greenhouse Bed 31 gets water at 31")[1])
+        self.assertEqual((said["hold_a_word"], said["not_shown_with_every_word"]), (48, 0))
+        text = run(answer, "--kb", str(self.kb), "greenhouse Bed 31 gets water at 31")[1]
+        self.assertNotIn("read in parts", text)
+        self.assertIn(f"{said['not_shown']}개는 여기 없습니다", text)
 
     def test_a_small_question_stays_as_it_is(self) -> None:
         for args in (("parking hall",), ("greenhouse water", "--source", "minutes"), ("greenhouse water", "--limit", "5")):
@@ -170,25 +176,107 @@ class TestReadInParts(unittest.TestCase):
         self.assertEqual([fact["type"] for fact in done["facts"]], ["chunk"])
 
 
+class TestDecisionsInParts(unittest.TestCase):
+    """A knowledge base of written decisions: their source is cited, and was never cut into passages."""
+
+    QUESTION = "who pays the gift card fee"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.kb = Path(tmp.name).resolve() / "kb"
+        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.kb.parent / "cache")}))
+        (cls.kb.parent / "minutes").mkdir()
+        (cls.kb.parent / "minutes" / "year.md").write_text("# Money\n\n## Fees\n\nThe product owner went through the costs of the year.\n", encoding="utf-8")
+        cls.ok(init, "--pack", "packs/code-repo", "--name", "decided", "--visibility", "private")
+        cls.ok(add_source, "minutes", "../minutes", "--kind", "minutes")
+        for n in range(59):
+            cls.decide(f"d{n:02}", f"Gift card {n}", f"The gift card fee of shop {n} is printed on the card.")
+        cls.decide("last", "Costs of the year", "Finance bears every fee of the bank, of parcels, of returns and of the paper for the many letters.")
+        cls.decide("wrong", "Gift card fee, refuted", "The buyer pays the gift card fee.")
+        cls.decide("gone", "Gift card fee, deleted", "Nobody pays the gift card fee.")
+        cls.ok(build)
+        cls.ok(review, "add", "--row-key", "node:decision.wrong", "--verdict", "refuted", "--reason", "The minutes say otherwise")
+        cls.ok(delete, "node:decision.gone", "--reason", "written twice", "--apply")
+        cls.ok(build)
+
+    @classmethod
+    def decide(cls, name: str, label: str, summary: str) -> None:
+        state = {"state": "valid", "decided_on": "2026-01-05", "decided_by": "product owner"}
+        cls.ok(record, "node", "--json", json.dumps({
+            "id": f"decision.{name}", "type": "decision", "label": label, "summary": summary, "attrs_json": json.dumps(state), "origin": "agent", "confidence": "heuristic"}), "--evidence", "minutes:year.md:Money > Fees")
+
+    @classmethod
+    def ok(cls, script, *args: str) -> str:
+        code, said = run(script, *args, "--kb", str(cls.kb))
+        assert code == 0, said
+        return said
+
+    def test_the_decision_that_ranks_last_is_read_and_cited(self) -> None:
+        normal = json.loads(self.ok(answer, self.QUESTION, "--format", "json"))
+        self.assertNotIn("decision.last", [f["id"] for f in normal["facts"]])
+        self.assertEqual(normal["parts"]["hold_a_word"], 60)
+        self.assertGreater(normal["parts"]["not_shown"], 40)
+        begun = json.loads(self.ok(answer, self.QUESTION, "--in-parts", "--format", "json"))["reading"]
+        self.assertEqual([begun[k] for k in ("parts", "passages", "facts_hold_a_word", "of_facts")], [3, 60, 60, 60])
+        texts, replies, chosen = "", [], ""
+        for n in range(1, 4):
+            said = self.ok(answer, self.QUESTION, "--in-parts", "--of", begun["id"], "--part", str(n))
+            texts += said
+            for block in re.split(r"(?m)^(?=\[)", said)[1:]:
+                if "Finance bears" in block:
+                    chosen = block
+            replies += ["--read", f"{n}: " + " ".join(m + "+" * (f"[{m}]" in chosen) for m in re.findall(r"(?m)^\[(\w+)\] ", said))]
+        self.assertRegex(chosen, r"^\[\w+\] written fact, decision, state: valid, nobody has reviewed it\n\| Costs of the year\n\| Finance bears")
+        for left_out in ("The buyer pays", "Nobody pays"):
+            self.assertNotIn(left_out, texts)
+        done = json.loads(self.ok(answer, self.QUESTION, "--in-parts", "--of", begun["id"], *replies, "--format", "json"))
+        self.assertEqual([(f["id"], f["decision"]["state"]) for f in done["facts"]], [("decision.last", "valid")])
+        self.assertEqual((done["reading"]["parts_read"], done["reading"]["passages_read"], done["edges"]), (3, 60, []))
+        said = self.ok(answer, self.QUESTION, "--in-parts", "--of", begun["id"], *replies)
+        self.assertIn("read 3 of 3 parts, 60 of 60 passages and written facts", said)
+        self.assertIn("not that it was judged right", said)
+
+    def test_a_state_that_changed_ends_the_reading(self) -> None:
+        self.addCleanup(self.ok, build)
+        begun = json.loads(self.ok(answer, self.QUESTION, "--in-parts", "--format", "json"))["reading"]["id"]
+        self.decide("last", "Costs of the year", "Finance bears no fee.")
+        self.addCleanup(self.decide, "last", "Costs of the year", "Finance bears every fee of the bank, of parcels, of returns and of the paper for the many letters.")
+        self.ok(build)
+        code, said = run(answer, self.QUESTION, "--in-parts", "--of", begun, "--part", "1", "--kb", str(self.kb))
+        self.assertEqual(code, 1, said)
+        self.assertIn("begin again", said)
+
+    def test_a_date_chooses_among_the_facts_too(self) -> None:
+        def held(*args: str) -> int:
+            return json.loads(self.ok(answer, self.QUESTION, "--in-parts", "--format", "json", *args))["reading"]["passages"]
+        self.assertEqual((held("--updated-since", "7d"), held("--updated-until", "2020-01-01")), (60, 0))
+
+
+def item(name: str, text: str, about: str = "") -> reading_parts.Item:
+    return reading_parts.Item(f"chunk:{name}", text, {}, about)
+
+
 class TestSplit(unittest.TestCase):
     def test_a_part_ends_at_twenty_passages_or_at_its_size_and_no_passage_is_cut(self) -> None:
         def sizes(*lengths: int) -> list[int]:
-            chunks = [{"chunk_id": str(n), "text": "x" * length} for n, length in enumerate(lengths)]
-            read = reading_parts.split("q", chunks)
-            self.assertEqual([p.chunk["chunk_id"] for part in read.parts for p in part], [c["chunk_id"] for c in chunks])
+            items = [item(str(n), "x" * length) for n, length in enumerate(lengths)]
+            read = reading_parts.split("q", items)
+            self.assertEqual([p.item for part in read.parts for p in part], items)
             return [len(part) for part in read.parts]
         self.assertEqual(sizes(*[10] * 41), [20, 20, 1])
         self.assertEqual(sizes(9_000, 9_000, 40_000, 10), [1, 1, 1, 1])
         self.assertEqual(sizes(), [])
 
     def test_another_text_or_question_has_another_id_and_other_marks(self) -> None:
-        one = reading_parts.split("q", [{"chunk_id": "a", "text": "x"}])
-        for other in (reading_parts.split("q", [{"chunk_id": "a", "text": "y"}]), reading_parts.split("p", [{"chunk_id": "a", "text": "x"}])):
+        one = reading_parts.split("q", [item("a", "x")])
+        for other in (reading_parts.split("q", [item("a", "y")]), reading_parts.split("p", [item("a", "x")]), reading_parts.split("q", [item("a", "x", "state: replaced")])):
             self.assertNotEqual(one.id, other.id)
             self.assertNotEqual(one.parts[0][0].mark, other.parts[0][0].mark)
 
     def test_the_marks_of_a_part_differ(self) -> None:
-        read = reading_parts.split("q", [{"chunk_id": str(n), "text": "x"} for n in range(20_000)])
+        read = reading_parts.split("q", [item(str(n), "x") for n in range(20_000)])
         for part in read.parts:
             self.assertEqual(len({p.mark for p in part}), len(part))
 

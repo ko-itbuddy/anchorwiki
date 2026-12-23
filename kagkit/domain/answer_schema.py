@@ -146,7 +146,7 @@ class AnswerPacket:
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
     links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
     links_left_out: int = 0
-    parts: Mapping[str, int] = field(default_factory=dict)  # many more passages fit: how many, and how many of them as well as those shown
+    parts: Mapping[str, int] = field(default_factory=dict)  # passages and facts with a word of the question: how many, and how many are not shown
 
     def _about_in_json(self) -> list[str]:
         """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
@@ -838,10 +838,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         for f in packet.leads:
             lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
     if packet.parts:
-        hold, good = packet.parts["hold_a_word"], packet.parts["not_shown_and_as_good"]
-        lines.extend(["", f"- 질문의 낱말이 든 문단은 모두 {hold}개입니다. " + (
-            f"그 가운데 {good}개는 위에 보인 것만큼 맞지만 여기 없습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {good} passages as good as those shown are left out)."
-            if good else "여기 없는 것은 위에 보인 것보다 덜 맞습니다. 모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")])
+        cut, every = packet.parts["not_shown"], packet.parts["not_shown_with_every_word"]
+        lines.extend(["", f"- 질문의 낱말이 든 문단과 적어 둔 사실은 모두 {packet.parts['hold_a_word']}개이고, 그 가운데 {cut}개는 여기 없습니다. " + (
+            f"없는 것 가운데 {every}개는 질문의 낱말을 모두 담고 있습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {every} that hold every word of the question are left out)."
+            if every else "모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")])
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 

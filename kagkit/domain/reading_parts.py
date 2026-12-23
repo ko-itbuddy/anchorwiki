@@ -21,9 +21,23 @@ _LETTERS, _DIGITS = "abcdefghjkmnpqrstuvwxyz", "23456789"  # none that looks lik
 
 
 @dataclass(frozen=True)
+class Item:
+    """What somebody has to judge: a passage of an original, or a fact that was written down."""
+
+    key: str  # `chunk:<id>` or `node:<id>`
+    text: str
+    row: Mapping[str, Any]
+    about: str = ""  # of a fact: its type and state, in our words
+
+    @property
+    def is_fact(self) -> bool:
+        return self.key.startswith("node:")
+
+
+@dataclass(frozen=True)
 class Passage:
     mark: str
-    chunk: Mapping[str, Any]
+    item: Item
 
 
 @dataclass(frozen=True)
@@ -37,25 +51,25 @@ class Reading:
         return sum(map(len, self.parts))
 
 
-def split(question: str, chunks: Sequence[Mapping[str, Any]]) -> Reading:
-    said = json.dumps([question, PASSAGES, CHARACTERS, *([c["chunk_id"], c["text"]] for c in chunks)], ensure_ascii=False)
+def split(question: str, items: Sequence[Item]) -> Reading:
+    said = json.dumps([question, PASSAGES, CHARACTERS, *([i.key, i.about, i.text] for i in items)], ensure_ascii=False)
     name = hashlib.sha256(said.encode("utf-8", "surrogatepass")).hexdigest()[:10]
     parts: list[list[Passage]] = []
     size = 0
-    for chunk in chunks:
-        length = len(str(chunk["text"]))
+    for item in items:
+        length = len(item.text)
         if not parts or len(parts[-1]) >= PASSAGES or size + length > CHARACTERS:
             parts.append([])
             size = 0
-        parts[-1].append(Passage(_mark(name, str(chunk["chunk_id"]), {p.mark for p in parts[-1]}), chunk))
+        parts[-1].append(Passage(_mark(name, item.key, {p.mark for p in parts[-1]}), item))
         size += length
     return Reading(name, question, tuple(map(tuple, parts)))
 
 
-def _mark(name: str, chunk_id: str, taken: set[str]) -> str:
+def _mark(name: str, key: str, taken: set[str]) -> str:
     n = 0
     while True:
-        h = hashlib.sha256(f"{name}\0{chunk_id}\0{n}".encode("utf-8", "surrogatepass")).digest()
+        h = hashlib.sha256(f"{name}\0{key}\0{n}".encode("utf-8", "surrogatepass")).digest()
         mark = _LETTERS[h[0] % len(_LETTERS)] + _DIGITS[h[1] % len(_DIGITS)] + _LETTERS[h[2] % len(_LETTERS)]
         if mark not in taken:
             return mark
@@ -72,7 +86,7 @@ class Read:
     passages_read: int = 0
     not_read: list[int] = field(default_factory=list)  # parts of which a passage is missing
     said: list[str] = field(default_factory=list)  # one line for each thing that is wrong
-    found: list[Mapping[str, Any]] = field(default_factory=list)  # the chunks that fit
+    found: list[Item] = field(default_factory=list)  # those that fit
 
     @property
     def whole(self) -> bool:
@@ -99,5 +113,5 @@ def judge(reading: Reading, replies: Sequence[str]) -> Read:
             read.parts_read += 1
         if strange := sorted(seen - set(marks)):
             read.said.append(f"part {n}: no mark of it: {', '.join(strange[:5])}")
-        read.found += [p.chunk for p in part if p.mark in fits]
+        read.found += [p.item for p in part if p.mark in fits]
     return read
