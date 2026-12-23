@@ -12,6 +12,7 @@
 - **버전 확인:** `anc doctor`가 이 컴퓨터의 AnchorWiki 버전들이 서로 맞는지 알려 줍니다. 프로그램, 터미널의 `anc`, 플러그인 파일, uv와 Python, 목록에 있는 KB를 비교하고, 맞지 않는 것마다 할 일을 한 줄로 보여 줍니다. `--json`과 종료코드 0·1이 있어 사람 없이도 돌릴 수 있습니다.
 - **어느 폴더에서나 시작:** `scripts/anc`로 AnchorWiki를 어느 폴더에서나 시작할 수 있습니다. uv가 없거나 실행되지 않으면 Python 3.11 이상으로 시작하고, 프로그램 폴더에는 아무것도 쓰지 않습니다. 코드 지도에 필요한 패키지는 `anc install parsers`로 한 번만 받습니다.
 - **문서에 적힌 링크:** 문서의 같은 제목 아래에 `원본: https://...` 같은 줄이 있으면, 답이 그 주소를 "문서에 적힌 링크 (확인 안 함)"로 함께 보여 줍니다. 주소가 둘이거나 로그인 정보가 들어 있으면 보여 주지 않습니다.
+- **문서 구절이 먼저:** 답에서 질문에 맞는 문서 구절이, 같은 낱말만 담은 확인되지 않은 함수보다 먼저 나옵니다. 함수나 코드를 묻는 질문에서는 함수가 그대로 먼저 나옵니다.
 - **KB 옆에 둔 팩:** 직접 만든 팩을 지식 베이스 옆에 두면 어느 컴퓨터에서든 찾습니다. `init.py`는 이런 팩을 짧은 경로로 적습니다.
 - **공개 저장소 푸시 확인:** 푸시 확인을 꺼 둔 저장소에 ID가 없는 지식 베이스가 새로 들어와도 한 번 알려 줍니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
@@ -30,6 +31,7 @@
 - **Check the versions:** `anc doctor` says whether the versions of AnchorWiki on this computer fit together: the program, `anc` in your terminal, the plugin files, uv and Python, and the KBs on your list. For each mismatch it shows one line with what to do. `--json` and the exit codes 0 and 1 let it run unattended.
 - **Start from any folder:** `scripts/anc` starts AnchorWiki from any folder. Without a working uv it uses Python 3.11 or newer, and it writes nothing into the program's folder. The packages for the code map are fetched once with `anc install parsers`.
 - **Links written in a document:** when a line such as `source: https://...` stands under the same heading, the answer shows the address as a link from the document that was not checked. It shows none when there are two addresses or one holds a login.
+- **Passages first:** in an answer, a passage of a document that fits the question comes before unconfirmed functions that hold only the same words of it. When you ask for a function or for code, the functions still come first.
 - **A pack beside the KB:** a pack of your own beside the KB is found on every computer, and `init.py` writes it as a short path.
 - **Push check:** when a KB without an id comes into a repository whose push check is off, you are told once.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
