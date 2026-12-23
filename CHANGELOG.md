@@ -8,7 +8,7 @@
 
 ### 새로워진 점
 
-- **git을 덜 실행하는 답:** 질문 하나에 git을 실행하는 횟수가 절반쯤으로 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+- **git을 덜 실행하는 답:** 원본이 git 저장소에 있으면 질문 하나에 git을 실행하는 횟수가 대개 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
 
 ### 고친 점
 
@@ -28,6 +28,8 @@
 ### 0.3.1의 알려진 한계
 
 - **저장소를 많이 연결할 때:** 질문할 때마다 연결된 git 저장소마다 한 번씩 새 커밋이 있는지 묻습니다. 저장소가 N개면 질문 하나에 N번 묻고, 여러 세션이 동시에 물으면 그만큼 늘어납니다. 서버가 요청이 너무 많다고 거절해도(429) 기다렸다가 다시 묻는 기능은 아직 없으니, 저장소를 많이 연결할 때는 주의하세요. 0.3.0도 같습니다.
+- **이름이 같은 함수:** 한 파일에 이름이 같은 함수나 메서드가 여럿이면 하나로 저장하고, 부르는 곳도 한데 모아 보여 줍니다. 매개변수만 다른 Java 메서드가 그렇습니다. 0.3.1부터는 정의가 몇 개이고 몇 번째 줄에 있는지 답에 함께 나옵니다. 0.3.0은 이런 말 없이 섞어서 보여 줍니다. 하나씩 나누는 일은 0.4.0에서 합니다.
+- **언어 서버 없이 그린 지도:** 언어 서버를 쓰지 않으면, 부르는 대상을 적지 않은 호출(`send("x")`)을 같은 클래스의 메서드에 연결합니다. 부모 클래스에 있는 이름이 같은 메서드를 부른 것이어도 그렇게 연결할 수 있습니다. 0.3.0도 같습니다.
 
 ### 0.3.1 in English
 
@@ -35,7 +37,7 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### New
 
-- **Fewer git starts for an answer:** a question starts git about half as often. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
+- **Fewer git starts for an answer:** when the originals are in a git repository, a question usually starts git fewer times. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
 
 #### Fixed
 
@@ -55,6 +57,8 @@ This version is not released yet. Changes are written here as they are merged.
 Known limits of 0.3.1:
 
 - **Many repositories:** every question asks each connected git repository once for new commits, so N repositories mean N asks for one question, and several sessions at once multiply that. AnchorWiki does not yet wait when a server refuses because of too many requests (429), so take care before you connect many repositories. This holds for 0.3.0 too.
+- **Functions of the same name:** when a file has several functions or methods of one name, they are stored as one item and their callers are listed together. Java methods that differ only in their parameters are such a case. From 0.3.1 on the answer says how many definitions there are and on which lines. 0.3.0 mixes them without a word. Telling them apart comes in 0.4.0.
+- **Maps drawn without a language server:** a call that names no object (`send("x")`) is joined to the method of its own class, even when a method of the same name in a parent class was meant. This holds for 0.3.0 too.
 
 ## 0.3.0
 

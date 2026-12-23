@@ -39,15 +39,19 @@ Issues, milestones, comments and pull requests are public and are copied at once
 >
 > If it is not ready when that version comes out, it moves to the next one. There is no need to hurry.
 
+## The first day of a version
+
+From this day everybody can see what is under way. Three things, each after the owner's yes to its text: the milestone `vX.Y.Z`; one pinned issue that lists the work with check boxes (example: issue 39); and the branch `release/X.Y.Z` from the newest `next`. That branch holds what is being repaired or finished for this version. It is pushed after every merged step, once the audit with the history ended with 0, and the box in the issue is ticked then. `docs/releasing.md` has the commands. Contributors still branch from `next`.
+
 ## While it is under way
 
 Once a week, or when asked: `gh issue list --milestone vX.Y.Z --state all --json number,title,state,assignees` and `gh pr list`. Answer in four lines: what is in the version, what is done, what blocks and who can clear it, what moves to the next.
 
 - What is not ready moves on, and the release does not wait, except when it was promised or others depend on it. The links between knowledge bases left 0.2.0 this way.
-- A half-done feature stays on its branch. What is in `next` goes out with the next release, finished or not.
+- A half-done feature stays on its branch. What is in `next` or `release/X.Y.Z` goes out with the next release, finished or not.
 
 ## Closing the plan
 
-1. The list of open issues is empty **and** the list of all issues is not: a milestone that never had an issue looks finished too. For each closed one, name the commit on `next`.
+1. The list of open issues is empty **and** the list of all issues is not: a milestone that never had an issue looks finished too. For each closed one, name the commit on `release/X.Y.Z`.
 2. When the stored format changed: make a knowledge base with the last release (a clone at its tag), take it through the steps in `CHANGELOG.md` as a user would, and run `check.py` on it.
 3. Then the skill `release`.
