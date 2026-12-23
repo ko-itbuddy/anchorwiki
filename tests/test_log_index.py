@@ -134,6 +134,24 @@ class TestTheGrade(LogCase):
         self.index()
         self.assertEqual(self.nodes()["a1"]["confidence"], "heuristic")
 
+    def test_a_project_rests_on_a_line_of_a_person_and_stays_there(self) -> None:
+        model, person = "- [shop] 하나 (by: agent) ^a1\n", "- [shop] 둘 (by: person) ^a2\n"
+
+        def project() -> tuple[str, int]:
+            rows = self.rows()
+            proof = [json.loads(e["locator_json"])["line"] for e in rows.table("evidence") if e["row_key"] == "node:project.shop"]
+            return rows.get("node", ("project.shop",))["confidence"], *proof
+
+        self.write("## 한 일\n" + model)
+        self.index()
+        self.assertEqual(project(), ("heuristic", 2))
+        self.write("## 한 일\n" + model + person)
+        self.index()
+        self.assertEqual(project(), ("tool-checked", 3))
+        self.write("## 한 일\n" + "- [shop] 먼저 (by: person) ^a0\n" + model + person)
+        self.index()
+        self.assertEqual(project(), ("tool-checked", 3))  # still the line of ^a2, as it was stored
+
     def test_a_refuted_line_ends_nothing(self) -> None:
         self.write("## 미룬 일\n- [shop] 다듬기 (by: person) ^t1\n## 한 일\n- [shop] 다듬음 (ends: ^t1, by: agent) ^a1\n")
         self.index()
@@ -234,6 +252,13 @@ class TestTheRows(LogCase):
         self.assertIn(("log.2026-12-14.d2", "replaces", "log.2026-12-14.d1"), ties)
         self.assertEqual((self.nodes()["d2"]["decided_on"], self.nodes()["d1"]["decided_by"]), ("2026-12-13", "not recorded"))
 
+    def test_a_value_may_hold_commas_and_parentheses(self) -> None:
+        self.write("## 한 일\n- [shop] 고침 (급함) (result: 됨, 둘 다 (느림, by: agent 라고 적힘), link: https://example.com/a) (by: person) ^a1\n")
+        self.index()
+        found = self.nodes()["a1"]
+        self.assertEqual((found["label"], found["result"], found["link"], found["by"]),
+                         ("고침 (급함)", "됨, 둘 다 (느림, by: agent 라고 적힘)", "https://example.com/a", "person"))
+
     def test_a_line_that_is_gone_keeps_its_row_and_is_named(self) -> None:
         self.write(FULL)
         self.index()
@@ -296,7 +321,7 @@ class TestWrongLines(LogCase):
             "한 일": [
                 "- 프로젝트가 없음", "- [ ] 할 일 칸", "- [shop]", "- [shop] 고침 (result: a, result: b)", "- [shop] 고침 (reslt: 됨)",
                 "- [shop] 고침 (on: 2026-02-30)", "- [shop] 고침 (on: 12/14)", "- [shop] 고침 (by: robot)", "- [shop] 고침 (by: git)",
-                "- [shop] 고침 (due: 2026-12-18)", "- [shop] 고침 (ends: ^nope)", "- [shop] 고침 (ends: ^ok1)", "- [shop] 고침 (from: k3f9)",
+                "- [shop] 고침 (due: 2026-12-18)", "- [shop] 고침 (ends: ^nope)", "- [shop] 고침 (ends: ^ok1)", "- [shop] 고침 (from: k3f9)", "- [shop] 고침 (ends: ^tt1, on: 2026-12-13)",
                 "- [shop] 고침 ^ABC", "- [shop] 고침 (result: 됨", "- [shop] 고침 (result: 됨) 그리고", "- [shop] 고침 (result: )",
                 "[shop] 줄표가 없음",
             ],
@@ -310,10 +335,10 @@ class TestWrongLines(LogCase):
             for item in items:
                 lines += [item, ""]
                 bad.append((len(lines) - 1, item))
-        lines += ["## 결정", "- [shop] 나중 결정 (by: person) ^dd2", "", "## 메모", "- 아무 글", "- [link](x.md) 참고", "- [shop] 번호 없는 메모"]
+        lines += ["## 결정", "- [shop] 나중 결정 (by: person) ^dd2", "", "## 미룬 일", "- [shop] 다듬기 ^tt1", "", "## 메모", "- 아무 글", "- [link](x.md) 참고", "- [shop] 번호 없는 메모"]
         self.write("\n".join(lines) + "\n")
         out = self.index(5)
-        self.assertEqual(set(self.nodes()), {"ok1", "dd2"}, out)
+        self.assertEqual(set(self.nodes()), {"ok1", "dd2", "tt1"}, out)
         for number, item in bad:
             self.assertIn(f"{DAY}:{number}: ", out, item)
         self.assertEqual(out.count(f"{DAY}:"), len(bad), out)
