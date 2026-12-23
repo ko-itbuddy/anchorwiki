@@ -7,6 +7,8 @@ description: Show how screens and APIs connect and what is unlinked. "지도 채
 
 # map
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 The tool draws the map; you fill only what it could not decide. Never guess a relation.
 
 1. Run the static map first. It reads each source's deployed branch at `origin`, not the local folder.
@@ -27,7 +29,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
 2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist". For a question like that, stop here.
 3. To fill the map, take the open gaps you may fill, a batch at a time:
    ```bash
-   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 10 [--after <next>] [--reason <code>]
+   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 10 [--after '<next>'] [--reason <code>]
    ```
    It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it. Exit 4: `origin` unreachable; fetch and rerun.
    Start with `--reason base-unbound`: one server found closes many calls. Then rerun step 1.

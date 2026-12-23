@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -187,6 +189,27 @@ class TestSkillStaticFirst(unittest.TestCase):
                 with self.subTest(page=page, mark=mark):
                     self.assertIn(mark, printed)
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
+
+    def test_ids_and_names_stand_in_single_quotes_and_odd_ones_stay_out_of_commands(self) -> None:
+        for path in sorted((ROOT / "agent-src").glob("skills/*/SKILL.md")) + sorted((ROOT / "agent-src" / "agents").glob("*.md")):
+            with self.subTest(text=path.relative_to(ROOT).as_posix()):
+                text = path.read_text(encoding="utf-8")
+                # A shell still runs what stands between double quotes.
+                self.assertNotRegex(text, r'(?:scripts/\w+\.py|--(?!json)[a-z-]+)(?: [\w<>.-]+)* "')
+                if "'<" in text and path.parent.name != "new-pack":
+                    self.assertIn("or a line break never goes into a command: show it to the user", text)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs sh")
+    def test_ordinary_names_with_a_dollar_or_a_backslash_arrive_unchanged(self) -> None:
+        # Names like these are everyday ones in PHP and JavaScript: no row of theirs may be lost to the rule.
+        text = (ROOT / "agent-src/skills/review/SKILL.md").read_text(encoding="utf-8")
+        command = re.search(r"scripts/promote\.py ('<key>')", text)
+        assert command
+        for key in (r"node:fn.src/Order.php::App\Order\Refund.check", "node:fn.web/$api.ts::use$Store", 'node:a`b"c'):
+            with self.subTest(key=key):
+                line = "printf %s " + command.group(1).replace("<key>", key)
+                done = subprocess.run(["sh", "-c", line], capture_output=True, check=True)
+                self.assertEqual(done.stdout.decode("utf-8"), key)
 
 
 if __name__ == "__main__":

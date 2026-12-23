@@ -5,17 +5,19 @@ description: Answer from the KB with citations. "어디서 처리해?", "근거�
 
 # ask
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 1. Run the DB-first static sync + standardized answer script:
    ```bash
-   uv run scripts/answer.py --kb <dir> "<question>"
+   uv run scripts/answer.py --kb <dir> '<question>'
    ```
    Standard KB paths: `kb/`, `examples/shop/kb`, `examples/town-library/kb`.
    (`answer.py` automatically runs static sync first so Git commit hashes and document revisions are fresh before querying SQLite.)
 2. For custom multi-hop graph queries, pass `--plan <plan.json>` using `Seed`, `Expand`, `Path`, `Chunks`, `Filter`, `Sort`, `Count`, `Source`, `Drift`, `Output` (literal node IDs allowed in `Path.a`/`Path.b`).
 3. Asked by date or by a property ("지난주에 적은 거", "담당이 기획팀인 것만"): add filters to `answer.py`; without a question it lists the rows, the newest first. Another order: `--sort created`, `updated` or a property, with `--asc` or `--desc`; "가장 오래된 것부터" is `--created-until today --sort created --asc`, since an order alone is refused.
-   - Which date: written into the wiki `--created-since D --created-until D`, last changed `--updated-since D --updated-until D`, day of a decision `--where "decided_on >= D"`. Deleted: `--deleted-since D --deleted-until D`, a list of its own without live rows; to bring something back go on with the `delete` skill. When the words fit two of them, take the likelier one and say which.
+   - Which date: written into the wiki `--created-since D --created-until D`, last changed `--updated-since D --updated-until D`, day of a decision `--where 'decided_on >= D'`. Deleted: `--deleted-since D --deleted-until D`, a list of its own without live rows; to bring something back go on with the `delete` skill. When the words fit two of them, take the likelier one and say which.
    - `D` is `2026-12-01`, `2026-12`, `today`, `7d`, `last-week`, `this-month`. For one week or month give the same word to both sides. Days are those of this computer; somebody elsewhere is meant: `--tz +09:00`, behind UTC with a `=`: `--tz=-10:00` (on Windows always an offset, no name such as `Asia/Seoul`). Work it out from today's date, not from memory, and say the days in the answer: "지난주(12월 14일~20일)에 적은 것".
-   - Decisions `--type decision`, those that hold now `--in-force`, not decided yet `--state open`. Who: `--where "decided_by ~ 기획"` for decided ones, `owner` for open ones. A wrong name ends with exit 2 and prints the names that exist.
+   - Decisions `--type decision`, those that hold now `--in-force`, not decided yet `--state open`. Who: `--where 'decided_by ~ 기획'` for decided ones, `owner` for open ones. A wrong name ends with exit 2 and prints the names that exist.
    - Say how many rows were left out because nobody recorded the value; `--include-unknown` lists them. Say when there is a next page.
    - It names `migrate.py --times`: this knowledge base stores no dates yet. Go on as `refresh` says.
 4. Above the rows stand the names that the knowledge base does not have at all. A name that it has, but not in this row, is missing without a message: compare the words that the row **holds** with the question. If the name that was asked for (a company, a screen, a product) is missing in either way and not in the cited sentence, say that first ("가나다상사에 대한 기록은 없습니다") and give the row only as what holds in general, never as the answer about that name. A row marked **weak** counts as an answer when its cited sentence states what was asked; keep the mark beside it and say in words that the answer rests on a row that fits the question only in part. **Leads** and rows marked **open** are not the answer. How the marks look is listed under "Marks".
