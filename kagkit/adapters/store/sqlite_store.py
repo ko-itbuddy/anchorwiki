@@ -519,6 +519,26 @@ class SqliteStore:
                 "SELECT chunk_id, source, locator_json, anchor_json, parent_id, text FROM chunk WHERE chunk_id IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
                 (json.dumps(sorted(ids)),))]
 
+    def words_held(self, words: Sequence[Sequence[str]], sources: Sequence[str] = ()) -> dict[str, int]:
+        """`chunk:<id>` or `node:<id>` -> how many of these words it holds; the spellings of one word count once. Without the texts."""
+        held: dict[str, int] = {}
+        if not self.db_path.is_file():
+            return held
+        marks = ", ".join("?" for _ in sources)
+        searches = [
+            "SELECT 'chunk:' || k.chunk_id FROM chunk_fts JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid WHERE chunk_fts MATCH ?"
+            + (f" AND k.chunk_id IN (SELECT chunk_id FROM chunk WHERE source IN ({marks}))" if sources else ""),
+            "SELECT 'node:' || k.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid WHERE node_fts MATCH ?"
+            + (f" AND k.id IN (SELECT node_id FROM node_source WHERE source IN ({marks}))" if sources else ""),
+        ]
+        with self._read() as conn:
+            for spellings in words:
+                if expr := match_expr(list(spellings)):
+                    for search in searches:
+                        for (key,) in conn.execute(search, (expr, *sources)):
+                            held[key] = held.get(key, 0) + 1
+        return held
+
     @staticmethod
     def _texts(conn: sqlite3.Connection, index: str, found: list[int], said: bool) -> dict[int, str]:
         """What was indexed of each of these rows of a search table, which itself keeps no text."""

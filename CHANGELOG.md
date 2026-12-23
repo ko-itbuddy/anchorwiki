@@ -6,6 +6,10 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 새로워진 점
+
+- **나눠 읽기:** 질문에 맞는 문단이나 적어 둔 사실이 많으면 잘라 내지 않고 조각으로 나눠 모두 읽습니다. `answer.py --in-parts`가 조각을 만들고, `ask` 스킬이 조각마다 `kb-reader`에 맡깁니다. 답에는 조각 몇 개 중 몇 개를 읽었는지 나옵니다. 질문의 낱말이 하나도 없는 것은 읽지 않습니다. 방법은 [참고 문서](docs/reference.md#많은-문단을-나눠-읽기)에 있습니다.
+
 ### 고친 점
 
 - **빠짐없는 관계:** 질문에 테이블이나 함수의 정확한 이름이 있으면, 그 이름과 바로 이어진 관계를 하나도 빼지 않고 보여 줍니다. `누가 써`, `누가 읽어`, `누가 불러`처럼 물으면 그 종류만, 이름만 적으면 모든 종류를 보여 줍니다. 관계마다 이름과 위치를 한 줄에 적고 `30개 중 30개`처럼 수를 알려 줍니다. 원본이 바뀌었거나, 확인하지 못했거나, 검토에서 틀렸다고 한 관계는 목록에 넣지 않고 몇 개인지 적습니다. 전에는 `answer.py`가 200개, `query.py`가 20개쯤에서 잘랐습니다.
@@ -17,6 +21,10 @@
 ### 0.4.0 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### New
+
+- **Reading in parts:** when many passages or written facts fit a question, they are cut into parts and all of them are read. `answer.py --in-parts` makes the parts, and the skill `ask` gives each one to a `kb-reader`. The answer says how many of the parts were read. What holds no word of the question is not read. See the [reference](docs/reference.md#많은-문단을-나눠-읽기) (Korean).
 
 #### Fixed
 
