@@ -157,11 +157,17 @@ class WindowsPathTest(_Folders):
         self.refused(r"rm ..\team\wiki\kb.db", r"rm ..\\team\\wiki\\kb.db", r"rm ..\team\wiki\dumps\*.sql", r"bash -c 'rm ..\team\wiki\dumps\node.sql'", r"K=..\team; rm $K\wiki\kb.db")
         self.allowed(r"rm dumps\node.sql", r"cat ..\team\wiki\kb.db", r"rg '\.db' ..\team\wiki", r"find . -name \*.sql")
 
+    def test_folders_whose_names_end_or_begin_with_a_sign(self) -> None:
+        for name in ("team-", "team@", "team+", "@team", "+team"):
+            shutil.copytree(self.kb, self.top / name / "wiki")
+            self.refused(rf"rm ..\{name}\wiki\kb.db")
+        self.assertEqual(list(plugin_guard._readings(r"rm \\server\share\x"))[1], "rm //server/share/x")
+
     def test_what_bash_makes_of_a_backslash_counts_too(self) -> None:
         self.refused(r"rm ../team/wiki/kb\.db", r"rm ../team/wi\ki/kb.db")
 
     def test_the_drive_in_the_bash_of_git(self) -> None:
-        self.assertEqual([plugin_guard._native(word) for word in ("/d/wiki", "/D", "/dev/null", "d/wiki")], ["d:/wiki", "D:", "/dev/null", "d/wiki"])
+        self.assertEqual([plugin_guard._native(word) for word in ("/d/wiki", "/D", "/dev/null", "d/wiki")], ["d:/wiki", "D:/", "/dev/null", "d/wiki"])
 
 
 class OrdinaryWorkTest(_Folders):

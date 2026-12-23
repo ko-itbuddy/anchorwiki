@@ -289,14 +289,15 @@ _VALUES = {
 
 def _native(word: str) -> str:
     """The bash of git for Windows calls the drive `D:` `/d`."""
-    return re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", word) if _WINDOWS else word
+    return re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", word) if _WINDOWS else word
 
 
 def _readings(text: str) -> Iterator[str]:
     """The text as bash reads it, and on Windows also with the paths that PowerShell and cmd take: `D:\\wiki\\dumps`."""
     yield text
     if _WINDOWS:
-        yield re.sub(r"(?<=[\w:.*$}~])\\+(?=[\w.*$-])", "/", text)
+        text = re.sub(r"(?<![^\s\"'=])\\\\(?=\w)", "//", text)  # a path that begins with the name of a server
+        yield re.sub(r"(?<=[^\s\"'=;|&(<>\\])\\+(?=[\w.*$@+~-])", "/", text)
 
 
 class _Shell:
