@@ -19,6 +19,7 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TextIO
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
@@ -31,6 +32,7 @@ _FRESH = 24 * 3600  # a note is written again, and the folders beside looked at,
 _SEARCH_AGAIN = 3600
 _MOST_BESIDE, _DEEPEST = 300, 5
 _LARGEST = 1_000_000
+_MOST_REFS = 20_000_000  # `packed-refs` has a line for each branch and tag
 _NOT_INTO = frozenset({"node_modules", "venv", "build", "dist", "target", "vendor", "__pycache__", "Library", "AppData"})
 _PROBLEMS = (OSError, ValueError, RecursionError)
 
@@ -269,9 +271,8 @@ def repository_of(kb: Path) -> tuple[str, str | None]:
         return "", None
     folder = kb.resolve().relative_to(top).as_posix()
     try:
-        config = shared / "config"
-        info = config.stat()
-        url = _origin(config.read_text(encoding="utf-8")) if stat.S_ISREG(info.st_mode) and info.st_size <= _LARGEST else ""
+        with _ordinary(shared / "config") as config:
+            url = _origin(config.read())
     except _PROBLEMS:
         url = ""
     return stored_address(url), "" if folder == "." else folder
@@ -305,15 +306,29 @@ def commit_of(kb: Path) -> str:
         if ref := head.removeprefix("ref: ") if head.startswith("ref: refs/") else "":
             if ".." in ref:
                 return ""
-            head = _first_line(shared / ref) if (shared / ref).is_file() else next(
-                line.split()[0] for line in (shared / "packed-refs").read_text(encoding="utf-8").splitlines() if line.endswith(f" {ref}"))
+            if (shared / ref).is_file():
+                head = _first_line(shared / ref)
+            else:
+                with _ordinary(shared / "packed-refs", _MOST_REFS) as packed:
+                    head = next(line.split()[0] for line in packed.read().splitlines() if line.endswith(f" {ref}"))
         return head if re.fullmatch(r"[0-9a-f]{40,64}", head) else ""
     except (*_PROBLEMS, StopIteration, IndexError):
         return ""
 
 
+def _ordinary(file: Path, most: int = _LARGEST) -> TextIO:
+    """A file of a repository that may be a stranger's, opened to be read. ValueError for a pipe or a device,
+    which could keep us waiting for ever, and for one that is too large."""
+    opened = os.open(file, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))  # opening a pipe waits too, without this
+    info = os.fstat(opened)
+    if not stat.S_ISREG(info.st_mode) or info.st_size > most:
+        os.close(opened)
+        raise ValueError(f"{file.name} is no ordinary file, or too large")
+    return os.fdopen(opened, encoding="utf-8")
+
+
 def _first_line(file: Path) -> str:
-    with file.open(encoding="utf-8") as text:
+    with _ordinary(file) as text:
         return text.readline(4096).rstrip("\r\n")
 
 

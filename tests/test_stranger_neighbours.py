@@ -13,7 +13,7 @@ from pathlib import Path
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.peers import read_identity
-from kagkit.adapters.seen_kbs import repository_of
+from kagkit.adapters.seen_kbs import commit_of, repository_of
 from kagkit.domain.model import Rows
 from scripts import answer, build, check, link, peers, query
 from tests.test_link_leaks import commit, state_visibility
@@ -183,16 +183,36 @@ class RepositoryOfANeighbourTest(PlaceCase):
         self.assertEqual(code, 0, said)
 
     @unittest.skipIf(os.name == "nt", "no such files on Windows")
-    @unittest.expectedFailure  # open in 0.3.0: `peers.py list --copies` waits for a pipe in there
-    def test_a_file_without_an_end_holds_the_list_of_copies_up(self) -> None:
+    def test_a_file_without_an_end_does_not_hold_the_list_of_copies_up(self) -> None:
         self.git_of_shop.mkdir()
         os.mkfifo(self.git_of_shop / "HEAD")
+        self.assertEqual(self.commit_said(), "''")
+        (self.git_of_shop / "HEAD").unlink()
+        (self.git_of_shop / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        os.mkfifo(self.git_of_shop / "packed-refs")
+        self.assertEqual(self.commit_said(), "''")
+
+    def commit_said(self) -> str:
         code = "from pathlib import Path; from kagkit.adapters.seen_kbs import commit_of; import sys; print(repr(commit_of(Path(sys.argv[1]))))"
         try:
             done = subprocess.run([sys.executable, "-B", "-c", code, str(self.shop)], cwd=ROOT, capture_output=True, text=True, timeout=10)
         except subprocess.TimeoutExpired:
             self.fail("it waited for the pipe")
-        self.assertEqual(done.stdout.strip(), "''")
+        return done.stdout.strip()
+
+    def test_a_file_that_is_too_large_is_not_read(self) -> None:
+        self.git_of_shop.mkdir()
+        (self.git_of_shop / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        line, packed = f"{'a' * 40} refs/heads/main\n", self.git_of_shop / "packed-refs"
+        packed.write_text(line, encoding="utf-8")
+        self.assertEqual(commit_of(self.shop), "a" * 40)
+        with packed.open("ab") as out:
+            out.truncate(1_000_000_000)  # takes no room on the disk
+        self.assertEqual(commit_of(self.shop), "")
+        packed.write_text(line, encoding="utf-8")
+        with (self.git_of_shop / "HEAD").open("ab") as out:
+            out.truncate(1_000_000_000)
+        self.assertEqual(commit_of(self.shop), "")
 
 
 class NobodyAtATerminalTest(LinkCase):
