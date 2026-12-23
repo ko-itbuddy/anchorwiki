@@ -5,7 +5,7 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--no-tests` leaves the tests out, for a change of text alone.
-`--record DIR` writes down that this commit passed whole on this system, for scripts/check_release.py.
+`--record DIR` writes down that this commit passed whole on this system, for tests/check_release.py.
 
 `--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
 work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
@@ -41,8 +41,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
-from scripts.check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
-from scripts.check_release import CannotStart as CannotRun  # noqa: E402
+from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
+from check_release import CannotStart as CannotRun  # noqa: E402
 from shard import SECONDS, weight  # noqa: E402
 
 SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts of about this length

@@ -70,7 +70,7 @@ git push origin HEAD:refs/heads/next
 이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다.
 
 ```bash
-uv run scripts/check_release.py apple-git <커밋> --records <기록 폴더>
+uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더>
 ```
 
 새로 받은 폴더에서 git 관련 테스트와 설치 확인, 첫 질문까지 해 봅니다. 컴퓨터의 git 설정을 그대로 쓰는 것이 다른 테스트와 다른 점입니다.
@@ -126,8 +126,8 @@ OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. 그사이 `next`가 나아갔어도 검사한 커밋에 붙습니다.
 
 ```bash
-uv run scripts/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
-uv run scripts/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
+uv run python tests/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
+uv run python tests/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
 git push origin refs/tags/vX.Y.Z
 ```
 

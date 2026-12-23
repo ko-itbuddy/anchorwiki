@@ -1,10 +1,11 @@
-"""CLI: uv run scripts/check_release.py apple-git COMMIT --records DIR
-        uv run scripts/check_release.py ready X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
-        uv run scripts/check_release.py tag   X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
+"""CLI: uv run python tests/check_release.py apple-git COMMIT --records DIR
+        uv run python tests/check_release.py ready X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
+        uv run python tests/check_release.py tag   X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
 
 `ready` names all that is still missing before exactly this commit may become version X.Y.Z. `tag` does the
 same and makes the tag on this computer only when nothing is missing; it pushes nothing. What cannot be
-looked up counts as missing. For the maintainers of AnchorWiki; the whole order is in docs/releasing.md.
+looked up counts as missing. For the maintainers of AnchorWiki; the whole order is in docs/releasing.md. It lies beside
+verify.py and not in scripts/, because it is no part of the program and starts git as it is on this computer.
 
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
 - macos.json and linux.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed. The one
@@ -196,7 +197,7 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
     found += [f"{name}: run {command}" for check, name, command in (
         ("macos", "macOS", f"`uv run python tests/verify.py {commit} --record DIR` on a Mac"),
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
-        (APPLE_GIT, "Apple's git", f"`uv run scripts/check_release.py apple-git {commit} --records DIR` on a Mac"),
+        (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
     ) if not _has_record(records, commit, check)]
     return [*found, *_security(records, commit, text), *_windows(commit), *_git(version, commit)]
 

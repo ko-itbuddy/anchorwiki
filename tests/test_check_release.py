@@ -6,13 +6,17 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
-from scripts import check_release as script
+
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+
+import check_release as script  # noqa: E402
 
 COMMIT, OTHER = "a" * 40, "b" * 40
 PARTS = [f"tests (windows-latest, {n}/4)" for n in range(1, 5)] + ["every test once (windows-latest)", "checks (windows-latest)"]
