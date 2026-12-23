@@ -36,13 +36,17 @@ from kagkit.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import check as check_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
+from scripts import delete as delete_cli  # noqa: E402
 from scripts import group as group_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
+from scripts import restore as restore_cli  # noqa: E402
+from scripts import review as review_cli  # noqa: E402
 from tests.test_map_write import ANY_FN, CART_FN, CART_ID, ONE, MapCase  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 CLOCK = FixedClock(datetime(2026, 12, 23, tzinfo=timezone.utc))
 A, B, C, D = (f"fn.app/{p}.py::{n}" for p, n in (("orders", "read"), ("orders", "write"), ("users", "check"), ("users", "drop")))
+GUESS = "fn.app/guess.py::maybe"
 ORDERS = "cluster.by-file/orders.py"
 STATE = "grouping.by-file/"
 
@@ -88,6 +92,10 @@ class GroupCase(unittest.TestCase):
         rows, done = apply_gateway_changes(self.rows(), list(changes), PACK, by_tool=True)
         self.assertTrue(done.ok, done.error)
         self.assertEqual(self.codec.write(self.dumps, rows), ())
+
+    def refute(self, key: str) -> None:
+        code, said = self.cli(review_cli, "add", "--row-key", key, "--verdict", "refuted", "--reason", "it is something else")
+        self.assertEqual(code, 0, said)
 
     def group(self, run=by_file, name: str = "by-file", **more):
         return run_grouping(self.codec, self.dumps, PACK, name, run, **more)
@@ -139,11 +147,69 @@ class TestTheRun(GroupCase):
         self.assertEqual((done.ok, done.added, self.files()), (True, 7, before))
 
     def test_only_checked_rows_go_in(self) -> None:
-        guess = "fn.app/guess.py::maybe"
-        self.tool(node(guess, grade="heuristic"), edge(A, guess), edge(A, C, grade="heuristic"))
+        self.tool(node(GUESS, grade="heuristic"), edge(A, GUESS, grade="heuristic"), edge(A, C, grade="heuristic"))
         nodes, edges = grouping_input(self.rows(), PACK)
         self.assertEqual({n.id for n in nodes}, {A, B, C, D})
         self.assertEqual({(e.src, e.dst) for e in edges}, {(A, B), (C, D)})
+
+    def test_a_function_that_nobody_checked_goes_in_with_a_checked_relation(self) -> None:
+        """`extract.py` stores the functions of Python before a map is drawn, and the map leaves their grade."""
+        self.tool(node(GUESS, grade="heuristic"), edge(A, GUESS))
+        rows = self.rows()
+        for grade in ("tool-checked", "confirmed"):
+            with self.subTest(grade):
+                rows.get("edge", (A, "calls", GUESS))["confidence"] = grade
+                nodes, edges = grouping_input(rows, PACK)
+                self.assertEqual({n.id for n in nodes}, {A, B, C, D, GUESS})
+                self.assertIn((A, GUESS), {(e.src, e.dst) for e in edges})
+        self.assertTrue(self.group().ok)
+        self.assertEqual(self.rows().get("node", (GUESS,))["confidence"], "heuristic")
+
+    def test_a_refuted_function_stays_out_although_a_checked_relation_names_it(self) -> None:
+        self.tool(node(GUESS, grade="heuristic"), edge(A, GUESS))
+        self.refute(f"node:{GUESS}")
+        nodes, edges = grouping_input(self.rows(), PACK)
+        self.assertEqual({n.id for n in nodes}, {A, B, C, D})
+        self.assertNotIn(GUESS, {end for e in edges for end in (e.src, e.dst)})
+
+    def test_a_refuted_relation_brings_nothing_in(self) -> None:
+        self.tool(node(GUESS, grade="heuristic"), edge(A, GUESS))
+        self.refute(f"edge:{A}|calls|{GUESS}")
+        self.assertEqual({n.id for n in grouping_input(self.rows(), PACK)[0]}, {A, B, C, D})
+
+    def test_a_deleted_function_or_relation_brings_nothing_in(self) -> None:
+        for key in (f"node:{GUESS}", f"edge:{A}|calls|{GUESS}"):
+            with self.subTest(key):
+                self.tool(node(GUESS, grade="heuristic"), edge(A, GUESS))
+                self.assertIn(GUESS, {n.id for n in grouping_input(self.rows(), PACK)[0]})
+                code, said = self.cli(delete_cli, key, "--reason", "entered twice", "--apply")
+                self.assertEqual(code, 0, said)
+                self.assertNotIn(GUESS, {n.id for n in grouping_input(self.rows(), PACK)[0]})
+                self.assertEqual(self.cli(restore_cli, key, "--apply")[0], 0)
+
+    def test_its_own_group_does_not_keep_a_function_in(self) -> None:
+        """The relation of a group to its member is written as tool-checked too."""
+        call = edge(A, GUESS)
+        self.tool(node(GUESS, grade="heuristic"), call)
+        self.group()
+        self.assertIn(GUESS, {e["dst"] for e in self.rows().table("edge") if e["rel"] == "groups"})
+        self.tool(Change("delete", "edge", call.row))
+        self.assertNotIn(GUESS, {n.id for n in grouping_input(self.rows(), PACK)[0]})
+        self.assertTrue(self.look().old)
+
+    def test_why_there_was_nothing_to_group(self) -> None:
+        self.name_it("by-calls")
+        self.tool(*(Change("delete", "edge", edge(*ends).row) for ends in ((A, B), (C, D))), *(node(i, grade="heuristic") for i in (A, B, C, D)))
+        said = self.cli(group_cli)[1]
+        self.assertIn("nothing to group", said)
+        self.assertIn("map.py draws", said)
+        index = {"analyzers": "python_ast@1", "commit": "1" * 40, "coverage": "calls=full", "source": "app", "tree": "2" * 40}
+        self.tool(node("idx.app/", "source_index", **index))  # of `extract.py`
+        self.assertIn("map.py draws", self.cli(group_cli)[1])
+        self.tool(node("idx.app/", "source_index", **index, inputs="calls=1 map=2"))
+        said = self.cli(group_cli)[1]
+        self.assertIn("nothing to group", said)
+        self.assertNotIn("map.py", said)
 
     def test_groups_are_no_part_of_the_next_input(self) -> None:
         before = grouping_input(self.rows(), PACK)
@@ -152,7 +218,7 @@ class TestTheRun(GroupCase):
 
     def test_a_group_that_is_gone_takes_its_rows(self) -> None:
         self.group()
-        self.tool(node(C, grade="heuristic"), node(D, grade="heuristic"))
+        self.tool(Change("delete", "edge", edge(C, D).row), node(C, grade="heuristic"), node(D, grade="heuristic"))
         self.assertFalse(self.look().current)
         self.assertEqual(self.group().removed, 3)
         self.assertIsNone(self.rows().get("node", ("cluster.by-file/users.py",)))

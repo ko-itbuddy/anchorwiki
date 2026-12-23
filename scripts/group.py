@@ -73,7 +73,8 @@ def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
         given = f"{done.nodes} node(s) and {done.edges} relation(s)"
         print(f"ok group {name}@{done.version}: {done.groups} group(s), {done.members} member(s) from {given}; {rows} | {NOTE}")
         if not done.nodes:
-            print("note group: no row here was checked by a tool or a review, so there was nothing to group; map.py draws such rows")
+            print("note group: no function, table or relation between them was checked by a tool or a review, so there was nothing to group"
+                  + ("" if done.mapped else "; map.py draws such relations"))
     else:
         print(f"ok group clear: {rows}")
     if done.renamed:
