@@ -406,6 +406,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     pack = loader.load(str(pack_path))
     peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
     codec = make_codec(cfg.codec, peers.refuse, clock)
+    codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
     grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()

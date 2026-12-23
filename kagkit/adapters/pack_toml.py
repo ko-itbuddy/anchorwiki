@@ -20,6 +20,7 @@ from kagkit.domain.pack_schema import (
     RelSpec,
     TermRuleSpec,
     TermSeed,
+    reserved_names,
 )
 
 
@@ -184,7 +185,7 @@ class TomlPackLoader:
         )
         has_eval = (examples_dir / "eval.json").is_file()
 
-        return Pack(
+        pack = Pack(
             name=str(pack_toml.get("name", "")),
             version=str(pack_toml.get("version", "")),
             description_ko=str(pack_toml.get("description_ko", "")),
@@ -206,6 +207,9 @@ class TomlPackLoader:
             raw_fingerprint=_compute_pack_fingerprint(pack_dir),
             gap_reasons={str(k): str(v) for k, v in types_toml.get("gap_reasons", {}).items()},
         )
+        if taken := reserved_names(pack):  # here, so that no command goes on with rows a later version would take for links
+            raise ValueError("; ".join(taken))
+        return pack
 
     def scaffold(self, name: str, dest: str) -> None:
         base = Path(dest)

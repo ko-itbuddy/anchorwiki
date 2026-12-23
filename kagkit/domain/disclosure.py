@@ -17,11 +17,15 @@ from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
 from kagkit.domain.redaction import Refusal, describe, parents
 
-PEER_KIND = "kb"
+RESERVED = "ext."  # names of kinds, types and relations that begin so are for links between KBs; no pack has them
+PEER_KIND = "ext.kb"
 PEER_SOURCE = "kb."  # source `kb.<name>` of that kind; an older KB may have an ordinary source of such a name
-PEER_EVIDENCE = "kb_item"
+PEER_EVIDENCE = "ext.kb_item"
 STAND_IN = "ext.kb."  # node `ext.kb.<name>/<item id>`
 _NAMED_IN_TEXT = re.compile(r"ext\.kb\.([a-z0-9-]+)/")
+
+# Where a row says what it is.
+KIND_COLUMNS = {"source": "kind", "node": "type", "edge": "rel", "evidence": "kind"}
 
 RowKey = tuple[str, tuple[Any, ...]]
 Guard = Callable[[Rows, Rows, Collection[RowKey]], Mapping[RowKey, Refusal]]
@@ -48,6 +52,11 @@ class KnownPeers:
     def __post_init__(self) -> None:
         object.__setattr__(self, "by_name", {p.name: p for p in self.peers})
         object.__setattr__(self, "by_id", {p.id: p for p in self.peers})
+
+
+def needs_newer(table: str, row: Mapping[str, Any]) -> bool:
+    """A row of a link to another KB. This version keeps the names free for a later one and opens no KB that has such a row."""
+    return table in KIND_COLUMNS and str(row[KIND_COLUMNS[table]]).startswith(RESERVED)
 
 
 def _of_id(node_id: str) -> str:
