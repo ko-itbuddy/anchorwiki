@@ -14,6 +14,7 @@ from scripts import log
 from tests.test_log_write import DAY, WriteCase
 
 MAIL = "me@example.invalid"
+SAME, AWAY = "  파일: 적은 뒤 바뀐 커밋 없음\n", "  파일: 비교 못 함 (등록된 shop 폴더를 읽을 수 없음)\n"
 
 
 class RepoCase(WriteCase):
@@ -95,33 +96,38 @@ class TestStillHolds(RepoCase):
         return self.run_as(0, "lessons", "--project", "shop")
 
     def test_a_file_that_changed_since(self) -> None:
-        self.assertNotIn("주의", self.lesson("files: refund.py"))
+        self.assertIn(SAME, self.lesson("files: refund.py"))
         self.commit(self.shop, "src/other.py", "two", "2026-12-20")
-        self.assertNotIn("주의", self.run_as(0, "lessons", "--project", "shop"))
+        self.assertIn(SAME, self.run_as(0, "lessons", "--project", "shop"))
         self.commit(self.shop, "src/refund.py", "three", "2026-12-20")
         out = self.run_as(0, "lessons", "--project", "shop")
-        self.assertIn("주의: 이 교훈을 적은 뒤 refund.py", out)
+        self.assertIn("  파일: 적은 뒤 바뀜 (refund.py). 아직 맞는지 확인하세요\n", out)
 
     def test_the_commit_of_the_line_counts_more_than_the_day(self) -> None:
         first = self.commit(self.shop, "src/refund.py", "two", DAY)
-        self.assertNotIn("주의", self.lesson(f"files: src/refund.py, commit: {first[:8]}"))
+        self.assertIn(SAME, self.lesson(f"files: src/refund.py, commit: {first[:8]}"))
         self.commit(self.shop, "src/refund.py", "three", DAY)
-        self.assertIn("주의", self.run_as(0, "lessons", "--project", "shop"))
-        self.assertNotIn("주의", self.lesson("files: src/refund.py, commit: 0000000"))  # unknown: the day says it
+        self.assertIn("적은 뒤 바뀜", self.run_as(0, "lessons", "--project", "shop"))
+        self.assertIn(SAME, self.lesson("files: src/refund.py, commit: 0000000"))  # unknown: the day says it
 
     def test_a_file_that_is_gone(self) -> None:
-        self.assertIn("nowhere.py", self.lesson("files: nowhere.py"))
+        self.assertIn("shop에 없음 (nowhere.py)", self.lesson("files: nowhere.py"))
 
-    def test_nothing_is_said_without_a_clone(self) -> None:
-        self.assertNotIn("주의", self.lesson("files: nowhere.py, repo: library"))
+    def test_what_was_not_compared_says_so(self) -> None:
+        """Named, not named, and named but away: silence would read as "still holds"."""
+        self.assertIn(SAME, self.lesson("files: refund.py"))
+        self.run_as(0, "repos", "remove", "shop")
+        self.assertIn("  파일: 비교 안 함 (이 컴퓨터에 shop 폴더가 등록되지 않음)\n", self.run_as(0, "lessons", "--project", "shop"))
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        self.shop.rename(self.tmp / "away")
+        self.assertIn(AWAY, self.run_as(0, "lessons", "--project", "shop"))
+        self.assertIn("  파일: 비교 안 함 (적힌 파일 없음)\n", self.lesson("when: 늘"))
 
-    def test_a_clone_that_is_away_or_not_accepted_does_not_stop_the_answer(self) -> None:
+    def test_a_clone_that_is_not_accepted_does_not_stop_the_answer(self) -> None:
         self.git(self.shop, "config", "core.sshCommand", "touch started")
         out = self.lesson("files: refund.py")
         self.assertIn("더한다", out)
-        self.assertIn("could not be compared", out)
-        self.shop.rename(self.tmp / "away")
-        self.assertIn("could not be compared", self.run_as(0, "lessons", "--project", "shop"))
+        self.assertIn(AWAY, out)
 
     def test_the_day_to_look_again(self) -> None:
         with mock.patch.object(log, "_today", lambda ctx: date(2026, 12, 23)):

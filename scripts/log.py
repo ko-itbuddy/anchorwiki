@@ -464,21 +464,21 @@ def _lessons_of(ctx: KBContext, kb: str) -> tuple[Lessons, list[str]]:
 
 
 def _look_again(attrs: dict, own: OwnLog, now: str) -> list[str]:
-    """Why a reader should ask whether a lesson still holds. Nothing is known without a clone that the person named."""
-    notes = [f"{attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
-    repo, files = own.repo(str(attrs.get("repo") or attrs.get("project"))), files_of(attrs)
-    if repo is None or not files:
-        return notes
+    """What a reader must know before trusting a lesson. Whether its files were compared is always said: silence would read as "still holds"."""
+    check, files = "아직 맞는지 확인하세요", files_of(attrs)
+    notes = [f"주의: {attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
+    name = str(attrs.get("repo") or attrs.get("project"))
+    repo = own.repo(name)
+    if not files:
+        return [*notes, "파일: 비교 안 함 (적힌 파일 없음)"]
+    if repo is None:
+        return [*notes, f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)"]
     try:
         since = changed_since(repo.folder, files, str(attrs["day"]), _comma(str(attrs.get("commits") or "")))
     except (OSError, RuntimeError, SourceUnreachableError):
-        print(f"WARN log: the files of {repo.name} could not be compared; see {_command('repos', 'list')}", file=sys.stderr)
-        return notes
-    if since.changed:
-        notes.append(f"이 교훈을 적은 뒤 {', '.join(since.changed)}이(가) 바뀌었습니다. 아직 맞는지 확인하세요")
-    if since.gone:
-        notes.append(f"{', '.join(since.gone)}이(가) {repo.name}에 없습니다. 아직 맞는지 확인하세요")
-    return notes
+        return [*notes, f"파일: 비교 못 함 (등록된 {name} 폴더를 읽을 수 없음)"]
+    found = [*([f"적은 뒤 바뀜 ({', '.join(since.changed)})"] if since.changed else []), *([f"{name}에 없음 ({', '.join(since.gone)})"] if since.gone else [])]
+    return [*notes, f"파일: {'; '.join(found)}. {check}" if found else "파일: 적은 뒤 바뀐 커밋 없음"]
 
 
 def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:

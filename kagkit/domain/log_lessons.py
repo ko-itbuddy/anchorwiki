@@ -79,7 +79,7 @@ def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequen
             f"- {_words(attrs.get('next_time'))} `{grade_badge(fact, lessons.badge)}` `{one}` ({place.split('#')[0]}:{place.rpartition(':')[2]})")
         when = f"; 언제: {_words(attrs['applies_when'])}" if attrs.get("applies_when") else ""
         lines.append(f"  [{_words(attrs.get('project'))}] 일어난 일: {_words(attrs.get('happened'))}{when}")
-        lines += [f"  주의: {_words(note)}" for note in notes.get(one, ())]
+        lines += [f"  {_words(note)}" for note in notes.get(one, ())]
         for other in lessons.facts:
             if other != one and lessons.holds_for(other) == one:
                 said = f"고치자는 제안, {lessons.badge}" if other in lessons.proposed else "바로잡기 전"
