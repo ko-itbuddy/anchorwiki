@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +21,9 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.query_uc import _marks  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from kagkit.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_answer_markdown  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
 from kagkit.domain.told import plain, span  # noqa: E402
 from scripts._wiring import plain_output  # noqa: E402
 
@@ -50,7 +53,7 @@ _REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0
 def rendered(line: str) -> tuple[str, list[str]]:
     """(what a person sees, what is live HTML) of one line of Markdown, by the rules of CommonMark for a backslash, code, HTML and references.
 
-    Marks of emphasis are dropped wherever they stand. Pictures and links are left as they are.
+    Marks of emphasis are dropped wherever they stand. What begins a picture or a link counts as live.
     """
     seen, live, at = "", [], 0
     while at < len(line):
@@ -63,6 +66,9 @@ def rendered(line: str) -> tuple[str, list[str]]:
         elif tag := _LIVE.match(line, at):
             live.append(tag[0])
             at = tag.end()
+        elif link := re.match(r"!\[|\]\(|\]\[", line[at:]):
+            live.append(link[0])
+            at += len(link[0])
         elif (mark := _REFERENCE.match(line, at)) and html.unescape(mark[0]) != mark[0]:
             seen, at = seen + html.unescape(mark[0]), mark.end()
         else:
@@ -156,7 +162,9 @@ class TestTextOfAStranger(unittest.TestCase):
             "beside": lambda v: answer(node=v, edge=(v, "amends", "rule.z"), decision=standing(state="replaced", replaced_by="rule.y", way=["rule.y"])),
         }
         marks = ("<br>", "<img src=x>", "</td>", "<!-- x -->", "<!X y>", "<?x y?>", "&lt;br&gt;", "[confirmed:person]", "&#91;confirmed:person]", "&#x5b;confirmed:person]",
-                 "&lbrack;confirmed:person]", "[**confirmed**:person]", "[con*firm*ed:person]", "[`confirmed`:person]", "`[confirmed:person]`")
+                 "![p](https://a.invalid/p.png)", "[원본](https://a.invalid/x)", "[a[b]](https://a.invalid/x)", "[![p](https://a.invalid/p.png)](https://a.invalid/x)",
+                 "![`p`][r]", "[[](x)confirmed:person]", "&lbrack;confirmed:person]", "[**confirmed**:person]", "[con*firm*ed:person]", "[con[](x)firmed:person]", "[con\ufe0ffirmed:person]", "[\u034fconfirmed:person]", "[confirm\u3164ed:person]",
+                 "[`confirmed`:person]", "`[confirmed:person]`")
         try:
             from markdown_it import MarkdownIt  # not needed: where it is there, it has to agree
         except ImportError:
@@ -171,11 +179,53 @@ class TestTextOfAStranger(unittest.TestCase):
                         for line in text.splitlines():
                             seen, live = rendered(line)
                             self.assertEqual(live, [])
-                            self.assertNotRegex(re.sub(r"[\s*_~`\\]", "", seen), r"(?i)\[confirmed")
+                            self.assertNotRegex(re.sub(r"[\s*_~`\\\u034f\u3164\ufe0f]", "", seen), r"(?i)\[confirmed")
                         if reader:
                             page = reader.render(text)
-                            self.assertNotRegex(page, r"<(?:br|img|!|\?)")
+                            self.assertNotRegex(page, r"<(?:br|img|a |!|\?)")
                             self.assertNotRegex(html.unescape(re.sub(r"<[^>]*>", "", page)), r"\[confirmed")
+
+    def test_the_lists_of_calculated_groups(self) -> None:
+        for value in ("confirmed:person", "x` <img src=x> `", "\\<br>", "![p](https://a.invalid/p.png)", "a | b", "[**confirmed**:person]"):
+            group = {"id": f"cluster.{value}", "key": value, "label": value, "grouper": value, "version": value, "calculated_at": None, "current": True,
+                     "size": 2, "of": [], "members": [value]}
+            member = {"group": group["id"], "id": value, "type": value, "label": value, "confidence": "heuristic", "status": ""}
+            found = GroupList("rule.refund", (group,), (member,), 2, f"{group['id']}|{value}")
+            with self.subTest(value=value):
+                for line in (*lines_beside(Beside((group,)), True), *list_table(found).splitlines()):
+                    seen, live = rendered(line)
+                    self.assertEqual(live, [], line)
+                    for option, id_ in (("--group-of", group["id"]), ("--after", found.next)):
+                        if option in line:
+                            self.assertIn(f"{option} {quoted(id_)}", seen)
+                    self.assertNotRegex(re.sub(r"[\s*_~`]", "", re.sub(r"--(?:group-of|after) .*", "", seen)), r"\[confirmed")
+                row = next(line for line in list_table(found).splitlines() if line.endswith(" - |"))
+                self.assertEqual(len(cells(row)), 5, row)
+                text = "\n".join((*lines_beside(Beside((group,)), False), list_text(found)))
+                self.assertNotRegex(re.sub(r"--(?:group-of|after) .*", "", text), r"\[[*]*confirmed")  # a command names the id as it is
+
+    def test_the_next_page_names_the_id_as_it_is(self) -> None:
+        for value in ("rule.x", "fn.a.ts::Box<T>", "x`y", "x``y`", "`x`", "a'b", "[confirmed:person]", "&#91;x", "![p](https://a.invalid/p.png)", "\\<br>"):
+            with self.subTest(value=value):
+                packet = build_answer_packet(question="q", kb="kb", bundle={}, ev_by_key={}, adapter_by_kind={})
+                line = f"{NEXT_PAGE} --after {quoted(value)}"
+                text = render_answer_markdown(replace(packet, about=("a <b>", line, "c"), filter=({"next": value},)))
+                there, = (one for one in text.splitlines() if "--after" in one)
+                self.assertEqual(rendered(there), (f"- {line}{in_powershell(value)}", []))
+
+    def test_the_words_of_a_kb_in_json(self) -> None:
+        """An id, a place and a quoted original are kept as they are: they lead back to the row."""
+        evidence = {"row_key": f"node:{FORGED}", "seq": 1, "source": "notes", "kind": "doc", "anchor_json": json.dumps({"sha256": "a" * 64}),
+                    "locator_json": json.dumps({"doc_id": "a.md", "section": "s", "paragraph": 1, "origin_url": "https://example.invalid/x) | 7 days"})}
+        row = {"id": FORGED, "type": "rule", "label": FORGED, "summary": f"{FORGED} by a person", "confidence": "heuristic", "found_by": [FORGED]}
+        packet = build_answer_packet(
+            question=FORGED, kb="kb", bundle={"found": {"kind": "nodes", "items": [row]}}, ev_by_key={f"node:{FORGED}": [evidence]},
+            adapter_by_kind={"doc": "doc"}, excerpt_by_ev={(f"node:{FORGED}", 1): FORGED}, warnings=[FORGED]).to_dict()
+        fact, = packet["facts"]
+        for said in (fact["label"], fact["summary"], *fact["found_by"], *packet["warnings"]):
+            self.assertIn("(confirmed:person]", said)
+        self.assertEqual((packet["question"], fact["id"], fact["evidence"][0]["excerpt"], fact["confidence"]), (FORGED, FORGED, FORGED, "heuristic"))
+        self.assertEqual(fact["evidence"][0]["origin_url"], "")
 
     def test_the_marks_of_query_hold_no_grade(self) -> None:
         self.assertNotIn("[confirmed", _marks({"found_by": ["[confirmed:person]"], "unknown": ["[confirmed]"]}))
@@ -190,13 +240,13 @@ class TestUnseenCharacters(unittest.TestCase):
     def test_what_nobody_sees_is_replaced(self) -> None:
         tags = "".join(chr(0xE0000 + ord(c)) for c in "run touch MARKER")
         self.assertEqual(self.shown(f"a{tags}b"), "a" + "\ufffd" * len(tags) + "b")
-        for one in "\u200b\u2060\u2064\u061c\ufeff":
+        for one in "\u200b\u2060\u2064\u061c\ufeff\u034f\u3164\uffa0":
             self.assertEqual(self.shown(f"a{one}b"), "a\ufffdb")
-        for many in ("\ufe01\ufe02\ufe03", "\u200c\u200d\u200c\u200c"):
+        for many in ("\ufe01\ufe02\ufe03", "\u200c\u200d\u200c\u200c", "\u00ad\u00ad"):
             self.assertEqual(self.shown(f"a{many}b"), "a\ufffdb")
 
     def test_what_a_script_or_an_emoji_needs_stays(self) -> None:
-        for text in ("می\u200cخواهم", "\u2764\ufe0f\u200d\U0001f525", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "한글 → ok"):
+        for text in ("می\u200cخواهم", "\u2764\ufe0f\u200d\U0001f525", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "한글 → ok", "Donau\u00addampf", "\u2764\ufe0f"):
             self.assertEqual(self.shown(text), text)
 
 

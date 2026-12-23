@@ -17,7 +17,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.shown_groups import GroupList, list_of
-from kagkit.domain.told import span, told
+from kagkit.domain.told import as_code, cell, cell_code, told
 from scripts._wiring import KBContext, make_records
 
 
@@ -114,21 +114,18 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
 def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -> str:
     zone = _zone(args, ctx)
 
-    def cell(text: object) -> str:
-        return " ".join(told(text or "-").replace("|", "\\|").split())
-
     states = {"restorable": "되살릴 수 있음", "purged": "본문까지 지움"}
     lines = [f"## 지운 항목 {found.total}건" + (f" 중 {len(found.items)}건" if len(found.items) < found.total else ""), ""]
     lines += [f"- 조건: {cell(a)}" for a in found.asked]
     if found.items:
         lines += ["", "| 지운 시각 | 항목 | 이름 | 이유 | 함께 지운 행 | 상태 |", "|---|---|---|---|---|---|"]
         lines += [
-            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell(span(one['row_key']))}` | {cell(one['label'])} | {cell(one['reason'])} "
+            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell_code(one['row_key'])}` | {cell(one['label'] or '-')} | {cell(one['reason'] or '-')} "
             f"| {one['with_it']} | {cell(states.get(one['state'], one['state']))} |" for one in found.items]
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: `--after {quoted(found.next)}`{in_powershell(found.next)}"]
+        lines += ["", f"다음 쪽: {as_code('--after ' + quoted(found.next))}{in_powershell(found.next)}"]
     return "\n".join(lines)
 
 

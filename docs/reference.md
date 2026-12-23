@@ -100,7 +100,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 
 ## 처음 여는 폴더와 받은 KB
 

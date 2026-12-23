@@ -105,13 +105,14 @@ def _run_once(args: argparse.Namespace) -> int:
 
 def _can_be_copied(folder: str) -> bool:
     """The commands stand in JSON, which writes a quote and a backslash in another way than a shell reads them.
+    cron ends a command at a percent sign, and what keeps it from that is a backslash.
     On Windows a backslash stands in every path, and a doubled one names the same folder."""
-    return folder.isprintable() and not set(folder) & set("'\"" if shell_words.on_windows else "'\"\\")
+    return folder.isprintable() and not set(folder) & set("'\"%" if shell_words.on_windows else "'\"%\\")
 
 
 def _for_systemd(text: str) -> str:
-    """One argument of an ExecStart line, where % and $ stand for something and are written twice to mean themselves."""
-    for mark, spelled in (("\\", "\\\\"), ('"', '\\"'), ("%", "%%"), ("$", "$$")):
+    """One argument of an ExecStart line, where $ stands for something and is written twice to mean itself."""
+    for mark, spelled in (("\\", "\\\\"), ('"', '\\"'), ("$", "$$")):
         text = text.replace(mark, spelled)
     return f'"{text}"'
 
@@ -208,15 +209,14 @@ def main(argv: list[str] | None = None) -> int:
         kb_abs = str(Path(args.kb).resolve())
         sec = max(60, args.every_minutes * 60)
         if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
-            print("FAIL sync schedule a folder name has a quote, a backslash or a character that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
+            print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash or a character that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
             return 1
         root, kb = quoted(str(ROOT)), quoted(kb_abs)
-        cron_root, cron_kb = (text.replace("%", "\\%") for text in (root, kb))  # cron ends the command at a bare %
         print(
             json.dumps(
                 {
                     "herdr_core": f'hc run --bg --name kag-sync --cwd {root} uv run scripts/sync.py watch --kb {kb} --interval {sec}',
-                    "cron": f'*/{args.every_minutes} * * * * cd {cron_root} && uv run scripts/sync.py once --kb {cron_kb} --mode always',
+                    "cron": f'*/{args.every_minutes} * * * * cd {root} && uv run scripts/sync.py once --kb {kb} --mode always',
                     "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project {_for_systemd(str(ROOT))} scripts/sync.py once --kb {_for_systemd(kb_abs)} --mode always',
                     "macos_launchd_interval_sec": sec,
                 },

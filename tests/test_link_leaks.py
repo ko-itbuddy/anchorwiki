@@ -152,7 +152,6 @@ class TestWords(unittest.TestCase):
         self.assertNotIn("a.invalid", self.rendered(url="https://w.example/a![p](https://a.invalid/p.png)")[0])
         self.assertIn(" https://w.example/a/b", self.rendered(url="https://w.example/a/b")[0])
 
-    @unittest.expectedFailure  # until plain() of told.py takes pictures and links too, in 0.3.0; then this mark must go
     def test_their_words_bring_no_picture(self) -> None:
         bad = "![p](https://a.invalid/p.png)"
         self.assertNotIn(bad, "\n".join(self.rendered(name=bad, name_when_linked=bad + "2", says=bad)))

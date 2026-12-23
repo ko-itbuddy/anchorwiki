@@ -37,7 +37,7 @@ _OURS = {
     ("kagkit/application/map_uc.py", "use.server"), ("scripts/lsp.py", "parser['extra']"),  # names in this program
     ("kagkit/adapters/peers.py", "peer.name"), ("scripts/peers.py", "twin"),  # letters, digits and "-" only
     ("scripts/add_source.py", "args.kind"),  # a kind of the pack that has just been found there
-    ("scripts/sync.py", "sec"), ("scripts/sync.py", "cron_kb"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
+    ("scripts/sync.py", "sec"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
     ("kagkit/adapters/lsp/installer.py", "_REGISTRY"), ("kagkit/application/skill_budget_uc.py", "profile"),
     # files that the installer writes with the folder of the program itself, quoted there in their own way
     *(("scripts/anc.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
@@ -266,13 +266,12 @@ class TestAStrangersId(PeersCase):
 
     @unittest.skipIf(os.name == "nt", "a path there has backslashes, and this is for a POSIX shell")
     def test_the_schedules(self) -> None:
-        strange = self.tmp / "a b $(touch PWNED) %h"
+        strange = self.tmp / "a b $(touch PWNED) h"
         made = json.loads(self.ok(sync, "schedule", "--kb", str(strange)))
         self.assertIn(str(strange), shlex.split(made["herdr_core"]))
-        self.assertNotRegex(made["cron"], r"(?<!\\)%")
-        self.assertIn(str(strange), shlex.split(made["cron"].replace("\\%", "%")))
-        self.assertIn('$$(touch PWNED) %%h"', made["linux_systemd_user_exec"])
-        for name in ("a\nb", "a'b", 'a"b', "a\\b"):
+        self.assertIn(str(strange), shlex.split(made["cron"]))
+        self.assertIn('$$(touch PWNED) h"', made["linux_systemd_user_exec"])
+        for name in ("a\nb", "a'b", 'a"b', "a\\b", "a%b"):
             self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / name)))
 
     def test_the_schedules_of_a_windows_path(self) -> None:

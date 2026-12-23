@@ -21,7 +21,8 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
-from kagkit.domain.told import address, inert, plain, span
+from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.told import address, as_code, cell as _cell, cell_code as _code, cell_note, inert, plain, told_in_json, web_address
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -143,6 +144,9 @@ class AnswerPacket:
         return [f"{NEXT_PAGE} filter 의 next 값 다음부터" if odd and line.startswith(NEXT_PAGE) else line for line in self.about]
 
     def to_dict(self) -> dict[str, Any]:
+        return {**told_in_json(self._as_stored()), "question": self.question}
+
+    def _as_stored(self) -> dict[str, Any]:
         return {
             "schema_version": 3,
             "question": self.question,
@@ -172,7 +176,7 @@ class AnswerPacket:
             "leads_left_out": self.leads_left_out,
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             **self.beside.to_dict(),
-            "links": [dict(x) for x in self.links],
+            "links": [{**x, "url": web_address(str(x.get("url") or ""))} for x in self.links],
             "links_left_out": self.links_left_out,
             "unverified_badge": self.unverified_badge,
         }
@@ -397,7 +401,7 @@ def build_answer_packet(
             loc_obj = json.loads(str(ev["locator_json"]))
             anc_obj = json.loads(str(ev["anchor_json"]))
             loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-            origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
+            origin_u = web_address(extract_origin_url(ad_kind, loc_obj, anc_obj))
             d_status, sup_by = drifts_map.get(ev_id, ("same", ""))
             pins.append(
                 EvidencePin(
@@ -474,7 +478,7 @@ def build_answer_packet(
                 loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
                 if any(ev.source == ch.get("source") and ev.locator == loc_s and ev.excerpt for f in found if not f.weak for ev in f.evidence):
                     continue  # that row brings its text
-                origin_u = extract_origin_url(ad_kind, loc_obj, anc_obj)
+                origin_u = web_address(extract_origin_url(ad_kind, loc_obj, anc_obj))
                 txt = str(ch.get("text") or "")
                 ch_status = drifts_map.get((cid, 0), ("same", ""))[0]
                 facts.append(
@@ -573,22 +577,8 @@ def _notes(fact: CitedFact) -> str:
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 
-def _cell(text: str) -> str:
-    """A value of the KB in a cell or a line."""
-    return _row(plain(text))
-
-
-def _code(text: str) -> str:
-    """The same between backticks."""
-    return _row(span(text))
-
-
-def _row(text: str) -> str:
-    return re.sub(r"\\*\|", r"\\|", text).replace("\n", " ").strip()  # a backslash of the value would undo ours
-
-
 def _cell_mark(fact: CitedFact) -> str:
-    return f" {_row(inert(describe_decision(fact.decision)))}" if fact.decision else ""
+    return f" {cell_note(describe_decision(fact.decision))}" if fact.decision else ""
 
 
 def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
@@ -619,6 +609,14 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]"
         return f"{_code(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _code(ev.version)
 
+    pages = iter([str(f["next"]) for f in packet.filter if f.get("next")])
+
+    def about(line: str) -> str:
+        """The id in a command to copy stays as it is."""
+        if not line.startswith(NEXT_PAGE) or not (after := next(pages, "")):
+            return plain(line)
+        return f"{NEXT_PAGE} {as_code(f'--after {quoted(after)}')}{in_powershell(after)}"
+
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
 
@@ -640,7 +638,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
         f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
-        *(f"- {plain(line)}" for line in packet.about),
+        *(f"- {about(line)}" for line in packet.about),
         "",
         "## 2. 근거 명세표 (Provenance Table)",
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
