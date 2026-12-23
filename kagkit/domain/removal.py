@@ -1,0 +1,570 @@
+"""Deletion: what a deleted row takes with it, whether a key is deleted, and what comes back.
+
+A deleted row leaves the live tables with all that hangs on it, for lines of the table `deleted_row`. Git
+joins the lines of two branches, so a line that was taken away can be back: nothing here is decided by a
+missing line or by a clock. A counter for each key says what holds.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.pack_schema import REPLACES, Pack
+from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.validator import check_referential_integrity, validate_rows
+from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
+
+LIVE, DELETED, PURGED = "live", "deleted", "purged"
+COLUMNS = (
+    "row_key", "n", "deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "moves", "content",
+)
+
+Row = dict[str, Any]
+Line = dict[str, Any]
+Pk = tuple[str, ...]
+Times = Mapping[str, tuple[str | None, str | None]]  # row key -> (created_at, updated_at)
+Upgrade = Callable[[Rows, Sequence[str]], Rows]  # (rows, migrations they have seen) -> the rows as today's pack has them
+UNKNOWN = (None, None)
+
+
+class RestoreError(ValueError):
+    """Nothing comes back: a named row does not fit, or needs another one beside it."""
+
+
+def _pk(table: str, row: Row) -> Pk:
+    return tuple(str(part) for part in row_pk_tuple(table, row))
+
+
+@dataclass
+class Content:
+    """What one deletion took: whole rows, and what it changed in rows that stayed."""
+
+    rows: dict[str, list[Row]] = field(default_factory=dict)
+    filled: dict[str, str] = field(default_factory=dict)  # gap that stayed and is open since -> the taken row that had filled it
+    times: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)  # of the rows that hung on the key
+    applied: list[str] = field(default_factory=list)  # migrations of the pack that the rows have seen
+    rounds: dict[str, int] = field(default_factory=dict)  # of a restore: row key -> its highest review round then
+
+    def __bool__(self) -> bool:
+        return bool(self.rows or self.filled)
+
+    def holds(self, key: str) -> bool:
+        table, pk = parse_row_key(key)
+        return any(_pk(table, row) == pk for row in self.rows.get(table, ()))
+
+    def keys(self) -> list[str]:
+        return [row_key_for_row(t, r) for t in TABLE_ORDER if t in REVIEWABLE_TABLES for r in self.rows.get(t, ())]
+
+    def to_json(self) -> str:
+        said = {
+            "rows": {t: self.rows[t] for t in TABLE_ORDER if self.rows.get(t)}, "filled": self.filled,
+            "times": {k: list(v) for k, v in self.times.items()}, "applied": self.applied, "rounds": self.rounds,
+        }
+        return canonical_json({name: value for name, value in said.items() if value})
+
+    @classmethod
+    def read(cls, text: str | None) -> Content:
+        said = json.loads(text or "{}")
+        return cls(
+            {t: [dict(r) for r in rows] for t, rows in said.get("rows", {}).items()}, dict(said.get("filled", {})),
+            {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())), dict(said.get("rounds", {})))
+
+
+# ---- what hangs on a key --------------------------------------------------------------------------
+
+
+class _Owners:
+    """Finds for a row the deleted key that it is or hangs on: its own first, then its ends in order."""
+
+    def __init__(self, nodes: Iterable[Row], keys: Collection[str]) -> None:
+        self.keys = frozenset(keys)
+        self.of_node = {parse_row_key(key)[1][0]: key for key in self.keys if key.startswith("node:")}
+        for node in nodes:  # a gap goes with the node that it starts from
+            if node["type"] == GAP and node["id"] not in self.of_node and (key := self.of_node.get(str(attrs_of(node).get("from")))):
+                self.of_node[str(node["id"])] = key
+
+    def _of_concept(self, concept: str) -> str | None:
+        return self.of_node.get(concept[len(OWN_WORDS):]) if concept.startswith(OWN_WORDS) else None
+
+    def _of_ends(self, table: str, pk: Pk) -> str | None:
+        if table == "node":
+            return self.of_node.get(pk[0])
+        if table == "edge":
+            return self.of_node.get(pk[0]) or self.of_node.get(pk[2])
+        if table == "chunk_node":
+            return self.of_node.get(pk[1])
+        if table == "node_concept":
+            return self.of_node.get(pk[0]) or self._of_concept(pk[1])
+        if table == "concept":
+            return self._of_concept(pk[0])
+        if table == "concept_rel":
+            return self._of_concept(pk[0]) or self._of_concept(pk[2])
+        return self._of_concept(pk[1]) if table == "term" else None
+
+    def find(self, table: str, row: Row) -> str | None:
+        if table in ("evidence", "review"):
+            key = str(row["row_key"])
+            if key in self.keys:
+                return key
+            try:
+                return self._of_ends(*parse_row_key(key))
+            except ValueError:
+                return None  # a key of no table hangs on nothing; the integrity check names it
+        if table not in REVIEWABLE_TABLES:
+            return None
+        if table in ("node", "edge") and (key := row_key_for_row(table, row)) in self.keys:
+            return key
+        return self._of_ends(table, _pk(table, row))
+
+
+def take_out(rows: Rows, keys: Collection[str]) -> tuple[Rows, dict[str, Content]]:
+    """`rows` without every row that is or hangs on one of `keys`, and what was taken under each key.
+
+    The same for a deletion and for what a merge brought beside one, whether the row of the key itself is there
+    or not. A gap that a taken row had filled is open again, as after a refutation.
+    """
+    found: dict[str, Content] = {}
+    if not keys:
+        return rows, found
+    owners, left = _Owners(rows.table("node"), keys), rows.copy()
+    taken: dict[str, str] = {}
+    for table in TABLE_ORDER:
+        before, stay = rows.table(table), []
+        for row in before:
+            if (key := owners.find(table, row)) is None:
+                stay.append(row)
+                continue
+            found.setdefault(key, Content()).rows.setdefault(table, []).append(row)
+            if table in ("node", "edge"):
+                taken[row_key_for_row(table, row)] = key
+        if len(stay) < len(before):
+            left.set_table(table, stay)
+    if taken:
+        nodes, opened = [], False
+        for node in left.table("node"):
+            if node["type"] == GAP and (gap := attrs_of(node)).get("state") == FILLED and (key := taken.get(by := str(gap.get("filled_by")))):
+                found[key].filled[str(node["id"])] = by
+                node, opened = {**node, "attrs_json": canonical_json({**gap, "state": OPEN})}, True
+            nodes.append(node)
+        if opened:
+            left.set_table("node", nodes)
+    return left, found
+
+
+# ---- ids that moved -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Move:
+    """One run of `migrate.py --ids`: old node id -> new one. `after`: the runs whose files were there before it."""
+
+    name: str
+    nodes: Mapping[str, str]
+    after: frozenset[str] = frozenset()
+
+
+def in_order(moves: Iterable[Move]) -> list[Move]:
+    """Every run behind the ones it came after; its name says nothing about that. Of two branches the order is by name."""
+    waiting = sorted(moves, key=lambda m: m.name)
+    order: list[Move] = []
+    while waiting:
+        left = {m.name for m in waiting}
+        ready = next((m for m in waiting if not m.after & (left - {m.name})), waiting[0])  # a circle ends too
+        waiting.remove(ready)
+        order.append(ready)
+    return order
+
+
+NewId = Callable[[str], str]
+
+
+def _follow(moves: Sequence[Move], seen: Collection[str]) -> NewId:
+    """Takes a node id through the runs that its line has not seen, each once."""
+    unseen = [m.nodes for m in moves if m.name not in seen]
+
+    def new(node: str) -> str:
+        for nodes in unseen:
+            node = nodes.get(node, node)
+        return node
+
+    return new
+
+
+# Which parts of a key name a node ("n") or a concept that may be the words of a node ("c").
+_NAMED = {"node": "n", "edge": "n-n", "chunk_node": "-n", "node_concept": "nc", "concept": "c", "concept_rel": "c-c", "term": "-c"}
+_KEY_COLUMNS = {
+    "node": ("id",), "edge": ("src", "rel", "dst"), "chunk_node": ("chunk_id", "node_id"), "node_concept": ("node_id", "concept"),
+    "concept": ("key",), "concept_rel": ("src", "rel", "dst"), "term": ("term", "concept"),
+}
+
+
+def _moved_pk(table: str, pk: Pk, new: NewId) -> Pk:
+    def part(what: str, text: str) -> str:
+        if what == "c" and text.startswith(OWN_WORDS):
+            return OWN_WORDS + new(text[len(OWN_WORDS):])
+        return new(text) if what == "n" else text
+
+    return tuple(part(what, text) for what, text in zip(_NAMED[table], pk, strict=True)) if table in _NAMED else pk
+
+
+def _moved_key(key: str, new: NewId) -> str:
+    table, pk = parse_row_key(key)
+    return format_row_key(table, _moved_pk(table, pk, new))
+
+
+def _moved_row(table: str, row: Row, new: NewId) -> Row:
+    if table in ("evidence", "review"):
+        return {**row, "row_key": _moved_key(str(row["row_key"]), new)}
+    row = {**row, **dict(zip(_KEY_COLUMNS[table], _moved_pk(table, _pk(table, row), new), strict=True))}
+    if table == "node" and row["type"] == GAP:
+        gap = attrs_of(row)
+        if gap.get("from"):
+            gap["from"] = new(str(gap["from"]))
+        if gap.get("filled_by"):
+            gap["filled_by"] = _moved_key(str(gap["filled_by"]), new)
+        row["attrs_json"] = canonical_json(gap)
+    return row
+
+
+def _moved_content(content: Content, new: NewId) -> Content:
+    return Content(
+        {t: [_moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
+        {new(gap): _moved_key(by, new) for gap, by in content.filled.items()},
+        {_moved_key(k, new): v for k, v in content.times.items()}, content.applied,
+        {_moved_key(k, new): v for k, v in content.rounds.items()})
+
+
+# ---- the lines ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A line, under the name its key has now."""
+
+    key: str
+    n: int
+    line: Line
+    content: Content
+
+    @property
+    def order(self) -> tuple[int, bool, str, str]:
+        """Of two versions of a row the last one wins: brought beside the deletion by a merge, else of the later deletion."""
+        line = self.line
+        return self.n, line["moved_at"] is not None, str(line["moved_at"] or line["deleted_at"] or ""), canonical_json(line)
+
+
+class Deletions:
+    """All lines of `deleted_row`, read through the ids that moved since each was written."""
+
+    def __init__(self, lines: Iterable[Line], moves: Iterable[Move] = ()) -> None:
+        self.moves = in_order(moves)
+        self.entries: dict[str, list[Entry]] = {}
+        for line in {canonical_json(line): line for line in lines}.values():
+            new = _follow(self.moves, json.loads(line["moves"] or "[]"))
+            entry = Entry(_moved_key(str(line["row_key"]), new), int(line["n"]), line, _moved_content(Content.read(line["content"]), new))
+            self.entries.setdefault(entry.key, []).append(entry)
+        for entries in self.entries.values():
+            entries.sort(key=lambda e: e.order)
+
+    def lines(self) -> list[Line]:
+        return [e.line for key in sorted(self.entries) for e in self.entries[key]]
+
+    def top(self, key: str) -> int:
+        return max((e.n for e in self.entries.get(key, ())), default=0)
+
+    def status(self, key: str) -> str:
+        if any(e.line["purged_at"] for e in self.entries.get(key, ())):
+            return PURGED
+        return DELETED if self.top(key) % 2 else LIVE
+
+    def keys(self) -> frozenset[str]:
+        """The keys that nobody may see: deleted and purged ones."""
+        return frozenset(key for key in self.entries if self.status(key) != LIVE)
+
+    def holding(self, key: str) -> list[Entry]:
+        """What a restore of the key reads: the newest count whose lines hold the row itself, and what came in after."""
+        if self.status(key) == PURGED:
+            return []
+        entries = self.entries.get(key, [])
+        top = max((e.n for e in entries if e.content.holds(key)), default=0)
+        return [e for e in entries if top and e.n >= top and e.content]
+
+    def lost(self, rows: Rows) -> list[str]:
+        """Keys that count as live and are in no live table while a line holds them: two branches disagreed."""
+        there = {t: rows.by_key(t) for t in ("node", "edge")}
+        return sorted(
+            key for key in self.entries for table, pk in [parse_row_key(key)]
+            if self.status(key) == LIVE and pk not in there[table] and self.holding(key))
+
+    def unclean(self) -> list[str]:
+        """Purged keys with text beside the mark, which an older branch brought back."""
+        return sorted(
+            key for key, entries in self.entries.items()
+            if self.status(key) == PURGED and any(e.line["content"] or e.line["reason"] for e in entries))
+
+    def texts(self) -> Iterator[tuple[str, str]]:
+        """(key, text) of every reason and content that is not purged: what is deleted is still private."""
+        for key, entries in self.entries.items():
+            if self.status(key) != PURGED:
+                yield from ((key, str(e.line[c])) for e in entries for c in ("reason", "content") if e.line[c])
+
+    def passed_before(self) -> dict[str, int]:
+        """Row key -> the review round up to which a pass no longer counts: the row was away since."""
+        found: dict[str, int] = {}
+        for entry in (e for entries in self.entries.values() for e in entries):
+            for key, number in entry.content.rounds.items():
+                found[key] = max(number, found.get(key, 0))
+        return found
+
+    # -- new lines
+
+    def _with(self, lines: Iterable[Line]) -> Deletions:
+        return Deletions([*self.lines(), *lines], self.moves)
+
+    def _line(self, key: str, n: int, content: Content | None = None, **said: Any) -> Line:
+        text = content.to_json() if content is not None else "{}"
+        return {
+            **dict.fromkeys(COLUMNS), "row_key": key, "n": n, "moves": canonical_json(sorted(m.name for m in self.moves)),
+            "content": text if text != "{}" else None, **said}
+
+    def _taken(self, key: str, n: int, content: Content, times: Times, applied: Sequence[str], **said: Any) -> Line:
+        created, updated = times.get(key, UNKNOWN)
+        hung = {k: times[k] for k in content.keys() if k in times and k != key}
+        content = replace(content, times=hung, applied=list(applied) if content.rows else [])
+        return self._line(key, n, content, created_at=created, updated_at=updated, **said)
+
+    def delete(
+        self, rows: Rows, keys: Collection[str], now: str, reason: str, times: Times | None = None, applied: Sequence[str] = (),
+    ) -> tuple[Rows, Deletions]:
+        """The rows without `keys`, and a new line for each. A key that two branches lost is settled as deleted."""
+        there = {t: rows.by_key(t) for t in ("node", "edge")}
+        for key in sorted(keys):
+            table, pk = parse_row_key(key)
+            if table not in there:
+                raise ValueError(f"{key}: only a node or a relation is deleted; what hangs on it goes with it")
+            if self.status(key) != LIVE:
+                raise ValueError(f"{key} is {self.status(key)} already")
+            row = there[table].get(pk)
+            if row is None and not self.holding(key):
+                raise ValueError(f"row not found: {key}")
+            if row is not None and table == "node" and row["type"] == GAP:
+                raise ValueError(f"{key} is a gap of the map: it goes when it is filled or when its code is gone")
+        left, found = take_out(rows, keys)
+        return left, self._with(
+            self._taken(key, self.top(key) + 1, found.get(key, Content()), times or {}, applied, deleted_at=now, reason=reason)
+            for key in sorted(keys))
+
+    def move_in(
+        self, rows: Rows, now: str, times: Times | None = None, applied: Sequence[str] = (),
+    ) -> tuple[Rows, Deletions, dict[str, Content]]:
+        """Takes in what a merge brought beside a deletion. Beside a purge mark it goes for good, and so does old text."""
+        left, beside = take_out(rows, self.keys())
+        lines = [
+            self._taken(key, self.top(key), content, times or {}, applied, moved_at=now)
+            for key, content in sorted(beside.items()) if self.status(key) == DELETED]
+        return left, self._emptied(self.unclean())._with(lines), beside
+
+    def _emptied(self, keys: Collection[str], now: str | None = None) -> Deletions:
+        """Each of `keys` with one line, a purge mark without text."""
+        def mark(key: str) -> Line:
+            marks = [str(e.line["purged_at"]) for e in self.entries[key] if e.line["purged_at"]]
+            return self._line(key, self.top(key), purged_at=min(marks, default=now))
+
+        return Deletions(
+            [line for key, entries in self.entries.items() for line in ([mark(key)] if key in keys else [e.line for e in entries])], self.moves)
+
+    def purge(self, keys: Collection[str], now: str) -> Deletions:
+        """The keys stay, their text goes: they are never shown, drawn or restored again."""
+        for key in sorted(keys):
+            if self.status(key) != DELETED:
+                raise ValueError(f"{key} is {self.status(key)}; only a deleted row is purged")
+        return self._emptied(keys, now)
+
+    def restore(self, rows: Rows, keys: Collection[str], now: str, pack: Pack, upgrade: Upgrade) -> Restored:
+        """All of `keys` together or none (`RestoreError`). `rows` are the live ones, without what is deleted."""
+        back = _PutBack(self, rows, frozenset(keys), pack, upgrade)
+        after = back.run()
+        lines = [
+            self._line(key, self.top(key) + 2 - self.top(key) % 2, Content(rounds=back.rounds()), restored_at=now) for key in sorted(keys)]
+        return Restored(after, self._with(lines), back.times, tuple(sorted(back.came)), dict(sorted(back.behind.items())))
+
+
+# ---- what comes back ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Restored:
+    rows: Rows
+    deletions: Deletions
+    times: dict[str, tuple[str | None, str | None]]
+    came: tuple[str, ...]  # row keys that are live again
+    behind: dict[str, str]  # row key that stays in its line -> why
+
+
+def _add_numbered(known: list[Row], rows: Iterable[Row], column: str) -> None:
+    """Joins evidence or reviews of one row; of two with one number the second gets the next free one."""
+    for row in sorted(rows, key=lambda r: int(r[column])):
+        if row not in known:
+            used = {int(r[column]) for r in known}
+            known.append({**row, column: max(used) + 1} if int(row[column]) in used else row)
+
+
+class _PutBack:
+    """Brings the rows of some deletions back among the live ones, as far as they still fit."""
+
+    def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade) -> None:
+        self.deletions, self.live, self.keys, self.pack = deletions, live, keys, pack
+        self.there = {t: live.by_key(t) for t in ("source", "node", "edge", "chunk", "concept")}
+        self.rows: dict[str, dict[Pk, Row]] = {}
+        self.proof: dict[str, list[Row]] = {}
+        self.review: dict[str, list[Row]] = {}
+        self.filled: dict[str, str] = {}
+        self.times: dict[str, tuple[str | None, str | None]] = {}
+        self.came: set[str] = set()
+        self.behind: dict[str, str] = {}
+        self.need: set[str] = set()
+        for key in sorted(keys):
+            self._may_come(key)
+            for entry in deletions.holding(key):
+                self._read(entry, upgrade)
+
+    def _may_come(self, key: str) -> None:
+        table, pk = parse_row_key(key)
+        if self.deletions.status(key) == PURGED:
+            raise RestoreError(f"{key} was purged; nothing restores it")
+        if table in ("node", "edge") and pk in self.there[table]:
+            raise RestoreError(f"{key} is there already")
+        if self.deletions.holding(key):
+            return
+        now = sorted({e.key for entries in self.deletions.entries.values() for e in entries if e.line["row_key"] == key})
+        raise RestoreError(f"{key} is {now[0]} now" if now else f"no deletion holds {key}")
+
+    def _read(self, entry: Entry, upgrade: Upgrade) -> None:
+        """A later version of a row brings its own evidence. Reviews are joined: no refutation is lost."""
+        rows = upgrade(Rows(entry.content.rows), entry.content.applied)
+        for table in (t for t in TABLE_ORDER if t in REVIEWABLE_TABLES):
+            for row in rows.table(table):
+                self.rows.setdefault(table, {})[_pk(table, row)] = row
+                self.proof.pop(row_key_for_row(table, row), None)
+        for table, column, of in (("evidence", "seq", self.proof), ("review", "round", self.review)):
+            by_key: dict[str, list[Row]] = {}
+            for row in rows.table(table):
+                by_key.setdefault(str(row["row_key"]), []).append(row)
+            for key, items in by_key.items():
+                _add_numbered(of.setdefault(key, []), items, column)
+        self.filled |= entry.content.filled
+        self.times |= entry.content.times
+        if entry.content.holds(entry.key):
+            self.times[entry.key] = (entry.line["created_at"], entry.line["updated_at"])
+
+    # -- the fit
+
+    def _node(self, node: str) -> str:
+        """Why this node is not there ("" = it is). One that another deletion holds is asked for."""
+        if (node,) in self.there["node"] or (node,) in self.rows.get("node", {}):
+            return ""
+        if self.deletions.holding(f"node:{node}"):
+            self.need.add(f"node:{node}")
+        return f"{node} is gone"
+
+    def _concept(self, concept: str) -> str:
+        if (concept,) in self.there["concept"] or (concept,) in self.rows.get("concept", {}):
+            return ""
+        return (self._node(concept[len(OWN_WORDS):]) if concept.startswith(OWN_WORDS) else "") or f"the concept {concept} is gone"
+
+    def _ends(self, table: str, pk: Pk) -> str:
+        if table == "chunk_node" and (pk[0],) not in self.there["chunk"]:
+            return f"the text {pk[0]} is gone"
+        if table in ("node", "concept"):
+            return ""
+        check = {"n": self._node, "c": self._concept}
+        return next((why for what, part in zip(_NAMED[table], pk, strict=True) if what in check and (why := check[what](part))), "")
+
+    def _why_not(self, table: str, pk: Pk, key: str) -> str:
+        if key not in self.keys and self.deletions.status(key) != LIVE:
+            return f"it is {self.deletions.status(key)} itself"
+        if why := self._ends(table, pk):
+            return why
+        proof = self.proof.get(key, [])
+        if proof and not any((str(e["source"]),) in self.there["source"] for e in proof):
+            return f"the source {proof[0]['source']} is gone"
+        for gap in (g for g, by in self.filled.items() if by == key):
+            row = self.there["node"].get((gap,)) or self.rows.get("node", {}).get((gap,))
+            if row is None or attrs_of(row).get("state") != OPEN:
+                return f"the gap {gap} is gone or filled otherwise"
+        return ""
+
+    def _leave_what_does_not_fit(self) -> None:
+        again = True
+        while again:  # what is left behind can be the end of another row
+            again = False
+            for table, items in self.rows.items():
+                for pk in list(items):
+                    key = format_row_key(table, pk)
+                    if why := self._why_not(table, pk, key):
+                        self.behind[key], again = why, True
+                        del items[pk]
+        if self.need:
+            raise RestoreError(f"add to the command: {' '.join(sorted(self.need))}")
+        for key in sorted(self.keys & self.behind.keys()):
+            raise RestoreError(f"{key} does not fit any more: {self.behind[key]}")
+        # Without its relation a replaced decision would be in force beside its successor, unsaid.
+        replaces = {rel for rel, spec in self.pack.rels.items() if spec.role == REPLACES}
+        for key, why in sorted(self.behind.items()):
+            table, pk = parse_row_key(key)
+            if table == "edge" and pk[1] in replaces and not self._node(pk[0]) and not self._node(pk[2]):
+                raise RestoreError(f"{key} does not fit any more, and without it both decisions would be in force: {why}")
+
+    def run(self) -> Rows:
+        self._leave_what_does_not_fit()
+        new: dict[str, list[Row]] = {}
+        for table, items in self.rows.items():
+            there = self.live.by_key(table)
+            for pk, row in items.items():
+                if pk not in there:  # what is live by now stays as it is
+                    new.setdefault(table, []).append({**row, "confidence": "heuristic"})
+                    self.came.add(format_row_key(table, pk))
+        for key in sorted(self.came):
+            for row in self.proof.get(key, ()):
+                if (str(row["source"]),) in self.there["source"]:
+                    new.setdefault("evidence", []).append(row)
+                else:
+                    self.behind[f"evidence {row['seq']} of {key}"] = f"the source {row['source']} is gone"
+            new.setdefault("review", []).extend(self.review.get(key, ()))
+        self.times = {k: v for k, v in self.times.items() if k in self.came}
+        after = self.live.copy()
+        for table, rows in new.items():
+            if rows:
+                after.set_table(table, [*after.table(table), *rows])
+        self._settle_gaps(after)
+        for check in (check_referential_integrity, lambda rows: validate_rows(rows, self.pack)):
+            known = set(check(self.live))
+            if wrong := [e for e in check(after) if e not in known]:
+                raise RestoreError(f"it does not fit any more: {wrong[0]}")
+        return after
+
+    def _settle_gaps(self, after: Rows) -> None:
+        """A gap is filled again by the row that came back; one that came back without its row is open."""
+        there = {row_key_for_row(t, r) for t in ("node", "edge") for r in after.table(t)}
+        nodes, changed = [], False
+        for node in after.table("node"):
+            if node["type"] == GAP:
+                gap, key = attrs_of(node), row_key_for_row("node", node)
+                state = gap.get("state")
+                if self.filled.get(str(node["id"])) in self.came:
+                    state = FILLED
+                elif key in self.came and state == FILLED and gap.get("filled_by") not in there:
+                    state = OPEN
+                if state != gap.get("state"):
+                    node, changed = {**node, "attrs_json": canonical_json({**gap, "state": state})}, True
+            nodes.append(node)
+        if changed:
+            after.set_table("node", nodes)
+
+    def rounds(self) -> dict[str, int]:
+        return {key: max(int(r["round"]) for r in self.review[key]) for key in sorted(self.came) if self.review.get(key)}

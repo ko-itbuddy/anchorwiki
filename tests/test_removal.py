@@ -1,0 +1,399 @@
+"""Deletion and restore on rows alone: what goes, what holds after a merge, what comes back."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from kagkit.domain.removal import DELETED, LIVE, PURGED, Content, Deletions, Move, RestoreError, in_order, take_out  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.validator import check_referential_integrity  # noqa: E402
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+AUTHOR = {"origin": "agent", "confidence": "confirmed"}
+
+
+def node(name: str, text: str = "", kind: str = "module", **attrs: str) -> dict[str, Any]:
+    if kind == "module":
+        attrs.setdefault("path", f"{name}.py")
+    return {"id": name, "type": kind, "label": name, "summary": text or f"text of {name}", "attrs_json": json.dumps(attrs), **AUTHOR}
+
+
+def edge(ends: str, rel: str = "imports") -> dict[str, Any]:
+    src, dst = ends.split(">")
+    return {"src": src, "rel": rel, "dst": dst, **AUTHOR}
+
+
+def key_of(ends: str, rel: str = "imports") -> str:
+    return row_key_for_row("edge", edge(ends, rel))
+
+
+def proof(key: str, seq: int = 1, source: str = "s") -> dict[str, Any]:
+    return {"row_key": key, "seq": seq, "kind": "doc", "source": source,
+            "locator_json": json.dumps({"doc_id": "a.md", "section": "", "paragraph": seq}), "anchor_json": json.dumps({"sha256": f"{seq:064d}"})}
+
+
+def verdict(key: str, number: int, said: str = "pass") -> dict[str, Any]:
+    return {"row_key": key, "round": number, "verdict": said, "row_sha256": "0" * 64, "reason": "",
+            "reviewer_checklist_version": "1", "reviewed_at": "2026-01-01T00:00:00Z"}
+
+
+def gap(name: str, start: str, state: str = "open", by: str = "") -> dict[str, Any]:
+    attrs = {"kind": "import", "reason": "ambiguous", "rel": "imports", "from": start, "waits": 1, "tool": "t", "state": state}
+    return {**node(name, kind="gap"), "attrs_json": json.dumps({**attrs, **({"filled_by": by} if by else {})})}
+
+
+def rows_of(nodes: str = "a m x z", edges: str = "", **more: list[dict[str, Any]]) -> Rows:
+    tables: dict[str, list[dict[str, Any]]] = {
+        "source": [{"name": "s", "kind": "doc", "location": ".", "main_branch": "", "settings_json": "{}"}],
+        "node": [node(n) for n in nodes.split()], "edge": [edge(e) for e in edges.split()]}
+    for table, items in more.items():
+        tables.setdefault(table, []).extend(items)
+    return Rows(tables)
+
+
+def same(rows: Rows, _: Any) -> Rows:
+    return rows
+
+
+def ids(rows: Rows) -> str:
+    return " ".join(r["id"] for r in rows.table("node"))
+
+
+def ends(rows: Rows) -> str:
+    return " ".join(f"{r['src']}>{r['dst']}" for r in rows.table("edge"))
+
+
+def bare(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    return {t: [{k: v for k, v in r.items() if k != "confidence"} for r in rows.table(t)] for t in TABLE_ORDER}
+
+
+class KB:
+    """The live rows and the deletion lines of one branch; `with_` joins lines as git does, `rows` are given by the test."""
+
+    def __init__(self, rows: Rows, deleted: Deletions | None = None) -> None:
+        self.rows, self.deleted, self.behind = rows, deleted or Deletions([]), {}
+
+    def branch(self) -> KB:
+        return KB(self.rows, self.deleted)
+
+    def delete(self, *keys: str, now: str = "2026-03", **more: Any) -> KB:
+        self.rows, self.deleted = self.deleted.delete(self.rows, keys, now, "why", **more)
+        return self
+
+    def restore(self, *keys: str, now: str = "2026-06", upgrade: Any = same) -> KB:
+        done = self.deleted.restore(self.rows, keys, now, PACK, upgrade)
+        self.rows, self.deleted, self.behind, self.times, self.came = done.rows, done.deletions, done.behind, done.times, done.came
+        return self
+
+    def write(self, now: str = "2026-05") -> KB:
+        self.rows, self.deleted, self.beside = self.deleted.move_in(self.rows, now)
+        return self
+
+    def with_(self, other: KB, rows: Rows, moves: tuple[Move, ...] = ()) -> KB:
+        return KB(rows, Deletions([*self.deleted.lines(), *other.deleted.lines()], (*self.deleted.moves, *other.deleted.moves, *moves)))
+
+    def shown(self) -> Rows:
+        return take_out(self.rows, self.deleted.keys())[0]
+
+
+class RemovalTest(unittest.TestCase):
+    def refused(self, kb: KB, said: str, *keys: str) -> None:
+        before = bare(kb.rows), kb.deleted.lines()
+        with self.assertRaises(RestoreError) as caught:
+            kb.restore(*keys)
+        self.assertIn(said, str(caught.exception))
+        self.assertEqual((bare(kb.rows), kb.deleted.lines()), before)
+
+    def everything(self) -> Rows:
+        e, r = key_of("a>x"), "node:x"
+        concept = {"confidence": "confirmed"}
+        return rows_of(
+            edges="a>x x>m a>m",
+            node=[gap("gap.1", "a", "filled", e), gap("gap.2", "x")],
+            concept=[{"key": "say.x", "phrase": "x", **concept}, {"key": "money", "phrase": "m", **concept}],
+            concept_rel=[{"src": "say.x", "rel": "isA", "dst": "money", "evidence": "", **concept}],
+            term=[{"term": "cash", "concept": "say.x", "origin": "agent", "evidence": "", **concept},
+                  {"term": "coin", "concept": "money", "origin": "agent", "evidence": "", **concept}],
+            node_concept=[{"node_id": "x", "concept": "money", "evidence": "", **concept},
+                          {"node_id": "m", "concept": "say.x", "evidence": "", **concept},
+                          {"node_id": "m", "concept": "money", "evidence": "", **concept}],
+            chunk=[{"chunk_id": "c1", "source": "s", "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "t"}],
+            chunk_node=[{"chunk_id": "c1", "node_id": "x", "origin": "agent", **concept}, {"chunk_id": "c1", "node_id": "m", "origin": "agent", **concept}],
+            evidence=[proof(e), proof(r), proof(r, 2), proof("term:cash|say.x"), proof(key_of("a>m"))],
+            review=[verdict(e, 1), verdict(e, 2), verdict(r, 1), verdict("node:m", 1)])
+
+    def test_all_that_hangs_on_a_node_goes_with_it_and_comes_back(self) -> None:
+        kb = KB(self.everything())
+        before = bare(kb.rows)
+        self.assertEqual(check_referential_integrity(kb.rows), [])
+        kb.delete("node:x")
+        self.assertEqual(check_referential_integrity(kb.rows), [])
+        self.assertEqual((ids(kb.rows), ends(kb.rows)), ("a gap.1 m z", "a>m"))
+        self.assertEqual([len(kb.rows.table(t)) for t in ("concept", "concept_rel", "term", "node_concept", "chunk_node", "chunk", "evidence", "review")],
+                         [1, 0, 1, 1, 1, 1, 1, 1])
+        self.assertEqual(json.loads(kb.rows.get("node", ("gap.1",))["attrs_json"])["state"], "open")
+        kb.restore("node:x")
+        self.assertEqual((bare(kb.rows), kb.behind), (before, {}))
+        for key in kb.came:
+            table = key.split(":")[0]
+            self.assertEqual({r["confidence"] for r in kb.rows.table(table) if row_key_for_row(table, r) == key}, {"heuristic"})
+        self.assertEqual(kb.deleted.passed_before(), {key_of("a>x"): 2, "node:x": 1})
+
+    def test_only_nodes_and_relations_are_deleted_and_only_ones_that_are_there(self) -> None:
+        kb = KB(self.everything())
+        for key, said in (("term:cash|say.x", "only a node or a relation"), ("node:nobody", "row not found"), ("node:gap.1", "a gap of the map")):
+            with self.subTest(key), self.assertRaisesRegex(ValueError, said):
+                kb.delete(key)
+        with self.assertRaisesRegex(ValueError, "deleted already"):
+            kb.delete("node:x").delete("node:x")
+
+    def test_a_tool_that_takes_the_row_away_does_not_undo_the_deletion(self) -> None:  # r1
+        base = KB(rows_of())
+        a, b = base.branch().delete("node:x"), KB(rows_of("a m z"))
+        for one, other in ((a, b), (b, a)):
+            kb = one.with_(other, rows_of("a m z")).write()
+            self.assertEqual(kb.deleted.status("node:x"), DELETED)
+            kb.rows = rows_of("a m x z")  # the tool draws it again
+            self.assertEqual((ids(kb.shown()), ids(kb.write().rows)), ("a m z", "a m z"))
+
+    def test_a_deletion_follows_an_id_that_moved_on_the_other_branch(self) -> None:  # r2
+        a = KB(rows_of()).delete("node:x")
+        kb = a.with_(KB(rows_of()), rows_of("a c2 m z", "a>c2"), (Move("m1", {"x": "c2"}),))
+        self.assertEqual((ids(kb.shown()), ends(kb.shown())), ("a m z", ""))
+        self.assertEqual((ids(kb.write().rows), kb.deleted.status("node:c2"), kb.deleted.status("node:x")), ("a m z", DELETED, LIVE))
+        self.refused(kb, "node:x is node:c2 now", "node:x")
+        kb.restore("node:c2")
+        self.assertEqual((ids(kb.rows), ends(kb.rows)), ("a c2 m z", "a>c2"))
+
+    def test_what_a_line_holds_moves_with_the_ids(self) -> None:
+        rows = self.everything()
+        deleted = KB(rows).delete("node:x").deleted
+        moved = Move("m1", {"x": "c2", "a": "b", "gap.1": "gap.9", "gap.2": "gap.8"})
+        live = KB(rows_of("b m z", "b>m", node=[gap("gap.9", "b", "open", key_of("b>c2"))], concept=[{"key": "money", "phrase": "m", "confidence": "confirmed"}],
+                          chunk=rows.table("chunk")), Deletions(deleted.lines(), [moved]))
+        live.restore("node:c2")
+        self.assertEqual((live.behind, check_referential_integrity(live.rows)), ({}, []))
+        self.assertEqual((ids(live.rows), ends(live.rows)), ("b c2 gap.8 gap.9 m z", "b>c2 b>m c2>m"))
+        self.assertEqual([t["concept"] for t in live.rows.table("term")], ["say.c2"])
+        self.assertEqual(json.loads(live.rows.get("node", ("gap.9",))["attrs_json"])["state"], "filled")
+        self.assertEqual(json.loads(live.rows.get("node", ("gap.8",))["attrs_json"])["from"], "c2")
+
+    def test_no_clock_decides(self) -> None:  # r3
+        a = KB(rows_of()).delete("node:x", now="2027-02").restore("node:x", now="2027-03")
+        b = KB(rows_of()).delete("node:x", now="2026-04")
+        kb = a.with_(b, rows_of("a m z"))
+        self.assertEqual((kb.deleted.status("node:x"), kb.deleted.lost(kb.rows)), (LIVE, ["node:x"]))
+        settled = kb.branch().delete("node:x")
+        self.assertEqual((settled.deleted.status("node:x"), settled.deleted.lost(settled.rows)), (DELETED, []))
+        for one in (kb, settled):  # settled as deleted it can still come back
+            self.assertEqual(ids(one.restore("node:x").rows), "a m x z")
+            self.assertEqual((one.deleted.status("node:x"), one.deleted.lost(one.rows)), (LIVE, []))
+
+    def test_two_cycles_against_one_deletion(self) -> None:  # T2
+        a = KB(rows_of())
+        for _ in range(2):
+            a.delete("node:x").restore("node:x")
+        kb = a.with_(KB(rows_of()).delete("node:x", now="2026-09"), rows_of("a m z"))
+        self.assertEqual(kb.deleted.lost(kb.rows), ["node:x"])
+        self.assertEqual((ids(kb.restore("node:x").rows), kb.deleted.top("node:x")), ("a m x z", 6))
+
+    def test_a_reverted_restore_can_be_done_again(self) -> None:  # T3
+        kb = KB(rows_of()).delete("node:x")
+        self.assertEqual(ids(kb.branch().restore("node:x").rows), "a m x z")
+        self.assertEqual(ids(kb.restore("node:x").rows), "a m x z")
+
+    def test_a_relation_that_does_not_fit_any_more_stays(self) -> None:  # r8
+        kb = KB(rows_of("a b c", "a>b")).delete(key_of("a>b"))
+        kb.rows = rows_of("a c")
+        self.refused(kb, "b is gone", key_of("a>b"))
+        kb = KB(rows_of("a b c", "a>b c>a")).delete("node:a")
+        kb.rows = rows_of("c")
+        kb.restore("node:a")
+        self.assertEqual((ids(kb.rows), ends(kb.rows), kb.behind), ("a c", "c>a", {key_of("a>b"): "b is gone"}))
+
+    def test_what_is_drawn_on_a_deleted_node_is_taken_out(self) -> None:  # r8b
+        kb = KB(rows_of("a b c", "c>a")).delete("node:a")
+        rows, new = take_out(rows_of("b c", "c>a"), kb.deleted.keys())
+        self.assertEqual((ends(rows), {k: c.keys() for k, c in new.items()}), ("", {"node:a": [key_of("c>a")]}))
+
+    def test_a_gap_is_open_while_its_relation_is_away(self) -> None:  # r9
+        key = key_of("a>b")
+        def state(kb: KB) -> str:
+            return json.loads(kb.rows.get("node", ("gap.1",))["attrs_json"])["state"]
+
+        kb = KB(rows_of("a b", "a>b", node=[gap("gap.1", "a", "filled", key)])).delete(key)
+        self.assertEqual(state(kb), "open")
+        for other in (rows_of("a b"), rows_of("a b c", "a>c", node=[gap("gap.1", "a", "filled", key_of("a>c"))])):
+            self.refused(KB(other, kb.deleted), "the gap gap.1 is gone or filled otherwise", key)
+        self.assertEqual((state(kb.restore(key)), ends(kb.rows)), ("filled", "a>b"))
+        kb = KB(kb.rows).delete("node:b")  # the same relation, taken along
+        kb.rows = rows_of("a")
+        self.assertEqual((ids(kb.restore("node:b").rows), list(kb.behind)), ("a b", [key]))
+        kb = KB(rows_of("a b", "a>b", node=[gap("gap.1", "a", "filled", key)])).delete("node:a")
+        kb.rows = Rows({"source": kb.rows.table("source")})
+        self.assertEqual((ids(kb.restore("node:a").rows), state(kb)), ("a gap.1", "open"))
+
+    def test_a_purge_leaves_the_key_and_no_text(self) -> None:  # r10
+        deleted = KB(rows_of()).delete("node:x")
+        self.assertTrue(any("text of x" in text for _, text in deleted.deleted.texts()))
+        a = KB(deleted.rows, deleted.deleted.purge(["node:x"], "2026-04"))
+        self.assertEqual((a.deleted.status("node:x"), list(a.deleted.texts()), len(a.deleted.lines())), (PURGED, [], 1))
+        self.assertNotIn("text of x", str(a.deleted.lines()))
+        self.refused(a, "was purged", "node:x")
+        for one, other in ((a, deleted), (deleted, a)):
+            kb = one.with_(other, a.rows)
+            self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.texts())), (PURGED, ["node:x"], []))
+            self.assertEqual(kb.write().deleted.lines(), a.deleted.lines())
+        with self.assertRaisesRegex(ValueError, "only a deleted row is purged"):
+            a.deleted.purge(["node:m"], "2026-04")
+
+    def test_a_purge_holds_against_a_restore_and_an_edit(self) -> None:  # T7
+        deleted = KB(rows_of()).delete("node:x")
+        a = KB(deleted.rows, deleted.deleted.purge(["node:x"], "2026-04"))
+        b = deleted.branch().restore("node:x")
+        kb = a.with_(b, rows_of(node=[node("y")]))
+        self.assertEqual((kb.deleted.status("node:x"), ids(kb.shown()), kb.deleted.lost(kb.rows)), (PURGED, "a m y z", []))
+        self.assertEqual((ids(kb.write().rows), list(kb.beside), len(kb.deleted.lines())), ("a m y z", ["node:x"], 1))
+        self.assertNotIn("text of x", str(kb.deleted.lines()))
+
+    def test_both_delete_and_what_either_held_comes_back(self) -> None:  # r11
+        a = KB(rows_of()).delete("node:x", now="2026-03")
+        b = KB(rows_of(edges="a>x")).delete("node:x", now="2026-02")
+        for one, other in ((a, b), (b, a)):
+            kb = one.with_(other, rows_of("a m z"))
+            self.assertEqual((kb.deleted.status("node:x"), kb.deleted.top("node:x")), (DELETED, 1))
+            self.assertEqual((ids(kb.restore("node:x").rows), ends(kb.rows)), ("a m x z", "a>x"))
+
+    def test_a_relation_the_other_branch_added_is_kept_with_the_node(self) -> None:  # T1
+        a = KB(rows_of()).delete("node:x")
+        kb = a.with_(KB(rows_of()), rows_of("a m z", "a>x", evidence=[proof(key_of("a>x"))]))
+        self.assertEqual((ends(kb.shown()), check_referential_integrity(kb.shown())), ("", []))
+        self.assertEqual((ends(kb.write().rows), len(kb.deleted.lines()), kb.write().beside), ("", 2, {}))
+        self.assertEqual((ends(kb.restore("node:x").rows), len(kb.rows.table("evidence"))), ("a>x", 1))
+
+    def test_the_version_a_person_kept_wins(self) -> None:  # T4
+        a = KB(rows_of(evidence=[proof("node:x"), proof("node:x", 2)], review=[verdict("node:x", 1, "refuted")])).delete("node:x", now="2026-09")
+        kept = rows_of("a m z", node=[node("x", "text of the other")], evidence=[proof("node:x")], review=[verdict("node:x", 1)])
+        kb = a.with_(KB(rows_of()), kept)
+        self.assertEqual(ids(kb.shown()), "a m z")
+        kb.write(now="2026-05").restore("node:x")
+        self.assertEqual(kb.rows.get("node", ("x",))["summary"], "text of the other")
+        self.assertEqual([e["seq"] for e in kb.rows.table("evidence")], [1])  # its own evidence, not that of the other text
+        self.assertEqual([(r["round"], r["verdict"]) for r in kb.rows.table("review")], [(1, "refuted"), (2, "pass")])  # none is lost
+
+    def test_two_deletions_that_need_each_other_come_back_together(self) -> None:  # T5
+        base = rows_of("a m x", "a>x")
+        a, b = KB(base).delete("node:a"), KB(base).delete("node:x")
+        kb = a.with_(b, rows_of("m"))
+        self.refused(kb, "add to the command: node:x", "node:a")
+        self.refused(kb, "add to the command: node:a", "node:x")
+        self.assertEqual((ids(kb.restore("node:a", "node:x").rows), ends(kb.rows)), ("a m x", "a>x"))
+
+    def test_the_other_end_can_be_purged(self) -> None:
+        kb = KB(rows_of("a m x", "a>x")).delete("node:a").delete("node:x")
+        old = kb.deleted.lines()  # an older branch brings the text back
+        kb.deleted = Deletions([*kb.deleted.purge(["node:x"], "2026-04").lines(), *old])
+        self.assertEqual((ids(kb.restore("node:a").rows), kb.behind), ("a m", {key_of("a>x"): "x is gone"}))
+
+    def test_what_came_in_after_a_lost_key_was_settled_comes_back_too(self) -> None:
+        a = KB(rows_of()).delete("node:x").restore("node:x")
+        kb = a.with_(KB(rows_of()).delete("node:x"), rows_of("a m z")).delete("node:x")
+        kb.rows = rows_of("a m z", "a>x")
+        self.assertEqual((ends(kb.write().rows), ids(kb.restore("node:x").rows), ends(kb.rows)), ("", "a m x z", "a>x"))
+
+    def test_a_relation_deleted_by_itself_does_not_come_back_with_its_node(self) -> None:
+        base = rows_of("a m x", "a>x")
+        kb = KB(base).delete("node:x").with_(KB(base).delete(key_of("a>x")), rows_of("a m"))
+        both = kb.branch().restore("node:x", key_of("a>x"))
+        self.assertEqual((ends(both.rows), both.behind), ("a>x", {}))
+        kb.restore("node:x")
+        self.assertEqual((ids(kb.rows), ends(kb.rows), kb.behind), ("a m x", "", {key_of("a>x"): "it is deleted itself"}))
+
+    def test_a_move_applies_only_to_deletions_before_it(self) -> None:  # T6
+        moves = [Move("m1", {"x": "c2"})]
+        kb = KB(rows_of("a c2 m x"), Deletions([], moves)).delete("node:x")
+        self.assertEqual((ids(kb.shown()), kb.deleted.status("node:x"), kb.deleted.status("node:c2")), ("a c2 m", DELETED, LIVE))
+        self.assertEqual(ids(kb.restore("node:x").rows), "a c2 m x")
+
+    def test_moves_go_in_the_order_they_were_made(self) -> None:
+        there, back = Move("m9", {"x": "y"}), Move("m1", {"y": "x"}, frozenset({"m9"}))
+        self.assertEqual([m.name for m in in_order([back, there])], ["m9", "m1"])
+        old = KB(rows_of()).delete("node:x").deleted.lines()
+        self.assertEqual(Deletions(old, [back, there]).keys(), {"node:x"})
+        circle = [Move("p", {}, frozenset({"q"})), Move("q", {}, frozenset({"p"}))]
+        self.assertEqual([m.name for m in in_order(circle)], ["p", "q"])
+
+    def test_the_times_come_back_as_they_were(self) -> None:
+        times = {"node:x": ("2026-01", "2026-02"), key_of("a>x"): ("2026-01", None), "node:m": ("2026-01", "2026-01")}
+        kb = KB(rows_of(edges="a>x")).delete("node:x", times=times).restore("node:x")
+        self.assertEqual(kb.times, {k: times[k] for k in ("node:x", key_of("a>x"))})
+
+    def test_older_content_goes_through_the_steps_it_has_not_seen(self) -> None:
+        asked = []
+
+        def upgrade(rows: Rows, applied: Any) -> Rows:
+            asked.append(list(applied))
+            rows.set_table("node", [{**r, "label": "new " + r["label"]} for r in rows.table("node")])
+            return rows
+
+        kb = KB(rows_of()).delete("node:x", applied=["0001"]).restore("node:x", upgrade=upgrade)
+        self.assertEqual((asked, kb.rows.get("node", ("x",))["label"]), ([["0001"]], "new x"))
+
+    def test_a_row_the_pack_no_longer_takes_is_refused(self) -> None:
+        def upgrade(rows: Rows, _: Any) -> Rows:
+            rows.set_table("node", [{**r, "type": "nothing"} for r in rows.table("node")])
+            return rows
+
+        with self.assertRaisesRegex(RestoreError, "does not fit any more"):
+            KB(rows_of()).delete("node:x").restore("node:x", upgrade=upgrade)
+
+    def test_a_row_whose_source_is_gone_stays(self) -> None:
+        def without_source(kb: KB) -> KB:
+            kb.rows.set_table("source", [])
+            return kb
+
+        key = key_of("a>x")
+        kb = without_source(KB(rows_of(edges="a>x", evidence=[proof(key)])).delete("node:x")).restore("node:x")
+        self.assertEqual((ids(kb.rows), kb.behind), ("a m x z", {key: "the source s is gone"}))
+        self.refused(without_source(KB(rows_of(evidence=[proof("node:x")])).delete("node:x")), "the source s is gone", "node:x")
+
+    def test_two_decisions_are_never_in_force_without_a_word(self) -> None:
+        def valid(name: str) -> dict[str, Any]:
+            return node(name, kind="decision", state="valid", decided_on="2026-01-05", decided_by="product owner")
+
+        link = key_of("new>old", "replaces")
+        said = [proof("node:old"), proof("node:new")]
+        full = rows_of("", node=[valid("old"), valid("new")], edge=[edge("new>old", "replaces")], evidence=[*said, proof(link, source="t")],
+                       source=[{"name": "t", "kind": "doc", "location": ".", "main_branch": "", "settings_json": "{}"}])
+        for key in ("node:old", "node:new"):
+            with self.subTest(key):
+                self.assertEqual(ends(KB(full).delete(key).restore(key).rows), "new>old")
+                kb = KB(full).delete(key)
+                kb.rows.set_table("source", [s for s in kb.rows.table("source") if s["name"] == "s"])
+                self.refused(kb, "both decisions would be in force", key)
+
+    def test_content_is_read_as_it_was_written(self) -> None:
+        kb = KB(self.everything()).delete("node:x", times={key_of("a>x"): ("2026-01", None)}, applied=["0001"])
+        text = kb.deleted.lines()[0]["content"]
+        self.assertEqual(Content.read(text).to_json(), text)
+        self.assertFalse(Content.read(None))
+
+    def test_the_order_of_the_lines_does_not_matter(self) -> None:
+        a = KB(rows_of()).delete("node:x").restore("node:x").delete("node:x", "node:m")
+        b = KB(rows_of(edges="a>x")).delete("node:x")
+        lines = [*a.deleted.lines(), *b.deleted.lines()]
+        self.assertEqual(Deletions(lines).lines(), Deletions([*reversed(lines), *lines]).lines())
+
+
+if __name__ == "__main__":
+    unittest.main()
