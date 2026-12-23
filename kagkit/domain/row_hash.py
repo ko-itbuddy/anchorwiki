@@ -201,7 +201,7 @@ def confirmed_problems(rows: Rows) -> dict[str, str]:
             if last is None:
                 problems[key] = "missing review"
             elif refuted_by_person(reviews[key], now):
-                problems[key] = "a person refuted it"
+                problems[key] = "a person refuted it: record it again as 'heuristic', or that person passes it with review.py add --by-person"
             elif last["verdict"] != "pass":
                 problems[key] = f"latest verdict is {last['verdict']!r}"
             elif last["row_sha256"] != now:
