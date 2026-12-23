@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.domain.model import (
     JSON_COLUMNS,
+    MODEL,
     PERSON,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -18,6 +19,8 @@ from kagkit.domain.model import (
 
 KEY_SEP = "|"
 OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
+# The tables whose rows state a fact, which a source has to back. A word or a concept only leads to such a row.
+FACT_TABLES: tuple[str, ...] = ("node", "edge")
 _VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at"})
 _VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph"})
 
@@ -119,6 +122,17 @@ def checked_by_person(rows: Rows) -> frozenset[str]:
         if now and review["row_sha256"] == now["row_sha256"] and review["reviewer_checklist_version"] == PERSON:
             said[str(review["row_key"])] = str(review["verdict"])
     return frozenset(k for k, verdict in said.items() if verdict == "pass" and current[k]["verdict"] == "pass")
+
+
+def confirmed_without_evidence(rows: Rows) -> dict[str, str]:
+    """Row key -> who confirmed it (`model` or `person`), of the confirmed facts that cite nothing at all."""
+    cited = {str(item["row_key"]) for item in rows.table("evidence")}
+    found = [
+        key for table in FACT_TABLES for row in rows.table(table)
+        if row["confidence"] == "confirmed" and (key := row_key_for_row(table, row)) not in cited
+    ]
+    by_person = checked_by_person(rows) if found else frozenset()
+    return {key: PERSON if key in by_person else MODEL for key in sorted(found)}
 
 
 def node_verdicts(rows: Rows) -> list[tuple[str, str]]:

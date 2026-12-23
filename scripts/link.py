@@ -110,7 +110,7 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     lines = {
         "link": [f"{our_id(m.id)} -> {peer} {their_id(t.id)} ({t.kind} {words_of(m.value)} at {words_of(m.site)})" for m, t in done.added],
         "update": [f"{our_id(m.id)} -> {peer} {their_id(t.id)} (it says something else there now)" for m, t in done.updated],
-        "remove": [f"{our_id(x.node)} -> {x.kb} {their_id(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
+        "remove": [f"{our_id(x.node)} -> {words_of(x.kb)} {their_id(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
     }
     for word, found in lines.items():
         for line in found[: args.limit]:
@@ -246,13 +246,13 @@ def main(argv: list[str] | None = None) -> int:
         states, open_links = all_states(readable, ctx.folders), {x.row_key for x in links_of(readable)}
         closed = [x for x in links_of(rows) if x.row_key not in open_links]
         for link in closed:  # only what is stored here anyway, and nothing of how it is there now
-            print(f"closed {words_of(link.row_key, 1000)}: this knowledge base may not name {link.kb} any more (check.py says why); link.py remove takes it away")
+            print(f"closed {words_of(link.row_key, 1000)}: this knowledge base may not name {words_of(link.kb)} any more (check.py says why); link.py remove takes it away")
         for state in states:
             link, why = state.link, state.why
-            print(f"{state.status} {our_id(link.node)} --{link.rel}--> {state.kb} {their_id(link.item)} \"{in_quotes(shown_words(link.name))}\"{f' ({why})' if why else ''}")
+            print(f"{state.status} {our_id(link.node)} --{link.rel}--> {words_of(state.kb)} {their_id(link.item)} \"{in_quotes(shown_words(link.name))}\"{f' ({words_of(why, 500)})' if why else ''}")
         names = _listed_names() | {who[0]: name for name, who in claims(readable.table("source")).items()}
         for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir), names).items():
-            print(f"{number} gap(s) with {names[kb_id]} since the last scan; link.py scan shows them")
+            print(f"{number} gap(s) with {words_of(names[kb_id])} since the last scan; link.py scan shows them")
         print(f"ok link list {len(states) + len(closed)}")
         return 1 if closed or any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
     if args.command == "scan":

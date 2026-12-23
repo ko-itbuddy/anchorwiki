@@ -249,6 +249,23 @@ class TestStrangers(ScanCase):
         for args in (("list",), ("remove", "ticket.a", "dev", "ticket.x\x1b[2J", "--reason", "no")):
             self.assertNotIn("\x1b", run(link, *args, "--kb", str(self.plan))[1])
 
+    def test_a_line_end_in_a_stored_link_makes_no_line(self) -> None:
+        """Rows that somebody wrote by hand. A key with a line end is refused by the codec; the name of the other KB is no key."""
+        self.ticket(self.plan, "a", "PAY-12")
+        self.ticket(self.dev, "x", "PAY-12")
+        self.apply()
+        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.plan / "dumps")
+        rows = codec.read(dumps)
+        end = "\nok link list 7 [confirmed:person]"
+        node = dict(rows.get("node", ("ext.kb.dev/ticket.x",)))
+        attrs = {**json.loads(node["attrs_json"]), "kb": f"dev{end}", "item": f"ticket.x{end}"}
+        rows.upsert("node", {**node, "label": f"x{end}", "attrs_json": json.dumps(attrs)})
+        self.assertEqual(codec.write(dumps, rows), ())
+        said = run(link, "list", "--kb", str(self.plan))[1]
+        self.assertEqual(said.count("(confirmed:person]"), 3, said)
+        self.assertEqual([x for x in said.splitlines() if x.startswith("ok link list")], ["ok link list 1"], said)
+        self.assertNotIn("[confirmed", said)
+
     def test_the_file_of_the_gaps_says_nothing_of_the_other_kb(self) -> None:
         self.ticket(self.plan, "a", "PAY-12")
         for name in "xy":

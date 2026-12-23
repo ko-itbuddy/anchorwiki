@@ -28,6 +28,7 @@
   - 달러 기호(`$`) 사이에 적힌 글은 보는 프로그램에 따라 수식으로 그려질 수 있습니다.
 - **정기 동기화 명령:** `sync.py schedule`은 폴더 이름에 퍼센트 기호(`%`)가 있으면 명령을 보여 주지 않고 이름을 바꾸라고 알려 줍니다. cron이 그 기호에서 명령을 끊기 때문입니다.
 - **모르는 사람이 만든 KB와 메시지:** 소스와 항목, 팩의 이름이 터미널 메시지에 거짓 줄을 넣을 수 있던 곳을 찾아 고쳤습니다. 0.2.2에서 남아 있다고 적은 오류 메시지 문제입니다. 모든 메시지를 확인한 것은 아닙니다. 마지막 동기화 시각은 시간대까지 적힌 제대로 된 시각일 때만 믿고, 아니면 한 번도 가져오지 않은 것으로 봅니다. `check.py`는 검색용 파일(`kb.db`)이 데이터베이스가 아니거나 소스 이름에 줄바꿈이 들어 있어도 긴 오류로 끝나지 않고, 무엇이 문제인지 알려 줍니다. 파일이 데이터베이스가 아니면 다시 만드는 명령도 보여 줍니다. 따로 할 일은 없습니다.
+- **근거 없는 내용은 모델이 확정하지 못함:** 출처가 하나도 없는 항목과 관계는 AI가 검토해도 확정되지 않습니다. 사람은 직접 확정할 수 있고, 그러면 답에 사람이 맞다고 했지만 출처는 없다고 나옵니다. 전에 AI의 검토만으로 이렇게 확정된 행은 `check.py`가 이름을 알려 주고, 답에는 미확인으로 나옵니다. 저장된 내용은 저절로 바뀌지 않습니다.
 
 ### 0.2.x에서 올릴 때
 
@@ -60,6 +61,7 @@
   - Text between dollar signs (`$`) may be drawn as a formula in some viewers.
 - **The command for a regular sync:** when the name of the folder holds a percent sign (`%`), `sync.py schedule` shows no command and asks you to rename the folder, because cron cuts a command at that sign.
 - **Messages and KBs made by someone you do not know:** names of sources, items and packs no longer add a false line to the messages in the terminal where we found this. It is the problem with error messages that 0.2.2 named as still open; not every message was checked. The time of the last sync counts only when it is a real time with a time zone; anything else is taken as never fetched. When the file for searching (`kb.db`) is not a database, or the name of a source holds a line break, `check.py` no longer ends in a long error but says what is wrong. For such a file it also shows the command that makes it again. There is nothing for you to do.
+- **No model confirms what has no source:** an item or a relation without any evidence is not confirmed by an AI review any more. A person can still confirm it, and the answer then says that a person said so and that no source is given. Rows that only an AI review confirmed this way before are named by `check.py` and shown as unconfirmed; nothing stored is changed by itself.
 
 When you upgrade from 0.2.x: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.x does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.x does not find such a pack.
 
