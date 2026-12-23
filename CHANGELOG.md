@@ -42,7 +42,7 @@
 
 ### 0.3.0의 알려진 한계
 
-- **보호 장치:** 제시간에 판단하지 못한 명령과 무엇을 하는지 알 수 없는 명령은 막지 않습니다.
+- **보호 장치:** 제시간에 판단하지 못한 명령과 무엇을 하는지 알 수 없는 명령은 막지 않습니다. Windows의 PowerShell과 명령 프롬프트에만 있는 명령은 아직 알아보지 못합니다.
 - **사람에게 묻는 질문:** AI가 실수로 대신 답하지 못하게 하는 장치입니다. 사람이 답했다는 증명은 아닙니다.
 - **모르는 사람에게 받은 폴더와 잇기:** git으로 받지 않은 폴더라면, 연결에 그 폴더의 주소가 아니라 다른 저장소의 주소가 저장될 수 있습니다. 저장된 주소를 확인하세요.
 - **소스가 공개라는 표시:** 누군가 KB 파일에 소스가 공개라고 직접 적어 넣으면 `check.py`는 그대로 믿습니다. 남이 고친 KB를 공개하기 전에는 소스가 정말 공개인지 확인하세요.
@@ -83,7 +83,7 @@ If you have the plugin, update it; you need not remove it first. In Claude Code 
 
 Known limits of 0.3.0:
 
-- **The guard:** it does not stop a command that it could not judge in time or whose effect it cannot tell.
+- **The guard:** it does not stop a command that it could not judge in time or whose effect it cannot determine. It does not know the commands yet that only PowerShell and the command prompt of Windows have.
 - **Questions for a person:** they keep an AI from answering by mistake. They do not prove that a person answered.
 - **Linking to a folder from someone you do not know:** when the folder did not come through git, the link may store the address of another repository and not its own. Check the stored address.
 - **Sources marked as public:** when someone writes into the files of a KB that a source is public, `check.py` believes it. Before you publish a KB that others have changed, check that its sources really are public.
