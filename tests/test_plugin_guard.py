@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -95,6 +96,11 @@ class KnowledgeBaseTest(_Folders):
         self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"rm -rf {settings}")
         self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
         self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > trusted-folders.txt")
+        # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
+        named = {name for file in (Path(__file__).parents[1] / "kagkit/adapters").rglob("*.py") for name in re.findall(r'settings_dir\(\) / "([^"]+)"', file.read_text(encoding="utf-8"))}
+        self.assertIn("search-folders.txt", named)
+        for name in sorted(named - {"contacted-hosts.txt"}):
+            self.refused(f"echo x >> {settings}/{name}")
         with mock.patch.dict(os.environ):
             del os.environ["KAG_CONFIG_DIR"]
             self.refused("echo x > ~/.config/anchorwiki/knowledge-bases.toml")
