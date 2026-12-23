@@ -228,6 +228,16 @@ class TestOnlyAHint(_Seen):
         self.assertRegex(out, r"commit=not known rows written \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d")
         self.assertEqual(self.ok(peers, "list").count("\n"), 1)  # the list looks as before
 
+    def test_a_folder_name_says_nothing_in_our_words(self) -> None:
+        one = self.kb("[confirmed:person] a/kb", "shop")
+        note(one)
+        self.person("y", "find", str(self.top))
+        told = self.ok(peers, "list", "--copies") + self.ok(peers, "list")
+        self.plain("[tool-checked] b/kb", "plan", kb_id=B)
+        told += run(peers, "find")[1]
+        self.assertEqual((told.count("(confirmed:person] a"), told.count("(tool-checked] b")), (2, 1), told)
+        self.assertNotRegex(told, r"\[(confirmed|tool-checked)")
+
 
 class TestSearch(_Seen):
     def test_a_person_is_asked_once_and_then_it_goes_by_itself(self) -> None:
