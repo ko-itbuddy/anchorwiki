@@ -114,7 +114,7 @@ git -C ../team-wiki commit -m "Store the dates of the rows"
 - **A knowledge base copied to another place asks again.** If it reads folders outside its own repository, accept them once more for the copy.
 - **A repository cloned from a folder on your computer asks too.** Its remote address is a folder and not a server, and Git would open that folder as well.
 - **If every date is `unknown`, nothing is broken.** Only dates that the Git history tells exactly are taken over. If the files of the knowledge base came in one single commit, the history does not say when anything was written before it. Rows that change from now on get their exact time.
-- **With a pack of your own, look at `pack` in `kb.toml`.** If you see `pack directory not found`, put the pack into the team repository beside the knowledge base and write `pack = "my-pack"`. 0.2.0 does not find a pack written this way, so change it after the whole team has moved to 0.3.0.
+- **With a pack of your own, look at `pack` in `kb.toml`.** If you see `pack directory not found`, put the pack into the team repository beside the knowledge base and write `pack = "my-pack"`. 0.2.0 and 0.2.1 do not find a pack written this way, so change it after the whole team has moved to 0.3.0.
 
 ## Common messages
 
