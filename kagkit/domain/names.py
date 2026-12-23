@@ -21,7 +21,7 @@ _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also 
 _QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
 _EITHER = re.compile("(?:[A-Za-z]+|[가-힣]+)/(?:[A-Za-z]+|[가-힣]+)")
 _HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
-_ENDINGS = re.compile("(?:에서|에게|으로|까지|부터|처럼|보다|이라|이고|이며|이나|입니다|이다|라고|라는|은|는|이|가|을|를|의|에|로|와|과|도|만|다|란)+")
+_ENDINGS = re.compile("(?:이었습니다|이었다|이므로|이지만|인데|마다|하고|에서|에게|으로|까지|부터|처럼|보다|이라|이고|이며|이나|입니다|이다|라고|라는|은|는|이|가|을|를|의|에|로|와|과|도|만|다|란|인|임)+")
 # What may stand between two parts. People write `real-time`, `real time` and `realtime`, or `Node.js` and `NodeJS`: side by
 # side is held, here and there is not. Beside a single letter a space is too little: `a 1 day` is no `A-1`.
 _SIGNS = r"[-‐‑_/:\#.>]{0,2}"

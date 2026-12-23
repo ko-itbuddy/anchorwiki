@@ -52,6 +52,14 @@ class NamesBeforeAParticleTest(unittest.TestCase):
                 with self.subTest(other=other, behind=behind):
                     self.check_is_silent(f"{other}{behind} 따라 7일입니다")
 
+    def test_the_endings_of_a_sentence_behind_a_korean_name(self) -> None:
+        for behind in ("이므로", "인데", "이었습니다", "이었다", "이지만", "마다", "하고", "인", "임"):
+            with self.subTest(behind=behind):
+                self.assertIn(f"{HANGUL!r} is not taken yet", self.check(f"{HANGUL}{behind} 7일"))
+        for more in ("기간", "이력", "도구", "의뢰", "만료", "이자", "인증", "하고객"):
+            with self.subTest(more=more):
+                self.check_is_silent(f"{HANGUL}{more} 7일")
+
     def test_a_line_that_says_so_is_in_order(self) -> None:
         for line in (f"{OPEN}는 아직 미정입니다", f"{OPEN}는 open입니다", f"{OPEN} is open", f"{OLD}은 예전 결정입니다", f"{AWAY}는 이제 없습니다. 미확인", f"{NEW}에 따라 7일입니다"):
             with self.subTest(line=line):
