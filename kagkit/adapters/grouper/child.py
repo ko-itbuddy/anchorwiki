@@ -17,6 +17,9 @@ from kagkit.ports.grouper import Grouper
 CHILD = "--child"  # the first argument of the script that calls `answer`; then name, input file, output file
 
 
+TIME_LIMIT = 300.0  # seconds for one run of an algorithm
+
+
 class ChildRun:
     """`script` is started with this Python and calls `answer`. Files instead of pipes: what the algorithm
     itself has started may keep a pipe open for ever."""

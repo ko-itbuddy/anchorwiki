@@ -8,11 +8,12 @@ Runs what this KB needs, in this order, and says what each step did and how long
   ingest    the text pieces of the sources that changed
   map       routes, calls and tables, when the KB has a map or web, Java or PHP code (as map.py)
   extract   the code, rule and design rows of the sources that changed
+  group     the groups of the algorithm that kb.toml names, when the rows changed; none by default
   build     the search database, when the stored rows changed
   check     the same result as check.py
 A source that did not change is not read again; `--full` reads them all.
 
-One source, file or text piece that fails does not hold up the others: it keeps the rows it had, the
+One source, file, text piece or grouping that fails does not hold up the others: it keeps the rows it had, the
 last lines name it with the command that shows more, and it is read again next time. A KB that is not
 sound (its dumps cannot be read or written, or the database cannot be built) stops the run at once.
 
@@ -44,11 +45,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
+from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
@@ -62,6 +65,7 @@ from kagkit.application.update_uc import (  # noqa: E402
     what_is_left,
 )
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -124,6 +128,7 @@ _SHOWS_MORE = {
     "ingest": "scripts/ingest.py --kb {kb}{source}",
     "map": "--extra map --extra ddl scripts/map.py --kb {kb}{source}",
     "extract": "scripts/extract.py --kb {kb}{source}",
+    "group": "scripts/group.py --kb {kb}{source}",
 }
 
 
@@ -131,6 +136,7 @@ class Update:
     """The steps on one loaded KB. Each reads the stored rows anew: it sees what the one before wrote."""
 
     def __init__(self, ctx: KBContext, full: bool, no_map: bool, unreached: dict[str, str]) -> None:
+        self.codec = ctx.codec
         self.ctx, self.full, self.no_map = replace(ctx, codec=SoundCodec(ctx.codec)), full, no_map
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
         self.vcs, self.adapters = make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir)
@@ -319,6 +325,22 @@ class Update:
         spec = self.ctx.pack.evidence_kinds.get(kind)
         return spec.adapter if spec else kind
 
+    def group(self) -> str:
+        """The codec itself, not `SoundCodec`: a result that cannot be written is the fault of the algorithm."""
+        name, codec, pack = self.ctx.cfg.grouper, self.codec, self.ctx.pack
+        if name == NO_GROUPER:
+            return "not needed: kb.toml names no algorithm"
+        run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
+        if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
+            return f"the groups of {name} are current"
+        done = run_grouping(codec, self.dump_dir, pack, name, run)
+        if not done.ok:
+            self.fail("group", "", done.error)
+            return ""
+        for old, new in done.renamed:
+            print(f"  same members under a new key: {old} -> {new}")
+        return f"{name}@{done.version}: groups={done.groups} members={done.members}, calculated and not evidence"
+
     def build(self) -> str:
         ctx = self.ctx
         wanted = compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(self.dump_dir))
@@ -331,7 +353,7 @@ class Update:
                 raise Unsound("; ".join(res.errors or []) or "the database was not built")
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
         states = self._states({}, "build")
-        failed = {name for failure in self.failures for name in failure.source.split(", ")}
+        failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
         save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed})
         return what
@@ -378,7 +400,7 @@ class Update:
             )
 
 
-STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build")
+STEPS = ("fetch", "evidence", "ingest", "map", "extract", "group", "build")
 
 
 def run_steps(update: Update) -> int:
@@ -390,7 +412,7 @@ def run_steps(update: Update) -> int:
         except (NeedsParsers, SourceUnreachableError):
             raise
         except Exception as exc:  # noqa: BLE001
-            if not isinstance(exc, Unsound) and name in ("evidence", "ingest", "map", "extract"):
+            if not isinstance(exc, Unsound) and name in ("evidence", "ingest", "map", "extract", "group"):
                 what = ""
                 update.fail(name, "", str(exc) or type(exc).__name__)
             else:

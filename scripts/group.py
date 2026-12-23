@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.grouper.child import CHILD, ChildRun, answer  # noqa: E402
+from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
 from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, look  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--clear", action="store_true", help="remove all stored groups")
     parser.add_argument("--dry-run", action="store_true", help="show what would change, and write nothing")
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--timeout", type=_seconds, default=300.0, metavar="SECONDS", help="for one run of the algorithm; it runs twice (default 300)")
+    parser.add_argument("--timeout", type=_seconds, default=TIME_LIMIT, metavar="SECONDS", help="for one run of the algorithm; it runs twice (default %(default)g)")
     args = parser.parse_args(given)
 
     try:

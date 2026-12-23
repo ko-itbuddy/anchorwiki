@@ -19,12 +19,13 @@ from kagkit.domain.grouping import (
     broken_rules,
     grouping_input,
     input_hash,
+    look,
     missing_places,
     renamed_groups,
     rows_of,
     stored_rows,
 )
-from kagkit.domain.model import Change
+from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import DumpCodec
 
@@ -75,6 +76,17 @@ def _calculate(named: str, run: Run, nodes: list[GroupNode], edges: list[GroupEd
     if _same(run(_mixed(nodes), _mixed(edges), 1)[2]) != _same(groups):
         raise GroupingFailed(f"{named!r} gives another result when the same input comes in another order")
     return version, groups
+
+
+def is_current(rows: Rows, pack: Pack, named: str, run: Run) -> bool:
+    """Whether a run would give what is stored. The algorithm only says its version, on an empty input."""
+    found = look(rows, pack, named)
+    try:
+        return found.current and run([], [], 0)[:2] == (named, found.version)
+    except UnknownGrouper:
+        raise
+    except GroupingFailed:
+        return False  # the run on the whole input says why
 
 
 def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, named: str, run: Run, *, dry_run: bool = False) -> Grouped:
