@@ -258,6 +258,29 @@ class MaskOutputTest(unittest.TestCase):
                 mask_output(f"{head}\n{odd * (100_000 // len(odd))}!\nx y")
                 self.assertLess(time.perf_counter() - begin, 2)  # time that grows with the square of the length takes far longer
 
+    def test_starts_of_keys_in_one_long_line_take_no_time(self) -> None:
+        for start in ("sk-", "glpat-", "figd_", "pypi-", "ATATT", "xoxb-"):
+            for before in ("_", "\\n", "가"):
+                for size in (32_000, 1_000_000):
+                    begin = time.perf_counter()
+                    mask_output((before + start) * (size // len(before + start)))
+                    took = time.perf_counter() - begin
+                    self.assertLess(took, 1 if size < 100_000 else 5, (start, before, size))  # stops here: a longer line would take an hour
+
+    def test_a_key_whose_first_digit_comes_late_is_hidden(self) -> None:
+        for start in ("sk-", "glpat-", "figd_", "pypi-", "ATATT"):
+            for front in ("", "_", "\\n"):
+                key = start + "abcdefgh" * 12 + "7" + "qrst" * 5
+                self.assertNotIn("7qrst", mask_output(f"name{front or ' '}{key} end"), (start, front))
+                for many in (300, 5_000):  # a long word before the key, and one inside it that no short look can judge
+                    self.assertNotIn("7qrst", mask_output(f"{'w' * many}{front or ' '}{key} end"), (start, front, many))
+                    self.assertNotIn("7qrst", mask_output(f"name{front or ' '}{start}{'w' * many}7{'qrst' * 5} end"), (start, front, many))
+
+    def test_a_row_of_brackets_does_not_end_the_command(self) -> None:
+        key = "gh" + "p_" + "a1B2" * 9
+        for sign in "[{":
+            self.assertNotIn(key, mask_output(f"{sign * 20_000} {key}"))
+
     def test_a_crash_names_no_key(self) -> None:
         with mock.patch.object(sys, "excepthook", sys.excepthook), contextlib.redirect_stderr(io.StringIO()) as said:
             try:

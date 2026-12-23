@@ -36,9 +36,10 @@ _PRIVATE_KEY = re.compile(
 # A key may also be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs. There a name of plain
 # words is likelier, as in `test_sk-learn-classifier`: a key whose rest may be words has to hold a digit or mix its letters.
 _MIXED = r"(?:\d|[a-z][A-Z]|[A-Z][a-z])"
+# Each start looks at 200 signs and not at the whole line, which may repeat it. A longer word is not judged: it counts as a key.
 _TOKEN_START = (
     r"(?:\b|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
-    r"(?!(?:sk-|glpat-|figd_|pypi-|ATATT)(?![A-Za-z0-9_-]*" + _MIXED + r")|xox[abprs]-(?![A-Za-z0-9-]*" + _MIXED + r")))"
+    r"(?!(?:sk-|glpat-|figd_|pypi-|ATATT)(?![A-Za-z0-9_-]{0,200}" + _MIXED + r")[A-Za-z0-9_-]{0,200}(?![A-Za-z0-9_-])|xox[abprs]-(?![A-Za-z0-9-]{0,200}" + _MIXED + r")[A-Za-z0-9-]{0,200}(?![A-Za-z0-9-])))"
 )
 _TOKEN = re.compile(
     _TOKEN_START + r"(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
@@ -210,7 +211,7 @@ def mask_output(text: str) -> str:
     if text.lstrip()[:1] in ("{", "["):
         try:
             json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):  # thousands of brackets are no JSON of ours
             pass
         else:
             return _JSON_TEXT.sub(_mask_json_text, text)
