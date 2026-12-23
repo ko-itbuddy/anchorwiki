@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kagkit.domain.publicity import (
@@ -18,7 +18,7 @@ from kagkit.domain.publicity import (
     unseen_text,
     verdict,
 )
-from kagkit.ports.push_check import NotSeen, Publicity, PushAnswers, PushedKB, PushedTrees, PushHook
+from kagkit.ports.push_check import NO_ID, NotSeen, Publicity, PushAnswers, PushedKB, PushedTrees, PushHook
 
 
 @dataclass(frozen=True)
@@ -63,19 +63,23 @@ def judge_push(
     ))
 
 
+def _spoken_of(name: str, said_for: Collection[str]) -> bool:
+    return name in said_for or name.startswith(NO_ID) and NO_ID in said_for
+
+
 def switched_off(repository: str, kbs: Callable[[], Mapping[str, str]], answers: PushAnswers) -> str:
     """`all`, `this`, or "" when the check holds. `this`: at this place still lies a KB that a person switched it off for;
     another repository that came to the same place was never spoken of."""
     if answers.is_off():
         return "all"
     said_for = answers.off_for(repository) if repository else frozenset()
-    return "this" if said_for and not said_for.isdisjoint(kbs()) else ""
+    return "this" if said_for and any(_spoken_of(name, said_for) for name in kbs()) else ""
 
 
 def came_later(repository: str, kbs: Mapping[str, str], answers: PushAnswers) -> list[str]:
     """The folders of KBs that came into a repository after a person switched it off there. Each is named once."""
     said_for = answers.off_for(repository)
-    if new := {name: folder for name, folder in kbs.items() if name not in said_for}:
+    if new := {name: folder for name, folder in kbs.items() if not _spoken_of(name, said_for)}:
         answers.set_off(True, repository, {*said_for, *new})
     return sorted(new.values())
 
