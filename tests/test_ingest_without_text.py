@@ -67,13 +67,121 @@ class IngestWithoutTextTest(unittest.TestCase):
         (docs / "0.md").unlink()
         (docs / "picture.png").write_bytes(b"\x89PNG")  # with nothing left at all the folder would count as away
         self.run_script("fetch")
-        self.assertIn(f"FAIL ingest {LOST}", self.run_script("ingest", code=1))
+        self.assertIn(f"FAIL ingest {LOST}", self.run_script("ingest", code=5))
         self.source("more", "# Travel\n\nBy train.\n")
         self.run_script("fetch")
-        said = self.run_script("ingest", code=1)
+        said = self.run_script("ingest", code=5)
         self.assertIn(f"FAIL ingest {LOST}", said)
         self.assertNotIn("\nok ", f"\n{said}")
         self.assertEqual(self.pieces(), {"docs": 1, "more": 1})  # the old piece stays, and the other source is read
+
+    def test_a_text_that_was_not_taken_ends_otherwise_than_a_source_that_gives_nothing_any_more(self) -> None:
+        """A script that calls ingest.py or update.py goes on after the first and has to stop at the second."""
+        def key(n: int) -> str:
+            return f"# Access\n\npassword = Zk{n}q7Lm2xVw8\n"
+
+        docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        more = self.source("more", "# Travel\n\nBy train.\n")
+        self.run_script("update")
+        (more / "key.md").write_text(key(1), encoding="utf-8")
+        for script in ("ingest", "update"):
+            said = self.run_script(script, code=1)
+            self.assertIn("refused more:key.md", said)
+            self.assertNotIn("gives none now", said)
+
+        (docs / "0.md").write_text("", encoding="utf-8")
+        self.run_script("fetch")
+        said = self.run_script("ingest", code=5)  # both at once
+        self.assertIn("refused more:key.md", said)
+        self.assertIn(f"FAIL ingest {LOST}; they stay as they were", said)
+        self.assertEqual(self.pieces(), {"docs": 1, "more": 1})
+
+        (more / "key.md").write_text(key(2), encoding="utf-8")
+        said = self.run_script("update", code=5)
+        self.assertIn("refused more:key.md", said)
+        self.assertIn("FAIL ingest source 'docs' gives no text any more, all its files were read: 1 piece(s) were taken out", said)
+        self.assertIn("The history of git still holds them", said)
+        self.assertNotRegex(said, r"docs \(ingest\)")  # those that are listed there kept their rows
+        self.assertEqual(self.pieces(), {"more": 1})
+        self.run_script("update", code=1)  # nothing is left that could get lost; the check still names the source
+
+    def test_a_source_without_text_goes_before_one_that_cannot_be_fetched(self) -> None:
+        """4 comes again with the next run, 5 is said only when the passages go."""
+        docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        more = self.source("more", "# Travel\n\nBy train.\n")
+        self.run_script("update")
+        (docs / "0.md").write_text("", encoding="utf-8")
+        more.rename(self.top / "away")
+        self.assertIn("'docs' gives no text any more", self.run_script("update", code=5))
+        self.run_script("update", code=4)
+
+    def not_emptied(self, why: str) -> None:
+        """The only text was made empty, and another file of the source could not be read: that may be where it is now."""
+        for script, code in (("ingest", 1), ("update", 1)):
+            with self.subTest(script=script):
+                said = self.run_script(script, code=code)
+                self.assertIn(why, said)
+                self.assertNotRegex(said, "gives (no text|none)")
+                self.assertEqual(self.pieces(), {"docs": 1})
+
+    def test_a_file_that_cannot_be_read_is_no_emptied_source(self) -> None:
+        if not hasattr(os, "geteuid") or os.geteuid() == 0:
+            self.skipTest("the rights of a file keep nobody out here")
+        docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        self.run_script("update")
+        (docs / "0.md").write_text("", encoding="utf-8")
+        (docs / "new.md").write_text("# Leave\n\nThirty days a year.\n", encoding="utf-8")
+        (docs / "new.md").chmod(0)
+        self.addCleanup((docs / "new.md").chmod, 0o600)
+        self.not_emptied("new.md")
+
+    def test_a_pointer_of_git_lfs_is_no_emptied_source(self) -> None:
+        docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        self.run_script("update")
+        (docs / "0.md").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
+        self.not_emptied("0.md cannot be read: only a pointer of git LFS is here")
+        self.assertIn("Twenty five days", (self.kb / "dumps" / "chunk.sql").read_text(encoding="utf-8"))
+
+    def test_a_file_that_is_still_in_the_cloud_is_no_emptied_source(self) -> None:
+        docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        self.run_script("update")
+        (docs / "0.md").rename(docs / ".0.md.icloud")
+        self.not_emptied("0.md cannot be read: it is still in the cloud")
+
+    def test_all_stays_when_the_file_that_cannot_be_read_had_text_itself(self) -> None:
+        """What stays of that file is no text the source gives now: the emptied files beside it keep theirs too."""
+        def closed(file: Path) -> None:
+            file.chmod(0)
+            self.addCleanup(file.chmod, 0o600)
+
+        def pointer(file: Path) -> None:
+            file.write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
+
+        def in_the_cloud(file: Path) -> None:
+            file.rename(file.with_name(f".{file.name}.icloud"))
+
+        ways = {"pointer": pointer, "cloud": in_the_cloud}
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            ways["closed"] = closed
+        folders = {name: self.source(name, *(f"# Part {n}\n\nThe crane of {name} lifts {n} tons.\n" for n in range(3))) for name in ways}
+        self.run_script("update")
+        for name, folder in folders.items():
+            for n in (0, 1):
+                (folder / f"{n}.md").write_text("", encoding="utf-8")
+            ways[name](folder / "2.md")
+        for script in ("ingest", "update"):
+            with self.subTest(script=script):
+                said = self.run_script(script, code=1)
+                self.assertNotRegex(said, "gives (no text|none)")
+                self.assertEqual(self.pieces(), dict.fromkeys(ways, 3))
+
+    def test_an_emptied_file_goes_while_another_one_still_gives_text(self) -> None:
+        docs = self.source("docs", *(f"# Part {n}\n\nThe crane lifts {n} tons.\n" for n in range(3)))
+        self.run_script("update")
+        (docs / "0.md").write_text("", encoding="utf-8")
+        (docs / "2.md").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
+        self.run_script("update", code=1)
+        self.assertEqual(self.pieces(), {"docs": 2})
 
     def test_a_history_that_cannot_be_read_never_says_not_yet(self) -> None:
         self.source("docs", "# Leave\n\nTwenty five days a year.\n")

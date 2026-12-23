@@ -61,10 +61,10 @@ class OutOfReachTest(unittest.TestCase):
     def nothing_is_lost(self, why: str) -> None:
         """What looks at the sources says which one it could not read; no run drops what was read before."""
         self.assertRegex(self.do(fetch, 1), rf"plan.*{why}")
-        for command, code in ((ingest, 1), (update, 4)):
+        for command, code in ((ingest, 4), (update, 4)):
             with self.subTest(command=command.__name__):
                 said = self.do(command, code)
-                self.assertIn("plan", said)
+                self.assertRegex(said, rf"plan.*{why}")
                 self.assertEqual(self.passages(), {"plan": 2, "tea": 1})
         self.assertRegex(said, rf"plan.*{why}")
 
@@ -150,7 +150,7 @@ class OutOfReachTest(unittest.TestCase):
         (self.plan / "sub").rmdir()
         self.assertIn("put any file there, an empty one too, and run update.py", self.do(update, 4))
         (self.plan / "empty.txt").touch()
-        self.do(update, 1)  # a source of text without text
+        self.assertIn("2 piece(s) were taken out", self.do(update, 5))
         self.assertEqual(self.passages(), {"tea": 1})
 
     def test_an_empty_folder_that_never_gave_anything_is_read(self) -> None:
