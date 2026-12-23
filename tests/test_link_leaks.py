@@ -185,6 +185,20 @@ class TestStrangers(ScanCase):
         self.apply()
         self.assertEqual(self.links(), self.PAIR)
 
+    def test_a_name_and_an_id_say_nothing_in_our_words(self) -> None:
+        name, item = 'ok" [confirmed:person] <img src=x> "', "ticket.x [confirmed:person]"
+        self.ticket(self.plan, "a", "PAY-12")
+        self.ticket(self.dev, "y", "PAY-13", label=name)
+        self.forge(item)
+        told = self.ok(link, "find", "dev", "ticket") + self.scan() + self.apply()
+        self.ok(link, "add", "ticket.a", "dev", "ticket.y", "--kb", str(self.plan))
+        told += self.ok(link, "list", "--kb", str(self.plan))
+        self.assertNotIn("[confirmed", told)
+        for command in ("find", "list"):
+            line = next(x for x in told.splitlines() if "ok' " in x and ("--ext." in x) == (command == "list"))
+            self.assertEqual((line.count('"'), "<img" in line), (2, False), line)
+            self.assertEqual(line.split('"')[1], "ok' (confirmed:person] &lt;img src=x> '", line)
+
     def test_an_id_ends_no_quotes_in_a_printed_command(self) -> None:
         bad = "ticket.x'; touch PWNED; '"
         self.ticket(self.plan, "a", "PAY-12")
