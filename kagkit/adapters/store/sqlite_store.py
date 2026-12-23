@@ -519,6 +519,21 @@ class SqliteStore:
                 "SELECT chunk_id, source, locator_json, anchor_json, parent_id, text FROM chunk WHERE chunk_id IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
                 (json.dumps(sorted(ids)),))]
 
+    def words_held(self, words: Sequence[Sequence[str]], sources: Sequence[str] = ()) -> dict[str, int]:
+        """Passage -> how many of these words it holds; the spellings of one word count once. Without the texts."""
+        held: dict[str, int] = {}
+        if not self.db_path.is_file():
+            return held
+        only = f" AND c.source IN ({', '.join('?' for _ in sources)})" if sources else ""
+        with self._read() as conn:
+            for spellings in words:
+                if expr := match_expr(list(spellings)):
+                    for (cid,) in conn.execute(
+                        "SELECT k.chunk_id FROM chunk_fts JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid "
+                        + ("JOIN chunk c ON c.chunk_id = k.chunk_id " if sources else "") + f"WHERE chunk_fts MATCH ?{only}", (expr, *sources)):
+                        held[cid] = held.get(cid, 0) + 1
+        return held
+
     @staticmethod
     def _texts(conn: sqlite3.Connection, index: str, found: list[int], said: bool) -> dict[int, str]:
         """What was indexed of each of these rows of a search table, which itself keeps no text."""

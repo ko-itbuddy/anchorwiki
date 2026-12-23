@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from kagkit.application.parts_uc import waiting
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import stated_links
@@ -245,4 +246,8 @@ def produce_answer(
         unverified_badge=unverified_badge,
     )
     packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
+    if question and plan is None and page is None:
+        shown = {f.id: f.weak for f in packet.facts if f.node_type == "chunk"}
+        if more := waiting(result.store, question, where, shown):
+            packet = replace(packet, parts=more.to_dict())
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

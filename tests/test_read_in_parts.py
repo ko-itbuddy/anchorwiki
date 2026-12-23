@@ -125,6 +125,28 @@ class TestReadInParts(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertIn("FAIL answer", self.ask(2, "--in-parts", "--of", reading, *args))
 
+    def parts_of(self, question: str, *args: str) -> dict[str, int] | None:
+        code, said = run(answer, "--kb", str(self.kb), question, "--format", "json", *args)
+        self.assertEqual(code, 0, said)
+        return json.loads(said).get("parts")
+
+    def test_an_answer_says_when_passages_as_good_as_those_shown_are_left_out(self) -> None:
+        said = self.parts_of("greenhouse water")
+        self.assertEqual(said["hold_a_word"], 48)
+        self.assertGreater(said["not_shown_and_as_good"], 20)
+        code, text = run(answer, "--kb", str(self.kb), "greenhouse water")
+        self.assertEqual((code, text.count("read in parts")), (0, 1), text)
+
+    def test_weaker_ones_are_counted_and_start_nothing(self) -> None:
+        said = self.parts_of("greenhouse Bed 31 gets water at 31")
+        self.assertEqual(said, {"hold_a_word": 48, "not_shown_and_as_good": 0})
+        self.assertNotIn("read in parts", run(answer, "--kb", str(self.kb), "greenhouse Bed 31 gets water at 31")[1])
+
+    def test_a_small_question_stays_as_it_is(self) -> None:
+        for args in (("parking hall",), ("greenhouse water", "--source", "minutes"), ("greenhouse water", "--limit", "5")):
+            with self.subTest(args=args):
+                self.assertIsNone(self.parts_of(*args))
+
     def test_json(self) -> None:
         said = json.loads(self.ask(0, "--in-parts", "--format", "json"))["reading"]
         self.assertEqual((said["parts"], said["passages"], said["hold_a_word"], said["of"]), (3, 48, 48, 49))

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -146,6 +146,7 @@ class AnswerPacket:
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
     links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
     links_left_out: int = 0
+    parts: Mapping[str, int] = field(default_factory=dict)  # many more passages fit: how many, and how many of them as well as those shown
 
     def _about_in_json(self) -> list[str]:
         """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
@@ -190,6 +191,7 @@ class AnswerPacket:
             **self.beside.to_dict(),
             "links": [{**x, "url": web_address(str(x.get("url") or ""))} for x in self.links],
             "links_left_out": self.links_left_out,
+            **({"parts": dict(self.parts)} if self.parts else {}),
             "unverified_badge": self.unverified_badge,
         }
 
@@ -835,6 +837,11 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                       "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
         for f in packet.leads:
             lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
+    if packet.parts:
+        hold, good = packet.parts["hold_a_word"], packet.parts["not_shown_and_as_good"]
+        lines.extend(["", f"- 질문의 낱말이 든 문단은 모두 {hold}개입니다. " + (
+            f"그 가운데 {good}개는 위에 보인 것만큼 맞지만 여기 없습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {good} passages as good as those shown are left out)."
+            if good else "여기 없는 것은 위에 보인 것보다 덜 맞습니다. 모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")])
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 

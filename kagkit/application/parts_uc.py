@@ -15,10 +15,19 @@ from kagkit.domain.alignment import content_words, expand, strip_korean_particle
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.filters import FilterError, Where
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.reading_parts import Reading, split
+from kagkit.domain.reading_parts import PASSAGES, Reading, split
 from kagkit.domain.row_time import as_text
 from kagkit.domain.source_date import IN_FORCE
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
+
+
+@dataclass(frozen=True)
+class Waiting:
+    hold: int  # passages with a word of the question
+    good: int  # those that are not shown and hold as many words of it as one that is
+
+    def to_dict(self) -> dict[str, int]:
+        return {"hold_a_word": self.hold, "not_shown_and_as_good": self.good}
 
 
 @dataclass(frozen=True)
@@ -59,13 +68,35 @@ def collect(
             elif unknown:
                 undated += 1
         chunks = kept
-    typed, says = tokenize_question(question), set(content_words(question))
-    terms = [w for w in typed if w in says or strip_korean_particle(w) in says] or typed  # `the` and `what` stand in every passage
+    terms = [w for spellings in _terms(question).values() for w in spellings] or tokenize_question(question)
     if use_alignment:
         terms += expand(question, rows, store.term_rules()).added
     hits = {c["chunk_id"] for c in store.search_chunks(terms, limit=-1, where=Where(sources=where.sources, passages=True))}
     holding = [c for c in chunks if c["chunk_id"] in hits]
     return Collected(split(question, chunks if every else holding), every, len(holding), len(chunks), changed, undated)
+
+
+def _terms(question: str) -> dict[str, list[str]]:
+    """Each word that says something -> how the question spells it. `the` and `what` stand in every passage."""
+    says = content_words(question)
+    typed = tokenize_question(question)
+    return {word: [w for w in typed if w == word or strip_korean_particle(w) == word] or [word] for word in says}
+
+
+def waiting(store: Any, question: str, where: Where, shown: Mapping[str, bool]) -> Waiting | None:
+    """What an answer with its few best passages does not show. `shown`: passage -> whether the answer calls it weak.
+
+    A passage that was cut counts as good when it holds as many words of the question as the weakest one that is shown and
+    not called weak. Only then is it worth to start other readers: a common word stands in half of a large knowledge base.
+    """
+    if where and (where.times or not where.fits_passages) or not hasattr(store, "words_held"):
+        return None
+    held = store.words_held(list(_terms(question).values()), where.sources)
+    if len(held) <= PASSAGES:
+        return None
+    least = min((held.get(cid, 0) for cid, weak in shown.items() if not weak), default=0)
+    good = sum(n >= least for cid, n in held.items() if cid not in shown) if least else 0
+    return Waiting(len(held), good)
 
 
 def as_answer(
