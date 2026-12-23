@@ -441,7 +441,7 @@ class TestSettingsThatCameWithGit(Case):
         file = own.removeprefix("file:")
         for origin in (
             "", "file:", file, f"blob:{file}", "standard input:", f"standard input:{file}", "command line:",
-            f"command line:{file}", f"FILE:{file}", f'file:"{file}"', f"file: {file}", f"{own} ", f"{own}\n",
+            f"command line:{file}", f"FILE:{file}", f'file:"{file}"', f"file: {file}", f"{own} ", f"{own}.", f"{own}\n",
             f"{own}.d/x", f"file:{own}", "file:.git/config", "file:share/git-core/gitconfig", f"{own}\udcff",
             f"file:{os.path.relpath(file, self.user)}", self.beside(self.lay_out(self.tmp / "other")),
             f"file:{self.user / '.git' / 'config'}", f"file:{self.prefix / 'etc' / 'gitconfig'}",
@@ -471,6 +471,10 @@ class TestSettingsThatCameWithGit(Case):
         link.symlink_to(self.prefix)
         self.assertEqual(self.said(self.beside(link), programs=link / "libexec" / "git-core"), "")
         self.assertEqual(self.said(self.beside(), programs=link / "libexec" / "git-core"), "")
+        for end in (" ", "."):  # Windows drops them, so it is the same file there; a link makes it so here
+            same = self.prefix / "share" / "git-core" / f"gitconfig{end}"
+            same.symlink_to("gitconfig")
+            self.assertIn("credential.helper", self.said(f"file:{same}"))
         out = self.user / "out"  # the repository leads to the file of git
         out.symlink_to(self.prefix)
         self.assertIn("credential.helper", self.said(self.beside(out)))
