@@ -63,7 +63,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.names import Name, cuts, exact_names, joined_to, rest_of, together, words_with
+from kagkit.domain.names import Name, cuts, either_or, exact_names, joined_to, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
@@ -657,9 +657,11 @@ def execute_query(
             for key in kept:
                 if (ways_of := sorted(set(has_name[key].values()))) and key not in {w.lower() for w in ways_of}:
                     spelled[kept[key].typed] = ways_of[:3]
+            pairs_as_typed = [(n, i) for n in either_or(text) if (i := set(store.holding(n.parts, n.in_text)))] if use_alignment and hasattr(store, "holding") else []
             if not only or free and not only.times:  # by a path alone, or behind the limit of the search
                 there = {c["chunk_id"] for c in chunk_hits}
-                brought = store.chunks([i for key in kept for i in has_name[key] if i in chunk_by_id and i not in there]) if kept else []
+                named_here = dict.fromkeys(i for of_one in (*(has_name[key] for key in kept), *(ids for _, ids in pairs_as_typed)) for i in sorted(of_one))
+                brought = store.chunks([i for i in named_here if i in chunk_by_id and i not in there]) if named_here else []
                 chunk_hits += [c for c in brought if not only.sources or c["source"] in only.sources][:row_budget]
 
             subject = words_with(text, list(kept.values())) if kept else content_words(text)
@@ -703,7 +705,11 @@ def execute_query(
                 ways: dict[str, list[tuple[int, Collection[str]]]] = {w: [(n, with_rows(keys))] for w, (n, keys) in held.items()}
                 for key in kept:
                     if key in subject and has_name[key]:
-                        ways[key] = [(len(has_name[key]), with_rows(has_name[key].keys() & {*asked}))]
+                        typed = {i for i, way in has_name[key].items() if key in way.lower()}  # fewer, so it counts more
+                        ways[key] = [(len(of_way), with_rows(of_way & {*asked})) for of_way in (typed, {*has_name[key]}) if of_way]
+                for name, here in pairs_as_typed:
+                    for word in {*content_words(name.typed)} & {*plain}:
+                        ways.setdefault(word, []).append((len(here), with_rows(here & {*asked})))
                 for group in words.means:
                     parts = store.holders(sorted({w for phrase in group.phrases for w in phrase}), asked, whole=whole)[1]
                     keys = set(group.nodes)
@@ -765,7 +771,7 @@ def execute_query(
                 most = max(strong.values(), default=0.0) or 1.0
                 scored = {nid: score * strong.get(nid, sum(holding.get(nid, {}).values()) if len(subject) >= LONGER else most) / most for nid, score in scored.items()}
             if use_alignment and hasattr(store, "search_said"):
-                # Unreviewed words change nothing of the answer; the rows they lead to are kept halves.
+                # Unreviewed words change nothing of the answer; the rows they lead to are kept apart.
                 hits = {str(n["id"]): float(n["score"]) for n in store.search_said(words.typed, types=types, limit=row_budget, **filters)}
                 whole = {nid: 1.0 for nid in words.said if may(nid)}
                 led = fit({*hits, *whole}, said=True)[0]

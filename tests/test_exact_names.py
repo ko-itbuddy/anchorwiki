@@ -33,14 +33,14 @@ PLACES = {  # question -> the document that holds the name
 ONE = "# Rules\n\nThe velvet-tunnel starts at night.\n\nCall tram.sync once a day.\n"
 JOINED = "# 기록\n\n기록에 없는 일은 적지 않는다.\n\n회사 소개를 먼저 읽는다.\n\n# 예약\n\n예약 서버는 밤에 켠다.\n\n예약 서버 주소는 표에 둔다.\n"
 TWO = "# dock/isle\n\nHere lemon_magnet is set.\n\nQuarryFalcon reads.\n\nThe reuse of trays is allowed.\n\n# 부두-터널\n\n밤에 시작한다.\n\nABC-1234 is done.\n"
-ABSENT = ["kettle-ladder", "what is copper-anchor?", "summer.falcon", "window/garden", "market_season", "LadderKettle", "kettle::ladder", '"garden kettle ladder"',
+ABSENT = ["kettle-ladder", "what is copper-anchor?", "summer.falcon", "market_season", "LadderKettle", "kettle::ladder", '"garden kettle ladder"',
           "사다리-주전자", "copper-anchor는 어디에 쓰나요", "여름-정원이 뭐야", "ABC-9876"]
 
 
 class NamesOfAQuestionTest(unittest.TestCase):
     def test_what_is_a_name(self) -> None:
         for question, names in {
-            "what is copper-anchor?": ["copper-anchor"], "copper-anchor에서는 뭐": ["copper-anchor"], "등불-터널은 뭐야": ["등불-터널"], "정원/회의 규칙": ["정원/회의"],
+            "what is copper-anchor?": ["copper-anchor"], "copper-anchor에서는 뭐": ["copper-anchor"], "등불-터널은 뭐야": ["등불-터널"], "정원/회의 규칙": [], "lunch and/or canteen": [], "src/refunds/": [], "src/a.py": ["src/a.py"], "a_b/c": ["a_b/c"],
             "src/a_b/run.py": ["src/a_b/run.py"], "Foo::bar 와 LadderKettle": ["Foo::bar", "LadderKettle"], "`git push` 막기": ["git push"],
             "ab-12는 뭐야": ["ab-12"], "what is A-1?": ["A-1"], "v2 규칙": ["v2"], "C3": ["C3"], "the 2nd of 3": [],
             "don't use the teams' rules": [], "2026-12-23 회의": [], "3-5개월": [], "plan - part": [], "끝났나요.그리고": [], "e.g. this": [], "0.3.0": [], "'Garden'": [],
@@ -51,12 +51,12 @@ class NamesOfAQuestionTest(unittest.TestCase):
 
     def test_how_a_text_may_write_it(self) -> None:
         for typed, yes, no in (
-            ("re-use", ["reuse", "re use", "RE-USE", "re-uses"], ["reused", "pre-use", "re, use"]),
-            ("kettle-ladder", ["kettle_ladder", "kettleladder", "the kettle-ladder."], ["kettle ladder", "kettle and ladder", "kettle-ladders2"]),
-            ("Foo::bar", ["foo.bar", "Foo#bar", "Foo->bar"], ["foo bar", "Foo.barn"]), ("ABC-1234", ["(ABC-1234)"], ["ABC-12345", "XABC-1234"]),
-            ("AB-12", ["(ab-12)", "AB12", "AB-12."], ["AB-123", "XAB-12", "ab and 12", "AB-12.3"]), ("a-1", ["A-1"], ["A-12", "BA-1", "a 1 day"]),
-            ("v2", ["V2,"], ["v20", "v2.1", "rev2"]), ("C3", ["c3"], ["C3PO", "AC3"]), ("utf8", ["utf-8"], ["utf-16"]),
-            ("등불-터널", ["큰등불-터널은"], ["등불 터널", "등불과 터널"]), ('"garden kettle"', ["garden **kettle**"], ["garden or kettle"]),
+            ("re-use", ["reuse", "re use", "RE-USE", "re-uses"], ["reused", "pre-use", "re, use", "re. Use"]),
+            ("kettle-ladder", ["kettle_ladder", "kettleladder", "the kettle-ladder.", "a kettle ladder"], ["kettle and ladder", "ladder kettle", "kettle-ladders2"]),
+            ("Foo::bar", ["foo.bar", "Foo#bar", "Foo->bar", "FooBar"], ["foo is bar", "Foo.barn"]), ("Node.js", ["NodeJS", "node.js"], ["nodes js"]), ("ABC-1234", ["(ABC-1234)"], ["ABC-12345", "XABC-1234"]),
+            ("AB-12", ["(ab-12)", "AB12", "AB-12.", "AB 12"], ["AB-123", "XAB-12", "ab and 12", "AB-12.3"]), ("a-1", ["A-1"], ["A-12", "BA-1", "a 1 day"]),
+            ("v2", ["V2,"], ["v20", "v2.1", "rev2", "v 2"]), ("python3", ["Python 3 and"], ["Python 31"]), ("http2", ["HTTP/2"], ["HTTP/1"]), ("C3", ["c3"], ["C3PO", "AC3"]), ("utf8", ["utf-8"], ["utf-16"]),
+            ("등불-터널", ["큰등불-터널은", "등불 터널"], ["등불과 터널"]), ('"garden kettle"', ["garden **kettle**"], ["garden or kettle"]),
         ):
             (name,) = exact_names(typed)
             with self.subTest(typed):
@@ -113,8 +113,13 @@ class SearchTest(unittest.TestCase):
         docs.mkdir()
         topics = {"en": ("tariff", "rebate", "procedure"), "ko": ("요금", "환급", "절차")}
 
+        nowhere = [name for question in ABSENT for name in exact_names(question)]
+
         def say(lang: str, *held: str) -> str:
-            return " ".join(pick.sample([*pick.sample(EN if lang == "en" else KO, 7), *held], 7 + len(held))) + "."
+            while True:  # the words of the absent names stand here and there, never side by side
+                text = " ".join(pick.sample([*pick.sample(EN if lang == "en" else KO, 7), *held], 7 + len(held))) + "."
+                if not any(name.in_text(text) for name in nowhere):
+                    return text
 
         for n in range(68):
             lang = ("en", "ko")[n % 2]
@@ -216,6 +221,70 @@ class SearchTest(unittest.TestCase):
         every = [len(one["facts"]) + one["left_out"] + sum(f.get("same_heading", 0) for f in one["facts"]) for one in (few, more)]
         self.assertEqual(*every)
 
+
+class OrdinaryWordsTest(unittest.TestCase):
+    """Words with a sign in them that a text writes in another way, or that mean one or the other."""
+
+    DOCS = {
+        "refund.md": "# 환불과 취소\n\n환불과 취소 규정은 고객 센터가 정합니다.\n\n# 권한\n\n읽기와 쓰기 권한은 팀장이 줍니다.\n",
+        "tools.md": "# Tools\n\nWe build with Python 3 and Java 17. The site speaks HTTP/2.\n\n# Speed\n\nPrices are shown in real time.\n\n"
+                    "The library is open source.\n\nThe mirror is read only.\n\nNodeJS runs the small jobs.\n",
+        "menu.md": "# Menu\n\nPick salad/soup here.\n\n# Kitchen\n\nThe soup is hot and the salad is cold.\n",
+        "lunch.md": "# Lunch\n\nLunch is at noon and the canteen is closed on Friday.\n",
+        "both.md": "# Tides\n\nThe low tide gauge is old and stands beside the pier.\n\n# Gauge\n\nThe tide-gauge is new.\n",
+        "apart.md": "# Cases\n\nFew real cases end in time. An open door is a source of cold.\n",
+    }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
+        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.kbs = {}
+        for name, docs in (("all", cls.DOCS), ("apart", {"apart.md": cls.DOCS["apart.md"]})):
+            (top / name).mkdir()
+            for file, text in docs.items():
+                (top / name / file).write_text(text, encoding="utf-8")
+            cls.kbs[name] = str(top / f"kb-{name}")
+            for command, *args in (
+                (init, "--pack", str(ROOT / "packs/policy-docs")), (add_source, "docs", str(top / name), "--kind", "doc"), (fetch,), (ingest,), (build,),
+            ):
+                code, out = run(command, *args, "--kb", cls.kbs[name])[:2]
+                if code:
+                    raise AssertionError((command.__name__, args, code, out))
+
+    ask = SearchTest.ask
+
+    def test_they_are_found_and_nothing_false_is_said(self) -> None:
+        self.kb = self.kbs["all"]
+        for question, doc, way in (
+            ("환불/취소 규정", "refund.md", ""), ("읽기/쓰기 권한", "refund.md", ""), ("lunch and/or canteen", "lunch.md", ""),
+            ("real-time prices", "tools.md", "real time"), ("open-source library", "tools.md", "open source"), ("read-only mirror", "tools.md", "read only"),
+            ("Node.js small jobs", "tools.md", "NodeJS"), ("python3 build", "tools.md", "Python 3"), ("java17", "tools.md", "Java 17"), ("http2", "tools.md", "HTTP/2"),
+        ):
+            with self.subTest(question):
+                found, docs = self.ask(question)
+                self.assertEqual((found["result"], found["missing"], docs[0]), ("found", [], doc))
+                self.assertEqual([line.split(": ")[1] for line in found["about"] if "이렇게 적음" in line], [way] if way else [])
+
+    def test_what_is_written_as_typed_comes_first(self) -> None:
+        self.kb = self.kbs["all"]
+        facts = self.ask("tide-gauge")[0]["facts"]
+        self.assertEqual([f["evidence"][0]["locator"].split("#")[1].split(":")[0] for f in facts if not f["weak"]], ["Gauge", "Tides"])
+
+    def test_either_or_is_two_words_and_as_typed_first(self) -> None:
+        self.kb = self.kbs["all"]
+        found, _ = self.ask("salad/soup")
+        self.assertEqual([f["evidence"][0]["locator"].split("#")[1].split(":")[0] for f in found["facts"] if not f["weak"]], ["Menu", "Kitchen"])
+        self.assertEqual(found["missing"], [])
+
+    def test_the_parts_here_and_there_are_not_the_word(self) -> None:
+        self.kb = self.kbs["apart"]
+        for word in ("real-time", "open-source", "windows11"):
+            with self.subTest(word):
+                found, _ = self.ask(word)
+                self.assertEqual(found["missing"], [word])
+                self.assertNotEqual(found["result"], "found")
 
 if __name__ == "__main__":
     unittest.main()

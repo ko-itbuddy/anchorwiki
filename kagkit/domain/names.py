@@ -19,9 +19,12 @@ _HUMP = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also written `utf-8`
 # An apostrophe inside a word opens and closes nothing.
 _QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
+_EITHER = re.compile("(?:[A-Za-z]+|[가-힣]+)/(?:[A-Za-z]+|[가-힣]+)")
 _HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
-# What may stand between two parts, by the sign that was typed. Languages write a member in different ways.
-_BETWEEN = {"-": "[-‐‑_]?", "short": "[-‐‑_ ]?", "_": "[-‐‑_]?", "hump": "[-‐‑_]?", ".": r"(?:\.|::|\#|->)", "/": r"[/\\]", "quoted": r"[\W_]{1,4}", "apart": r"\s?"}
+# What may stand between two parts. People write `real-time`, `real time` and `realtime`, or `Node.js` and `NodeJS`: side by
+# side is held, here and there is not. Beside a single letter a space is too little: `a 1 day` is no `A-1`.
+_SIGNS = r"[-‐‑_/:\#.>]{0,2}"
+_BETWEEN = {"joined": rf"(?:{_SIGNS}|\s)", "letter": _SIGNS, "/": r"[/\\]", "quoted": r"[\W_]{1,4}", "apart": r"\s?"}
 _KIND = {"‐": "-", "‑": "-", "::": ".", "->": ".", "#": ".", "\\": "/"}
 
 
@@ -43,13 +46,9 @@ class Name:
         return found.group() if found else ""
 
 
-def _short(one: str, other: str) -> bool:
-    return all(p.isascii() and p.isalpha() for p in (one, other)) and min(len(one), len(other)) <= 3
-
-
 def _name(typed: str, start: int, end: int, parts: Sequence[str], between: Sequence[str]) -> Name:
-    # `re use` and `sign in` are `re-use` and `sign-in`; two longer words side by side may stand there by chance.
-    between = ["short" if kind == "-" and _short(*parts[n : n + 2]) else kind for n, kind in enumerate(between)]
+    between = [
+        kind if kind in _BETWEEN else "letter" if any(len(p) == 1 and p.isalpha() for p in parts[n : n + 2]) else "joined" for n, kind in enumerate(between)]
     body = re.escape(parts[0]) + "".join(_BETWEEN[kind] + re.escape(part) for kind, part in zip(between, parts[1:]))
     before = "(?<![A-Za-z0-9_])" if parts[0][0].isascii() else ""
     last = parts[-1][-1]
@@ -83,6 +82,15 @@ def _without_particle(typed: str) -> str:
 
 def exact_names(question: str) -> list[Name]:
     """The names in a question, in its order. Numbers, dates and amounts are none, and no sign with a space beside it joins."""
+    return [name for name in _names(question) if not _EITHER.fullmatch(name.typed)]
+
+
+def either_or(question: str) -> list[Name]:
+    """`A/B` of plain words in a question: A or B, two words, though a text that has it as typed holds them best."""
+    return [name for name in _names(question) if _EITHER.fullmatch(name.typed)]
+
+
+def _names(question: str) -> list[Name]:
     found: list[Name] = []
     taken: list[tuple[int, int]] = []
     for m in _QUOTED.finditer(question):
