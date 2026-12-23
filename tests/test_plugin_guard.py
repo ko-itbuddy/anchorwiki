@@ -161,13 +161,15 @@ class WindowsPathTest(_Folders):
         for name in ("team-", "team@", "team+", "@team", "+team"):
             shutil.copytree(self.kb, self.top / name / "wiki")
             self.refused(rf"rm ..\{name}\wiki\kb.db")
-        self.assertEqual(list(plugin_guard._readings(r"rm \\server\share\x"))[1], "rm //server/share/x")
+        self.assertEqual(next(plugin_guard._commands_of_windows(r"rm \\server\share\x")).words[1], r"\\server\share\x")
 
     def test_what_bash_makes_of_a_backslash_counts_too(self) -> None:
         self.refused(r"rm ../team/wiki/kb\.db", r"rm ../team/wi\ki/kb.db")
 
     def test_the_drive_in_the_bash_of_git(self) -> None:
-        self.assertEqual([plugin_guard._native(word) for word in ("/d/wiki", "/D", "/dev/null", "d/wiki")], ["d:/wiki", "D:/", "/dev/null", "d/wiki"])
+        for word, meant in (("/d/wiki", "d:/wiki"), ("/D", "D:/"), ("/dev/null", "/dev/null"), ("d/wiki", "d/wiki"), ("/mnt/d/wiki", "d:/wiki"), (r"\\server\share\a", "//server/share/a"),
+                            (r"\\?\D:\wiki", "D:/wiki"), (r"\\?\UNC\server\share", "//server/share"), (r"FileSystem::D:\wiki", "D:/wiki")):
+            self.assertEqual(plugin_guard._local(word), meant)
 
 
 class OrdinaryWorkTest(_Folders):

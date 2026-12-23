@@ -77,7 +77,8 @@ _READ_TOOLS = frozenset(
         "read_many_files",
     }
 )
-_SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command", "run_shell_command"})
+_SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
+_WINDOWS = os.name == "nt"
 
 _PROTECTED_WRITE_RE = re.compile(
     r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
@@ -88,6 +89,12 @@ _PROTECTED_WRITE_IN_CMD_RE = re.compile(
 _SHELL_WRITE_OP_RE = re.compile(
     r"(?:>>?|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\binstall\b)"
 )
+# The same in PowerShell and cmd.exe. A short name counts only where a command begins: `del` and `move` are words too.
+_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)\s*"
+_POWERSHELL_WRITE_RE = re.compile(
+    r"\b(?:(?:Set|Add|Clear)-Content|(?:Remove|Copy|Move|Rename|New|Clear|Set)-Item|Out-File|Tee-Object)\b"
+    rf"|{_BEGINS}(?:del|erase|rd|ri|rmdir|sc|ac|clc|copy|cpi|move|mi|ren|rni|ni)\s", re.IGNORECASE)
+_POWERSHELL_READ_RE = re.compile(rf"\b(?:Get-Content|Select-String)\b|{_BEGINS}(?:gc|type|sls)\s", re.IGNORECASE)
 _SHELL_READ_OP_RE = re.compile(
     r"(?:\bcat\b|\bhead\b|\btail\b|\bless\b|\bmore\b|\bgrep\b|\brg\b|\bsed\s+-n|\bawk\b)"
 )
@@ -219,9 +226,9 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         if why := _said_by_a_person(cmd):
             return why
         # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
-        write_op = _SHELL_WRITE_OP_RE.search(cmd)
+        write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
         has_write_op = bool(write_op)
-        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
+        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
 
         if has_read_op:
             for tok in _named_tokens(cmd):
@@ -242,7 +249,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                     if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
                         return f"accessing secret file is blocked: {base}"
 
-        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd)):
+        backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
+        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
             return (
                 "shell write to KB dumps, store file, or applied migrations is blocked: "
                 f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
@@ -292,6 +300,8 @@ _ONLY_PUSHED_BY_A_PERSON = (
 
 # The hook of the check, and the file with what a person answered.
 _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate", "install", "rsync", "dd", "touch"})
+_CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
+                                     "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
 _CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push|push-check\.txt)$")
 
@@ -461,11 +471,13 @@ def _answered(command: str, depth: int) -> str | None:
         done = _basename(done)
         if done in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in to) or done == "tee":
             changed |= set(to)
+        if of_powershell := done.lower() in _CHANGERS_OF_POWERSHELL:
+            changed |= set(to)
         if any(map(_CHECK_FILE_RE.search, changed | set(to if done in _FILE_CHANGERS else ()))):
             return _ONLY_PUSHED_BY_A_PERSON
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
-        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or _GIVEN in words else " ".join(words)):
+        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)):
             return _ONLY_PUBLIC_BY_A_PERSON
         if words[0] in _TALKERS:
             continue
