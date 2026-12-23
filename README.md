@@ -243,7 +243,6 @@ RAG, CAG와 어떻게 다른지는 [비교 문서](docs/rag-vs-cag-vs-kag.md)에
   - **클라우드 서비스로 제공할 수 없습니다.** AnchorWiki를 다른 사람에게 호스팅 서비스나 관리형 서비스로 제공하려면 유료 라이선스가 필요합니다. GitHub에서 [ko-itbuddy](https://github.com/ko-itbuddy)에게 문의하세요.
   - **다른 사람에게 줄 때:** 라이선스를 함께 주고, 저작권과 라이선스 표시를 그대로 둡니다. 고쳤다면 고쳤다고 적습니다.
   - **Anthropic, PBC와 그 계열사:** 전처럼 유료 라이선스가 필요합니다.
-  - 0.2.0부터 적용됩니다. 그 전에 공개한 것에는 이전 조건이 그대로 적용됩니다.
 - 함께 쓰는 도구의 라이선스: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
