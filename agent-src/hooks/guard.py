@@ -195,7 +195,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                     reason = _is_protected_write_path(pp)
                     if reason:
                         return reason
-        return _written_for_a_person(target_paths, tool_input)
+        return _written_for_a_person(target_paths, tool_input, tool_name in _TOLD_IN_FULL)
 
     if tool_name in _READ_TOOLS:
         for p in target_paths:
@@ -569,30 +569,25 @@ def _declares(text: str) -> bool:
         return bool(_SAYS_PUBLIC_RE.search(text))
 
 
-# The names under which Antigravity tells an edit, wherever they stand in the call. With them the word alone is enough too.
-_OTHER_NAMES_RE = re.compile(r'"(?:Content|CodeContent|Target|TargetContent|ReplacementChunks)":')
-
-
 def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
-    """The file as Write, Edit and the tools like them leave it; None when that cannot be told."""
-    for key in ("content", "Content", "CodeContent"):
-        # A name of another program that is only added must not hide the edit itself.
-        if isinstance(tool_input.get(key), str) and (key == "content" or not tool_input.keys() & {"old_string", "edits"}):
-            return (before if key == "Content" and tool_input.get("Append") else "") + tool_input[key]
-    edits = tool_input.get("edits", tool_input.get("ReplacementChunks", [tool_input]))
+    """The file as Write, Edit or MultiEdit leaves it; None when that cannot be told."""
+    if isinstance(tool_input.get("content"), str):
+        return tool_input["content"]
+    edits = tool_input.get("edits", [tool_input])
     if isinstance(edits, list) and len(edits) > bounds.STEPS:
         raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
-        said = edit if isinstance(edit, dict) else {}
-        old = said.get("old_string", said.get("TargetContent", said.get("Target")))
-        new = said.get("new_string", said.get("ReplacementContent", said.get("Replacement")))
+        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
-        before = bounds.swapped(before, old, new, 1 if "old_string" in said and not said.get("replace_all") else -1)
+        before = bounds.swapped(before, old, new, -1 if edit.get("replace_all") else 1)
     return before
 
 
-def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str | None:
+_TOLD_IN_FULL = frozenset({"write_to_file", "replace_file_content", "multi_replace_file_content"})  # what these do can be told, so no word is searched
+
+
+def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bool = False) -> str | None:
     """The same for a write tool: a kb.toml that comes to declare its KB public, the hook, or the list of a person's answers."""
     added: dict[str, list[str]] = {path: [] for path in paths}
     texts = list(_strings({k: v for k, v in tool_input.items() if str(v) not in paths}))
@@ -620,12 +615,14 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
         if _declares(before):
             continue  # a person has said so already
         try:
-            after = None if patched else _after_the_edit(before, tool_input)
+            ways = bounds.readings(tool_input, before)
+            if not (told and ways):
+                ways.append(None if patched else _after_the_edit(before, tool_input))
         except bounds.TooMuch:
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
-        by_word = after is None or bool(_OTHER_NAMES_RE.search(json.dumps(tool_input)))
-        if after is not None and _declares(after) or by_word and re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
+        by_word = bool(re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE))
+        if any(by_word if after is None else _declares(after) for after in ways):  # one bad way is enough
             return _ONLY_PUBLIC_BY_A_PERSON
     return None
 

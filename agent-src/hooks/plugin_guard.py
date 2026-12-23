@@ -924,23 +924,17 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
     return after
 
 
-# Names under which Antigravity tells an edit, wherever they stand in the call. With them the line alone is enough too.
-_NEWER_NAMES = re.compile(r'"(?:Content|Target)":')
-
-
 def _edited(given: dict[str, Any], before: str) -> str | None:
     """The file as Write, Edit and the tools like them leave it; None when that cannot be told."""
-    for key in ("content", "Content", "CodeContent"):
-        # A name of another program that is only added must not hide the edit itself.
-        if isinstance(given.get(key), str) and (key == "content" or not given.keys() & {"old_string", "edits"}):
-            return (before if key == "Content" and given.get("Append") else "") + given[key]
+    for key in ("content", "CodeContent"):
+        if isinstance(given.get(key), str):
+            return given[key]
     edits = given.get("edits") or given.get("ReplacementChunks") or [given]
     if isinstance(edits, list) and len(edits) > bounds.STEPS:
         raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
         said = edit if isinstance(edit, dict) else {}
-        old = said.get("old_string", said.get("TargetContent", said.get("Target")))
-        new = said.get("new_string", said.get("ReplacementContent", said.get("Replacement")))
+        old, new = said.get("old_string", said.get("TargetContent")), said.get("new_string", said.get("ReplacementContent"))
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
         before = bounds.swapped(before, old, new)  # when it stands there more than once, the tool changes all or none
@@ -956,11 +950,10 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
     place = _both_ways(path, cwd)[-1]
     if place.name == "kb.toml" and not _is_public(before := _text(place)):
         try:
-            after = _edited(given, before) if given else None
+            ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:
             return _TOO_MUCH
-        by_line = after is None or bool(_NEWER_NAMES.search(json.dumps(given)))
-        if after is not None and _is_public(after) or by_line and _declares(added):
+        if any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
             return _PUBLIC
     return None
 

@@ -81,9 +81,27 @@ class NamesOfToolsTest(_Both):
             (True, "Edit", {"file_path": toml, "old_string": "rivate", "new_string": "ublic", "CodeContent": "x"}),
             (True, "write_file", {"Path": toml, "Content": public, "content": "x"}),
             (True, "Write", {"file_path": toml, "content": public, "Append": True}),
+            (False, "replace_file_content", {"TargetFile": toml, "TargetContent": "a (b)", "ReplacementContent": "not public"}),
+            (False, "write_to_file", {"TargetFile": toml, "CodeContent": PRIVATE.replace("a (b)", "not public")}),
         ):
             with self.subTest(tool=tool, given=given):
                 self.assertEqual(self.both(tool, given), [wanted, wanted])
+
+    def test_a_name_that_is_added_hides_no_edit(self) -> None:
+        """A program passes over names that it does not know, so whatever stands beside an edit, the edit counts."""
+        public = PRIVATE.replace("private", "public")
+        swaps = [{old: "private", new: "public"} for old, new in (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement"))]
+        bad = [{key: public} for key in ("content", "Content", "CodeContent")] + swaps + [{key: [swap]} for key in ("edits", "ReplacementChunks") for swap in swaps]
+        beside = [{key: "x"} for key in ("content", "Content", "CodeContent", "old_string", "TargetContent", "Target", "edits")]
+        beside += [{key: value} for key in ("edits", "ReplacementChunks") for value in ([], [{}], [{"old_string": "wiki", "new_string": "team"}])] + [{"Append": True}]
+        beside += [{"old_string": "wiki", "new_string": "team"}, {"TargetContent": "wiki", "ReplacementContent": "team"}, {"Target": "wiki", "Replacement": "team"}]
+        for tool, name, _ in WRITERS:
+            for edit in bad:
+                for more in beside:
+                    given = {name: str(self.toml), **more, **edit}
+                    if self.both(tool, given) != [True, True]:
+                        with self.subTest(tool=tool, given=given):
+                            self.assertEqual(self.both(tool, given), [True, True])
 
     def test_as_antigravity_hands_it_over(self) -> None:
         raw = json.dumps({"toolCall": {"id": "1", "name": "notebook_edit", "args": {"NotebookPath": str(self.kb / "dumps" / "node.sql")}}, "cwd": str(self.work)})

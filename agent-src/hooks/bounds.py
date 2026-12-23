@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import threading
-from typing import Any, Callable, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 SECONDS = 5.0  # with the start of a child in it; the first Python has to start too, and a computer can be slow
 STEPS = 50  # of one change of a kb.toml
@@ -97,6 +97,41 @@ def swapped(before: str, old: str, new: str, most: int = -1) -> str:
     if len(before) + times * (len(new) - len(old)) > TEXT:
         raise TooMuch
     return before.replace(old, new, most)
+
+
+_SPELLINGS = (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement"))
+
+
+def readings(given: Dict[str, Any], before: str) -> List[Optional[str]]:
+    """The file after each way in which some program may read this call; None for a way whose end cannot be told.
+
+    A program passes over names that it does not know, so no name may decide which way counts: the guards ask all of them.
+    """
+    found: List[Optional[str]] = []
+    for key in ("content", "Content", "CodeContent"):
+        if isinstance(given.get(key), str):
+            found += [given[key], before + given[key]] if given.get("Append") else [given[key]]
+    for edits in (given.get("edits"), given.get("ReplacementChunks"), [given]):
+        if edits is None:
+            continue
+        if not isinstance(edits, list):
+            found.append(None)
+            continue
+        if len(edits) > STEPS:
+            raise TooMuch
+        for names in _SPELLINGS:
+            if any(isinstance(edit, dict) and edit.keys() & set(names) for edit in edits):
+                found += [_through(edits, names, most, before) for most in (1, -1)]
+    return found
+
+
+def _through(edits: List[Any], names: Tuple[str, str], most: int, text: str) -> Optional[str]:
+    for edit in edits:
+        old, new = (edit.get(name) for name in names) if isinstance(edit, dict) else (None, None)
+        if not (isinstance(old, str) and isinstance(new, str) and old and old in text):
+            return None
+        text = swapped(text, old, new, most)
+    return text
 
 
 def followed(before: str, steps: List[Tuple[str, str, bool]]) -> Tuple[str, bool]:
