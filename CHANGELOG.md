@@ -43,6 +43,8 @@
 - 플러그인을 설치해 두었다면 지웠다가 다시 깔 필요 없이 업데이트하면 됩니다. Claude Code에서는 `claude plugin marketplace update anchorwiki-marketplace`를 먼저, `claude plugin update anchorwiki@anchorwiki-marketplace`를 그다음에 실행하고 다시 시작하세요. 첫 명령을 빼면 옛 버전이 최신이라고 나옵니다. Codex에서는 `codex plugin marketplace upgrade anchorwiki-marketplace`를 실행하고, 새로 시작한 뒤 `/hooks`에서 보호 장치를 허락하세요.
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
 - 연결이 하나라도 있는 KB는 0.2.x에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
+- 올린 뒤 처음에는 `check.py`가 검색용 파일이 낡았다고(`stale store`) 알려 줍니다. `update.py`나 `build.py`를 한 번 실행하면 없어집니다.
+- 사람이 틀렸다고 판정한 내용을 그 뒤에 AI가 다시 통과시킨 적이 있다면, 0.3.0은 그 내용을 다시 틀린 것으로 봅니다. 사람이 정할 때까지 `update.py`는 종료코드 1로 끝나고 `check.py`가 그 내용의 이름을 알려 줍니다. 맞는 내용이면 사람이 터미널에서 `review.py add --by-person`으로 통과시키고, 아직 모르면 `record.py`로 `heuristic`(미확인)이라고 다시 기록하세요.
 - `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.x는 짧은 경로로 적은 팩을 찾지 못합니다.
 
 ### 0.3.0의 알려진 한계
@@ -88,6 +90,10 @@
 - **The `.state` folder of a repository you were given:** when git tracked that folder, it could slip in rows that `dumps` does not show, or the time of a fetch. Commands now stop and say on one line how to take it out of git and keep the files. In a KB without git, an unfinished write is asked about before it is moved. A link in `.state` that leads out of the KB is refused.
 
 When you upgrade from 0.2.x: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.x does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.x does not find such a pack.
+
+After the upgrade, `check.py` first calls the file for searching a `stale store`. Run `update.py` or `build.py` once and that is gone.
+
+If an AI review passed something again after a person had judged it wrong, 0.3.0 takes it as wrong again. Until a person decides, `update.py` ends with exit code 1 and `check.py` names it. If it is right after all, a person passes it in a terminal with `review.py add --by-person`; if that is not known yet, record it again as `heuristic` (unconfirmed) with `record.py`.
 
 If you use the command `anc`, run `anc setup` once more after the upgrade, in the folder of AnchorWiki. Only that replaces the command you have. If you did not, `anc doctor` tells you.
 
