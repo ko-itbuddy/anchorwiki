@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.ingest_uc import chunk_rows
