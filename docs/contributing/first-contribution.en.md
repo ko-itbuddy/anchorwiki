@@ -60,7 +60,7 @@ git config user.email "<mail address>"
 ## 5. Check whether it is ready
 
 ```bash
-uv run python tests/ready_for_pr.py
+uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
 It looks at the name of the branch, the newest `next`, the sign-off, private data, and the tests that belong to the changed files. It repairs nothing and sends nothing. Below each `MISSING` line, `->` says how to repair it. Repair until the last line says `READY`.

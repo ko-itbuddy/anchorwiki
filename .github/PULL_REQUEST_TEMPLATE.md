@@ -12,7 +12,7 @@
 - [ ] 플러그인 / 에이전트 투영 (`agent-src/`)
 
 ## PR 전 검증 (종료코드 0 확인)
-- [ ] `uv run python tests/ready_for_pr.py`의 마지막 줄이 `READY`입니다 / its last line says `READY`
+- [ ] `uv run --extra map --extra ddl python tests/ready_for_pr.py`의 마지막 줄이 `READY`입니다 / its last line says `READY`
 
 ## 확인
 - [ ] 이 PR의 대상 브랜치(base)가 `next`입니다

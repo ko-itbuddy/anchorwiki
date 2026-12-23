@@ -57,7 +57,7 @@ Every commit of a pull request needs a `Signed-off-by` line. `git commit -s` add
 Commit, then run:
 
 ```bash
-uv run python tests/ready_for_pr.py
+uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
 It runs the tests that belong to your change and looks at the sign-off, generated files and private data. Below each `MISSING` line stands how to repair it. You do not have to run all tests; CI does it on Linux.

@@ -28,7 +28,7 @@ In a contribution you may change every file that the area map gives to the kind 
 1. A branch from the newest `next` of the repository itself, never from `main` or an old `next`: `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes.
 2. Write the test first and see it fail for the reason you expect. Invented data only, no network.
 3. Make the smallest change that passes. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
-4. `uv run python tests/ready_for_pr.py`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
+4. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
 
 ## 3. Draft PR
 

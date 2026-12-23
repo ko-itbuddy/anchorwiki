@@ -41,6 +41,7 @@ class ReadyTest(unittest.TestCase):
         self.commit("feat: the beginning")
         self.git("switch", "-q", "-c", "feat/group-by-calls")
         self.enterContext(mock.patch.object(ready_for_pr, "ROOT", self.repo))
+        self.enterContext(mock.patch.object(ready_for_pr, "PARSERS", ()))
         self.enterContext(mock.patch.dict(os.environ))
         for name in ("GITHUB_STEP_SUMMARY", ready_for_pr.verify.RUNS):
             os.environ.pop(name, None)
@@ -137,6 +138,12 @@ class ReadyTest(unittest.TestCase):
 
     def test_no_commit_yet(self) -> None:
         self.assertIn("there is no commit on this branch yet", self.said(1, "--no-tests"))
+
+    def test_without_the_parsers_no_test_fails_for_a_reason_of_ours(self) -> None:
+        self.good()
+        with mock.patch.object(ready_for_pr, "PARSERS", ("no_such_parser",)):
+            self.assertIn("could not look: the tests need the parsers. Run: uv run --extra map --extra ddl ", self.said(2))
+            self.said(0, "--no-tests")
 
     def test_it_says_when_it_could_not_look(self) -> None:
         self.assertIn("could not look", self.said(2, "--next", "nowhere"))

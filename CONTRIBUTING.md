@@ -69,7 +69,7 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 커밋한 뒤 명령 하나를 돌립니다. 전체 테스트를 돌릴 필요는 없습니다.
 
 ```bash
-uv run python tests/ready_for_pr.py
+uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
 바꾼 파일과 관련된 테스트를 골라 돌리고, 서명과 투영 파일, 비공개 정보를 확인합니다. `MISSING` 줄 아래에 고치는 방법이 나옵니다. PR을 열면 CI가 Linux에서 전체를 돌립니다.

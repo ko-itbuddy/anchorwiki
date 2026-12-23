@@ -60,7 +60,7 @@ git config user.email "<메일 주소>"
 ## 5. 올려도 되는지 확인하기
 
 ```bash
-uv run python tests/ready_for_pr.py
+uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
 브랜치 이름, 최신 `next`, 서명, 비공개 정보, 바꾼 파일과 관련된 테스트를 봅니다. 아무것도 고치거나 보내지 않습니다. `MISSING` 줄 아래의 `->`에 고치는 방법이 나옵니다. 마지막 줄이 `READY`가 될 때까지 고칩니다.

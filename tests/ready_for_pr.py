@@ -1,4 +1,4 @@
-"""Is this branch ready for a pull request? `uv run python tests/ready_for_pr.py`
+"""Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
 It looks at what is committed: the name of the branch, the newest `next`, the sign-off of every commit, files that
 are generated or belong to the maintainers, private data, and the tests that belong to the changed files. Each line
@@ -16,6 +16,7 @@ Exit codes: 0 ready, 1 something is missing, 2 it could not look.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
 import subprocess
@@ -35,6 +36,8 @@ NAME = re.compile(r"(?:feat|fix|perf|docs)/(?!.*\b(?:second|third|next|tip)\b)[a
 SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
+ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
+PARSERS = ("tree_sitter", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
 SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
 
 
@@ -43,7 +46,7 @@ class CannotLook(Exception):
 
 
 def git(*args: str, cwd: Path | None = None, may_fail: bool = False) -> str:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_TERMINAL_PROMPT": "0"}
+    env = {k: v for k, v in os.environ.items() if k not in ELSEWHERE} | {"GIT_TERMINAL_PROMPT": "0"}
     try:
         done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=cwd or ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace")
     except OSError as why:
@@ -213,6 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if os.environ.get(verify.RUNS):
         print("could not look: a script or test of this repository is running already and started this one", file=sys.stderr)
+        return 2
+    if not args.no_tests and not all(importlib.util.find_spec(name) for name in PARSERS):
+        print("could not look: the tests need the parsers. Run: uv run --extra map --extra ddl python tests/ready_for_pr.py", file=sys.stderr)
         return 2
     try:
         next_ = git("rev-parse", "--verify", f"{args.next}^{{commit}}").strip() if args.next else newest_next()
