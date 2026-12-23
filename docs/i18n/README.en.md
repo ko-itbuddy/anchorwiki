@@ -248,7 +248,7 @@ How it differs from RAG and CAG is covered in the [comparison document](../rag-v
 - License of this repository: **[Elastic License 2.0](../../LICENSE)**. You may use it, change it and pass it on free of charge, also at work and in companies. The source is available, but this is not an open source license. The `LICENSE` file has the exact terms.
   - **Not as a cloud service:** offering AnchorWiki to others as a hosted or managed service needs a paid license. Ask [ko-itbuddy](https://github.com/ko-itbuddy) on GitHub.
   - **When you pass it on:** give the license along and leave the copyright and license notices in. If you changed AnchorWiki, say so.
-  - **Anthropic, PBC and its affiliates:** need a paid license, as before.
+  - **Anthropic, PBC and its affiliates:** need a paid license.
 - Licenses of the tools used with it: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
