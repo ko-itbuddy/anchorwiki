@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
-from kagkit.application.ingest_uc import chunk_rows
+from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
@@ -27,7 +27,7 @@ from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.record_date import node_times
+from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
 from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
@@ -60,6 +60,7 @@ class View:
     by_person: frozenset[str] = frozenset()
     addresses: list[Address] = field(default_factory=list)
     decisions: dict[str, Standing] = field(default_factory=dict)
+    cut: dict[str, str] = field(default_factory=dict)  # as in `Proven`
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class CheckedView:
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
+    times: RowTimes | None = None  # of the nodes; None: this KB stores no times
 
 
 @dataclass(frozen=True)
@@ -229,6 +231,7 @@ def open_view(
                 frozenset(kept["by_person"]),
                 kept["addresses"],
                 kept["decisions"],
+                RowTimes(**kept["times"]) if kept["times"] else None,
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -262,7 +265,8 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    times = node_times(dump.rows, dump.times, clock.now())
+    known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
+    times = filter_times(known_times, clock.now()) if known_times else {}
     full.rebuild(view.rows, pack, fingerprint, times=times)
     if view.stale:
         current = stores("current")
@@ -281,6 +285,7 @@ def open_view(
             {
                 "rules": rules,
                 "same": same,
+                "cut": view.cut,
                 "inputs": before,
                 "stale": view.stale,
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
@@ -289,9 +294,10 @@ def open_view(
                 "by_person": sorted(view.by_person),
                 "addresses": view.addresses,
                 "decisions": view.decisions,
+                "times": {"since": known_times.since, "rows": known_times.rows} if known_times else None,
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions, known_times), []
 
 
 def build_view(
@@ -320,15 +326,26 @@ def build_view(
     everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
     rows = without(rows, refuted - shown)
+    cut: dict[str, str] = {}
+    adapter_of = {str(s["name"]): _adapter_name(pack, str(s["kind"])) for s in rows.table("source")}
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
-        rows, outcome = chunk_rows(
+        # Without a state nobody can tell whether the source is what it was: it is cut again.
+        state = (states or {}).get((name, adapter_of.get(name, "")))
+        mark = cut_mark(rows, name, state) if state else ""
+        if mark and proven is not None and proven.cut.get(name) == mark:
+            cut[name] = mark
+            continue
+        again, outcome = chunk_rows(
             fs, pack, vcs_by_kind, evidence_adapters, rows,
             kb_dir=kb_dir, source_filter=name, only_if_changed=True,
         )
+        if mark and again is rows and not outcome.errors:
+            cut[name] = mark
+        rows = again
         errors.extend(outcome.errors)
 
     sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
-    view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
+    view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
@@ -475,6 +492,13 @@ def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
     return found | {(item, int(e["seq"])): e["status"] for item, entries in view.stale.items() for e in entries}
 
 
+def dates_of(view: CheckedView, codec: DumpCodec, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
+    """Row key -> its dates. The view knows those of the nodes; for any other row the dumps are read."""
+    if view.times is not None and all(key.startswith("node:") for key in keys):
+        return view.times.of(keys, now)
+    return codec.record_dates(dump_dir, keys, now)
+
+
 def _with_outdated_since(
     entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], now: datetime
 ) -> dict[str, str]:
@@ -545,6 +569,7 @@ def query_view(
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
             by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
+            dates_of=lambda keys, now: dates_of(view, codec, dump_dir, keys, now),
             drift=drift_of(view),
             where=where, page=page,
             known_fields=searched is view.full,  # the rows with this field may be the ones that are stale

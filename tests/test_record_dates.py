@@ -25,7 +25,7 @@ from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.source_date import IN_FUTURE, day_of  # noqa: E402
-from kagkit.domain.record_date import ELSEWHERE, NO_TIMES, NOT_STORED as NO_LINE, RecordDate, Seen, describe_record, describe_record_korean  # noqa: E402
+from kagkit.domain.record_date import ELSEWHERE, NO_TIMES, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, describe_record, describe_record_korean, node_times  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
 from test_source_dates import git, rezone  # noqa: E402
@@ -278,6 +278,30 @@ class StoredDatesTest(unittest.TestCase):
         path.write_text(path.read_text(encoding="utf-8").replace("'one'", "'by hand'", 1), encoding="utf-8")
         self.assertEqual(self.dates(key()), [("", "2026-05-01", ELSEWHERE)])
         self.assertEqual(self.dates(key("b"), days=-1), [("", "", IN_FUTURE)])
+
+    def test_a_kept_view_gives_the_same_dates_at_any_time(self) -> None:
+        """A view keeps the times of the nodes, and not what they mean today: a time can lie in the future."""
+        self.clock.set(self.NOW + timedelta(days=2))
+        self.write(node(summary="two"), node("b"), node("c"))
+        by_hand = Path(self.dumps) / "node.sql"
+        by_hand.write_text(by_hand.read_text(encoding="utf-8").replace("'two'", "'by hand'", 1), encoding="utf-8")
+        times = Path(self.dumps) / "row_time.sql"  # one line twice, as after a merge, and one line gone
+        lines = times.read_text(encoding="utf-8").splitlines(keepends=True)
+        b, c = (next(x for x in lines if f"node:fn.s/{name}.py" in x) for name in "bc")
+        lines.insert(lines.index(b), b.replace("2026-05-01", "2026-04-01"))
+        lines.remove(c)
+        times.write_text("".join(lines), encoding="utf-8")
+        keys = [key(), key("b"), key("c"), key("none")]
+        state = self.codec.load(self.dumps)
+        nodes = node_times(state.rows, state.times)
+        kept = RowTimes(**json.loads(json.dumps({"since": nodes.since, "rows": nodes.rows})))
+        seen = set()
+        for days in (-40, -1, 0, 1, 2, 9):
+            now = self.NOW + timedelta(days=days)
+            told = self.codec.record_dates(self.dumps, keys, now)
+            self.assertEqual(kept.of(keys, now), told)
+            seen |= {when.recorded_unknown_reason for when in told.values()}
+        self.assertEqual(seen, {"", ELSEWHERE, IN_FUTURE, NO_LINE})
 
     def test_a_kb_of_the_older_format_says_why(self) -> None:
         old = str(Path(self.dumps).parent / "old")

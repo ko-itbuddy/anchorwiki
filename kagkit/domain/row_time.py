@@ -156,9 +156,17 @@ def lines_from_history(rows: Rows, times: Lines, known: Mapping[str, tuple[str |
 
 def precision(at: str | None, times: Lines) -> str:
     """How `at`, a time of a row, is known."""
+    return precision_since(at, since_of(times))
+
+
+def since_of(times: Lines) -> str | None:
+    """The newest commit date that a migration wrote as a time."""
+    return settle(SINCE, times.get(SINCE, ()), None)["updated_at"]
+
+
+def precision_since(at: str | None, since: str | None) -> str:
     if at is None:
         return UNKNOWN
-    since = settle(SINCE, times.get(SINCE, ()), None)["updated_at"]
     return COMMIT_DATE if since and at <= since else EXACT
 
 

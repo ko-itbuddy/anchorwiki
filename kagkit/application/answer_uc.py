@@ -8,7 +8,7 @@ from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.view_uc import drift_of, open_view, query_view, refresh_stamp
+from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
@@ -191,7 +191,7 @@ def produce_answer(
     itself = peers.itself() if peers is not None else {}
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
-        record_by_key=codec.record_dates(dump_dir, said, now),
+        record_by_key=dates_of(view, codec, dump_dir, said, now),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),
         decisions=view.decisions,
