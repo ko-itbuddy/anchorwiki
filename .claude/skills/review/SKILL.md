@@ -5,7 +5,7 @@ description: Check unconfirmed rows independently. "미확인 검토", "믿어�
 
 # review
 
-In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key '<key>'` for one.
 2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.

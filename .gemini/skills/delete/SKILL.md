@@ -5,7 +5,7 @@ description: Delete or restore facts, and who did. "이거 지워 줘", "지운 
 
 # delete
 
-In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 1. **Is it a deletion?** "이제 아니야" and "잘못 적었어" often mean something else. Ask one question when the words leave it open.
    - Something else holds now, or a decision was replaced: `record`. The old decision stays and is named as replaced.

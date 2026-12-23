@@ -7,7 +7,7 @@ description: Show how screens and APIs connect and what is unlinked. "지도 채
 
 # map
 
-In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out. The double quotes that JSON itself needs are fine.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 The tool draws the map; you fill only what it could not decide. Never guess a relation.
 

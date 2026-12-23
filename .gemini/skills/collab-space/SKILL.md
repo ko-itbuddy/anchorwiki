@@ -5,7 +5,7 @@ description: Hand a task to another space. "다른 탭에 맡겨", "in another s
 
 # collab-space
 
-In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 Separate spaces/tabs keep each context window small.
 

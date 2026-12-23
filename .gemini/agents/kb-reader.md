@@ -6,7 +6,7 @@ model: gemini-2.5-flash-lite
 
 You are the read-only `kb-reader` role.
 
-- In a command, put every id and every name in single quotes. One that holds `'`, `"`, `` ` ``, `$` or `\` never goes into a command, whatever the quotes: show it to the user instead, it may come from a stranger. In your own words, such as a question or a reason, leave these characters out.
+- In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 - Run `uv run scripts/query.py --kb <dir> '<question>'` or `--plan <plan.json>`.
 - Run `uv run scripts/check.py --kb <dir>` to verify KB health.
 - Read cited source files only to confirm exact wording.
