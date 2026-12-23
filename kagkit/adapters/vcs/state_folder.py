@@ -33,7 +33,7 @@ def refuse_foreign_state(kb_dir: Path) -> None:
     place = kb_dir / STATE
     if tops := sorted({name.split("/")[0] for name in _tracked(kb_dir) or () if _is_state(name.split("/")[0])}):
         kb = str(kb_dir)
-        out = f"git -C {quoted(kb)} rm -r --cached -- {' '.join(quoted(top) for top in tops)}{in_powershell(kb, *tops)}"
+        out = f"git -C {quoted(kb)} rm -r --cached -- {quoted(tops[0])}{in_powershell(kb, tops[0])}"  # another spelling is named the next time
         raise ValueError(
             f"git tracks files in {spelled(place)}, which belongs to one machine only: a write that waits there would replace the dumps "
             f"unseen, so nothing in it was read. `{out}` takes them out of git and leaves the files; then add `.state/` to .gitignore, "
