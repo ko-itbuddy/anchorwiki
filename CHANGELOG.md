@@ -21,10 +21,10 @@
 
 This version is not released yet. Changes are written here as they are merged.
 
-- **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
-- **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. `anc log init` makes a knowledge base that only you can read, `anc log add` writes lines, and with `anc log confirm` a person confirms what an AI wrote. Nothing is made before you say yes to `init`. It works only in a private knowledge base, and inside a git repository with a remote it stops and asks. `anc log ask` finds lines by period, project and due date, and `anc log report` shows a day or a week as a table with evidence. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
 #### New
 
+- **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
+- **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. `anc log init` makes a knowledge base that only you can read, `anc log add` writes lines, and with `anc log confirm` a person confirms what an AI wrote. Nothing is made before you say yes to `init`. It works only in a private knowledge base, and inside a git repository with a remote it stops and asks. `anc log ask` finds lines by period, project and due date, and `anc log report` shows a day or a week as a table with evidence. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
 - **Faster answers:** questions are answered faster. When several folders of one repository are read, its settings are examined once for all of them, and git is started less often: 25 times instead of 54 for one question to the example shop. No safety check was left out, and the answers are the same.
 
 #### Fixed
