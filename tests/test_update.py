@@ -140,10 +140,10 @@ class TestUpdate(KbCase):
         self.assertRegex(self.step(out, "check"), r"^\[check\] NOT YET, .*2 check\(s\) had nothing to check")
         for name, step in ((C9, "promote.py"), (C10, "record.py concept_rel")):
             alone, here = self.begun(name)
-            self.assertTrue(alone.startswith(f"FAIL {name} empty input"), alone)
             self.assertTrue(here.startswith(f"NOT YET: {name}, nothing was checked here; "), here)
             self.assertIn(step, here)
-        self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 1)
+            self.assertEqual(alone, here)
+        self.assertEqual(run(check.main, "--kb", str(self.kb))[0], 0)
 
     def records(self) -> GitDumpHistory:
         return GitDumpHistory(Path(self.dumps))
@@ -171,6 +171,9 @@ class TestUpdate(KbCase):
                 out, _ = self.update(code=1)
                 self.assertIn(f"FAIL {lost} empty input", out)
                 self.assertIn(f"NOT YET: {other}", out)
+                code, alone, _ = run(check.main, "--kb", str(self.kb))
+                self.assertEqual(code, 1)
+                self.assertIn(f"FAIL {lost} empty input", alone)
                 git(self.kb, "reset", "-q", "--hard", "HEAD~2")
         self.assertIn("NOT YET", self.update()[0])
 
@@ -517,7 +520,7 @@ class TestBeginnings(unittest.TestCase):
         self.assertNotIn("FAIL", out)
         for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable", C9, C10):
             self.assertIn(f"NOT YET: {name}", out)
-        self.assertEqual(run(check.main, "--kb", str(kb))[0], 1)  # check.py stays as it is
+        self.assertEqual(run(check.main, "--kb", str(kb))[0], 0)
         git(kb.parent, "init", "-b", "main")
         (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
         codec, dumps = SqlDumpCodec("sqldump-3"), str(kb / "dumps")

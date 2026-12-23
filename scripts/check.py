@@ -1,6 +1,7 @@
 """CLI: uv run scripts/check.py [--kb DIR] [--gate merge]
 
-A line starts with ok, WARN or FAIL; only FAIL gives exit code 1. An index older than the files of its
+A line starts with ok, WARN, NOT YET or FAIL; only FAIL gives exit code 1. NOT YET is a check without anything to look at,
+because this KB never had such a row; where it once had one, by the git history of the KB, it is a FAIL. An index older than the files of its
 source, and groups older than the rows they were made from, are a warning, and a failure with `--gate merge`.
 """
 
@@ -8,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -27,6 +29,7 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_evidence_adapters,
     make_projections,
+    make_records,
     make_vcs_by_kind,
 )
 from scripts.push_check import missing_push_check  # noqa: E402
@@ -60,12 +63,18 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
     )
 
 
+def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool, int]:
+    """Prints each check: (whether one failed, how many had nothing to look at so far)."""
+    waits = not_begun(ctx.codec.read(str(ctx.dump_dir)), results, make_records(ctx.dump_dir))
+    for r in results:
+        print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
+    return any(not r.ok and r.name not in waits for r in results), len(waits)
+
+
 def check_kb(ctx: KBContext, gate: str | None = None) -> int:
     """Print the checks of a loaded KB; the exit code."""
-    results = check_results(ctx, gate)
-    for r in results:
-        print(r.format())
-    return 0 if all(r.ok for r in results) else 1
+    failed, _ = print_checks(ctx, check_results(ctx, gate))
+    return int(failed)
 
 
 @closes_snapshots("check")

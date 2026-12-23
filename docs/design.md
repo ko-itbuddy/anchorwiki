@@ -15,7 +15,7 @@ A starter repository that turns any set of sources (code repositories, document 
 3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
 4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
 5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
-   `update.py` alone tells a KB that has not come that far from one that lost something: C3, C6, C7 and C8 without any evidence, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. The update ends with 0 when nothing else failed. `check.py` fails for both.
+   `check.py` and `update.py` tell a KB that has not come that far from one that lost something: C3, C6, C7 and C8 without any evidence, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. Both end with 0 when nothing else failed.
 6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
 7. **Nothing hardcoded that a pack can declare.** Types, relations, fields and evidence kinds are data in the pack; the core and the checks read them.
 8. **Self-contained.** A fresh clone plus `git`, `uv` and one supported agent is enough. Only the per-machine cache lives outside the repo (§8).

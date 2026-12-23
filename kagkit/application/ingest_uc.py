@@ -35,6 +35,8 @@ class IngestOutcome:
     errors: list[str]
     refused: tuple[Refusal, ...] = ()
     unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file) -> why
+    without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
+    lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -135,6 +137,7 @@ def chunk_rows(
     refused: list[Refusal] = []
     refused_sources: set[str] = set()
     unread: dict[tuple[str, str], str] = {}
+    of_text: set[str] = set()
 
     for raw in sources:
         src = resolve_source(raw, kb_dir, fs)
@@ -149,6 +152,9 @@ def chunk_rows(
         rules = [c for c in pack.chunkers if c.source_kind == src.kind or c.source_kind == adapter_name]
         if not rules:
             continue
+
+        if adapter_name != "code":  # code in most languages gives rows and no pieces
+            of_text.add(src.name)
 
         # Handle web snapshots under <kb_dir>/snapshots.
         if adapter_name == "web":
@@ -285,8 +291,14 @@ def chunk_rows(
                 new_chunks.append(dict(old_chunk))
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
-    if not new_chunks and not only_if_changed and not go_on and not refused:
-        return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
+    without_text, lost = [], {}
+    if not only_if_changed and not go_on:
+        gave = {str(c["source"]) for c in new_chunks} | refused_sources
+        for name in (str(s["name"]) for s in sources if s["name"] not in gave):
+            if had := sum(c["source"] == name for c in rows.table("chunk")):
+                lost[name] = had
+            elif name in of_text:
+                without_text.append(name)
 
     # Identical blocks under identical headings would share an id: number the repeats.
     seen: dict[str, int] = {}
@@ -336,7 +348,7 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread)
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), lost=lost)
 
 
 @locks_dumps
