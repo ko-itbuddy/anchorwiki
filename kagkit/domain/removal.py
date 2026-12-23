@@ -266,6 +266,19 @@ class Entry:
         return not self.n % 2 and self.line["moved_at"] is not None
 
     @property
+    def heard(self) -> frozenset[str]:
+        """The runs that moved ids and the purges that were known when the line was written."""
+        return frozenset(json.loads(self.line["moves"] or "[]"))
+
+    @property
+    def name(self) -> str:
+        """How another line says that it knows this one: a purge of the older text, or a restore that such a purge replaced."""
+        for column in ("purged_at", "restored_at"):
+            if self.line[column] and not self.n % 2:
+                return f"{column} {self.n} {self.line[column]}"
+        return ""
+
+    @property
     def text(self) -> bool:
         return bool(self.line["content"] or self.line["reason"])
 
@@ -336,7 +349,7 @@ class Deletions:
 
         def went(key: str, table: str, pk: Pk) -> bool:
             last = [e for e in self.entries[key] if e.n == self.top(key)]
-            return all(e.went for e in last) or table == "edge" and any(format_row_key("node", (end,)) in away for end in (pk[0], pk[2]))
+            return any(e.went for e in last) or table == "edge" and any(format_row_key("node", (end,)) in away for end in (pk[0], pk[2]))
 
         return sorted(
             key for key in self.entries for table, pk in [parse_row_key(key)]
@@ -347,6 +360,23 @@ class Deletions:
         return sorted(
             key for key, entries in self.entries.items()
             if any(e.line["purged_at"] for e in entries) and any(e.text and e not in self._kept(key) for e in entries))
+
+    def revived(self, rows: Rows) -> list[str]:
+        """Keys whose older text was purged while another branch, that did not know it, deleted or restored the row.
+
+        Its text may be the purged one, and nothing says whether it is: only a person can. Another purge settles it."""
+        found = []
+        for key, entries in self.entries.items():
+            table, pk = parse_row_key(key)
+            state, marks = self.status(key), [e for e in entries if e.line["purged_at"]]
+            there = state == LIVE and table in ("node", "edge") and rows.get(table, pk) is not None
+            if state != PURGED and any(
+                e.name not in mark.heard and mark.name not in e.heard
+                for mark in marks for e in entries
+                if e.content and e in self._kept(key) or there and e.line["restored_at"]
+            ):
+                found.append(key)
+        return sorted(found)
 
     def rounds(self, key: str, live: Row | None = None) -> list[str]:
         """What a person should know who deletes or restores the key: other texts, and rounds of two branches."""
@@ -385,10 +415,16 @@ class Deletions:
     def _with(self, lines: Iterable[Line]) -> Deletions:
         return Deletions([*self.lines(), *lines], self.moves)
 
-    def _line(self, key: str, n: int, content: Content | None = None, **said: Any) -> Line:
+    def _line(self, key: str, n: int, content: Content | None = None, *, knows: bool = True, **said: Any) -> Line:
+        """`knows`: whether who wrote the content knew of the purges of the key. A mark also names the restores it replaces."""
+        heard = {m.name for m in self.moves}
+        if knows:
+            known = self.entries.get(key, ())
+            heard |= {e.name for e in known if e.name and (e.line["purged_at"] or said.get("purged_at"))}
+            heard |= {name for e in known if said.get("purged_at") and e.line["purged_at"] for name in e.heard}
         text = content.to_json() if content is not None else "{}"
         return {
-            **dict.fromkeys(COLUMNS), "row_key": key, "n": n, "moves": canonical_json(sorted(m.name for m in self.moves)),
+            **dict.fromkeys(COLUMNS), "row_key": key, "n": n, "moves": canonical_json(sorted(heard)),
             "content": text if text != "{}" else None, **said}
 
     def _taken(self, key: str, n: int, content: Content, times: Times, applied: Sequence[str], **said: Any) -> Line:
@@ -421,7 +457,7 @@ class Deletions:
     def move_in(self, beside: Mapping[str, Content], now: str, times: Times | None = None, applied: Sequence[str] = ()) -> Deletions:
         """Takes in what `take_out` found beside the deletions. Beside a purge mark it goes for good, and so does old text."""
         lines = [
-            self._taken(key, self.top(key), content, times or {}, applied, moved_at=now)
+            self._taken(key, self.top(key), content, times or {}, applied, knows=False, moved_at=now)
             for key, content in sorted(beside.items()) if self.status(key) == DELETED]
         return self._emptied(self.unclean())._with(lines)
 
@@ -437,22 +473,25 @@ class Deletions:
 
         return Deletions([line for key, entries in self.entries.items() for line in (left(key) if key in keys else [e.line for e in entries])], self.moves)
 
-    def purge(self, keys: Collection[str], now: str) -> Deletions:
+    def purge(self, keys: Collection[str], now: str, revived: Collection[str] = ()) -> Deletions:
         """The text goes, the key stays. A deleted row is never shown, drawn or restored again; a live one stays as it is."""
         for key in sorted(keys):
             if self.status(key) == PURGED:
                 raise ValueError(f"{key} is purged already")
-            if not any(e.text for e in self._kept(key)):
+            if not any(e.text for e in self._kept(key)) and key not in revived:
                 raise ValueError(f"{key}: no deletion holds text of it; a live row is deleted first")
         return self._emptied(keys, now)
 
     def gone_with(self, stored: Rows, rows: Rows, now: str) -> Deletions:
-        """A restored row that this write takes away without a deletion of its own gets a line that says so."""
+        """A restored row that this write takes away without a deletion of its own gets a line that says so.
+
+        It has the count of the restore: a tool is no person, and any deletion of another branch counts for more."""
         before, after = ({t: r.by_key(t) for t in ("node", "edge")} for r in (stored, rows))
         went = [
             key for key in sorted(self.entries) for table, pk in [parse_row_key(key)]
-            if self.status(key) == LIVE and pk in before[table] and pk not in after[table] and self.holding(key)]
-        return self._with(self._line(key, self.top(key) + 2, moved_at=now) for key in went)
+            if self.status(key) == LIVE and pk in before[table] and pk not in after[table] and self.holding(key)
+            and not any(e.went and e.n == self.top(key) for e in self.entries[key])]
+        return self._with(self._line(key, self.top(key), moved_at=now) for key in went)
 
     def node_ids(self) -> set[str]:
         """Every node that a line names, in its key or in what it holds."""

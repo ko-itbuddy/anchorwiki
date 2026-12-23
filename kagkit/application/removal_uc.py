@@ -150,7 +150,7 @@ def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[s
             raise ValueError(f"only a deletion still holds {min(lost)}: settle it first with restore.py or delete.py")
         held = {k for key in named if known.status(key) != PURGED for e in known.entries.get(key, ()) for k in e.content.keys()}
         notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
-        deletions = known.purge(named, as_text(clock.now()))
+        deletions = known.purge(named, as_text(clock.now()), known.revived(state.rows))
         if apply:
             codec.write(dump_dir, state.rows, deletions=deletions)
     except ValueError as exc:
@@ -177,12 +177,13 @@ def list_deletions(codec: DumpCodec, dump_dir: str, history: RecordHistory) -> l
     committed = [(codec.parse_table(TABLE, line)[0], who) for line, who in history.authors(TABLE).items()]
     found = []
     for key in known.keys():
-        told = [e for e in known.entries[key] if e.line["purged_at"] or e.n == known.top(key) and e.line["moved_at"] is None]
+        told = [e for e in known.entries[key] if e.n % 2 and (e.line["purged_at"] or e.n == known.top(key) and e.line["moved_at"] is None)]
         last = max(told, key=lambda e: str(e.line["purged_at"] or e.line["deleted_at"] or ""))
         purged, held = known.status(key) == PURGED, known.holding(key)
         own = [row for e in held for row in e.content.own(key)]
+        took = "; a tool took it too" if any(e.went and e.n == known.top(key) - 1 for e in known.entries[key]) else ""
         found.append(Gone(
             key, str(last.line["purged_at"] or last.line["deleted_at"] or ""), next((who for line, who in committed if line == last.line), ""),
             str(last.line["reason"] or ""), str(own[-1].get("label", "")) if own else "",
-            len({k for e in held for k in e.content.keys()} - {key}), "purged" if purged else "restorable" if own else "its text is in no line"))
+            len({k for e in held for k in e.content.keys()} - {key}), "purged" if purged else "restorable" + took if own else "its text is in no line"))
     return sorted(sorted(found, key=lambda g: g.key), key=lambda g: g.at, reverse=True)

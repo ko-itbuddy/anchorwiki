@@ -26,6 +26,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from kagkit.application.times_check_uc import times_and_deletions  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
@@ -776,6 +777,46 @@ class TestMerges(_KB):
             self.assertEqual((self.nodes(), known.status(X), known.unclean()), ("a g m z", "purged", [X]))
             self.draw(node("m", "another write"))
             self.assertFalse([n for n, data in self.files().items() if b"text of x" in data or b"text of the other" in data])
+
+    def c19(self) -> str:
+        ok, said, warning = times_and_deletions(LocalFS(self.kb), self.codec, self.codec.load(self.dumps), self.dumps, None)
+        return "" if ok else said
+
+    def test_a_deletion_against_a_tool_that_takes_the_row(self) -> None:
+        self.start()
+        self.draw({**node("x"), "confidence": "heuristic"})
+        self.delete(X)
+        self.restore(X)
+        self.branch("one")
+        self.draw(without="x")
+        self.branch("two")
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            self.assertEqual((self.nodes(), known.status(X)), ("a g m z", "deleted"))
+            self.draw({**node("x"), "confidence": "heuristic"})  # the code is back
+            self.assertEqual((self.nodes(), self.c19()), ("a g m z", ""))
+            self.assertIn("restorable; a tool took it too", run(delete.main, "--list", "--kb", str(self.kb))[1])
+
+    def test_a_purge_of_older_text_against_a_later_deletion(self) -> None:
+        self.start()
+        self.draw({**node("x", "oldwords"), "confidence": "heuristic"})
+        self.delete(X)
+        self.branch("one")
+        self.restore(X)
+        self.draw({**node("x", "clean"), "confidence": "heuristic"})
+        self.purge(X)
+        self.branch("two")
+        self.restore(X)
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            for _ in range(2):
+                self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+                self.draw(node("m", "another write"))
+            self.restore(X)
+            self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+            self.purge(X)
+            self.assertEqual((self.codec.read(self.dumps).get("node", ("x",))["summary"], self.c19()), ("clean", ""))
+            self.assertFalse([n for n, data in self.files().items() if b"oldwords" in data])
 
     def test_both_delete_the_row(self) -> None:  # r11
         self.two()
