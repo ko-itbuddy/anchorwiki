@@ -722,9 +722,6 @@ class Job {
         self.assertNotIn("WARN", self.c16())
         self.assertEqual(self.fill(gap, self.MAIL, cited=0)[0], 0)  # the row cites it already
 
-    def c16(self) -> str:
-        return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
-
     def test_check_warns_about_a_stored_row_without_that_line(self) -> None:
         gap = self.send_gap()
         with mock.patch("kagkit.application.gap_uc.call_problem", lambda *_: ""):  # as an earlier version did

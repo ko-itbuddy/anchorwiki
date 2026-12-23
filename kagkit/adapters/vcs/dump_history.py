@@ -29,7 +29,7 @@ class GitDumpHistory:
 
     def started(self) -> bool:
         place = self.dump_dir.resolve()
-        return any((folder / ".git").exists() for folder in (place, *place.parents)) and self._vcs.has_commit(self._src)
+        return any((folder / ".git").exists() for folder in (place, *place.parents)) and self._vcs.has_any_commit(self._src)
 
     def head(self) -> tuple[str, bool]:
         return self._vcs.head(self._src, "HEAD"), not self._vcs.is_shallow(self._src)
