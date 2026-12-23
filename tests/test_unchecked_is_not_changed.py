@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +96,31 @@ class UncheckedTest(unittest.TestCase):
         (line,) = [line for line in out.splitlines() if line.startswith("WARN source")]
         for part in ("'far' was not checked: its folder is not on this computer", "0 piece(s) of evidence, 1 passage(s)", f"Bring the folder back to {self.top / 'far'}"):
             self.assertIn(part, line)
+
+    def sync(self) -> tuple[int, dict, list[str]]:
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "sync.py"), "once", "--kb", self.kb], capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, json.loads(done.stdout), [line for line in done.stderr.splitlines() if line.startswith("WARN source")]
+
+    def test_sync_names_what_it_did_not_look_at_and_ends_as_before(self) -> None:
+        code, said, warned = self.sync()
+        self.assertEqual((code, said["ok"], said["not_checked"], warned), (0, True, [], []))
+        self.away()
+        code, said, warned = self.sync()
+        self.assertEqual((code, said["ok"]), (0, True))
+        self.assertEqual(said["not_checked"], [{"source": "far", "reason": "its folder is not on this computer"}])
+        in_check = [line for line in run(check, "--kb", self.kb)[1].splitlines() if line.startswith("WARN source")]
+        self.assertEqual((len(warned), warned), (1, in_check))
+
+    def test_sync_names_a_folder_that_is_closed(self) -> None:
+        if not hasattr(os, "getuid") or os.getuid() == 0:
+            self.skipTest("needs permissions that bind this user")
+        (self.top / "far").chmod(0)
+        self.addCleanup((self.top / "far").chmod, 0o755)
+        _, said, warned = self.sync()
+        self.assertEqual([e["source"] for e in said["not_checked"]], ["far"])
+        self.assertIn("does not allow opening its folder", said["not_checked"][0]["reason"])
+        self.assertRegex(warned[0], "'far' was not checked: this computer does not allow .* 1 passage")
+        self.assertNotIn("Bring the folder back", warned[0])
 
     def test_a_changed_one_is_called_changed_as_before(self) -> None:
         self.change()
