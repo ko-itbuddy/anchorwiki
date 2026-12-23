@@ -21,7 +21,10 @@ _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also 
 _QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
 _EITHER = re.compile("(?:[A-Za-z]+|[가-힣]+)/(?:[A-Za-z]+|[가-힣]+)")
 _HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
-_ENDINGS = re.compile("(?:이었습니다|이었다|이므로|이지만|인데|마다|하고|에서|에게|으로|까지|부터|처럼|보다|이라|이고|이며|이나|입니다|이다|라고|라는|은|는|이|가|을|를|의|에|로|와|과|도|만|다|란|인|임)+")
+_ENDINGS = frozenset(
+    "이었습니다 이었다 이므로 이지만 인데 마다 하고 에서 에게 으로 까지 부터 처럼 보다 이라 이고 이며 이나 입니다 이다 라고 라는 은 는 이 가 을 를 의 에 로 와 과 도 만 다 란 인 임".split()
+)
+_LONGEST = max(map(len, _ENDINGS))
 # What may stand between two parts. People write `real-time`, `real time` and `realtime`, or `Node.js` and `NodeJS`: side by
 # side is held, here and there is not. Beside a single letter a space is too little: `a 1 day` is no `A-1`.
 _SIGNS = r"[-‐‑_/:\#.>]{0,2}"
@@ -156,10 +159,23 @@ def is_called(row_id: str, label: str, name: str) -> bool:
     return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", ".", "/", ":", "#")
 
 
+def _only_endings(run: str) -> bool:
+    """Whether endings alone, one behind the other, make up all of it.
+
+    Some endings are made of others, so a pattern that repeats them tries every way to cut a long run and does not end.
+    Here each place is looked at once.
+    """
+    reached = {0}
+    for at in range(len(run)):
+        if at in reached:
+            reached.update(at + size for size in range(1, _LONGEST + 1) if run[at : at + size] in _ENDINGS)
+    return len(run) in reached
+
+
 def is_written_in(name: str, text: str) -> bool:
     """Whether a text has this id, also with a Korean particle right behind it, and not only a longer id that begins or ends with it."""
     for m in re.finditer(rf"(?<![\w.]){re.escape(name)}([가-힣]*+)(?![^\W가-힣]|[.-]\w)", text):
-        if not m[1] or not re.search("[가-힣]$", name) or _ENDINGS.fullmatch(m[1]):
+        if not m[1] or not re.search("[가-힣]$", name) or _only_endings(m[1]):
             return True
     return False
 

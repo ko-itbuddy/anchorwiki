@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.domain.names import is_written_in
 from scripts import answer
 from tests.test_peers import run
 
@@ -59,6 +62,26 @@ class NamesBeforeAParticleTest(unittest.TestCase):
         for more in ("기간", "이력", "도구", "의뢰", "만료", "이자", "인증", "하고객"):
             with self.subTest(more=more):
                 self.check_is_silent(f"{HANGUL}{more} 7일")
+
+    def test_a_long_run_of_endings_ends(self) -> None:
+        """In a process of its own, which can be ended from outside: a pattern that runs without end takes no signal in time."""
+        code = """if True:
+            import time
+            from kagkit.domain.names import is_written_in
+            for ending in ("이다", "이라는"):
+                for times in (24, 5000):
+                    for last in ("힣", ""):
+                        begun = time.perf_counter()
+                        said = is_written_in("decision.환불", "decision.환불" + ending * times + last)
+                        print(said is (last == ""), time.perf_counter() - begun < 1)
+        """
+        ran = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+        self.assertEqual((ran.returncode, ran.stdout.split()), (0, ["True"] * 16), ran.stderr)
+
+    def test_endings_one_behind_the_other(self) -> None:
+        for joined, found in (("에서는", True), ("까지도", True), ("으로부터는", True), ("에서부터까지는", True), ("에서만", True), ("정책", False), ("에서정책", False), ("정책은", False)):
+            with self.subTest(joined=joined):
+                self.assertIs(is_written_in("decision.환불", f"decision.환불{joined} 7일"), found)
 
     def test_a_line_that_says_so_is_in_order(self) -> None:
         for line in (f"{OPEN}는 아직 미정입니다", f"{OPEN}는 open입니다", f"{OPEN} is open", f"{OLD}은 예전 결정입니다", f"{AWAY}는 이제 없습니다. 미확인", f"{NEW}에 따라 7일입니다"):
