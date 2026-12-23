@@ -74,6 +74,11 @@ class TestNotes(_Seen):
         self.assertEqual(self.seen(), {"work/mine/kb": "ran", "work/one/kb": "beside", "work/two": "beside"})
         self.assertEqual(read_list(), ())  # nothing goes onto the list by itself
 
+    def test_projects_without_a_repository_lie_beside_each_other_too(self) -> None:
+        self.plain("work/two/kb", kb_id=B)
+        note(self.plain("work/one/kb"))
+        self.assertEqual(self.seen(), {"work/one/kb": "ran", "work/two/kb": "beside"})
+
     def test_a_run_in_a_kb_beside_counts_more_and_the_other_way_round_not(self) -> None:
         one, two = self.plain("work/one"), self.plain("work/two", kb_id=B)
         note(one)

@@ -115,7 +115,8 @@ def note(kb_dir: Path) -> None:
             return
         _folder().mkdir(parents=True, exist_ok=True, mode=0o700)
         if _usable() and _note(kb, RAN):
-            top = next((place for place in (kb, *kb.parents) if (place / ".git").exists()), kb)
+            project = kb.parent if kb.name == "kb" else kb  # where no repository says how far it goes
+            top = next((place for place in (kb, *kb.parents) if (place / ".git").exists()), project)
             for found in _beside(top):
                 _note(found, BESIDE)
     except _PROBLEMS:
