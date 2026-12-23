@@ -8,6 +8,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__
 
 ROOT = Path(__file__).resolve().parents[1]

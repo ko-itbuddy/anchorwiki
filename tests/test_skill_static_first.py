@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -13,8 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import SKILL_START  # noqa: E402
 from kagkit.domain.decision import _state_problem  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
@@ -39,12 +43,14 @@ STARTS_AGENT = re.compile(
 def violation(name: str, text: str) -> str | None:
     """Return the words that come before the static step, or None."""
     _, body = parse_frontmatter(text)
+    body = body.replace(SKILL_START.strip(), "")  # how a command is written in the plugin; no step
     found = [m for m in (STARTS_AGENT.search(body), READS_CODE.search(body)) if m]
     if not found:
         return None
     first = min(found, key=lambda m: m.start())
     step = OTHER_STATIC_STEP.get(name, MAP_STEP)
-    command = re.search(rf"\buv run (?:--extra \w+ )?{re.escape(step)}", body)
+    in_plugin = "anc " + step.removeprefix("scripts/").replace(".py", "", 1)
+    command = re.search(rf"\buv run (?:--extra \w+ )?{re.escape(step)}|\b{re.escape(in_plugin)}(?!\w)", body)
     if command and command.start() < first.start():
         return None
     return f"{name}: {first.group(0)!r} comes before `uv run {step}`"
@@ -123,6 +129,7 @@ class TestSkillStaticFirst(unittest.TestCase):
             "agent only": "1. Spawn an agent for each repository.",
             "role before map": "1. Invoke `kb-reader`.\n2. Run `uv run scripts/map.py --source a=b`.",
             "code before map": "1. Read the source files of the client.\n2. `uv run scripts/map.py --source a=b`",
+            "agent before map in the plugin": "1. Invoke `kb-reader`.\n2. Run `anc map --source a=b`.",
             "other script first": "1. `uv run scripts/fetch.py`\n2. Inspect the code.",
             "named, not run": "1. Unlike scripts/map.py, start an agent.",
             "korean agent": "1. 에이전트를 띄운다.",
@@ -136,6 +143,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         good = {
             "map then agent": "1. `uv run scripts/map.py --source a=b`\n2. Give one agent the gap rows.",
             "map then code": "1. `uv run --extra map scripts/map.py`\n2. Read the code at each gap row.",
+            "map then agent in the plugin": "1. `anc map --source a=b`\n2. Give one agent the gap rows.",
             "neither": "1. `uv run scripts/answer.py`\n2. Explain the output.",
         }
         for label, body in good.items():
@@ -188,6 +196,27 @@ class TestSkillStaticFirst(unittest.TestCase):
                 with self.subTest(page=page, mark=mark):
                     self.assertIn(mark, printed)
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
+
+    def test_ids_and_names_stand_in_single_quotes_and_odd_ones_stay_out_of_commands(self) -> None:
+        for path in sorted((ROOT / "agent-src").glob("skills/*/SKILL.md")) + sorted((ROOT / "agent-src" / "agents").glob("*.md")):
+            with self.subTest(text=path.relative_to(ROOT).as_posix()):
+                text = path.read_text(encoding="utf-8")
+                # A shell still runs what stands between double quotes.
+                self.assertNotRegex(text, r'(?:scripts/\w+\.py|--(?!json)[a-z-]+)(?: [\w<>.-]+)* "')
+                if "'<" in text and path.parent.name != "new-pack":
+                    self.assertIn("or a line break never goes into a command: show it to the user", text)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs sh")
+    def test_ordinary_names_with_a_dollar_or_a_backslash_arrive_unchanged(self) -> None:
+        # Names like these are everyday ones in PHP and JavaScript: no row of theirs may be lost to the rule.
+        text = (ROOT / "agent-src/skills/review/SKILL.md").read_text(encoding="utf-8")
+        command = re.search(r"scripts/promote\.py ('<key>')", text)
+        assert command
+        for key in (r"node:fn.src/Order.php::App\Order\Refund.check", "node:fn.web/$api.ts::use$Store", 'node:a`b"c'):
+            with self.subTest(key=key):
+                line = "printf %s " + command.group(1).replace("<key>", key)
+                done = subprocess.run(["sh", "-c", line], capture_output=True, check=True)
+                self.assertEqual(done.stdout.decode("utf-8"), key)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,7 @@ class Shim:
     path: str
     root: str = ""
     version: str = ""  # "" = the folder it points to is gone or holds no AnchorWiki
+    safe: bool = True  # False = written by 0.2.x, which could start a `uv` that lies in the open folder
 
 
 def judge_shim(shim: Shim | None, version: str, root: str, anc: str, update: str) -> Finding:
@@ -65,6 +66,9 @@ def judge_shim(shim: Shim | None, version: str, root: str, anc: str, update: str
         return Finding(about, NOTE, f"{shim.path} is another program with the same name", "nothing, or take it off PATH and set ours up")
     if not shim.version:
         return Finding(about, WRONG, f"anc in the terminal points to a folder that is gone: {shim.root}", f"{anc} setup")
+    if shim.version == version and not shim.safe:
+        said = "the command anc was set up by an older version: it can start a program that lies in the open folder"
+        return Finding(about, WRONG, said, f"{anc} setup")
     if shim.version == version:
         same = "this program" if shim.root == root else f"another copy of the same version, {shim.root}"
         return Finding(about, FITS, f"anc in the terminal is {same}")

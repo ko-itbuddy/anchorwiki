@@ -17,6 +17,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -475,7 +476,7 @@ class TestUpdate(KbCase):
     def test_parsers_are_fetched_only_for_a_map_and_only_once(self) -> None:
         again = mock.Mock(return_value=mock.Mock(returncode=7))
         with mock.patch.object(update.importlib.util, "find_spec", lambda name: None), \
-                mock.patch.object(update, "shutil", mock.Mock(which=lambda name: "uv")), \
+                mock.patch.object(update, "on_path", lambda name: "uv"), \
                 mock.patch.object(update, "subprocess", mock.Mock(run=again)):
             self.assertEqual(run(update.main, "--kb", str(self.kb))[0], 7)
             command = again.call_args.args[0]

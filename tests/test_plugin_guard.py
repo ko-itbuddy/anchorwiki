@@ -22,6 +22,7 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
         sys.path.insert(0, entry)
 
 import plugin_guard  # noqa: E402
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
 
@@ -68,6 +69,20 @@ class KnowledgeBaseTest(_Folders):
             f"bash <<EOF\nrm {kb}/kb.db\nEOF", f"echo {{}} > {kb}/.state/jsonstore.json", f"ln -sf /dev/null {kb}/kb.db", "rm ../team/wiki/kb.db", f"rm {kb.parent}/*/kb.db",
         )
         self.refused("rm kb.db", "echo x > dumps/node.sql", 'rm "$(pwd)/kb.db"', cwd=kb)
+
+    def test_a_star_takes_the_store_along(self) -> None:
+        kb = self.kb
+        self.refused(f"rm -rf {kb}/*", f"rm {kb}/kb*", f"rm -r {kb}/d*", f"cd {kb} && rm -rf *", f"rm -rf {kb}/.s*", f"rm -rf {kb.parent}/*", f"truncate -s 0 {kb}/*.db", f"rm {self.top}/settings/*.toml")
+        for file in ("run.log", "notes/a.md", "logs/a.log"):
+            (kb / file).parent.mkdir(exist_ok=True)
+            (kb / file).write_text("x", encoding="utf-8")
+        self.allowed(f"rm {kb}/*.log", f"rm -rf {kb}/notes/*", f"cd {kb} && truncate -s 0 logs/*", f"rm {kb}/*.bak",f"cat {kb}/*", f"grep x {kb}/*", f"cp {kb}/* backup", f"mv {kb.parent}/* elsewhere", f"ls {kb}/*")
+
+    def test_a_star_elsewhere_is_an_ordinary_one(self) -> None:
+        (self.work / "build").mkdir()
+        for name in ("a.pyc", "build/kb.db", "build/a.o"):
+            (self.work / name).write_text("x", encoding="utf-8")
+        self.allowed("rm *.pyc", "rm -rf build/*", "rm -rf *", "rm -rf dumps/*", "rm nothing/*", "rm -rf /nowhere/*", "rm [", "rm '*'", "sed -i s/a/b/ *.md")
 
     def test_the_tools_that_write_files(self) -> None:
         file = str(self.kb / "dumps" / "node.sql")
@@ -143,6 +158,32 @@ class AnswersOfAPersonTest(_Folders):
         hook.write_text("#!/bin/sh\n# AnchorWiki push check 1\n", encoding="utf-8")
         self.refused(*texts, f"rm {hook}", "chmod -x a; rm .git/hooks/pre-push", f"cd /; git -C {self.work} push --no-verify")
         self.allowed("git push", "git commit --no-verify -m x", "git config --get core.hooksPath", "git commit -m 'git push --no-verify'")
+
+
+class WindowsPathTest(_Folders):
+    """Read as on Windows, on every system."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.object(plugin_guard, "_WINDOWS", True))
+
+    def test_a_path_with_backslashes_is_the_same_file(self) -> None:
+        self.refused(r"rm ..\team\wiki\kb.db", r"rm ..\\team\\wiki\\kb.db", r"rm ..\team\wiki\dumps\*.sql", r"bash -c 'rm ..\team\wiki\dumps\node.sql'", r"K=..\team; rm $K\wiki\kb.db")
+        self.allowed(r"rm dumps\node.sql", r"cat ..\team\wiki\kb.db", r"rg '\.db' ..\team\wiki", r"find . -name \*.sql")
+
+    def test_folders_whose_names_end_or_begin_with_a_sign(self) -> None:
+        for name in ("team-", "team@", "team+", "@team", "+team"):
+            shutil.copytree(self.kb, self.top / name / "wiki")
+            self.refused(rf"rm ..\{name}\wiki\kb.db")
+        self.assertEqual(next(plugin_guard._commands_of_windows(r"rm \\server\share\x")).words[1], r"\\server\share\x")
+
+    def test_what_bash_makes_of_a_backslash_counts_too(self) -> None:
+        self.refused(r"rm ../team/wiki/kb\.db", r"rm ../team/wi\ki/kb.db")
+
+    def test_the_drive_in_the_bash_of_git(self) -> None:
+        for word, meant in (("/d/wiki", "d:/wiki"), ("/D", "D:/"), ("/dev/null", "/dev/null"), ("d/wiki", "d/wiki"), ("/mnt/d/wiki", "d:/wiki"), (r"\\server\share\a", "//server/share/a"),
+                            (r"\\?\D:\wiki", "D:/wiki"), (r"\\?\UNC\server\share", "//server/share"), (r"FileSystem::D:\wiki", "D:/wiki")):
+            self.assertEqual(plugin_guard._local(word), meant)
 
 
 class OrdinaryWorkTest(_Folders):
@@ -313,17 +354,14 @@ class HookTest(_Folders):
 
     def test_nothing_is_written_beside_it(self) -> None:
         copy = self.top / "plugin" / "agent-src" / "hooks"
-        copy.mkdir(parents=True)
-        for name in ("guard.py", "plugin_guard.py"):
-            shutil.copy(GUARD.with_name(name), copy / name)
+        shutil.copytree(GUARD.parent, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        there = sorted((self.top / "plugin").rglob("*"))
         self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
-        self.assertEqual(sorted(p.name for p in (self.top / "plugin").rglob("*") if p.is_file()), ["guard.py", "plugin_guard.py"])
+        self.assertEqual(sorted((self.top / "plugin").rglob("*")), there)
 
     def test_the_folder_of_the_plugin_may_have_a_space_and_a_dollar(self) -> None:
         copy = self.top / "a plug$in" / "agent-src" / "hooks"
-        copy.mkdir(parents=True)
-        for name in ("guard.py", "plugin_guard.py"):
-            shutil.copy(GUARD.with_name(name), copy / name)
+        shutil.copytree(GUARD.parent, copy, ignore=shutil.ignore_patterns("__pycache__"))
         self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
 
     def test_with_an_older_python(self) -> None:

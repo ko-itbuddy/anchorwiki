@@ -18,6 +18,7 @@ from kagkit.domain.pack_schema import DECISION, REPLACES, SAME_SUBJECT, Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.refuted import without
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
+from kagkit.domain.told import span, told
 from kagkit.domain.writer_rules import attrs_of
 
 OPEN, VALID = "open", "valid"  # stored
@@ -359,7 +360,7 @@ def stands_beside(edge: Mapping[str, Any], known: Mapping[str, Standing]) -> str
     """What is shown beside a relation of a decision that is not in force. Open ones have a mark of their own there."""
     ends = [end for end in (str(edge["src"]), str(edge["dst"])) if not is_open(known.get(end))]
     said = [(end, why) for end in ends if (why := not_in_force(known.get(end)))]
-    return "".join(f" [{end}: {why}]" for end, why in said)
+    return "".join(told(f" [{end}: {why}]") for end, why in said)
 
 
 _TROUBLE = {REFUTED: "review refuted {it}", QUOTE_CHANGED: "the quote of {it} has changed", NOT_CHECKED: "the quote of {it} could not be checked"}
@@ -376,6 +377,7 @@ def describe(item: Mapping[str, Any] | None) -> str:
     if item["problem"] == REFUTED:
         return " [refuted, not in force]"
     doubt = doubt_about(item)
+    item = {key: told(value) if isinstance(value, str) else [told(one) for one in value] if key in ("conflicts_with", "way") else value for key, value in item.items()}
     against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
     if item["state"] == OPEN:
         until = f"until then {item['default']}" if item["default"] else "nothing is in use until then"
@@ -401,10 +403,10 @@ def doubts(shown: Iterable[str], known: Mapping[str, Standing]) -> list[str]:
             continue
         if item["newest_problem"]:
             said.append(
-                f"`{one}` 은(는) `{item['replaced_by']}` (으)로 대체됐는데, `{item['problem_at']}` 의 결정은 {why[item['newest_problem']]}. "
+                f"`{span(one)}` 은(는) `{span(item['replaced_by'])}` (으)로 대체됐는데, `{span(item['problem_at'])}` 의 결정은 {why[item['newest_problem']]}. "
                 "옛 결정이 다시 유효하다고 보지 마세요.")
         if item["conflicts_with"] and item["state"] == VALID:
             sides = sorted([one, *item["conflicts_with"]], key=lambda side: _weight(known, side))
-            named = [f"`{side}`" + (f" ({why[known[side]['problem']]})" if known[side]["problem"] else "") for side in sides]
+            named = [f"`{span(side)}`" + (f" ({why[known[side]['problem']]})" if known[side]["problem"] else "") for side in sides]
             said.append(f"결정끼리 어긋납니다 (근거 순위가 높은 순): {', '.join(named)}. 어느 쪽이 맞는지 정해지지 않았습니다.")
     return list(dict.fromkeys(said))

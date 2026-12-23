@@ -31,7 +31,7 @@ La base de conocimiento de ejemplo está en coreano; la pregunta del último com
 
 `install.py --verify` solo comprueba el entorno de ejecución y los ejemplos. Aparte del `.venv` que uv crea en esta carpeta, no instala nada, y no cambia la configuración de ningún agente.
 
-Abre también tu agente de IA en esta carpeta `anchorwiki`. En la versión 0.2.0 el plugin no funciona por sí solo.
+Abre también tu agente de IA en esta carpeta `anchorwiki`. Así puedes preguntar enseguida. Para usarlo en otras carpetas, [instala el plugin](../reference.md#플러그인으로-설치하기) (en coreano).
 
 `examples/shop` es una tienda en línea inventada. El último comando muestra una tabla y el texto original como los siguientes. También aparecen otras filas relacionadas; aquí solo se copian las dos primeras, con menos columnas.
 
@@ -117,7 +117,7 @@ Lee código, documentos, leyes y normas, artículos científicos y capturas de p
 Estos documentos están en coreano.
 
 - [Configuración y especificaciones detalladas](../reference.md): archivos y modelos de cada agente, ajustes de sincronización, estructura de las tablas, Figma·Confluence·Jira
-- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../diagrams/kag-schema-erd.html) · [Convenciones para material externo](../conventions.md)
+- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../reference.md#테이블-구조와-바꿔-쓰기) · [Convenciones para material externo](../conventions.md)
 - [Registro de cambios](../../CHANGELOG.md) · [Guía para contribuir](../../CONTRIBUTING.md) · [Informar de problemas de seguridad](../../SECURITY.md)
 
 Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimiento, más conectores (Notion, Linear, GitLab) y más traducciones.
@@ -126,7 +126,7 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.
 
-Mientras buscaba una solución, investigaba y probaba distintos métodos, el resultado acabó pareciéndose a [KAG (generación aumentada con conocimiento)](https://github.com/openspg/kag). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki.
+Investigo este tema desde agosto de 2026. Mientras probaba distintos métodos, el resultado acabó pareciéndose a [KAG (generación aumentada con conocimiento)](https://github.com/openspg/kag). Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki. La construyo reuniendo lo que ha resultado bueno en el uso real.
 
 El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como "미확인" (sin verificar).
 
@@ -136,13 +136,18 @@ De aquí en adelante tengo previsto mejorar el rendimiento y seguir reduciendo e
 
 En qué se diferencia de RAG y CAG se explica en el [documento comparativo](../rag-vs-cag-vs-kag.md). Su nombre anterior es KAG Wiki Harness.
 
+## Descargo de responsabilidad
+
+AnchorWiki se ofrece tal cual. Una base de conocimiento guarda, literalmente y dividido en fragmentos, el texto de los documentos y el código Python que registras. Del código en otros lenguajes también se guardan, por ejemplo, nombres, comentarios de tablas y columnas y direcciones de servidores ([qué se guarda, en inglés](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)). Se omiten los fragmentos con un valor reconocido como contraseña o clave, pero no se reconocen todos, y no se filtran nombres, datos de contacto ni otra información confidencial. Quien usa AnchorWiki decide qué se guarda y quién lo ve, y responde de ello. La comprobación que detiene un push a un repositorio público reduce los errores, pero no garantiza que no haya filtraciones.
+
+En la medida en que la ley lo permita, el autor no responde de los daños derivados del uso de AnchorWiki, incluida la filtración de información confidencial. Las condiciones exactas están en "No Liability", en el archivo [LICENSE](../../LICENSE).
+
 ## Licencia
 
 - Licencia de este repositorio: **[Elastic License 2.0](../../LICENSE)**. Puede usarlo, modificarlo y distribuirlo gratis, también en el trabajo y en empresas. El código fuente está disponible, pero no es una licencia de código abierto. Los términos exactos son los del archivo `LICENSE`.
   - **No como servicio en la nube:** para ofrecer AnchorWiki a otros como servicio alojado o gestionado se necesita una licencia de pago. Pregunte a [ko-itbuddy](https://github.com/ko-itbuddy) en GitHub.
   - **Al distribuirlo:** entregue también la licencia y conserve los avisos de copyright y de licencia. Si modificó AnchorWiki, indíquelo.
-  - **Anthropic, PBC y sus afiliados:** necesitan una licencia de pago, como antes.
-  - Se aplica desde la versión 0.2.0. Lo publicado antes sigue con las condiciones anteriores.
+  - **Anthropic, PBC y sus afiliados:** necesitan una licencia de pago.
 - Licencias de las herramientas que se usan con él: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

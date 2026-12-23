@@ -3,28 +3,33 @@ name: confluence-read
 description: Sync Confluence pages. "컨플루언스 가져와", "confluence page".
 ---
 
-**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
 
 # confluence-read
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 1. Parse page or space target:
    ```bash
-   uv run scripts/connect.py confluence parse-url "<confluence-url-or-id>"
+   anc connect confluence parse-url '<confluence-url-or-id>'
    ```
 2. Check remote revision cheaply before downloading full content:
    ```bash
-   uv run scripts/connect.py confluence status "<url-or-id>" --kb <dir> --source <src> --unit-id <id>
+   anc connect confluence status '<url-or-id>' --kb <dir> --source '<src>' --unit-id '<id>'
    ```
    Skip syncing when `status` is `"unchanged"`.
 3. Sync page HTML -> standard template (`개요` / `결정 및 규칙` / `연관 코드·화면`), mandatory `origin_url`, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
    ```bash
-   uv run scripts/connect.py confluence sync "<url-or-id>" --kb <dir> --source <src>
+   anc connect confluence sync '<url-or-id>' --kb <dir> --source '<src>'
    ```
    Requires `CONFLUENCE_BASE_URL` and `CONFLUENCE_TOKEN` (+ `CONFLUENCE_EMAIL` for Cloud Basic auth) in shell env only.
 4. Optional lightweight summary via Haiku or local Ollama:
    ```bash
-   uv run scripts/reader.py summarize --file <source_dir>/<unit_id>.unit.md [--backend ollama]
+   anc reader summarize --file <source_dir>/<unit_id>.unit.md [--backend ollama]
    ```
-5. Index and verify: `uv run scripts/update.py --kb <dir>`. Always cite `confluence:<page_id>` with its `origin_url`.
+5. Index and verify: `anc update --kb <dir>`. Always cite `confluence:<page_id>` with its `origin_url`.
 
-A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `connect.py sync`, `design_unit.py save` and every step above.
+A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `anc connect sync`, `anc design_unit save` and every step above.

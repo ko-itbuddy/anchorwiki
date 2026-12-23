@@ -18,25 +18,29 @@ from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.application.times_check_uc import times_and_deletions
+from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
 from kagkit.domain.grouping import NO_GROUPER, look
 from kagkit.domain.links import without_links
 from kagkit.domain.model import (
+    PERSON,
     REVIEWABLE_TABLES,
     Anchor,
     Drift,
     DriftStatus,
     Locator,
     Rows,
+    StoreUnreadableError,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.row_hash import confirmed_problems, parse_row_key
+from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence, parse_row_key
+from kagkit.domain.shell_words import quoted
+from kagkit.domain.told import one_line
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
@@ -67,7 +71,7 @@ class CheckResult:
 
     def format(self) -> str:
         status = "FAIL" if not self.ok else "WARN" if self.warning else "ok"
-        return f"{status} {self.name} {mask_values(self.detail)}"
+        return f"{status} {self.name} {one_line(mask_values(self.detail))}"
 
 
 def _has_isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
@@ -171,6 +175,10 @@ def run_checks(
 
     dumps = codec.load(dump_dir)
     rows = dumps.rows
+    if bad := unusable_keys(codec, rows):
+        more = f"; +{len(bad) - 5} more" if len(bad) > 5 else ""
+        results.append(CheckResult("C5_rows_match_pack", False, f"{'; '.join(bad[:5])}{more}. This program never writes such a row; nothing else was checked"))
+        return results
     deletions = codec.settled(dumps)
     in_deletions = list(deletions.held())  # C14 and C18 look at what is deleted as well, it is in the files
 
@@ -196,9 +204,13 @@ def run_checks(
     n_nodes = len(own.table("node"))
     n_chunks = len(rows.table("chunk"))
     n_ev = len(own.table("evidence"))
-    term_rules = store.term_rules() if store is not None else []
+    unreadable = ""
+    try:
+        term_rules = store.term_rules() if store is not None else []
+    except StoreUnreadableError as exc:
+        unreadable, store, term_rules = str(exc), None, []
     n_tr = len(term_rules)
-    missing = missing_inputs(own, pack, n_tr, unreached)
+    missing = missing_inputs(own, pack, n_tr or int(bool(unreadable)), unreached)
     if missing or not n_ev:
         if missing and n_sources:
             fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
@@ -213,7 +225,10 @@ def run_checks(
     # C4: Store fresh
     expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     actual_fp = store.fingerprint() if store is not None else None
-    if actual_fp is None:
+    if unreadable:
+        fix = "it is only made from the dumps: uv run scripts/build.py --kb <dir> keeps a copy of the file and makes it again"
+        results.append(CheckResult("C4_store_fresh", False, f"{unreadable}; {fix}"))
+    elif actual_fp is None:
         results.append(
             CheckResult(
                 "C4_store_fresh",
@@ -397,7 +412,17 @@ def run_checks(
             if c9_fails:
                 results.append(CheckResult(C9, False, "; ".join(c9_fails[:5])))
             else:
-                results.append(CheckResult(C9, True, str(len(confirmed_items))))
+                # Older versions let a model confirm these. Only named: a check changes nothing in a KB.
+                bare = [key for key, by in confirmed_without_evidence(rows).items() if by != PERSON]
+                detail = str(len(confirmed_items))
+                if bare:
+                    more = f" and {len(bare) - 20} more" if len(bare) > 20 else ""
+                    detail += (
+                        f"; {len(bare)} of them confirmed by a model without any evidence, and answers show them as unconfirmed: "
+                        f"{', '.join(bare[:20])}{more}. Record the source (record.py --evidence) and review again, "
+                        "or a person confirms it (review.py add --by-person)"
+                    )
+                results.append(CheckResult(C9, True, detail, warning=bool(bare)))
 
         isa_rels = [r for r in rows.table("concept_rel") if r["rel"] == "isA"]
         if not isa_rels:
@@ -521,7 +546,7 @@ def run_checks(
 
     # C18: nothing here tells of another KB what this one may not say
     if peers is not None:
-        broken, looked, cut = peers.check(rows, in_deletions)
+        broken, looked, cut = peers.check(rows, in_deletions, deletions.purged_keys())
         more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
@@ -535,7 +560,7 @@ def run_checks(
     mixed = [f"{x.link.row_key}: {x.why}" for x in links if x.link.mixed_up]
     lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone") and not x.link.waits]
     unseen = [f"{x.link.row_key}: not looked at ({x.why})" for x in links if x.status == "unchecked" and not x.link.mixed_up]
-    unseen += [f"{x.link.row_key}: found by a scan, not reviewed, and {x.status} there since; link.py scan {x.link.kb} --apply brings it up to date"
+    unseen += [f"{x.link.row_key}: found by a scan, not reviewed, and {x.status} there since; link.py scan {quoted(x.link.kb)} --apply brings it up to date"
                for x in links if x.link.waits and x.status in ("changed", "gone")]
     detail = "; ".join([*mixed[:5], *lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
     if lost:

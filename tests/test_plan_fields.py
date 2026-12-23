@@ -16,6 +16,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402

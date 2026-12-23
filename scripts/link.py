@@ -1,6 +1,7 @@
 """CLI: uv run scripts/link.py find KB_NAME [WORDS ...]              look for an item in another knowledge base
      uv run scripts/link.py add NODE KB_NAME ITEM [--rel refers_to|same_as] [--as NAME] [--address URL] [--branch NAME] [--kb KB]
      uv run scripts/link.py scan KB_NAME [--apply] [--kb KB]        find links by equal keys: tickets, wiki pages, design frames
+     uv run scripts/link.py none KB_NAME KEY --reason WHY [--kb KB]  answer a gap of the scan: none of these are the same
      uv run scripts/link.py list [--kb KB]                          each link and what it leads to now
      uv run scripts/link.py remove NODE KB_NAME ITEM --reason TEXT [--kb KB]
 
@@ -10,8 +11,10 @@ A link is stored in one knowledge base only; the other one is read and never cha
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,20 +22,37 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.peer_folder import PeerFolders  # noqa: E402
-from kagkit.adapters.peers import id_of  # noqa: E402
+from kagkit.adapters.peers import id_of, read_list  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.application.links_uc import Kept, add_link, all_states, find_items, remove_link  # noqa: E402
-from kagkit.application.link_scan_uc import open_gaps, scan_links  # noqa: E402
-from kagkit.domain.disclosure import RESERVED, claims  # noqa: E402
+from kagkit.application.link_scan_uc import answer_none, open_gaps, scan_links  # noqa: E402
+from kagkit.domain.disclosure import PEER_KIND, PEER_SOURCE, RESERVED, claims  # noqa: E402
 from kagkit.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
-from kagkit.domain.links import RELATIONS, REFERS_TO, quoted, stored_address  # noqa: E402
+from kagkit.domain.links import ID_LIMIT, RELATIONS, REFERS_TO, in_quotes, links_of, stored_address  # noqa: E402
 from kagkit.domain.model import DriftStatus  # noqa: E402
-from kagkit.domain.peer_items import PeerReading  # noqa: E402
+from kagkit.domain.peer_items import NAME_LIMIT, PeerReading, quoted as shown_words  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, kb_or_exit, load_kb_context  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import told  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context  # noqa: E402
 
 SHORT = [rel.removeprefix(RESERVED) for rel in RELATIONS]
+
+
+def words_of(text: str, limit: int = NAME_LIMIT) -> str:
+    """Words of a knowledge base in a line of ours, where they can give no grade."""
+    return told(shown_words(text, limit))
+
+
+def our_id(text: str) -> str:
+    """In full: a command takes it from what is printed."""
+    return words_of(text, len(text))
+
+
+def their_id(text: str) -> str:
+    """In full as far as it can be linked."""
+    return words_of(text, ID_LIMIT)
 
 
 def _named(folders: PeerFolders, name: str) -> PeerReading:
@@ -47,7 +67,7 @@ def _find(name: str, words: list[str]) -> int:
         return 1
     found, total = find_items(reading, words)
     for item in found:
-        print(f"{quoted(item.id)} ({quoted(item.type, 60)}) \"{mask_values(quoted(item.label))}\"{' [refuted there]' if item.refuted else ''}")
+        print(f"{their_id(item.id)} ({words_of(item.type, 60)}) \"{in_quotes(mask_values(shown_words(item.label)))}\"{' [refuted there]' if item.refuted else ''}")
     print(f"ok link find {len(found)} of {total} item(s) in {name}; the names in quotes are its words")
     return 0
 
@@ -71,13 +91,14 @@ _WHY = {
 }
 
 
-def _side(items: tuple[Keyed, ...]) -> str:
-    return ", ".join(quoted(k.id) for k in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+def _side(items: tuple[Keyed, ...], shown: Callable[[str], str]) -> str:
+    return ", ".join(shown(k.id) for k in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
 
 
 def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     reading = _named(ctx.folders, peer)
     address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
+    before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
     done = scan_links(
         ctx.codec, str(ctx.dump_dir), ctx.pack, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir),
         name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec, apply=args.apply,
@@ -87,9 +108,9 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
         return 1
     would = "" if done.applied else "would "
     lines = {
-        "link": [f"{m.id} -> {peer} {quoted(t.id)} ({t.kind} {quoted(m.value)} at {quoted(m.site)})" for m, t in done.added],
-        "update": [f"{m.id} -> {peer} {quoted(t.id)} (it says something else there now)" for m, t in done.updated],
-        "remove": [f"{x.node} -> {x.kb} {quoted(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
+        "link": [f"{our_id(m.id)} -> {peer} {their_id(t.id)} ({t.kind} {words_of(m.value)} at {words_of(m.site)})" for m, t in done.added],
+        "update": [f"{our_id(m.id)} -> {peer} {their_id(t.id)} (it says something else there now)" for m, t in done.updated],
+        "remove": [f"{our_id(x.node)} -> {words_of(x.kb)} {their_id(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
     }
     for word, found in lines.items():
         for line in found[: args.limit]:
@@ -98,22 +119,69 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
             print(f"  {len(found) - args.limit} more to {word}; --limit {len(found)} shows all")
     for gap in done.gaps[: args.limit]:
         why = _WHY.get(gap.why) or (
-            f"equal at {quoted(sites_of(gap.mine))} and {quoted(sites_of(gap.theirs))}"
+            f"equal at {words_of(sites_of(gap.mine))} and {words_of(sites_of(gap.theirs))}"
             + (f", as {gap.keys - 1} more key(s) are" if gap.keys > 1 else "") + ". Are the two sites one system")
-        print(f"gap {gap.kind} {quoted(gap.value)}: here {_side(gap.mine)}; in {peer} {_side(gap.theirs)}: {why}, or none?")
+        print(f"gap {gap.kind} {words_of(gap.value)}: here {_side(gap.mine, our_id)}; in {peer} {_side(gap.theirs, their_id)}: {why}, or none?")
     if len(done.gaps) > args.limit:
         print(f"  {len(done.gaps) - args.limit} more gap(s); --limit {len(done.gaps)} shows all")
     if done.gaps:
-        print(f"answer a gap with: uv run scripts/link.py add <item here> {peer} <item there> --rel same_as")
+        print(f"answer a gap with: uv run scripts/link.py add <item here> {quoted(peer)} <item there> --rel same_as")
+        print(f"or, when none is the same: uv run scripts/link.py none {quoted(peer)} <key> --reason <why>")
+    if done.unfit:
+        print(f"note: {done.unfit} item(s) of {peer} with such a key were left out: their ids are too long or cannot be shown")
     if done.older:
         print(f"note: {done.older} link(s) were left alone: the copy of {peer} here is older than the one they were made from")
     counts = f"{len(done.added)} to link, {len(done.updated)} to update, {len(done.removed)} to remove, {len(done.gaps)} gap(s)"
     if not done.applied:
         print(f"ok link scan preview: {counts}; nothing was written, the same command with --apply does it")
         return 0
+    _place_note(ctx, peer, before)
     if done.added or done.updated:
         print("these links count only after a review: uv run scripts/review.py next --row-key '<edge>', then review.py add and promote.py")
     print(f"ok link scan {counts.replace(' to ', ' ')}; run build.py next")
+    return 0
+
+
+def _listed_names() -> dict[str, str]:
+    """Id -> name on the user's list; without a usable list only the names stored here are known."""
+    try:
+        return {kb.id: kb.name for kb in read_list()}
+    except ValueError:
+        return {}
+
+
+def _place_note(ctx: KBContext, peer: str, before: Collection[str]) -> None:
+    """What of this other KB's repository now stands in a KB that others may read. Its own word that it is public says nothing of that address."""
+    if ctx.cfg.identity.visibility == PRIVATE:
+        return
+    for row in ctx.codec.read_table(str(ctx.dump_dir), "source"):
+        if row["kind"] == PEER_KIND and row["name"] not in before and (place := json.loads(row["settings_json"])).get("addresses"):
+            inside = f", folder {words_of(place['folder'])}" if place.get("folder") else ""
+            print(f"note: this knowledge base now says where {peer} can be fetched: {', '.join(map(words_of, place['addresses']))}{inside}. "
+                  f"Whoever can read it sees that. If they may not, do not commit this")
+
+
+def _none(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
+    reading = _named(ctx.folders, peer)
+    address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
+    before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
+    done = answer_none(
+        ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir), value=args.value,
+        reason=args.reason, ask_again=args.ask_again, name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec,
+    )
+    if done.error:
+        print(f"FAIL link none {done.error}", file=sys.stderr)
+        return 1
+    for mine, theirs in done.pairs:
+        print(f"not the same: {our_id(mine)} and {peer} {their_id(theirs)}")
+    if done.named:
+        print(f"no scan links these or asks about them again; if two are the same after all: uv run scripts/restore.py {quoted(done.named[0])} --apply{in_powershell(done.named[0])}")
+    for kind, here, there in done.sites:
+        print(f"{'asked again' if args.ask_again else 'two systems'}: {words_of(here)} and {words_of(there)}, for every {kind}")
+    if done.sites and not args.ask_again:
+        print(f"if they are one after all: uv run scripts/link.py none {quoted(peer)} {quoted(args.value)} --ask-again{in_powershell(args.value)}")
+    _place_note(ctx, peer, before)
+    print(f"ok link none {len(done.pairs)} pair(s), {len(done.sites)} pair(s) of sites; run build.py next")
     return 0
 
 
@@ -124,6 +192,7 @@ def _listed_id(name: str) -> str:
         return ""
 
 
+@closes_snapshots("link")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Links from an item of this knowledge base to one of another.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -148,7 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--apply", action="store_true", help="store the links; without this only a preview")
     scan.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
     scan.add_argument("--limit", type=int, default=20, metavar="N", help="show at most N of each (20); all are counted")
-    for command in (add, remove, listing, scan):
+    none = commands.add_parser("none", help="answer a gap of the scan: none of its items are the same, or its two sites are two systems")
+    none.add_argument("peer", help="name on your list (peers.py list)")
+    none.add_argument("value", metavar="key", help="the key that the gap names, such as PAY-12")
+    why = none.add_mutually_exclusive_group(required=True)
+    why.add_argument("--reason", default="", help="why; it is kept with the answer")
+    why.add_argument("--ask-again", action="store_true", help="take back the answer that two sites are two systems")
+    none.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
+    for command in (add, remove, listing, scan, none):
         add_kb_option(command)
     args = parser.parse_args(argv)
     peer = getattr(args, "peer", "").removeprefix("@")
@@ -165,17 +241,24 @@ def main(argv: list[str] | None = None) -> int:
     dumps = str(ctx.dump_dir)
     stored = claims(ctx.codec.read(dumps).table("source"))
     if args.command == "list":
-        states = all_states(ctx.codec.read(dumps), ctx.folders)
+        rows = ctx.codec.read(dumps)
+        readable = ctx.peers.readable(rows) if ctx.peers else rows
+        states, open_links = all_states(readable, ctx.folders), {x.row_key for x in links_of(readable)}
+        closed = [x for x in links_of(rows) if x.row_key not in open_links]
+        for link in closed:  # only what is stored here anyway, and nothing of how it is there now
+            print(f"closed {words_of(link.row_key, 1000)}: this knowledge base may not name {words_of(link.kb)} any more (check.py says why); link.py remove takes it away")
         for state in states:
             link, why = state.link, state.why
-            print(f"{state.status} {link.node} --{link.rel}--> {state.kb} {quoted(link.item)} \"{quoted(link.name)}\"{f' ({why})' if why else ''}")
-        for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir)).items():
-            name = next((n for n, who in stored.items() if who[0] == kb_id), "") or ctx.folders.read(kb_id).peer.name or "a knowledge base that is not on your list"
-            print(f"{number} gap(s) with {name} since the last scan; link.py scan shows them")
-        print(f"ok link list {len(states)}")
-        return 1 if any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
+            print(f"{state.status} {our_id(link.node)} --{link.rel}--> {words_of(state.kb)} {their_id(link.item)} \"{in_quotes(shown_words(link.name))}\"{f' ({words_of(why, 500)})' if why else ''}")
+        names = _listed_names() | {who[0]: name for name, who in claims(readable.table("source")).items()}
+        for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir), names).items():
+            print(f"{number} gap(s) with {words_of(names[kb_id])} since the last scan; link.py scan shows them")
+        print(f"ok link list {len(states) + len(closed)}")
+        return 1 if closed or any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
     if args.command == "scan":
         return _scan(ctx, args, peer)
+    if args.command == "none":
+        return _none(ctx, args, peer)
     if args.command == "remove":
         res = remove_link(ctx.codec, dumps, ctx.pack, ctx.clock, node=args.node, kb=peer, item_id=args.item, reason=args.reason, kb_id=_listed_id(peer))
     else:
@@ -188,17 +271,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         if res.ok and first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
             print(f"note: both knowledge bases are private. Whoever can read this one will see the name of the linked item of {peer}")
+        if res.ok and first:
+            _place_note(ctx, peer, {PEER_SOURCE + name for name in stored})
         if res.ok and first and not (address or args.address):
             print(f"note: no address is stored for {peer}, so teammates cannot fetch it. Give one: the same command with --address <https or ssh address>")
     if not res.ok:
         print(f"FAIL link {args.command} {res.error}", file=sys.stderr)
         return 1
     if args.command == "remove":
-        print("\n".join(f"deleted {key}; uv run scripts/restore.py '{key}' brings it back" for key in res.keys))
-        purge = " ".join(f"'{key}'" for key in res.keys)
-        print(f"for that the item and the name of {peer} stay stored here; to take them out for good, after which this link cannot be added again: uv run scripts/delete.py --purge {purge} --apply")
+        print("\n".join(f"deleted {our_id(key)}; uv run scripts/restore.py {quoted(key)}{in_powershell(key)} brings it back" for key in res.keys))
+        purge = " ".join(quoted(key) for key in res.keys)
+        print(f"for that the name of the item and its address stay stored here. This takes them out, after which this link cannot be added again; "
+              f"the id of the item and what {peer} is called here stay for good, as the key of the deletion{in_powershell(*res.keys)}: uv run scripts/delete.py --purge {purge} --apply")
     said = "" if res.applied else " (it says that already)"
-    print(f"ok link {args.command} {args.node} -> {peer} {quoted(args.item)}{said}; run build.py next")
+    print(f"ok link {args.command} {our_id(args.node)} -> {peer} {their_id(args.item)}{said}; run build.py next")
     return 0
 
 

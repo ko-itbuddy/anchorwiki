@@ -15,12 +15,12 @@ If your team already has a knowledge base, do only what is below and skip the se
    ```
 
 3. Also clone every code repository registered in the knowledge base. They must sit in the same relative positions as for the person who built the knowledge base, so ask your team about the folder layout. If a repository is not where it should be, `answer.py` stops with `FAIL ... not a git repository`.
-4. [Ask your question](ask.md) from the `anchorwiki` folder. Open your AI agent in this folder too. In 0.2.0 the plugin does not work on its own. The first time it can stop with `names places outside its own repository`. It asks once per computer whether the knowledge base may read the code repositories beside it. Check that the folders in the message are the repositories you cloned in step 3, then run `uv run scripts/trust.py --kb ../team-wiki/kb` yourself in a terminal window. It shows each folder and asks yes or no. Then ask your question again. Your agent does not answer for you.
+4. [Ask your question](ask.md) from the `anchorwiki` folder. Open your AI agent in this folder too. If you [installed the plugin](../../reference.md#플러그인으로-설치하기) (Korean), any folder will do. The first time it can stop with `names places outside its own repository`. It asks once per computer whether the knowledge base may read the code repositories beside it. Check that the folders in the message are the repositories you cloned in step 3, then run `uv run scripts/trust.py --kb ../team-wiki/kb` yourself in a terminal window. It shows each folder and asks yes or no. Then ask your question again. Your agent does not answer for you.
 5. You need neither `build.py` nor a language server. Get new knowledge with `git -C ../team-wiki pull`, and new versions of AnchorWiki with `git pull`. Upgrade versions together as a team. If there is something to do after upgrading, it is written in the [changelog](../../../CHANGELOG.md).
 
 ## 1. Make the repository and the knowledge base
 
-From here on, this is for the person making a new knowledge base. Start after cloning `anchorwiki` as described in the [README](../../i18n/README.en.md#try-it-in-5-minutes). Run every command in the `anchorwiki` folder and open your AI agent there too. The plugin alone does not work.
+From here on, this is for the person making a new knowledge base. Start after cloning `anchorwiki` as described in the [README](../../i18n/README.en.md#try-it-in-5-minutes). Run every command in the `anchorwiki` folder and open your AI agent there too.
 
 Create a new `team-wiki` repository next to `anchorwiki` and put the knowledge base inside it.
 
@@ -35,7 +35,15 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.
 
-These SQL files contain the full text of registered documents, split into pieces. For code, function bodies are not included. Only file paths, line numbers, names of functions, APIs, tables and columns, short summaries and commit numbers go in. Do not give access to `team-wiki` to anyone who must not read those documents.
+Of what you register, these SQL files hold the following.
+
+- **Documents:** the full text, split into pieces.
+- **Python code:** the bodies of functions and classes as they are. A file with neither goes in whole.
+- **Code in other languages:** file paths and line numbers; names of functions, APIs, tables, columns and message queues; column types; the full comments of tables and columns; addresses of servers that the code calls; short summaries; commit numbers and checksums. When we tried Java, TypeScript, Vue, PHP, SQL and MyBatis code without language servers, no bodies went in.
+- **The place of a source:** the folder as you wrote it when you registered it. A full path can show the user name on your computer, so write a relative one such as `../docs`, as in step 3 below.
+- **What is recorded by hand:** what a person or an AI writes goes in as written.
+
+Do not give access to `team-wiki` to anyone who must not read this.
 
 ## 3. Add a document
 
@@ -51,7 +59,7 @@ Create a `team-wiki/docs/orders.md` file and put the content below in it.
 
 The example is in Korean. It is titled "Order rules", has a section "Cancellation", and says "An order can be cancelled only until it is shipped."
 
-Register the document folder and read it.
+Register the document folder and read it. What goes in and who sees it is decided by the person who puts it in, and is their responsibility ([disclaimer](../../i18n/README.en.md#disclaimer)).
 
 ```bash
 uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb

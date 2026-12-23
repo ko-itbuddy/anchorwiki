@@ -11,12 +11,16 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import stat
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from kagkit.domain import shell_words
+from kagkit.domain.shell_words import in_powershell, quoted
+
+shell_words.on_windows = os.name == "nt"
 
 
 def settings_dir() -> Path:
@@ -125,24 +129,6 @@ def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
     return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}{closed}"
 
 
-_BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
-
-
-def quoted(text: str, windows: bool = os.name == "nt") -> str:
-    """One argument of a command that a person may paste. On Windows it is right in PowerShell and in
-    cmd.exe when it needs no quotes, and else only in PowerShell: say so with `in_powershell`."""
-    if not windows:
-        return shlex.quote(text)
-    if _BARE.fullmatch(text):
-        return text
-    # PowerShell runs `$(...)` inside double quotes, and takes curly quotes for straight ones.
-    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
-
-
-def in_powershell(*texts: str, windows: bool = os.name == "nt") -> str:
-    return " (in PowerShell)" if windows and not all(_BARE.fullmatch(text) for text in texts) else ""
-
-
 def how_to_accept(kb_dir: Path) -> str:
     """The command that asks about everything, or why there is none."""
     kb = str(kb_dir.resolve())
@@ -181,13 +167,26 @@ def accepted() -> list[str]:
     return [m.group(1) for line in lines if (m := _ACCEPTED.fullmatch(line.strip()))]
 
 
-def take_back(folder: str) -> int:
-    """Take out all lines of this folder; how many there were. Other lines and notes stay."""
+def missing(folders: Iterable[str]) -> list[str]:
+    """Those that are not there. One that cannot be looked at (no permission, a drive that fails) is not missing."""
+    gone = []
+    for folder in dict.fromkeys(folders):
+        try:
+            os.lstat(folder)
+        except (FileNotFoundError, NotADirectoryError):
+            gone.append(folder)
+        except (OSError, ValueError):
+            pass
+    return gone
+
+
+def take_back(folders: Collection[str]) -> int:
+    """Take out all lines of these folders; how many there were. Other lines and notes stay."""
     file = trust_file().resolve()  # people keep such files elsewhere and link to them
     if not file.exists():
         return 0
     lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
-    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) == folder)]
+    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) in folders)]
     if len(kept) < len(lines):
         handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:

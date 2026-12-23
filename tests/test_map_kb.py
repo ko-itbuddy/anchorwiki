@@ -20,6 +20,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.call_graph import reader  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
@@ -195,10 +196,11 @@ class KbCase(unittest.TestCase):
         named = ["--gap", gap] if gap else []
         return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named, *more)
 
-    def bind(self, prefix: str = "/v1", server: str = "api") -> str:
+    def bind(self, prefix: str = "/v1", server: str = "api", cited: bool = False) -> str:
+        """`cited`: with the line that uses the address, as a model's review needs one."""
         attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
         row = {"id": BIND, "type": "binding", "label": "API_URL", "summary": "", "attrs_json": json.dumps(attrs)}
-        done = self.record("node", row, self.gaps("base-unbound")[0]["id"])
+        done = self.record("node", row, self.gaps("base-unbound")[0]["id"], *(("--evidence", "web:src/orders.ts:2") if cited else ()))
         self.assertEqual(done[0], 0, done)
         return done[1]
 
@@ -537,7 +539,8 @@ class TestFillingUncertainCalls(KbCase):
         for name in set(self.bytes()) - set(before):
             (Path(self.dumps) / name).unlink()
 
-        self.judge(key, "pass")  # without its line a review is not enough
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", "pass", "--reason", "x")
+        self.assertEqual((passed[0], "has no evidence" in passed[2]), (1, True), passed)  # without its line no review is enough
         self.assertIn("FAIL C16", self.c16())
         self.assertIn("cite the line of the call", self.record("edge", old)[2])
         for wrong in (2, 6):  # the definition; another call
@@ -999,7 +1002,7 @@ class TestMapIntoKb(KbCase):
             },
         )
 
-        self.bind()
+        self.bind(cited=True)
         self.map()
         links = {("fn.web/src/orders.ts::list", LIST), ("fn.web/src/orders.ts::one", ONE)}
         # The binding is a model's and not reviewed: neither are the links that rest on it.
@@ -1028,7 +1031,7 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
         said = "0 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/api'; " \
             "the prefix '/v1' fits more (2 of 3)"
-        self.assertIn(f"note record promote.py will refuse this binding: {said}", self.bind("/api"))
+        self.assertIn(f"note record promote.py will refuse this binding: {said}", self.bind("/api", cited=True))
         code, _, err = self.confirm()
         self.assertEqual((code, said in err), (1, True), err)
         self.assertEqual(self.rows().get("node", (BIND,))["confidence"], "heuristic")
@@ -1046,11 +1049,21 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(passed[0], 0, passed)
         return run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
 
+    def test_a_binding_that_cites_nothing_needs_a_person(self) -> None:
+        commit(self.root / "web", {"src/orders.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
+        self.map()
+        self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
+        self.assertNotIn("note record", self.bind())  # every call fits, and still nothing shows the server
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
+        self.assertEqual((passed[0], "has no evidence" in passed[2]), (1, True), passed)
+        self.assertEqual(run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[0], 1)
+        self.assertEqual(self.by_a_person()[0], 0)
+
     def test_a_partial_fit_needs_a_person(self) -> None:
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
         said = "2 of the 3 calls to 'API_URL' in 'web' match a route of 'api' with the prefix '/v1'; a partial fit needs a person"
-        self.assertIn(said, self.bind())
+        self.assertIn(said, self.bind(cited=True))
         code, _, err = self.confirm()
         self.assertEqual((code, said in err), (1, True), err)
         self.assertEqual(self.by_a_person()[0], 0)
@@ -1059,7 +1072,7 @@ class TestMapIntoKb(KbCase):
         commit(self.root / "web", {"src/orders.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
-        self.assertNotIn("note record", self.bind())
+        self.assertNotIn("note record", self.bind(cited=True))
         commit(self.root / "api", {"src/main/java/Old.java": API.replace("Orders", "Old").replace('"/orders"', '"/old/orders"')})
         self.map()
         code, _, err = self.confirm()
@@ -1122,7 +1135,7 @@ class TestMapIntoKb(KbCase):
         commit(self.root / "web", {"src/orders.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
-        self.bind()
+        self.bind(cited=True)
         self.assertEqual(self.confirm()[0], 0)
         self.map()
         plan = self.root / "plan.json"
@@ -1148,7 +1161,7 @@ class TestMapIntoKb(KbCase):
         self.allow("")  # shop cannot be read: its language server is missing
         self.map(code=1)
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
-        self.assertIn("server 'shop' is not indexed", self.bind("", "shop"))
+        self.assertIn("server 'shop' is not indexed", self.bind("", "shop", cited=True))
         code, _, err = self.confirm()
         self.assertEqual((code, "server 'shop' is not indexed" in err), (1, True), err)
 

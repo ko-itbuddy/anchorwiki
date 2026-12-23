@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,11 +95,11 @@ def verdict(seen: Seen, guessed: bool = False) -> str:
     return UNKNOWN
 
 
-def kb_configs(folder: Iterable[tuple[str, bool]]) -> list[str]:
+def kb_configs(folder: Iterable[tuple[str, bool]], links: Collection[str] = ()) -> list[str]:
     """The `kb.toml` of a folder that is a KB: `dumps/` lies beside it. `folder`: names, and whether each is a folder.
-    In any case, as macOS and Windows open them."""
+    `links`: the names that lead elsewhere; `dumps` may, wherever that is. In any case, as macOS and Windows open them."""
     entries = list(folder)
-    if not any(is_folder and name.casefold() == "dumps" for name, is_folder in entries):
+    if not any((is_folder or name in links) and name.casefold() == "dumps" for name, is_folder in entries):
         return []
     return [name for name, is_folder in entries if not is_folder and name.casefold() == "kb.toml"]
 

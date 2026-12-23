@@ -19,7 +19,9 @@ from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec,
 from kagkit.domain.peer_items import PeerItem, PeerReading, compared, quoted
 from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.told import address, one_line, plain, span
 
+OTHER_SYSTEMS = "other_systems"  # in the row of the other KB, see `two_systems`
 RELATIONS = (REFERS_TO, SAME_AS)
 ADAPTER = "kb"
 _ADDRESS = re.compile(r"(https?)://(?:[^/?#]*@)?([\w.-]+(?::\d+)?)(/[^?#]*)?(?:\?[^#]*)?(?:#(.*))?", re.IGNORECASE)
@@ -174,6 +176,22 @@ def address_of(item: PeerItem, others: Iterable[PeerItem] = ()) -> str:
     return plain
 
 
+ID_LIMIT = 300
+
+
+def unfit(item_id: str) -> str:
+    """Why an item of another KB cannot be linked. Its id goes into keys, messages and commands of this one, as it is."""
+    if len(item_id) > ID_LIMIT:
+        return f"its id is longer than {ID_LIMIT} characters"
+    return "" if item_id.isprintable() else "its id has characters that cannot be shown"
+
+
+def older_copy(link: Link, reading: PeerReading) -> bool:
+    """The copy read here is of before the link. A stored time that is still to come was never true and says nothing."""
+    known = link.newest and (not reading.read_at or link.newest <= reading.read_at)
+    return bool(known) and reading.newest < link.newest
+
+
 def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     """(status, why), from what lies on this machine.
 
@@ -188,7 +206,7 @@ def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     if not reading.peer.listed and drift.status != DriftStatus.UNCHECKED:
         found = "it says the same in" if drift.status == DriftStatus.SAME else "it differs in"
         return DriftStatus.UNCHECKED.value, f"{found} a copy on this computer that is not on your list; if that is the right one: uv run scripts/peers.py list --copies"
-    if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and link.newest and reading.newest < link.newest:
+    if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and older_copy(link, reading):
         return DriftStatus.UNCHECKED.value, "the copy on this machine is older than the one that was linked; bring it up to date"
     return drift.status.value, drift.detail
 
@@ -210,7 +228,7 @@ def without_unused(rows: Rows, held: Iterable[Mapping[str, Iterable[Mapping[str,
     tables[0] = left.to_dict()
     names = {PEER_SOURCE + i.removeprefix(STAND_IN).partition("/")[0] for i in theirs}
     names -= named("evidence", "source") | named("chunk", "source")
-    kept = [s for s in left.table("source") if s["kind"] != PEER_KIND or s["name"] not in names]
+    kept = [s for s in left.table("source") if s["kind"] != PEER_KIND or s["name"] not in names or _object(s["settings_json"]).get(OTHER_SYSTEMS)]
     gone += [f"source:{s['name']}" for s in left.table("source") if s not in kept]
     left.set_table("source", kept)
     return left, gone
@@ -232,26 +250,38 @@ def named_by(words: Collection[str], links: Iterable[Link], all_of_them: bool) -
     return [link for _, _, link in sorted(found, key=lambda f: f[:2])]
 
 
+def two_systems(rows: Rows, name: str) -> list[dict[str, str]]:
+    """What a person answered of two sites that give equal keys: `{kind, here, there, reason}`, they are not one system."""
+    row = next((s for s in rows.table("source") if s["name"] == PEER_SOURCE + name and s["kind"] == PEER_KIND), None)
+    found = _object(row["settings_json"]).get(OTHER_SYSTEMS) if row else None
+    return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
+
+
 _SHOWN = {
     "same": "연결한 뒤 그대로 (unchanged since linked)", "changed": "연결한 뒤 바뀜 (changed since)",
     "gone": "거기에 더는 없음 (not there any more)", "unchecked": "확인하지 못함 (not looked at)",
 }
 
 
+def in_quotes(name: str) -> str:
+    """Words of another KB between our double quotes, which one of their own would end."""
+    return plain(name.replace('"', "'"))
+
+
 def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[str]:
     """One list entry for each link. What stands in quotes are words of the other KB."""
     lines = []
     for link in links:
-        kb, name, before = link["kb"], link["name"], link["name_when_linked"]
-        now = called("", link.get("kb_now", ""))
-        lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}**{now} `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
-        said = _SHOWN[link["status"]] + (f": {link['detail']}" if link["detail"] and link["status"] != "same" else "")
+        kb, name, before = plain(link["kb"]), in_quotes(link["name"]), in_quotes(link["name_when_linked"])
+        now, url, detail = called("", plain(link.get("kb_now", ""))), address(link["url"]), plain(link["detail"])
+        lines.append(f"- `{span(link['node'])}` --`{span(link['rel'])}`--> **{kb}**{now} `{span(quoted(link['item']))}` \"{name}\"{' ' + url if url else ''}")
+        said = _SHOWN[link["status"]] + (f": {detail}" if detail and link["status"] != "same" else "")
         if link["status"] == "same" and link.get("waits_for_review"):
             said += ". 도구가 같은 키로 찾은 연결이고 아직 검토 전입니다 (found by an equal key, not reviewed). 사실로 쓰지 마세요"
         elif link["status"] == "same":
             said += (
                 f", 근거도 이 컴퓨터에서 확인됨 (its evidence holds). {kb} 의 말로만 인용하세요" if link["usable"]
-                else f". 근거는 이 컴퓨터에서 확인하지 않음 (its evidence was not checked): {link['detail']}. 사실로 쓰지 마세요"
+                else f". 근거는 이 컴퓨터에서 확인하지 않음 (its evidence was not checked): {detail}. 사실로 쓰지 마세요"
             )
         else:
             said += ". 사실로 쓰지 마세요 (not a fact)"
@@ -259,14 +289,14 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
         if name != before:
             lines.append(f"  - 연결할 때 이름 (name when linked): \"{before}\"")
         if link["status"] == "unchecked" and link["as_of"]:
-            lines.append(f"  - 이름은 {link['as_of'][:10]} 까지의 상태 (as of then)")
+            lines.append(f"  - 이름은 {plain(link['as_of'][:10])} 까지의 상태 (as of then)")
         if link.get("says"):
-            lines.append(f"  - {kb} 의 말 (their words): \"{link['says']}\"")
+            lines.append(f"  - {kb} 의 말 (their words): \"{in_quotes(link['says'])}\"")
         if link.get("claimed"):
             doubt = " (거기의 검토 기록과 맞지 않음)" if link.get("claim_doubt") else ""
-            lines.append(f"  - {kb} 가 매긴 등급 (their grade): {quoted(link['claimed'], 40)}{doubt}")
+            lines.append(f"  - {kb} 가 매긴 등급 (their grade): {plain(quoted(link['claimed'], 40))}{doubt}")
         if link["confidence"] != "confirmed":
             lines.append("  - 이 연결은 아직 검토 전 (the link itself is not reviewed)")
     if left_out:
         lines.append(f"- 이 밖에 {left_out}개 더 (more links)")
-    return lines
+    return list(map(one_line, lines))

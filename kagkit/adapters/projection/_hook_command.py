@@ -85,22 +85,30 @@ PLUGIN_GUARD, PLUGIN_HINT = ("guard.py", "3.8"), ("skill_hint.py", "3.11")  # wi
 
 def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
     script, oldest = hook
-    ask = f'-I "{_PLUGIN_ROOT[agent][0]}/agent-src/hooks/{script}" --plugin --agent {agent}'
-    return f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null; exit 0"
+    root = _PLUGIN_ROOT[agent][0]
+    ask = f'-I "{root}/agent-src/hooks/{script}" --plugin --agent {agent} --folder "$session_folder"'
+    run = f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null"
+    return f'session_folder="$PWD"; cd "{root}/agent-src/hooks" 2>/dev/null && {{ {run}; }}; exit 0'
 
 
 def _plugin_powershell(hook: tuple[str, str], agent: str) -> str:
-    script, oldest = hook
-    ask = f"-I {_PLUGIN_ROOT[agent][1].format(script)} --plugin --agent {agent}"
-    return f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} else {{ py -3 {ask} }}; exit 0"
+    (script, oldest), place = hook, _PLUGIN_ROOT[agent][1].format
+    ask = f"-I {place(script)} --plugin --agent {agent} --folder (Get-Variable session_folder -ValueOnly)"
+    run = f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} else {{ py -3 {ask} }}"
+    enter = f"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath {place('')}) {{ Set-Location -LiteralPath {place('')}"
+    return f"{enter}; {run} }}; exit 0"
 
 
 def plugin_command(hook: tuple[str, str], agent: str) -> str:
     """A hook of the plugin, for a session in any folder; Codex takes the one of Claude Code.
 
     It ends with 0 whatever happens, because the decision stands in the JSON: uv itself ends with 2 when it cannot
-    open its cache, and that would block every call; Gemini CLI blocks when a hook cannot start at all. Python is
-    named, or uv would take the version and the settings that the folder of the session asks for.
+    open its cache, and that would block every call; Gemini CLI blocks when a hook cannot start at all.
+
+    It goes into the folder of the plugin before it starts anything. The folder of the session may be a stranger's,
+    and uv starts the Python of a `.venv` in it or above it to ask for its version, also with `--no-project` and
+    before `python -I` counts; a `python3` or `uv` that a version manager put in the PATH reads files there too.
+    The hook is told where the session is, for a message that does not say it.
     """
     return _both(_plugin_posix(hook, agent), _plugin_powershell(hook, agent))
 

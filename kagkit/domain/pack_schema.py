@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
-from kagkit.domain.model import CORE_CONCEPT_RELS
+from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
 VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", "law", "paper", "web", "design"})
@@ -188,6 +188,9 @@ def reserved_names(pack: Pack) -> list[str]:
     ]
 
 
+CHECKLIST_OF_A_PERSON = f"checklist_version in pack.toml may not be {PERSON!r}: a review that says so is one that a person gave. Write another value there, for example \"1\""
+
+
 def lint_pack(pack: Pack) -> list[str]:
     """Validate a domain pack and return a list of human-readable errors."""
     errors: list[str] = []
@@ -195,6 +198,8 @@ def lint_pack(pack: Pack) -> list[str]:
         errors.append("pack.name is empty")
     if not pack.version.strip():
         errors.append("pack.version is empty")
+    if says_person(pack.checklist_version):
+        errors.append(CHECKLIST_OF_A_PERSON)
     if not pack.description_ko.strip():
         errors.append("pack.description_ko is empty")
     if pack.max_steps < 1 or pack.max_rows < 1:

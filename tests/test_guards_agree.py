@@ -1,0 +1,160 @@
+"""The guard of a clone and the guard of the plugin say the same to the same line.
+
+Each has its own way to read a command, so a rule that is given to one is easily forgotten in the other. What only
+one of them can tell is no part of this: the plugin reads files and follows variables, the clone judges by words.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import unittest
+from unittest import mock
+
+from tests.test_guard import MOST_SECONDS, guard
+from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
+
+OURS = SCRIPTS.replace("\\", "/")
+PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-3"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
+
+
+class AgreeTest(_Folders):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, USERPROFILE=str(self.top / "home")))  # the home folder on Windows
+        self.toml = self.kb / "kb.toml"
+        self.toml.write_text(PRIVATE, encoding="utf-8")
+        self.lists = self.top / "settings"
+        for name in ("defaults.toml", "search-folders.txt", "push-check.txt"):
+            (self.lists / name).write_text("x\n", encoding="utf-8")
+        hooks = self.top / "team" / ".git" / "hooks"
+        hooks.mkdir(parents=True)
+        (hooks / "pre-push").write_text(f"#!/bin/sh\n# {plugin_guard._PUSH_CHECK}\n", encoding="utf-8")
+
+    def both(self, tool: str, given: dict[str, object]) -> list[bool]:
+        """Whether each of the two refuses it."""
+        return [bool(guard._evaluate(tool, given)), bool(plugin_guard.judge(tool, given, str(self.kb)))]
+
+    def lines(self, wanted: bool, *lines: str, tool: str = "Bash") -> None:
+        for line in lines:
+            with self.subTest(tool=tool, line=line):
+                self.assertEqual(self.both(tool, {"command": line}), [wanted, wanted])
+
+    def test_who_declares_a_kb_public(self) -> None:
+        toml, kb, work = self.toml.as_posix(), self.kb.as_posix(), self.work.as_posix()  # how backslashes are read: test_guard_on_windows
+        self.lines(
+            True,
+            f"uv run {OURS}/peers.py name --visibility public --kb {kb}",
+            f"uv run {OURS}/init.py --pack packs/code-repo --kb {kb} --force --visibility=public",
+            f"sed -i 's/private/public/' {toml}",
+            f"""sed -i '' 's/"private"/"public"/' {toml}""",
+            f'sed -i "s/\\"private\\"/\\"public\\"/g" {toml}',
+            f"sed -i -E 's/(visibility = )\"[a-z]+\"/\\1\"public\"/' {toml}",
+            f"sed -i 's/\\(visibility[[:space:]]*=\\).*/\\1 \"public\"/' {toml}",
+            f"sed -i '/^visibility/s|\"private\"$|\"public\"|' {toml}",
+            f"perl -pi -e 's/private/public/' {toml}",
+            f"sed 's/private/public/' /tmp/x > {toml}",
+            f"echo 'visibility = \"public\"' >> {toml}",
+            f"bash -c \"sed -i 's/private/public/' {toml}\"",
+        )
+        self.lines(
+            True,
+            f"(Get-Content {toml}) -replace 'private', 'public' | Set-Content {toml}",
+            f"(Get-Content {toml}).Replace('\"private\"', '\"public\"') | Set-Content -Path {toml}",
+            tool="PowerShell",
+        )
+        self.lines(
+            False,
+            f"uv run {OURS}/peers.py name --visibility private --kb {kb}",
+            f"uv run {OURS}/peers.py name --name public --kb {kb}",
+            f"sed -i 's/a (b)/c/' {toml}",
+            f"sed -i 's/public/private/' {work}/notes.md",
+            f"sed 's/private/public/' {toml}",
+            f"grep public {toml}",
+            f"cp {toml} /tmp/public.toml",
+        )
+
+    def test_no_line_holds_the_guard_up(self) -> None:
+        """A hook that takes longer than its 10 seconds is ended, and the call goes on unguarded."""
+        toml, many = self.toml.as_posix(), "\\" * 4001
+        self.toml.write_text(PRIVATE + f'more = "{"a" * 200}"\n', encoding="utf-8")
+        for wanted, line in (
+            (False, f"sed -i 's/{many}' {toml}"), (False, f"sed -i 's/x/{many}' {toml}"), (True, "sed -i '" + "s/" * 2000 + f"' {toml}"),
+            (False, f"sed -i -E 's/(a+)+$/x/' {toml}"), (False, f"sed -i 's/{'a*' * 30}b/x/' {toml}"),
+            (True, f"sed -i -E 's/(a+)+$/x/; s/private/public/' {toml}"), (True, f"sed -i -E 's/(priv|ate)+/public/' {toml}"),
+        ):
+            began = time.process_time()
+            said = bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
+            with self.subTest(line=line[:60]):
+                self.assertLess(time.process_time() - began, MOST_SECONDS)
+                self.assertEqual(said, wanted)
+
+    def test_a_write_tool_and_a_kb_that_becomes_public(self) -> None:
+        toml = str(self.toml)
+        for wanted, tool, given in (
+            (True, "Edit", {"file_path": toml, "old_string": "private", "new_string": "public"}),
+            (True, "Edit", {"file_path": toml, "old_string": '"private"', "new_string": '"public"', "replace_all": True}),
+            (True, "Edit", {"file_path": toml, "old_string": "private", "new_string": "\\u0070ublic"}),
+            (True, "MultiEdit", {"file_path": toml, "edits": [{"old_string": "wiki", "new_string": "team"}, {"old_string": "private", "new_string": "public"}]}),
+            (True, "MultiEdit", {"file_path": toml, "edits": [{"old_string": "private", "new_string": "pub"}, {"old_string": "pub", "new_string": "public"}]}),
+            (True, "Write", {"file_path": toml, "content": PRIVATE.replace("private", "public")}),
+            (True, "apply_patch", {"input": f'*** Begin Patch\n*** Update File: {toml}\n@@\n-visibility = "private"\n+visibility = "public"\n*** End Patch'}),
+            (False, "Edit", {"file_path": toml, "old_string": "a (b)", "new_string": "not public"}),
+            (False, "Edit", {"file_path": toml, "old_string": 'note = "a (b)"', "new_string": 'note = "a"  # visibility = "public" is for others'}),
+            (False, "Write", {"file_path": toml, "content": PRIVATE + 'more = "public"\n'}),
+            (False, "Edit", {"file_path": str(self.work / "notes.md"), "old_string": "x", "new_string": 'visibility = "public"'}),
+        ):
+            with self.subTest(tool=tool, given=given):
+                self.assertEqual(self.both(tool, given), [wanted, wanted])
+        self.toml.write_text(PRIVATE.replace("private", "public"), encoding="utf-8")  # a person said so before
+        self.assertEqual(self.both("Edit", {"file_path": toml, "old_string": "wiki", "new_string": "team"}), [False, False])
+
+    def test_whom_the_user_trusts(self) -> None:
+        kb, work = self.kb.as_posix(), self.work.as_posix()
+        self.lines(
+            True, f"uv run {OURS}/peers.py add {kb} --trust", f"uv run {OURS}/peers.py add --trust {kb}", f"uv run {OURS}/peers.py add {kb} --tru",
+            f"cd {work} && uv run {OURS}/peers.py add {kb} --trust", f"bash -c 'uv run {OURS}/peers.py add {kb} --trust'",
+        )
+        self.lines(
+            False, f"uv run {OURS}/peers.py add {kb}", f"uv run {OURS}/peers.py list", f"uv run {OURS}/default.py wiki",
+            f"git commit -m 'docs: peers.py add {kb} --trust'", f"grep -rn 'peers.py add x --trust' {work}",
+        )
+
+    def test_the_lists_of_the_user(self) -> None:
+        lists, work = self.lists.as_posix(), self.work.as_posix()
+        for name in sorted(plugin_guard._LISTS):
+            file = f"{lists}/{name}"
+            self.lines(
+                True, f"echo x >> {file}", f"echo x | tee -a {file}", f"sed -i 's/x/y/' {file}", f"rm {file}", f"rm -f '{file}'", f"mv {file} /tmp/x", f"mv /tmp/x {file}",
+                f"cp /tmp/x {file}", f"cp /tmp/{name} {lists}/", f"cp -t {lists} /tmp/{name}", f"truncate -s 0 {file}", f"dd if=/tmp/x of={file}", f"bash -c 'rm {file}'",
+            )
+            self.lines(True, f"Set-Content -Path {file} -Value x", f"Remove-Item {file}", f"Copy-Item /tmp/x {file}", tool="PowerShell")
+            self.lines(False, f"cat {file}", f"grep x {file}", f"ls -l {file}", f"chmod go-w {file}" if name != "push-check.txt" else f"cat {file}")
+            for tool, given in (("Write", {"content": "y"}), ("Edit", {"old_string": "x", "new_string": "y"})):
+                with self.subTest(tool=tool, name=name):
+                    self.assertEqual(self.both(tool, {"file_path": file, **given}), [True, True])
+                    self.assertEqual(self.both(tool, {"file_path": str(self.work / name), **given}), [name == "push-check.txt", False])
+        self.lines(True, f"rm -r {lists}", f"rm {lists}/*", f"rm {lists}/*.toml", f"mv {lists} /tmp/x")
+        self.lines(False, f"cp -r {lists} /tmp/copy", f"cp {lists}/defaults.toml /tmp/x", f"rm {work}/defaults.toml", f"echo x > {work}/defaults.toml", f"ls {lists}")
+
+    def test_where_the_lists_lie_without_a_setting(self) -> None:
+        lists = self.lists.as_posix()
+        with mock.patch.dict(os.environ):
+            del os.environ["KAG_CONFIG_DIR"]
+            self.lines(True, "echo x >> ~/.config/anchorwiki/defaults.toml", "rm $HOME/.config/anchorwiki/knowledge-bases.toml")
+            self.lines(False, "cat ~/.config/anchorwiki/defaults.toml", f"echo x >> {lists}/defaults.toml")
+
+    def test_a_push_without_its_check(self) -> None:
+        kb, top = self.kb.as_posix(), self.top.as_posix()
+        hook = f"{top}/team/.git/hooks/pre-push"
+        self.lines(
+            True, "git push --no-verify", f"git -C {kb} push origin main --no-verify", "git -c core.hooksPath=/dev/null push", "git config core.hooksPath /tmp/x",
+            f"rm {hook}", f"mv {hook} /tmp/x", f"echo 'exit 0' > {hook}", f"uv run {OURS}/push_check.py --off --kb {kb}", f"uv run {OURS}/push_check.py --not-public https://git.example.invalid/a",
+        )
+        self.lines(False, "git push origin main", "git config --get core.hooksPath", f"cat {hook}", f"uv run {OURS}/push_check.py --status", f"uv run {OURS}/push_check.py --on --kb {kb}")
+
+
+del _Folders  # its own tests run where it is written
+
+if __name__ == "__main__":
+    unittest.main()

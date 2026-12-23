@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
+from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import read_apart  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -104,6 +106,7 @@ class TestLinesBesideTheRows(_Case):
         self.assertEqual(as_text(seoul), EARLY)
 
     def test_an_interrupted_write_with_times_is_finished_by_this_format_only(self) -> None:
+        keep_dumps_in_git(self.kb)
         journal = self.kb / ".state" / "dumps-journal"
         journal.mkdir(parents=True)
         (journal / "row_time.sql").write_text(line("node:a"), encoding="utf-8")

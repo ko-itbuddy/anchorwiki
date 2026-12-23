@@ -32,7 +32,9 @@ from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
+from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -93,7 +95,7 @@ def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     named = {f"node:{row.get(c)}" for c in {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}.get(table, ())}
     deletions = ctx.codec.load(str(ctx.dump_dir)).deletions
     return "".join(
-        f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f": uv run scripts/restore.py '{key}' brings it back")
+        f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f"{in_powershell(key)}: uv run scripts/restore.py {quoted(key)} brings it back")
         for key in sorted(named & deletions.keys()))
 
 
@@ -120,6 +122,13 @@ def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
         return 1
     print(f"ok record none of {len(among)} candidate(s) for {gap_id}")
     return 0
+
+
+def _brings_an_address(ctx, row: dict) -> bool:
+    """Whether the row names a repository that the stored one does not: only a look at the folder and its server may."""
+    stored = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == row["name"]), {})
+    given = repository_in(row)
+    return bool(given) and given != repository_in(stored)
 
 
 @closes_snapshots("record")
@@ -157,6 +166,13 @@ def main(argv: list[str] | None = None) -> int:
         return _none_fits(args.gap, args.kb, args.places)
     if args.row_json is None:
         parser.error("--json is required")
+    if args.table == "review":
+        print("FAIL record a verdict is not written here: uv run scripts/review.py add --row-key <row key> --verdict <pass|refuted|unresolved> --reason <why>",
+              file=sys.stderr)
+        return 2
+    if args.table == "schema_migration":
+        print("FAIL record which steps of the pack were applied is written only by scripts/migrate.py", file=sys.stderr)
+        return 2
     if args.table not in TABLE_SPECS:
         print(f"FAIL record unknown table: {args.table}", file=sys.stderr)
         return 2
@@ -180,6 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
+
+    if args.table == "source" and _brings_an_address(ctx, normalize_row("source", row_data)):
+        name = str(row_data["name"])
+        print(f"FAIL record {REPOSITORY!r} may not stand in settings_json: it is read from the folder. When the source is registered{in_powershell(name)}: "
+              f"uv run scripts/add_source.py {quoted(name)} --address", file=sys.stderr)
+        return 2
 
     try:
         ev_list = _cited(ctx, args.places) or None

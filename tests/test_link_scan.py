@@ -215,6 +215,76 @@ class TestScan(ScanCase):
         self.ok(link, "add", "ticket.a", "dev", "ticket.y", "--rel", "same_as", "--kb", str(self.plan))
         self.assertIn("0 gap", self.apply())  # a person has answered
 
+    def none(self, *args: str, code: int = 0) -> str:
+        got, out = run(link, "none", "dev", *args, "--kb", str(self.plan))
+        self.assertEqual(got, code, out)
+        return out
+
+    def test_none_is_not_asked_again_until_there_is_a_new_holder(self) -> None:
+        self.ticket(self.plan, "a", "PAY-12")
+        self.ticket(self.dev, "x", "PAY-12")
+        self.apply()  # one holder: a link of the scan
+        self.ticket(self.dev, "y", "PAY-12")
+        self.none("PAY-13", "--reason", "no such gap", code=1)
+        said = self.none("pay-12", "--reason", "both are copies of an old board")
+        self.assertIn("2 pair(s)", said)
+        self.assertEqual(self.links(), {})  # also the one that the scan had found
+        self.assertIn("0 gap", self.apply())
+        self.assertNotIn("gap(s)", self.ok(link, "list", "--kb", str(self.plan)))
+        self.ok(delete, "node:ticket.y", "--reason", "twice", "--apply", "--kb", str(self.dev))
+        self.apply()
+        self.assertEqual(self.links(), {})  # one holder is left, and a person said that it is not the same
+        self.ticket(self.dev, "z", "PAY-12")
+        self.assertIn("ticket.z", self.scan())  # nobody has said anything of this one
+        self.ok(restore, self.EDGE, "--apply", "--kb", str(self.plan))
+        self.assertEqual(self.links(), {("ticket.a", "ticket.x"): ("agent", "heuristic")})  # a person's word now
+        self.assertNotIn("FAIL C", "".join(x for x in run(check, "--kb", str(self.plan))[1].splitlines(True) if "C20" in x or "C2_" in x))
+
+    def test_two_systems_are_answered_once_for_all_keys(self) -> None:
+        for name, key in (("a", "PAY-1"), ("b", "PAY-2")):
+            self.ticket(self.plan, name, key)
+            self.ticket(self.dev, name, key, site="https://other.example.org/browse/")
+        self.assertIn("1 gap", self.scan())
+        before = self.rows()
+        self.none("PAY-1", "--reason", "two companies")
+        after = self.rows()
+        self.assertEqual([after.table(t) for t in TABLE_ORDER if t != "source"], [before.table(t) for t in TABLE_ORDER if t != "source"])
+        for name in ("c", "a"):  # a new key at the same two sites
+            self.ticket(self.plan, name, "PAY-3")
+            self.ticket(self.dev, name, "PAY-3", site="https://other.example.org/browse/")
+        self.assertIn("0 gap", self.apply())
+        self.ticket(self.dev, "d", "PAY-2", site="https://third.example.org/browse/")
+        self.assertIn("third.example.org", self.scan())  # another site is another question
+        self.ok(delete, "node:ticket.d", "--reason", "x", "--apply", "--kb", str(self.dev))
+        self.ticket(self.plan, "m", "PAY-9")  # a link that comes and goes takes the answer not along
+        self.ticket(self.dev, "m", "PAY-9")
+        self.apply()
+        self.ticket(self.dev, "m", "PAY-8")
+        self.apply()
+        self.assertEqual(self.links(), {})
+        self.assertIn("0 gap", self.scan())
+        self.none("PAY-2", "--ask-again")
+        self.assertIn("1 gap", self.scan())
+        self.none("PAY-2", "--ask-again", code=1)
+
+    def test_none_leaves_what_a_person_said(self) -> None:
+        self.ticket(self.plan, "a", "PAY-12")
+        for name in "xy":
+            self.ticket(self.dev, name, "PAY-12")
+        self.ok(link, "add", "ticket.a", "dev", "ticket.x", "--kb", str(self.plan))  # refers to
+        self.none("PAY-12", "--reason", "no")
+        self.assertEqual(self.links(), {("ticket.a", "ticket.x"): ("agent", "heuristic")})
+        self.assertIn("0 gap", self.scan())
+
+    def test_none_writes_nothing_where_no_word_may_be_said(self) -> None:
+        self.ticket(self.dev, "x", "PAY-12")
+        self.ticket(self.dev, "y", "PAY-12")
+        kb = self.new_kb("open")
+        self.ticket(kb, "a", "PAY-12")
+        before = self.files(kb)
+        code, said = run(link, "none", "dev", "PAY-12", "--reason", "no", "--kb", str(kb))
+        self.assertEqual((code, "ticket.x" in said, self.files(kb)), (1, False, before), said)
+
     def test_what_looks_equal_and_is_not(self) -> None:
         self.ticket(self.plan, "a", "PAY-12")
         self.ticket(self.dev, "x", "PAY-12", site="https://other.example.org/browse/")

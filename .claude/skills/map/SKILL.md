@@ -5,6 +5,8 @@ description: Show how screens and APIs connect and what is unlinked. "지도 채
 
 # map
 
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
 The tool draws the map; you fill only what it could not decide. Never guess a relation.
 
 1. Run the static map first. It reads each source's deployed branch at `origin`, not the local folder.
@@ -25,7 +27,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
 2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist". For a question like that, stop here.
 3. To fill the map, take the open gaps you may fill, a batch at a time:
    ```bash
-   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 10 [--after <next>] [--reason <code>]
+   uv run scripts/map.py --kb <dir> --gaps --fillable --limit 10 [--after '<next>'] [--reason <code>]
    ```
    It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it. Exit 4: `origin` unreachable; fetch and rerun.
    Start with `--reason base-unbound`: one server found closes many calls. Then rerun step 1.
@@ -36,7 +38,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```
      The gateway cites the statement and the target by itself. For a call, add `--evidence` with the line that decides the receiver: the declaration, assignment, import or setting that names it or the target's class (for `this.x()`, the class line). Without it the write is refused; only a call without a receiver to a definition in the same file needs none. Give the place only, `<source>:<path>:<line>` or `<source>:<path>:<first>-<last>`; the gateway works out commit and hash. Repeat `--evidence` for more than one place. A comment or the text of a string decides nothing and is refused.
      For a call, the target is one of `candidates` and never one in `refuted`.
-     For a base address, take `server` and `prefix` from one entry of the row's `prefixes`, context path included; its `settings` lines are cited for you. Compare its `matches` with `of`. A model's review is enough only when all calls fit and no other entry fits as well. On a tie, no setting you can cite names the server: leave the gap open and ask the user which server it is. When only part of the calls fit, write it only if you can say why the rest do not; it then needs a person's verdict. No entry fits: is the server mapped? If it is, leave the gap open. A base that names a host (`https://api.example.org`, `localhost:8080`) also needs `--evidence` with a line of the server's own source, not a comment, that says the host is that server; a line that only mentions the host, such as an allowed origin, does not. No such line: it needs a person's verdict. Any other note that promote.py will refuse the binding means it is wrong. Rerun step 1 before any review: if `--gaps --reason target-not-indexed` now lists that client's calls, do not send the binding to review until that is explained.
+     For a base address, take `server` and `prefix` from one entry of the row's `prefixes`, context path included; its `settings` lines are cited for you. An entry without a `settings` line cites nothing: add `--evidence` with the line that shows which server the base leads to, because no model's review confirms a row without evidence. No such line: it needs a person's verdict. Compare its `matches` with `of`. A model's review is enough only when all calls fit and no other entry fits as well. On a tie, no setting you can cite names the server: leave the gap open and ask the user which server it is. When only part of the calls fit, write it only if you can say why the rest do not; it then needs a person's verdict. No entry fits: is the server mapped? If it is, leave the gap open. A base that names a host (`https://api.example.org`, `localhost:8080`) also needs `--evidence` with a line of the server's own source, not a comment, that says the host is that server; a line that only mentions the host, such as an allowed origin, does not. No such line: it needs a person's verdict. Any other note that promote.py will refuse the binding means it is wrong. Rerun step 1 before any review: if `--gaps --reason target-not-indexed` now lists that client's calls, do not send the binding to review until that is explained.
    - The code shows the call goes to none of the `candidates` (a library object, another class): record that answer, so it is not asked again. Only for `call-ambiguous`:
      ```bash
      uv run scripts/record.py none --kb <dir> --gap '<id>' --evidence '<source>:<path>:<line>'

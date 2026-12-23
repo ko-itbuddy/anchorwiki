@@ -66,7 +66,7 @@ class GeminiProjection:
             "name": "anchorwiki",
             "version": __version__,
             "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
-            "contextFileName": "GEMINI.md",
+            "contextFileName": "rules/AGENTS.md",  # GEMINI.md holds the rules of a clone
         }
         out["gemini-extension.json"] = json.dumps(extension, indent=2, ensure_ascii=False) + "\n"
 

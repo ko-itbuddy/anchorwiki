@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -59,10 +60,10 @@ def main(argv: list[str] | None = None) -> int:
         f" downgraded={len(res.downgraded)} stranded={len(res.stranded)}"
     )
     for item in res.dropped:
-        print(f"dropped (it was read from another file): {item}")
+        print(one_line(f"dropped (it was read from another file): {item}"))
     for label, items in (("unparsed", res.unparsed), ("downgraded", res.downgraded), ("stranded", res.stranded)):
         for item in items:
-            print(f"{label}: {item}")
+            print(one_line(f"{label}: {item}"))
     if res.stranded:
         print("hint: the file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
     for line in drawn_again_now(ctx):

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.peers import list_file, read_list  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
@@ -128,8 +129,9 @@ class TestFolderOrName(_Settings):
 
     def test_a_list_that_cannot_be_used_does_not_stop_a_folder(self) -> None:
         self.kb("work/kb")
-        list_file().parent.mkdir(exist_ok=True)
+        list_file().parent.mkdir(mode=0o700, exist_ok=True)
         list_file().write_text("not toml", encoding="utf-8")
+        list_file().chmod(0o600)  # as the program makes both, whatever the umask is
         self.go(self.top / "work")
         self.assertEqual((choose("kb", False), choose(None, False)), ("kb", "kb"))
         self.assertIn("cannot be read", str(self.refused("shop")))
@@ -249,6 +251,16 @@ class TestCommands(_Settings):
         reply = self.top / "empty" / "reply.md"
         reply.write_text("text", encoding="utf-8")
         self.assertEqual(run(answer, "--validate-file", str(reply))[0], 1)  # it was read and judged
+        packet = reply.with_name("packet.json")
+        for held in (b"text", b"", b"[]", b"{}", b'{"facts": [1]}', b"\xff\xfe", b"[" * 100_000):
+            packet.write_bytes(held)
+            code, out, err = run(answer, "--validate-file", str(reply), "--against", str(packet))
+            self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)
+            self.assertIn("is no answer in JSON", err)
+        packet.write_text('{"facts": []}', encoding="utf-8")
+        self.assertNotIn("no answer in JSON", run(answer, "--validate-file", str(reply), "--against", str(packet))[2])
+        reply.write_bytes(b"\xff\xfe")
+        self.assertEqual(run(answer, "--validate-file", str(reply))[0], 2)
         self.ok(cache, "stats")
 
     def test_what_writes_never_takes_the_default(self) -> None:

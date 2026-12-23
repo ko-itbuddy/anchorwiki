@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
+from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain import model, redaction  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows  # noqa: E402
@@ -156,6 +158,7 @@ class TestTablesOfAFormat(unittest.TestCase):
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
         self.with_a_newer_format()
         text = """INSERT INTO "memo" ("subject", "reason") VALUES ('a', 'b');\n"""
+        keep_dumps_in_git(self.dumps.parent)
         journal = self.dumps.parent / ".state" / "dumps-journal"
         journal.mkdir()
         (journal / "memo.sql").write_text(text, encoding="utf-8")

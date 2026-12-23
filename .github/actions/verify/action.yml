@@ -4,12 +4,17 @@ name: verify
 description: Tests, pack lint and example KB checks
 
 inputs:
-  shard:
-    description: Test part as INDEX/TOTAL; empty runs no tests
+  part:
+    description: The part of all tests as N/TOTAL; empty runs no tests
     default: ""
   checks:
     description: "'true' runs pack lint, the example KBs, projections and the audit"
     default: "false"
+
+outputs:
+  part:
+    description: What this part ran, for the job that adds all of them up
+    value: ${{ steps.tests.outputs.part }}
 
 runs:
   using: composite
@@ -19,12 +24,17 @@ runs:
         python-version: "3.11"
         # A job that installs no package has no cache to save.
         ignore-nothing-to-cache: "true"
+    - name: Give the checkout a branch main
+      shell: bash
+      # The example KBs read it, in the tests and in the checks; a checkout of next, a PR or a tag has none.
+      run: git show-ref --verify --quiet refs/heads/main || git branch main HEAD
     - name: Run unit & contract tests
-      if: inputs.shard != ''
+      id: tests
+      if: inputs.part != ''
       shell: bash
       env:
-        SHARD: ${{ inputs.shard }}
-      run: uv run --extra map --extra ddl python tests/shard.py "$SHARD"
+        PART: ${{ inputs.part }}
+      run: uv run --extra map --extra ddl python tests/verify.py --part "$PART"
     - name: Lint domain packs
       if: inputs.checks == 'true'
       shell: bash
@@ -38,8 +48,6 @@ runs:
       if: inputs.checks == 'true'
       shell: bash
       run: |
-        # The example KBs read branch main of this repository; a PR or tag checkout has none.
-        git show-ref --verify --quiet refs/heads/main || git branch main HEAD
         uv run scripts/fetch.py --kb examples/shop/kb
         uv run scripts/fetch.py --kb examples/town-library/kb
         uv run scripts/build.py --kb examples/shop/kb

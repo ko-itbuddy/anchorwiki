@@ -8,6 +8,7 @@ import shlex
 from pathlib import Path
 
 from kagkit import __version__
+from kagkit.domain.shell_words import quoted
 
 # Where the programs keep what they installed: the variable that moves their folder, that folder in the home folder
 # (GEMINI_CLI_HOME stands for the home folder itself), and the place in it.
@@ -18,6 +19,7 @@ _PLUGINS = (
 
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
+SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # not in the files that 0.2.x wrote
 _NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv/)."
 
 
@@ -28,6 +30,13 @@ def kind_of(root: Path) -> str:
     if any(root.is_relative_to(place.resolve()) for place in places):
         return "plugin"
     return "clone" if (root / ".git").exists() else "copy"
+
+
+def starter(root: Path) -> str:
+    """What starts the program from any folder. Never `uv run` without `--project`: it starts the Python of a `.venv`
+    that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
+    windows = os.name == "nt"
+    return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('anc.cmd' if windows else 'anc')), windows)}"
 
 
 def program_line(root: Path) -> str:
@@ -48,6 +57,13 @@ def version_in(root: Path) -> str:
         return ""
     found = re.search(r'^__version__ = "([0-9A-Za-z.]{1,40})"$', text, re.MULTILINE)
     return found[1] if found and (root / "scripts" / "anc.py").is_file() else ""
+
+
+def shim_is_safe(path: Path) -> bool:
+    try:
+        return SHIM_IS_SAFE in path.read_text(encoding="utf-8")[:300]
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def shim_target(path: Path) -> str | None:

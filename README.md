@@ -29,22 +29,73 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 `install.py --verify`는 실행 환경과 예제를 검사만 합니다. uv가 이 폴더 안에 `.venv`를 만드는 것 말고는 아무것도 설치하지 않고, 에이전트 설정도 바꾸지 않습니다.
 
-AI 에이전트도 이 `anchorwiki` 폴더에서 여세요. 0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.
-
-`examples/shop`은 지어낸 쇼핑몰입니다. 마지막 명령은 아래와 같은 표와 원문을 보여 줍니다. 관련된 다른 행도 함께 나오는데, 여기에는 맨 위 두 행만 옮기고 열도 줄였습니다.
-
-| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
-|---|---|---|---|
-| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
-| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
-
-규칙이 적힌 문서와 그 규칙을 검사하는 코드가 함께 나왔습니다. `[confirmed:model]`은 AI가 따로 검토해 통과시켰다는 뜻입니다.
+AI 에이전트도 이 `anchorwiki` 폴더에서 열면 바로 물어볼 수 있습니다. 다른 폴더에서도 쓰려면 [플러그인으로 설치](docs/reference.md#플러그인으로-설치하기)하세요.
 
 AI에게 설치를 맡기려면 아래 문장을 그대로 붙여 넣으세요.
 
 ```text
 https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify` 를 실행해 검증 결과를 한국어로 알려줘.
 ```
+
+### 도구가 먼저 찾아 보여 줍니다
+
+`examples/shop`은 지어낸 쇼핑몰입니다. 위에서 실행한 `answer.py`는 AI를 쓰지 않습니다. 프로그램이 질문에 맞는 기록과 원문을 찾아 다섯 부분으로 보여 줍니다. 아래는 그 명령의 실제 출력입니다. 길어서 `…`이 있는 곳은 줄였습니다.
+
+````text
+## 1. 핵심 결과 (DB Query Summary)
+…
+- 조회 건수: 근거 사실 **16건**, 관계 경로 **20건**, …
+…
+## 2. 근거 명세표 (Provenance Table)
+| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |
+…
+| `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | - | `git:e50ad5b5f4f6 …` … | Allow refunds only within 7 days after payment. … |
+…
+## 3. 관계 경로 (Cross-Repo / Graph Edges)
+…
+## 4. 원문 발췌 (Verified Excerpts)
+- **`refunds.py:12-14`** (`git:e50ad5b5f4f6 …`) …:
+  > ```
+  > def check_refund_window(order: Order) -> bool:
+  >     """Allow refunds only within 7 days after payment."""
+  >     return 0 <= order.paid_days_ago <= REFUND_WINDOW_DAYS
+  > ```
+…
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.
+…
+````
+
+표 한 줄에 얼마나 믿을 수 있는지, 이름, 저장소, 파일과 줄 번호, 커밋, 요약이 들어 있습니다. 4번에는 그 자리에 적힌 코드나 글이 그대로 나옵니다. `[confirmed:model]`은 다른 AI가 검토해 통과시켰고 사람은 보지 않았다는 뜻입니다.
+
+### AI는 이것을 읽고 정해진 형식으로 답합니다
+
+같은 질문을 Claude Code에 했을 때 실제로 받은 답입니다(Claude Sonnet 5.6, 2026년 12월 23일). 여기서도 `…`이 있는 곳만 줄였습니다. AI의 답은 물을 때마다 문장이 달라집니다.
+
+> 환불 가능 기간은 `shop-code`의 `check_refund_window` 함수(`refunds.py:12-14`)에서 검사합니다. 결제 후 7일 이내면 통과합니다.
+>
+> | 신뢰도 | ID (타입) | 출처 | 위치 | 버전·커밋 | 내용 |
+> |---|---|---|---|---|---|
+> | `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | `git:e50ad5b5f4f6 blob:9edfa2a3b61c` | 결제 후 7일 이내에만 환불 허용 |
+> | `[confirmed:model]` | `rule.refund_window` (policy_rule) | `shop-docs` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불 정책 원문 |
+> | `[heuristic:미확인]` | `fn.shop-code/refunds.py::request_refund` (function) | `shop-code` | `refunds.py:24-29` | `git:fe6f574d64b9 blob:9edfa2a3b61c` | 위 검사를 호출하는 환불 처리 |
+>
+> …
+>
+> **주의할 점**
+> - `check_refund_window`가 `rule.refund_window`를 구현한다는 **연결 자체**는 `[heuristic:미확인]`입니다. …
+> - …
+
+AI는 답할 때 이렇게 하라는 지침을 받습니다.
+
+- 신뢰도 표시는 도구가 보여 준 그대로 옮깁니다.
+- 근거마다 파일과 줄 번호, 커밋이나 문서 버전을 적습니다.
+- 근거가 없는 말에는 `미확인`이라고 적습니다.
+- 기록이 없으면 지어내지 않고 없다고 말합니다.
+
+근거를 찾아 보여 주는 것은 프로그램이고, 이 형식은 AI에게 지침으로 시키는 것입니다. **AI가 지침을 지켰는지 저절로 검사하지는 않습니다.** 저장한 답은 `answer.py --validate-file <파일>`로 형식을 볼 수 있습니다. `--against`로 도구의 결과까지 주면 표시와 버전도 비교합니다. 문장의 내용이 맞는지는 이 검사로 알 수 없으니, 중요한 답은 적힌 파일과 줄을 열어 비교하세요.
+
+각 부분의 자세한 설명은 [물어보기](docs/guide/ask.md#명령으로-묻기)에, 표시의 뜻은 [답에 붙는 표시 읽기](docs/guide/badges.md)에 있습니다.
 
 ## 하고 싶은 일별 안내
 
@@ -104,6 +155,62 @@ https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv 
 - **`map.py`가 언어 서버가 없다며 멈춤:** 메시지에 나온 `anc install ...`은 `uv run scripts/anc.py install ...`로 바꿔 실행하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
 - **`build.py`가 멈춤:** 누가 `kb.db`를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 `build.py --discard-db-changes`를 실행합니다.
 
+## 어떻게 저장되나
+
+<!-- tables: written by tests/draw_tables.py -->
+
+```mermaid
+erDiagram
+  direction LR
+  source ||--o{ chunk : "글을 나눈다"
+  source ||--o{ evidence : "근거가 나온 곳"
+  node ||--o{ edge : "잇는다"
+  node ||..o{ evidence : "근거"
+  node ||..o{ review : "검토"
+  node ||..o{ row_time : "때"
+  source {
+    text name PK "소스 이름"
+    text location "폴더나 주소"
+  }
+  chunk {
+    text source FK "어느 소스에서"
+    text text "원문 조각"
+  }
+  node {
+    text id PK "하나뿐인 이름"
+    text label "사람이 읽는 이름"
+    text summary "한 줄 설명"
+    text confidence "확인됐는지"
+  }
+  edge {
+    text src PK, FK "어느 사실에서"
+    text rel PK "무슨 관계로"
+    text dst PK, FK "어느 사실로"
+  }
+  evidence {
+    text row_key PK "무엇의 근거인지"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄"
+    text anchor_json "커밋이나 버전, 원문 해시"
+  }
+  review {
+    text row_key PK "무엇을 봤는지"
+    text verdict "통과, 반박, 보류"
+    text reviewed_at "검토한 때"
+  }
+  row_time {
+    text row_key PK "무엇의 때인지"
+    text created_at "처음 적은 때"
+    text updated_at "바뀐 때"
+  }
+```
+
+<!-- /tables -->
+
+사실 하나가 `node` 한 줄이고, 사실과 사실의 관계가 `edge` 한 줄입니다. 둘 다 `evidence`에 근거를 답니다. 그림에는 `node` 쪽 선만 그렸습니다. 근거에는 파일, 줄 번호, 원문의 해시가 있어서 원본이 바뀌면 알 수 있습니다. `review`는 확인한 결과를, `row_time`은 언제 적고 고쳤는지를 담습니다.
+
+원본은 Git에 함께 올리는 SQL 텍스트 파일입니다. 검색에 쓰는 SQLite 파일은 거기서 만들어 냅니다. 모든 테이블과 열은 [테이블 구조](docs/reference.md#테이블-구조와-바꿔-쓰기)에 있습니다.
+
 ## 기본으로 읽는 것과 다른 도구 연결하기
 
 Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본을 읽습니다. Figma, Confluence, Jira에서 가져오는 연결 부품도 들어 있습니다. 다른 도구를 연결하는 방법은 [자세한 설정과 규격](docs/reference.md#다른-도구-연결하기)에 있습니다.
@@ -111,7 +218,7 @@ Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본
 ## 더 읽을 것
 
 - [자세한 설정과 규격](docs/reference.md): 에이전트별 파일과 모델, 동기화 설정, 테이블 구조, Figma·Confluence·Jira
-- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/diagrams/kag-schema-erd.html) · [외부 자료 규격](docs/conventions.md)
+- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/reference.md#테이블-구조와-바꿔-쓰기) · [외부 자료 규격](docs/conventions.md)
 - [변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 문제 알리기](SECURITY.md)
 
 앞으로 할 일은 지식 지도를 눈으로 보는 데스크톱 프로그램(Rust), 연결 부품 추가(Notion, Linear, GitLab), 번역 확충입니다.
@@ -120,7 +227,7 @@ Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본
 
 RAG는 비슷해 보이는 조각을 가져다 그럴듯하게 지어내곤 했습니다. 자료를 통째로 넣는 CAG는 자료가 늘수록 비용도 늘었습니다. 애써 모은 지식이 정해진 형식 없이 저장되는 것도 싫었습니다.
 
-방법을 찾아 연구하고 여러 방법을 써 보다 보니, [KAG(지식 증강 생성)](https://github.com/openspg/kag)와 비슷해졌습니다. 그래서 KAG의 장점을 가져와 현재 위키 기능에 추가하였습니다.
+2026년 8월부터 연구하고 있습니다. 여러 방법을 써 보다 보니 [KAG(지식 증강 생성)](https://github.com/openspg/kag)와 비슷해졌습니다. 그래서 KAG의 장점을 가져와 현재 위키 기능에 추가하였습니다. 실제로 쓰면서 좋았던 점을 모아 만듭니다.
 
 지식은 정해진 형식에 맞아야 저장되고, 답에는 어디서 온 말인지 붙습니다. 확인되지 않은 것은 "미확인"이라고 적습니다.
 
@@ -130,13 +237,18 @@ RAG는 비슷해 보이는 조각을 가져다 그럴듯하게 지어내곤 했�
 
 RAG, CAG와 어떻게 다른지는 [비교 문서](docs/rag-vs-cag-vs-kag.md)에 있습니다. 이전 이름은 KAG Wiki Harness입니다.
 
+## 면책
+
+AnchorWiki는 있는 그대로 제공합니다. 지식 베이스에는 등록한 문서의 본문과 Python 코드가 조각으로 나뉘어 그대로 들어갑니다. 다른 언어의 코드에서도 이름, 테이블과 컬럼의 설명, 서버 주소 같은 내용이 들어갑니다([무엇이 들어가는지](docs/guide/start-a-team-kb.md#2-저장소에-무엇이-올라가는지-알아-두기)). 비밀번호나 키로 알아본 값이 든 조각은 빼지만 모두 알아보지는 못하고, 이름이나 연락처, 그 밖의 기밀은 가려내지 않습니다. 무엇을 넣고 누구에게 보여 줄지는 사용하는 사람이 정하고 책임집니다. 공개 저장소로 올리는 것을 막는 검사는 실수를 줄여 줄 뿐, 유출을 막는다고 보장하지 않습니다.
+
+기밀 유출을 포함해 AnchorWiki를 써서 생긴 손해에 대해, 만든 사람은 법이 허용하는 범위에서 책임지지 않습니다. 정확한 조건은 [LICENSE](LICENSE)의 "No Liability"를 따릅니다.
+
 ## 라이선스
 
 - 본 저장소 라이선스: **[Elastic License 2.0](LICENSE)**. 회사에서 업무에 쓰는 것을 포함해 무료로 쓰고, 고치고, 다른 사람에게 줄 수 있습니다. 소스는 공개되어 있지만 오픈소스 라이선스는 아닙니다. 정확한 조건은 `LICENSE` 파일을 따릅니다.
   - **클라우드 서비스로 제공할 수 없습니다.** AnchorWiki를 다른 사람에게 호스팅 서비스나 관리형 서비스로 제공하려면 유료 라이선스가 필요합니다. GitHub에서 [ko-itbuddy](https://github.com/ko-itbuddy)에게 문의하세요.
   - **다른 사람에게 줄 때:** 라이선스를 함께 주고, 저작권과 라이선스 표시를 그대로 둡니다. 고쳤다면 고쳤다고 적습니다.
-  - **Anthropic, PBC와 그 계열사:** 전처럼 유료 라이선스가 필요합니다.
-  - 0.2.0부터 적용됩니다. 그 전에 공개한 것에는 이전 조건이 그대로 적용됩니다.
+  - **Anthropic, PBC와 그 계열사:** 유료 라이선스가 필요합니다.
 - 함께 쓰는 도구의 라이선스: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

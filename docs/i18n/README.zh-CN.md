@@ -31,7 +31,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 `install.py --verify` 只检查运行环境和示例。除了 uv 在此文件夹中创建的 `.venv`，它不安装任何东西，也不修改任何智能体设置。
 
-AI 智能体也请在这个 `anchorwiki` 文件夹中打开。在 0.2.0 中，只安装插件无法使用。
+AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直接提问。要在其他文件夹中使用，请[安装插件](../reference.md#플러그인으로-설치하기)（韩语）。
 
 `examples/shop` 是一个虚构的网上商店。最后一条命令会显示下面这样的表格和原文。还会出现其他相关的行；这里只抄录最上面的两行，列也做了删减。
 
@@ -117,7 +117,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 以下文档为韩语。
 
 - [详细设置与规格](../reference.md)：各智能体的文件和模型、同步设置、表结构、Figma·Confluence·Jira
-- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../diagrams/kag-schema-erd.html) · [外部资料规范](../conventions.md)
+- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../reference.md#테이블-구조와-바꿔-쓰기) · [外部资料规范](../conventions.md)
 - [变更记录](../../CHANGELOG.md) · [贡献指南](../../CONTRIBUTING.md) · [报告安全问题](../../SECURITY.md)
 
 接下来的计划是：用于直观查看知识地图的桌面程序（Rust）、更多连接器（Notion、Linear、GitLab）以及更多翻译。
@@ -126,7 +126,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 
 RAG 常常拿来看似相似的片段，然后编得像模像样。把资料整个塞进去的 CAG，资料越多费用也越高。辛苦收集的知识没有固定格式就被保存下来，我也不喜欢。
 
-在寻找办法、研究并尝试多种做法的过程中，它变得和 [KAG（知识增强生成）](https://github.com/openspg/kag)相似。于是我吸收了 KAG 的优点，加进了现在的 Wiki 功能。
+我从 2026 年 8 月开始研究。在尝试多种做法的过程中，它变得和 [KAG（知识增强生成）](https://github.com/openspg/kag)相似。于是我吸收了 KAG 的优点，加进了现在的 Wiki 功能。它汇集了我在实际使用中觉得好的地方。
 
 知识必须符合固定格式才能保存，回答会附上说法的出处。未经确认的内容标为“미확인”（未确认）。
 
@@ -136,13 +136,18 @@ RAG 常常拿来看似相似的片段，然后编得像模像样。把资料整�
 
 它与 RAG、CAG 的区别见[对比文档](../rag-vs-cag-vs-kag.md)。曾用名为 KAG Wiki Harness。
 
+## 免责声明
+
+AnchorWiki 按现状提供。你登记的文档正文和 Python 代码会分成片段，原样存入知识库。其他语言的代码也会存入名称、表和列的注释、服务器地址等内容（[会存入什么（英文）](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)）。含有被识别为密码或密钥的片段不会存入，但并非都能识别出来；姓名、联系方式和其他机密内容不会被过滤。放入什么、给谁看，由使用者决定并负责。阻止推送到公开仓库的检查只能减少失误，不保证不会泄露。
+
+在法律允许的范围内，对于使用 AnchorWiki 造成的损害（包括机密泄露），作者不承担责任。准确条款以 [LICENSE](../../LICENSE) 中的“No Liability”为准。
+
 ## 许可证
 
 - 本仓库的许可证：**[Elastic License 2.0](../../LICENSE)**。您可以免费使用、修改和分发，在工作中和公司里也可以。源代码是公开的，但这不是开源许可证。准确条款以 `LICENSE` 文件为准。
   - **不得作为云服务提供：** 要将 AnchorWiki 作为托管服务或代管服务提供给他人，须取得付费许可。请在 GitHub 上联系 [ko-itbuddy](https://github.com/ko-itbuddy)。
   - **分发给他人时：** 须附上许可证，并保留版权声明和许可声明。如果修改过 AnchorWiki，须加以说明。
-  - **Anthropic, PBC 及其关联方：** 与以前一样，须取得付费许可。
-  - 自 0.2.0 起适用。此前发布的内容仍适用原来的条款。
+  - **Anthropic, PBC 及其关联方：** 须取得付费许可。
 - 配套工具的许可证：[THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

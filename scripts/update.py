@@ -34,7 +34,6 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -49,6 +48,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -71,6 +71,7 @@ from kagkit.application.update_uc import (  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -234,9 +235,9 @@ class Update:
         done = self._each("evidence", [[name] for name in changed], run)
         for res in done:
             for key in res.downgraded:
-                print(f"  no longer confirmed, its text changed: {key}")
+                print(one_line(f"  no longer confirmed, its text changed: {key}"))
             for item in res.superseded:
-                print(f"  superseded: {item}")
+                print(one_line(f"  superseded: {item}"))
             self._refused("evidence", res.refused)
         return f"moved={sum(r.moved for r in done)} no_longer_confirmed={sum(len(r.downgraded) for r in done)}"
 
@@ -317,7 +318,7 @@ class Update:
                 ("no longer confirmed", res.downgraded), ("its file is gone or moved", res.stranded),
             ):
                 for item in items:
-                    print(f"  {label}: {item}")
+                    print(one_line(f"  {label}: {item}"))
             if res.stranded:
                 print("  a file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
             self._refused("extract", res.refused)
@@ -394,9 +395,9 @@ class Update:
         if self.failures:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
         for failure in self.failures:
-            source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
+            source = "" if not failure.source or ", " in failure.source else f" --source {quoted(failure.source)}"
             shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
-            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir)}: uv run {shows}"
+            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir, failure.source or 'kb')}: uv run {shows}"
         if said := already_public(ctx.kb_dir):
             yield said
         if not self.failures and "row_time" not in ctx.codec.tables and first_time(self.readings, "dates"):
@@ -446,13 +447,13 @@ def run_steps(update: Update) -> int:
 def can_get_parsers() -> bool:
     if os.environ.get(_AGAIN) or parser_packages.missing(ROOT, "the map"):
         return False
-    return shutil.which("uv") is not None or parser_packages.environment(ROOT) is not None
+    return on_path("uv") is not None or parser_packages.environment(ROOT) is not None
 
 
 def _with_parsers(argv: list[str]) -> int:
     """Start again with the parser packages."""
     print("the map needs its parsers: starting again with them", flush=True)
-    command, env = parser_packages.start(ROOT, shutil.which("uv") or "", str(Path(__file__).resolve()))
+    command, env = parser_packages.start(ROOT, on_path("uv") or "", str(Path(__file__).resolve()))
     return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 

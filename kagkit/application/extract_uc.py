@@ -75,7 +75,7 @@ def extract_sources(
         )
 
     # Enforce fetch freshness rule (§9).
-    stamp = load_fetch_stamp(fs, kb_dir)
+    stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     fresh = require_fresh_fetch([s["name"] for s in sources], stamp, clock.now())
     if not fresh.ok:
         return ExtractOutcome(

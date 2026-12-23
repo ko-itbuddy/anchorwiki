@@ -29,7 +29,8 @@ from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
-from kagkit.adapters.vcs.trust import quoted  # noqa: E402
+from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
+from kagkit.adapters.vcs.trust import quoted, shown  # noqa: E402
 from kagkit.application.push_check_uc import came_later, judge_push, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
@@ -119,7 +120,7 @@ def keep_push_check(kb_dir: Path, say_off: bool = False) -> None:
 
 
 def missing_push_check(kb_dir: Path) -> str:
-    """One line for `check.py`, which changes nothing; "" when all is well."""
+    """One line for `check.py` and `doctor.py`, which change nothing; "" only when the check is there or there is no repository."""
     try:
         hook = GitPushHook(kb_dir, ROOT)
         if not hook.repository:
@@ -128,8 +129,14 @@ def missing_push_check(kb_dir: Path) -> str:
             return _is_off(off, kb_dir)
         if hook.state() == "there":
             return ""
-    except _PROBLEMS:
-        return ""  # other commands say what is wrong with the repository
+    except NotAccepted:
+        return (
+            "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "
+            f"run uv run scripts/trust.py --kb {quoted(str(kb_dir))}"
+        )
+    except _PROBLEMS as exc:
+        why = shown(exc, 200).replace("; ", ", ")  # what follows the first one is the command
+        return f"WARN push check: it could not be looked at ({why}); run {_line('--status', kb_dir)}"
     return f"WARN push check: a push of this knowledge base to a public repository would not be stopped here; run {_line('--on', kb_dir)}"
 
 

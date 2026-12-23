@@ -71,6 +71,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
@@ -178,7 +179,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
                 lines.append(f"    {h.side} sites: text search {h.sites}, parsed {h.found} ({h.status})")
     lines.append("language servers")
     lines += [f"  {server_line(u)}" for u in found.servers]
-    return "\n".join(lines)
+    return "\n".join(told(one_line(line)) for line in lines)  # a path in the code can hold a line end and a grade
 
 
 def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -201,12 +202,12 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         try:
             require_parsers()
         except MissingParsers as error:
-            print(f"FAIL map {error}", file=sys.stderr)
+            print(one_line(f"FAIL map {error}"), file=sys.stderr)
             return 1
     try:
         ctx = load_kb_context(args.kb, sources="skip" if args.gaps and not args.fillable else "read")
     except (OSError, ValueError, KeyError) as error:
-        print(f"FAIL map {error}", file=sys.stderr)
+        print(one_line(f"FAIL map {error}"), file=sys.stderr)
         return 1
     if args.fillable:
         return print_fillable(ctx, args.reason, args.source, args.limit or 20, args.after)
@@ -228,16 +229,16 @@ def print_status(ctx: KBContext) -> int:
         rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir)
     )
     for s in statuses:
-        print(
+        print(one_line(
             f"{s.source}: branch {s.branch}, latest {s.tip[:7] or '?'}, indexed {s.indexed[:7] or 'never'}"
             f" | method {_pairs(s.methods)} | coverage {_pairs(s.coverage)}"
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
             f" | links {s.links} | calls {s.calls} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
-        )
+        ))
         if s.parsed:
-            print(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}")
+            print(one_line(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}"))
         if note := s.problem or s.lag:
-            print(f"  {note}")
+            print(one_line(f"  {note}"))
     if not statuses:
         print("no code source is registered")
     else:
@@ -273,10 +274,10 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         request = " ".join(str(g[k]) for k in ("method", "path", "base", "raw") if g.get(k))
         candidates = ", ".join(json.loads(g["candidates"])) if g.get("candidates") else ""
         print(
-            f"  [{g['reason']}] {g['at']} {request} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
-            + (f" candidates: {candidates}" if candidates else "")
+            f"  [{g['reason']}] {told(one_line(g['at']))} {told(one_line(request))} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
+            + (f" candidates: {told(one_line(candidates))}" if candidates else "")
         )
-        print(f"    --gap '{g['id']}'")
+        print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
     return 0
 
 
@@ -328,28 +329,28 @@ def draw_into_kb(
     for use in done.found.servers:
         if (use.source, use.language) in done.found.not_started:
             continue  # it was not started: its earlier answers still hold
-        print(f"language server {server_line(use)}")
+        print(one_line(f"language server {server_line(use)}"))
     failed += done.failed.items()
     failed += [("", error) for error in done.written.errors]
     failed += [(r.source, r.format()) for r in done.written.refused]
     for name, why in done.failed.items():
-        print(f"FAIL map {name}: {why}; its stored rows were left as they are", file=sys.stderr)
+        print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for h in done.found.health:
         if h.status == "low":
-            print(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}", file=sys.stderr)
+            print(one_line(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}"), file=sys.stderr)
     for name, c in done.inside.items():
-        print(f"calls inside {name}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
+        print(f"calls inside {one_line(name)}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
               f"{c.by_server + c.by_receiver} to a library ({c.by_server} by the language server, {c.by_receiver} by the type they are called on)")
         for path, lost in sorted(c.unaccounted.items()):
-            print(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program", file=sys.stderr)
+            print(one_line(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program"), file=sys.stderr)
     if done.unchanged:
         what = "nothing was read" if not done.found.read_by else "their calls were not read again"
-        print(f"unchanged since the last run, {what}: {', '.join(done.unchanged)}")
+        print(f"unchanged since the last run, {what}: {one_line(', '.join(done.unchanged))}")
     for name, readers in done.found.reused.items():
-        print(f"same files and tools as last time in {name}, not read again: {' '.join(readers)}")
+        print(f"same files and tools as last time in {one_line(name)}, not read again: {' '.join(readers)}")
     written = done.written
     for error in written.errors:
-        print(f"FAIL map {error}", file=sys.stderr)
+        print(one_line(f"FAIL map {error}"), file=sys.stderr)
     if not written.ok:
         return 1
     not_read = sum(u.reason.startswith("parse_error") for u in done.found.unread)
@@ -363,7 +364,7 @@ def draw_into_kb(
     )
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
-            print(f"  {label} {item}")
+            print(one_line(f"  {label} {item}"))
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
@@ -418,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         require_parsers()
     except MissingParsers as error:
-        print(f"FAIL map {error}", file=sys.stderr)
+        print(one_line(f"FAIL map {error}"), file=sys.stderr)
         return 1
 
     commits: dict[str, str] = {}

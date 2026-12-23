@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote
 
+from kagkit.adapters.on_path import FULL_FOLDERS
 from kagkit.adapters.vcs.git_env import NotAccepted, run_git
 from kagkit.adapters.vcs.trust import trust_file
 from kagkit.domain.model import UntrustedRepositoryError
@@ -33,7 +34,8 @@ _TEXT = """#!/bin/sh
 # To switch it off, in the folder of AnchorWiki: uv run scripts/push_check.py --off --kb <dir>
 root={root}
 why='uv or AnchorWiki was not found'
-if [ -f "$root/scripts/push_check.py" ] && command -v uv >/dev/null 2>&1; then
+# The pushed repository may hold a file named uv; an empty or relative entry of PATH leads there.
+{full_folders}if [ -f "$root/scripts/push_check.py" ] && command -v uv >/dev/null 2>&1; then
   # The two names keep git for Windows from rewriting an address that looks like a path.
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' uv run --quiet --project "$root" "$root/scripts/push_check.py" --hook "$1" "$2"
   code=$?
@@ -48,7 +50,7 @@ exit 0
 
 
 def hook_text(root: str) -> str:
-    return _TEXT.format(mark=MARK, root=shlex.quote(root))
+    return _TEXT.format(mark=MARK, root=shlex.quote(root), full_folders=FULL_FOLDERS)
 
 
 def _read(path: Path) -> str:
@@ -183,7 +185,7 @@ def kbs_in_checkout(top: Path) -> list[Path]:
     found = []
     for folder, below, files in os.walk(top):
         below[:] = sorted(name for name in below if not name.startswith(".") and name != "node_modules")
-        if "kb.toml" in files and "dumps" in below:
+        if "kb.toml" in files and ("dumps" in below or "dumps" in files and os.path.islink(os.path.join(folder, "dumps"))):
             found.append(Path(folder))
             below.clear()
     return found
@@ -247,11 +249,11 @@ class GitPushedTrees:
             below: dict[str, str] = {}
             for tree, text in self._contents(level).items():
                 entries = _entries(text, len(tree) // 2)
-                for name in kb_configs((name, is_folder) for name, is_folder, _ in entries):
+                for name in kb_configs(((name, mode == _FOLDER) for name, mode, _ in entries), {name for name, mode, _ in entries if mode == _LINK}):
                     config = next(content for entry, _, content in entries if entry == name)
                     found.setdefault(f"{level[tree]}{name}\0{config}", config)
-                for name, is_folder, content in entries:
-                    if is_folder and content not in seen:
+                for name, mode, content in entries:
+                    if mode == _FOLDER and content not in seen:
                         below.setdefault(content, f"{level[tree]}{name}/")
             level = below
         texts = self._contents(found.values())
@@ -276,15 +278,18 @@ class GitPushedTrees:
         return found
 
 
-def _entries(tree: bytes, size: int) -> list[tuple[str, bool, str]]:
-    """Name, whether it is a folder, and content id of what lies in a folder, as git stores it. Submodules are left out."""
+_FOLDER, _LINK = b"40000", b"120000"  # as git writes them
+
+
+def _entries(tree: bytes, size: int) -> list[tuple[str, bytes, str]]:
+    """Name, mode and content id of what lies in a folder, as git stores it. Submodules are left out."""
     found, at = [], 0
     while at < len(tree):
         end = tree.index(b"\0", at)
         mode, _, name = tree[at:end].partition(b" ")
         at = end + 1 + size
         if mode != b"160000":
-            found.append((name.decode("utf-8", "surrogateescape"), mode == b"40000", tree[end + 1:at].hex()))
+            found.append((name.decode("utf-8", "surrogateescape"), mode, tree[end + 1:at].hex()))
     return found
 
 

@@ -17,7 +17,10 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
+from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -54,6 +57,8 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             vcs.tracked(str(place if place.is_dir() else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
+        except PermissionError:
+            refused[str(raw["name"])] = "this computer does not allow opening its folder"
     return refused, refusal(ctx.kb_dir, list(waiting.values())) if waiting else ""
 
 
@@ -99,6 +104,20 @@ def _run_once(args: argparse.Namespace) -> int:
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code
+
+
+def _can_be_copied(folder: str) -> bool:
+    """The commands stand in JSON, which writes a quote and a backslash in another way than a shell reads them.
+    cron ends a command at a percent sign, and what keeps it from that is a backslash.
+    On Windows a backslash stands in every path, and a doubled one names the same folder."""
+    return folder.isprintable() and not set(folder) & set("'\"%" if shell_words.on_windows else "'\"%\\")
+
+
+def _for_systemd(text: str) -> str:
+    """One argument of an ExecStart line, where $ stands for something and is written twice to mean itself."""
+    for mark, spelled in (("\\", "\\\\"), ('"', '\\"'), ("$", "$$")):
+        text = text.replace(mark, spelled)
+    return f'"{text}"'
 
 
 @closes_snapshots("sync")
@@ -181,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"{'SOURCE':<18} {'KIND':<8} {'LAST_FETCHED':<28} {'ACTION'}")
             for row in plan["sources"]:
-                print(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}")
+                print(one_line(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}"))
             print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
         for name, why in refused.items():
             print(f"FAIL sync plan source {name!r}: {why}", file=sys.stderr)
@@ -192,12 +211,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "schedule":
         kb_abs = str(Path(args.kb).resolve())
         sec = max(60, args.every_minutes * 60)
+        if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
+            print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash or a character that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
+            return 1
+        root, kb = quoted(str(ROOT)), quoted(kb_abs)
         print(
             json.dumps(
                 {
-                    "herdr_core": f'hc run --bg --name kag-sync --cwd "{ROOT}" uv run scripts/sync.py watch --kb "{kb_abs}" --interval {sec}',
-                    "cron": f'*/{args.every_minutes} * * * * cd "{ROOT}" && uv run scripts/sync.py once --kb "{kb_abs}" --mode always',
-                    "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project "{ROOT}" scripts/sync.py once --kb "{kb_abs}" --mode always',
+                    "herdr_core": f'hc run --bg --name kag-sync --cwd {root} uv run scripts/sync.py watch --kb {kb} --interval {sec}',
+                    "cron": f'*/{args.every_minutes} * * * * cd {root} && uv run scripts/sync.py once --kb {kb} --mode always',
+                    "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project {_for_systemd(str(ROOT))} scripts/sync.py once --kb {_for_systemd(kb_abs)} --mode always',
                     "macos_launchd_interval_sec": sec,
                 },
                 ensure_ascii=False,

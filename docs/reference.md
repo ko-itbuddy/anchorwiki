@@ -11,7 +11,26 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-**0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.** 플러그인에는 스킬과 에이전트 설명만 있고, 스킬이 실행하는 `scripts/`와 `kagkit/`, 원본 파일을 지키는 훅은 없습니다. Gemini CLI 확장은 저장소를 통째로 받지만 스킬이 잡히지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요. 그 폴더에서는 플러그인 없이도 스킬이 모두 보입니다.
+clone 한 폴더에서 에이전트를 열면 플러그인 없이도 스킬이 모두 보입니다.
+
+### 플러그인으로 설치하기
+
+플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다.
+
+```bash
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+```
+
+- 설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
+- 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
+- 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
+- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Gemini CLI와 Antigravity용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
 
 ## 다른 도구 연결하기
 
@@ -54,7 +73,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인으로 설치해 어느 폴더에서나 사용. [설치하는 방법](#플러그인으로-설치하기) | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
@@ -81,7 +100,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력)
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 
 ## 처음 여는 폴더와 받은 KB
 
@@ -93,16 +112,20 @@ KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에
 uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
+uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 
 `y`라고 답한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
 
-묻는 것은 네 가지입니다.
+묻는 것은 다섯 가지입니다.
 
 - **`git was not started`, 설정 이름이 나올 때**: 그 폴더의 git 설정에 `git clone`이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 본인이나 쓰는 도구가 넣은 설정일 때만 허락하세요.
 - **`git was not started`, `is a folder on this computer`가 나올 때**: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 `git remote set-url <원격 이름> <서버 주소>`를 실행합니다. 일부러 폴더에서 clone 했다면 허락하면 됩니다.
 - **`names places outside its own repository`**: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 링크를 거친 폴더라면 실제 폴더를 보여 줍니다. `add_source.py`로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.
 - **`is a link that leads out of the knowledge base`**: KB 안의 `dumps`, `snapshots`, `.state`, `kb.db`가 KB 밖을 가리키는 링크입니다. 허락하면 프로그램이 그곳을 읽고 씁니다. 직접 만든 링크일 때만 허락하세요.
+- **`an unfinished write waits in`**: KB의 `.state/dumps-journal`에 끝나지 않은 쓰기가 남아 있습니다. 허락하면 이 내용이 `dumps`의 파일을 바꿉니다. 이 컴퓨터에서 명령이 중간에 끊겼다면 허락하세요. 받은 KB라서 어디서 온 것인지 모르겠다면 허락하지 말고 그 폴더를 지우세요. `dumps`는 그대로 남습니다. KB의 `dumps`가 git에 있고 git 이력에 `.state`가 한 번도 없었다면 묻지 않고 마저 씁니다. 그래서 `.git` 폴더까지 든 압축 파일로 받은 KB는 구별하지 못합니다. 그런 KB는 열기 전에 `.state` 폴더를 지우거나, 원격에서 직접 clone 해서 쓰세요.
+
+`git tracks files in ... .state`라고 나오면 허락할 것이 아니라 고칠 것입니다. `.state`는 컴퓨터마다 따로 만드는 폴더인데 git에 올라가 있으면, 저장소를 준 사람이 `dumps`에 없는 내용이나 가져온 시각을 끼워 넣을 수 있습니다. 메시지에 나온 `git rm -r --cached` 명령을 실행하면 파일은 남고 git에서만 빠집니다. 그다음 `.gitignore`에 `.state/`를 적고 커밋한 뒤 `fetch.py`를 실행하세요. `.state` 안에 KB 밖을 가리키는 링크가 있어도 멈춥니다. 그 링크를 지우면 됩니다.
 
 **GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. `check.py`가 KB의 git 이력까지 보게 하려면 `fetch-depth: 0`도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
 
@@ -255,6 +278,8 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 - `scan`은 Jira 티켓, 위키 페이지, Figma 화면을 번호로 비교합니다. 같은 사이트의 같은 번호를 양쪽에서 한 항목씩만 갖고 있을 때만 잇습니다. 이름이 같다는 이유로는 잇지 않습니다. 먼저 보여 주기만 하고, `--apply`를 붙이면 저장합니다.
 - `scan`이 저장한 연결은 검토를 통과해야 쓸 수 있습니다. 그전에는 답에 "아직 검토 전"이라고 나옵니다.
 - 같은 번호를 가진 항목이 여럿이거나 어느 사이트의 번호인지 알 수 없으면 잇지 않고 `gap`으로 보여 줍니다. 맞는 짝을 알면 `add`에 `--rel same_as`를 붙여 직접 이어 주세요.
+- 맞는 짝이 없으면 `uv run scripts/link.py none shop PAY-12 --reason "다른 항목" --kb kb`로 답합니다. 같은 질문은 다시 나오지 않고, 그 번호를 가진 새 항목이 생기면 새로 묻습니다.
+- 두 사이트에 같은 번호가 있어서 나온 질문에 `none`으로 답하면 두 사이트를 서로 다른 시스템으로 봅니다. 답을 거두려면 `--reason` 대신 `--ask-again`을 붙입니다.
 - `scan`을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.
 - 지운 연결은 다른 행처럼 `restore.py`로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 `remove`가 알려 주는 `delete.py --purge` 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.
 
@@ -328,22 +353,200 @@ uv run scripts/restore.py 'node:<id>' --apply
 
 ## 테이블 구조와 바꿔 쓰기
 
+저장하는 테이블은 모두 15개입니다. 처음 보는 분은 [README의 작은 그림](../README.md#어떻게-저장되나)부터 보세요.
+
+- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있고, `sqldump-3` 형식의 KB에만 있습니다.
+- **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
+- **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
+- `PK`는 기본 키, `FK`는 외래 키입니다.
+
+<!-- tables: written by tests/draw_tables.py -->
+
+**사실과 근거**
+
 ```mermaid
 erDiagram
-  SOURCE ||--o{ CHUNK : ingests
-  SOURCE ||--o{ EVIDENCE : anchors
-  NODE ||--o{ EDGE : src_dst
-  NODE ||--o{ CHUNK_NODE : links
-  CHUNK ||--o{ CHUNK_NODE : links
-  NODE ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ TERM : aliases
-  CONCEPT ||--o{ CONCEPT_REL : relates
-  NODE ||--o{ EVIDENCE : verified_by
-  NODE ||--o{ REVIEW : audited_by
+  direction LR
+  node ||--o{ edge : dst
+  node ||--o{ edge : src
+  source ||--o{ evidence : source
+  any_row ||..o{ evidence : "근거를 댄다"
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+    text type "종류: 함수, 규칙 등"
+    text label "사람이 읽는 이름"
+    text summary "한 줄 설명"
+    text attrs_json "종류마다 다른 값"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  edge {
+    text src PK, FK "어느 항목에서"
+    text rel PK "무슨 관계로"
+    text dst PK, FK "어느 항목으로"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  evidence {
+    text row_key PK "어느 행인지"
+    integer seq PK "그 행의 몇 번째 근거"
+    text kind "근거의 종류"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄, 또는 문단"
+    text anchor_json "커밋이나 버전, 원문 해시"
+  }
+  source {
+    text name PK "소스 이름"
+  }
+  any_row["아무 행 하나"] {
+    text row_key "테이블 이름과 기본 키"
+  }
 ```
 
-- 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](diagrams/kag-schema-erd.html)
+**원본과 글 조각**
+
+```mermaid
+erDiagram
+  direction TB
+  chunk |o--o{ chunk : parent_id
+  source ||--o{ chunk : source
+  node ||--o{ chunk_node : node_id
+  chunk ||--o{ chunk_node : chunk_id
+  source {
+    text name PK "소스 이름"
+    text kind "종류: 코드, 문서 등"
+    text location "폴더나 주소"
+    text main_branch "읽을 브랜치"
+    text settings_json "그 밖의 설정"
+  }
+  chunk {
+    text chunk_id PK "조각마다 하나뿐인 번호"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄, 또는 문단"
+    text anchor_json "커밋이나 버전, 원문 해시"
+    text parent_id FK "더 큰 조각"
+    text text "원문 그대로"
+  }
+  chunk_node {
+    text chunk_id PK, FK "글 조각"
+    text node_id PK, FK "그 조각이 말하는 항목"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+  }
+```
+
+**찾는 말**
+
+```mermaid
+erDiagram
+  direction LR
+  concept ||--o{ concept_rel : dst
+  concept ||--o{ concept_rel : src
+  concept ||--o{ term : concept
+  concept ||--o{ node_concept : concept
+  node ||--o{ node_concept : node_id
+  concept {
+    text key PK "낱말 묶음의 이름"
+    text phrase "대표하는 말"
+    text confidence "얼마나 확인됐나"
+  }
+  concept_rel {
+    text src PK, FK "어느 묶음이"
+    text rel PK "같은 말, 한 종류, 일부, 원인"
+    text dst PK, FK "어느 묶음과"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  term {
+    text term PK "사람들이 쓰는 말"
+    text concept PK, FK "어느 묶음의 말인가"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  node_concept {
+    text node_id PK, FK "항목"
+    text concept PK, FK "그 항목을 찾는 낱말 묶음"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+  }
+```
+
+**검토와 시간**
+
+```mermaid
+erDiagram
+  direction LR
+  any_row ||..o{ review : "확인한다"
+  any_row ||..o{ row_time : "때를 적는다"
+  any_row ||..o{ deleted_row : "지운 것을 적는다"
+  review {
+    text row_key PK "어느 행인지"
+    integer round PK "몇 번째 검토"
+    text verdict "통과, 반박, 보류"
+    text row_sha256 "검토할 때의 내용 해시"
+    text reason "그렇게 본 까닭"
+    text reviewer_checklist_version "쓴 점검표, 사람이면 person"
+    text reviewed_at "검토한 때"
+  }
+  row_time {
+    text row_key PK "어느 행인지"
+    text created_at "처음 적은 때"
+    text updated_at "마지막으로 바뀐 때"
+    text said "그때 내용의 해시"
+  }
+  deleted_row {
+    text row_key PK "어느 행인지"
+    integer n PK "몇 번째인가: 홀수는 지움, 짝수는 되살림"
+    text deleted_at "지운 때"
+    text restored_at "되살린 때"
+    text moved_at "합치기나 도구로 다시 빠진 때"
+    text reason "지운 까닭"
+    text purged_at "내용까지 없앤 때"
+    text created_at "지우기 전의 만든 때"
+    text updated_at "지우기 전의 바뀐 때"
+    text moves "이미 반영한 이름 변경과 완전 삭제"
+    text content "되살릴 내용"
+  }
+  any_row["아무 행 하나"] {
+    text row_key "테이블 이름과 기본 키"
+  }
+```
+
+**그 밖의 기록**
+
+```mermaid
+erDiagram
+  direction LR
+  note {
+    text kind PK "stale 하나뿐"
+    text subject PK "근거로 쓴 원문: 소스와 해시"
+    text reason "원본이 바뀌었다는 말"
+    text noticed_at "처음 알아챈 때"
+  }
+  schema_migration {
+    text version PK "변경 번호"
+    text pack "어느 팩의 변경인가"
+    text applied_at "적용한 때"
+    text sha256 "변경 파일의 해시"
+  }
+```
+
+| `row_key`가 있는 테이블 | 가리킬 수 있는 행 |
+|---|---|
+| `evidence` | `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `review` | `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `row_time` | `source`, `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `deleted_row` | `node`, `edge` |
+
+<!-- /tables -->
+
 - 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
 - 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
 - 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.

@@ -14,6 +14,30 @@ uv run python tests/verify.py COMMIT                          # everything, befo
 
 With `--files` the tests run in a copy, so you can go on editing. At most three run at a time unless you give `--jobs`. The last line says `only-chosen`: it is no whole run. On Windows use `uv run python -m unittest discover -s tests -p test_guard.py`.
 
+## Draw the tables again
+
+The pictures of the tables in `docs/reference.md`, `README.md` and `docs/i18n/README.en.md` are written by a command, never by hand. After a change of a table or a column, give the new column its words in `tests/draw_tables.py` and run:
+
+```bash
+uv run python tests/draw_tables.py           # writes the pages
+uv run python tests/draw_tables.py --check   # writes nothing, exit code 1 when a page is old
+```
+
+`test_draw_tables` fails as long as a picture is old.
+
+## Try things without your own settings
+
+Set both variables before the first command of a trial, also for one that you type by hand:
+
+```bash
+export KAG_CONFIG_DIR="$TRIAL/settings" KAG_CACHE_DIR="$TRIAL/cache"   # TRIAL: the whole path of a new, empty folder
+```
+
+- `KAG_CONFIG_DIR` holds your lists: known knowledge bases, accepted folders, push checks. Without it a trial writes into `~/.config/anchorwiki`: two made-up knowledge bases once stood in a person's real list.
+- `KAG_CACHE_DIR` holds what can be calculated again. Without it that goes into `~/.cache/kag-harness`.
+- `ANCHORWIKI_HOME` moves only the installed language servers. It protects none of the above.
+- Tests need nothing of this: each test file begins with `import tests`, which gives its process both folders. `tests/verify.py` fails when a test writes past them.
+
 ## Names
 
 - Verb and object in plain English, small letters, joined by `-`: `compare-answers.py`, `publish-commit.sh`. A module that Python imports takes `_` instead.

@@ -5,6 +5,7 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--no-tests` leaves the tests out, for a change of text alone.
+`--record DIR` writes down that this commit passed whole on this system, for tests/check_release.py.
 
 `--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
 work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
@@ -12,8 +13,14 @@ work folder as it is now, with what is not committed, as a copy: you can go on e
 Clones, environments, caches and temporary files lie in one folder that is removed at the end, whatever
 the result. Only the logs of failed jobs are kept, in one place that the next run clears.
 
+For the jobs of ci.yml, on every system and in the checkout as it is, without clones:
+`--part 2/8` runs the second of eight parts of all tests, several processes at a time. Slow files are cut,
+and the seconds that each file took on Windows (test-seconds.json) make the parts even.
+The last job of ci.yml adds up what all parts ran: every test, and none of them twice.
+`--read-times LOG...` writes test-seconds.json anew from the logs of such a run (`gh run view ID --log`).
+
 Exit codes: 0 all passed, 1 something failed, 2 it could not run. It does not start inside itself.
-It does not run on Windows: there the jobs of ci.yml do this work.
+Without --part it does not run on Windows.
 """
 from __future__ import annotations
 
@@ -22,6 +29,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -39,9 +47,12 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
-from shard import SECONDS, weight  # noqa: E402
+from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
+from check_release import CannotStart as CannotRun  # noqa: E402
 
-SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts of about this length
+SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that is not in it, its size stands in
+BYTES_PER_SECOND = 373  # over all files of the run that the list comes from
+SPLIT_OVER = 40.0  # seconds in test-seconds.json; a longer file becomes parts of about this length
 LIMIT = 1800  # seconds for one job, so that a hanging one ends too
 MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
 KEPT = 200_000  # bytes of a failed log, from its end
@@ -57,8 +68,17 @@ print(json.dumps({f: sorted(ids(unittest.TestLoader().discover("tests", pattern=
 """
 
 
-class CannotRun(Exception):
-    pass
+def weight(path: Path, measured: dict[str, float]) -> float:
+    if path.stem in measured:
+        return measured[path.stem]
+    # The same on a CRLF checkout.
+    return len(path.read_bytes().replace(b"\r\n", b"\n")) / BYTES_PER_SECOND
+
+
+def weights(tests: Path, files: list[str]) -> dict[str, float]:
+    table = tests / SECONDS
+    measured = json.loads(table.read_text(encoding="utf-8")) if table.is_file() else {}
+    return {file: weight(tests / file, measured) for file in files}
 
 
 def new_folder() -> Path:
@@ -130,6 +150,14 @@ def keep_logs(failed: list[Path], chosen: bool = False) -> Path:
     return place
 
 
+def _end(process: subprocess.Popen[bytes]) -> None:
+    """The process and what it started."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+    else:
+        os.killpg(process.pid, signal.SIGKILL)
+
+
 class Processes:
     """The jobs that run now, so that they can be ended by their ids and nothing else is."""
 
@@ -146,7 +174,7 @@ class Processes:
             try:
                 return process.wait(limit)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+                _end(process)
                 process.wait()
                 out.write(f"\nstopped after {limit:.0f} s\n".encode())
                 return 124
@@ -159,7 +187,7 @@ class Processes:
             self._stopped = True
             for process in self._running:
                 if process.poll() is None:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    _end(process)
 
 
 def ci_checks(action: str) -> list[str]:
@@ -167,8 +195,8 @@ def ci_checks(action: str) -> list[str]:
     return re.findall(r"^\s+uv run (scripts/\S+\.py.*?)\s*$", action, re.M)
 
 
-def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[str, list[str]]]:
-    """(file, its tests) for each job, the longest first; no tests named means the whole file."""
+def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[float, str, list[str]]]:
+    """(seconds, file, its tests) for each job, the longest first; no tests named means the whole file."""
     jobs: list[tuple[float, str, list[str]]] = []
     for file, tests in names.items():
         took = seconds[file]
@@ -177,20 +205,90 @@ def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[s
             jobs.append((took, file, []))
         else:
             jobs += [(took / parts, file, tests[i::parts]) for i in range(parts)]
-    return [(file, tests) for _, file, tests in sorted(jobs, key=lambda j: -j[0])]
+    return sorted(jobs, key=lambda job: (-job[0], job[1], job[2]))
 
 
-def private_words(path: Path, repository: Path) -> list[re.Pattern[str]]:
-    if path.resolve().is_relative_to(repository.resolve()):
-        raise CannotRun("the list of private words lies in the repository; keep it outside")
-    try:
-        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
-        found = [re.compile(line, re.I) for line in lines if line and not line.startswith("#")]
-    except (OSError, UnicodeDecodeError, re.error):
-        raise CannotRun("the list of private words cannot be read (one regular expression on each line)") from None
-    if not found:
-        raise CannotRun("the list of private words is empty")
-    return found
+def deal(jobs: list[tuple[float, str, list[str]]], total: int) -> list[list[tuple[str, list[str]]]]:
+    """The jobs of each of `total` parts: the longest goes first, to the part with the least to do."""
+    parts: list[list[tuple[str, list[str]]]] = [[] for _ in range(total)]
+    loads = [0.0] * total
+    for took, file, tests in jobs:
+        lightest = loads.index(min(loads))
+        parts[lightest].append((file, tests))
+        loads[lightest] += took
+    return parts
+
+
+def command_for(python: str, file: str, chosen: list[str]) -> list[str]:
+    return [python, "-m", "unittest", "discover", "-s", "tests", "-p", file, *(arg for name in chosen for arg in ("-k", f"*{name}"))]
+
+
+def tests_in(log: Path) -> int:
+    return sum(int(n) for n in re.findall(r"^Ran (\d+) tests? in ", log.read_text(encoding="utf-8", errors="replace"), re.M))
+
+
+# --- A part of all tests, for a job of ci.yml ------------------------------------------------
+
+
+def run_part(part: str, jobs: int, logs: Path) -> int:
+    """The tests of one part in this checkout, with the settings of this computer."""
+    numbers = re.fullmatch(r"(\d+)/(\d+)", part)
+    index, total = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
+    if not 1 <= index <= total:
+        raise CannotRun(f"{part!r} is no part; write 2/8 for the second of eight")
+    start, env, processes = time.monotonic(), os.environ | {RUNS: "1"}, Processes()
+    files = sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
+    names = json.loads(_ask([sys.executable, "-c", _LIST, *files], ROOT, env).splitlines()[-1])
+    parts = deal(plan(names, weights(ROOT / "tests", files)), total)
+    mark = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]  # the same in all parts, or they were not cut from one plan
+    known, mine = sum(len(tests) for tests in names.values()), parts[index - 1]
+    print(f"part {part}: {len(mine)} jobs, {jobs} at a time on {os.cpu_count()} cores, temporary files in {tempfile.gettempdir()}", flush=True)
+
+    def run(number: int, file: str, chosen: list[str]) -> tuple[int, int, float]:
+        log, begun = logs / f"{number:03}-{file}.log", time.monotonic()
+        code = processes.run(command_for(sys.executable, file, chosen), ROOT, env, log)
+        took, ran, wanted = time.monotonic() - begun, tests_in(log), len(chosen or names[file])
+        good = code == 0 and ran == wanted
+        # The last two numbers are for --read-times: how many of the tests of the file these are.
+        said = f"{'ok  ' if good else 'FAIL'} {took:.1f}s {Path(file).stem} {wanted}/{len(names[file])}"
+        if not good:
+            said += f"\nexit={code}, {ran} of {wanted} tests ran\n{log.read_bytes()[-KEPT:].decode('utf-8', 'replace')}"
+        print(said, flush=True)
+        return good, ran, took
+
+    with ThreadPoolExecutor(jobs) as pool:
+        try:
+            done = [result.result() for result in [pool.submit(run, n, *job) for n, job in enumerate(mine)]]
+        except BaseException:
+            processes.stop()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    bad, ran = sum(not good for good, _, _ in done), sum(n for _, n, _ in done)
+    print(f"{'FAILED' if bad else 'ok'} part={part} tests={ran} of {known} failed-jobs={bad} "
+          f"seconds={time.monotonic() - start:.0f} seconds-of-all-jobs={sum(took for _, _, took in done):.0f}", flush=True)
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as file:
+            file.write(f"part={part} {ran} {known} {mark}\n")
+    return 1 if bad else 0
+
+
+def read_times(logs: list[Path], table: Path) -> int:
+    """Only files whose tests all stand in the logs are taken, so that a log that is missing makes no file fast."""
+    took: dict[str, float] = {}
+    seen: dict[str, list[int]] = {}
+    for log in logs:
+        for seconds, file, some, all_of in re.findall(r"\b(\d+\.\d)s (test_\w+) (\d+)/(\d+)\s*$", log.read_text(encoding="utf-8", errors="replace"), re.M):
+            took[file] = took.get(file, 0.0) + float(seconds)
+            seen.setdefault(file, []).extend((int(some), int(all_of)))
+    whole = {file: round(took[file], 1) for file in sorted(took) if sum(seen[file][::2]) == seen[file][1]}
+    if not whole:
+        raise CannotRun("no times of whole files in these logs")
+    table.write_text(json.dumps(whole, indent=1) + "\n", encoding="utf-8", newline="\n")
+    print(f"ok {len(whole)} files, {sum(whole.values()):.0f} s; left out, as not all of their tests were there: {', '.join(sorted(set(took) - set(whole))) or 'none'}")
+    return 0
+
+
+# --- A whole run -----------------------------------------------------------------------------
 
 
 def places_with(words: list[re.Pattern[str]], diff: str, commits: str, messages: str) -> tuple[list[str], int]:
@@ -268,7 +366,12 @@ def copy_changes(clone: Path) -> int:
     return len(names)
 
 
-def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None) -> int:
+def written_astray(places: list[Path]) -> list[Path]:
+    return sorted(file for place in places for file in place.rglob("*") if file.is_file())
+
+
+def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
+           record: Path | None = None) -> int:
     """An empty `commit` is the work folder as it is, for `chosen` files only."""
     start, processes = time.monotonic(), Processes()
     settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
@@ -278,9 +381,15 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
     env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
-    env |= {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings"), RUNS: "1"}
+    # Each test process makes settings and a cache of its own (tests/__init__.py). What stands in these two
+    # at the end was written by a test that did not, and without them it would be the user's.
+    nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
+    env |= {**nobodys, RUNS: "1"}
+    env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
+    if record:
+        record_file(record, sha, SYSTEMS[platform.system()]).unlink(missing_ok=True)  # what counts is the last run
     words = private_words(words_file, ROOT) if words_file else []
     tests, checks = work / "tests", work / "checks"
     changes = 0
@@ -304,25 +413,23 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         raise CannotRun("the commit holds no tests or no checks")
     python = str(Path(".venv/bin/python"))
     names = json.loads(_ask([python, "-c", _LIST, *files], tests, env).splitlines()[-1]) if with_tests else {}
-    measured = json.loads((tests / "tests" / SECONDS).read_text(encoding="utf-8")) if (tests / "tests" / SECONDS).is_file() else {}
-    seconds = {f: weight(tests / "tests" / f, measured) for f in files}
+    seconds = weights(tests / "tests", files)
 
     def test_job(number: int, file: str, chosen: list[str]) -> tuple[str, int, Path]:
         log = logs / f"{number:03}-{file}.log"
-        picks = [arg for name in chosen for arg in ("-k", f"*{name}")]
-        return file, processes.run([python, "-m", "unittest", "discover", "-s", "tests", "-p", file, *picks], tests, env, log), log
+        return file, processes.run(command_for(python, file, chosen), tests, env, log), log
 
     def all_checks() -> list[tuple[str, int, Path]]:
         done = []
         for number, command in enumerate(commands):
             log = logs / f"check-{number:02}.log"
-            done.append((command, processes.run([python, *command.split()], checks, env, log), log))
+            done.append((command, processes.run([python, *command.split()], checks, env_of_checks, log), log))
         return done
 
     with ThreadPoolExecutor(jobs + bool(commands)) as pool:
         try:
             beside = pool.submit(all_checks)
-            running = [pool.submit(test_job, n, *job) for n, job in enumerate(plan(names, seconds))]
+            running = [pool.submit(test_job, n, *job) for n, (_, *job) in enumerate(plan(names, seconds))]
             test_results = [r.result() for r in running]
             results = test_results + beside.result()
         except BaseException:
@@ -333,7 +440,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     ran_in, skipped = dict.fromkeys(names, 0), 0
     for file, _, log in test_results:
         text = log.read_text(encoding="utf-8", errors="replace")
-        ran_in[file] += sum(int(n) for n in re.findall(r"^Ran (\d+) tests? in ", text, re.M))
+        ran_in[file] += tests_in(log)
         skipped += sum(int(n) for n in re.findall(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", text, re.M))
     known, ran = sum(len(tests) for tests in names.values()), sum(ran_in.values())
     miscounted = [file for file, tests in names.items() if ran_in[file] != len(tests)]
@@ -350,6 +457,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         print(f"FAIL {known} tests are known and {ran} ran; the logs of these files are in {kept}")
         for file in miscounted:
             print(f"     {file}: {len(names[file])} known, {ran_in[file]} ran")
+    if astray := written_astray([Path(place) for place in nobodys.values()]):
+        bad += 1
+        print("FAIL a test wrote into the settings or the cache of whoever runs it; each test file begins with `import tests`")
+        for file in astray[:20]:
+            print(f"     {file.relative_to(work)}: {file.read_bytes()[:200]!r}")
     private = "private=not-compared"
     if words:
         plain = ["git", "-c", "core.quotePath=false"]  # a Korean file name as it is
@@ -366,8 +478,10 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     tested = f"files={len(files)} tests={ran}/{known} skipped={skipped}" if with_tests else "tests=not-run"
     if chosen:
         tested = f"only-chosen-{tested}"
-    print(f"{'FAILED' if bad else 'ok'} {what} {tested} "
-          f"checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}")
+    last = f"{'FAILED' if bad else 'ok'} {what} {tested} checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}"
+    if record and not bad:
+        print(f"recorded in {write_record(record, sha, SYSTEMS[platform.system()], last)}")
+    print(last)
     return 1 if bad else 0
 
 
@@ -385,14 +499,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
+    parser.add_argument("--record", type=Path, metavar="DIR", help="write down there that the whole run passed; a folder outside the repository")
+    parser.add_argument("--part", metavar="N/TOTAL", help="run this part of all tests in the checkout as it is; for ci.yml")
+    parser.add_argument("--read-times", nargs="+", type=Path, metavar="LOG", help=f"write tests/{SECONDS} anew from the logs of a run on Windows")
     args = parser.parse_args(argv)
+    alone = [given for given in (args.part, args.read_times) if given is not None]
+    if alone and (len(alone) > 1 or args.commit or args.files or args.no_tests or args.private_words):
+        parser.error("--part and --read-times stand alone")
+    if args.record and (args.files or args.no_tests or not args.commit):
+        parser.error("--record is for a whole run of a COMMIT that you name")
     if args.files and (args.no_tests or args.private_words):
         parser.error("--files runs chosen tests only: leave --no-tests and --private-words out")
     if os.environ.get(RUNS):
         print("FAILED could not run: verify.py was started by a script or test that is running already", file=sys.stderr)
         return 2
+    if alone:
+        try:
+            if args.read_times:
+                return read_times(args.read_times, ROOT / "tests" / SECONDS)
+            with tempfile.TemporaryDirectory(prefix="anchorwiki-part-", ignore_cleanup_errors=True) as logs:
+                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs))
+        except CannotRun as why:
+            print(f"FAILED could not run: {why}", file=sys.stderr)
+            return 2
     if os.name == "nt":
-        print("verify.py does not run on Windows; the jobs of ci.yml do this work there", file=sys.stderr)
+        print("a whole run does not work on Windows; the jobs of ci.yml do it with --part", file=sys.stderr)
         return 2
     jobs = args.jobs or (min(CHOSEN_JOBS, default_jobs()) if args.files else default_jobs())
     os.nice(5)
@@ -402,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
     work = new_folder()
     code = 2
     try:
-        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files)
+        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:

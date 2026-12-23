@@ -11,6 +11,7 @@ from kagkit.domain.grouping import CLUSTER, NO_GROUPER, look, stored_rows
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.source_date import day_of
+from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy, told_in_json
 from kagkit.domain.writer_rules import attrs_of
 
 MOST_GROUPS, MOST_MEMBERS = 3, 5
@@ -137,7 +138,7 @@ def rows_in(groups: StoredGroups | None, named: str, asked: str, include_stale: 
     """(key, members) of the group that `--group` means."""
     there = usable(groups, named, include_stale)
     if not (group := there.named(asked)):
-        some = ", ".join(repr(key) for key, _ in list(there.titles.values())[:5])
+        some = ", ".join(in_text(repr(key)) for key, _ in list(there.titles.values())[:5])
         raise FilterError(f"there is no group {asked!r} (its key, its id, or a label that only one has); there are {len(there.titles)}, such as {some or 'none'}")
     return there.titles[group][0], frozenset(there.members[group])
 
@@ -151,7 +152,7 @@ class GroupList:
     next: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "groups": list(self.groups), "members": list(self.members)}
+        return told_in_json({**asdict(self), "groups": list(self.groups), "members": list(self.members)})
 
 
 def list_of(
@@ -182,7 +183,8 @@ def _title(one: Mapping[str, Any], korean: bool) -> str:
     day = day_of(one["calculated_at"] or "")
     when = (f", {day} 계산" if korean else f", calculated {day}") if day else ""
     old = "" if one["current"] else " **[오래됨]**" if korean else " [old]"
-    return f"{one['label']} [{one['key']}, {one['grouper']}@{one['version']}{when}]{old}"
+    said = f"{one['label']} [{one['key']}, {one['grouper']}@{one['version']}{when}]"  # as a whole: the key could be the name of a grade
+    return f"{cell(said) if korean else in_text(said)}{old}"
 
 
 def lines_beside(found: Beside, korean: bool) -> list[str]:
@@ -192,11 +194,12 @@ def lines_beside(found: Beside, korean: bool) -> list[str]:
                 else f"stored groups are left out: {WHY[found.left_out][0]}; {AGAIN} calculates them again{more}"]
     lines = []
     for one in found.groups:
-        with_it = ", ".join(f"`{m}`" if korean else m for m in one["members"])
+        with_it = ", ".join(f"`{cell_code(m)}`" if korean else in_text(m) for m in one["members"])
         text = f"{one['size']}개 중 이 답에 없는 것: {with_it}" if korean else f"{one['size']} member(s), not in this answer: {with_it}"
         if not with_it:
             text = f"{one['size']}개" if korean else f"{one['size']} member(s)"
-        whole = f"전체: `--group-of '{one['id']}'`" if korean else f"all: --group-of '{one['id']}'"
+        whole = (f"전체: {to_copy('--group-of', one['id'], 'JSON 답에 있는 이 묶음의 id 로')}" if korean
+                 else f"all: {option_in_text('--group-of', one['id'], 'by the id of this group in the JSON answer')}")
         lines.append(f"{_title(one, korean)} {text} | {whole}")
     if found.more:
         lines.append(f"그 밖의 묶음 {found.more}개" if korean else f"{found.more} more group(s)")
@@ -204,33 +207,30 @@ def lines_beside(found: Beside, korean: bool) -> list[str]:
 
 
 def list_text(found: GroupList) -> str:
-    lines = [f"[groups] calculated groups, not evidence: {len(found.groups)} for {found.asked}, {len(found.members)} of {found.total} member(s)"]
+    lines = [f"[groups] calculated groups, not evidence: {len(found.groups)} for {in_text(found.asked)}, {len(found.members)} of {found.total} member(s)"]
     shown = ""
     titles = {g["id"]: _title(g, False) for g in found.groups}
     for one in found.members:
         if one["group"] != shown:
             shown = one["group"]
             lines.append(f"{titles[shown]}: {next(g['size'] for g in found.groups if g['id'] == shown)} member(s)")
-        lines.append(f"  - {one['id']} ({one['type']}): {one['label']}" + (f" [{one['status']}]" if one["status"] else ""))
+        lines.append(f"  - {in_text(one['id'])} ({in_text(one['type'])}): {in_text(one['label'])}" + (f" [{one['status']}]" if one["status"] else ""))
     if not found.groups:
         lines.append("no group holds this row")
     if found.next:
-        lines.append(f"next page: --after '{found.next}'")
+        lines.append(f"next page: {option_in_text('--after', found.next, NEXT_IN_JSON)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)
 
 
 def list_table(found: GroupList) -> str:
-    def cell(text: object) -> str:
-        return " ".join(str(text).replace("|", "\\|").split())
-
-    lines = ["## 계산된 묶음 (근거 아님)", "", f"- 물은 것: `{cell(found.asked)}`"]
-    lines += [f"- {cell(_title(g, True))}: {g['size']}개" for g in found.groups]
+    lines = ["## 계산된 묶음 (근거 아님)", "", f"- 물은 것: `{cell_code(found.asked)}`"]
+    lines += [f"- {_title(g, True)}: {g['size']}개" for g in found.groups]
     if not found.groups:
         lines.append("- 이 항목이 들어 있는 묶음이 없습니다.")
     if found.members:
         keys = {g["id"]: g["key"] for g in found.groups}
         lines += ["", "| 묶음 | 항목 | 종류 | 이름 | 상태 |", "|---|---|---|---|---|"]
-        lines += [f"| {cell(keys[m['group']])} | `{cell(m['id'])}` | {cell(m['type'])} | {cell(m['label'])} | {cell(m['status'] or '-')} |" for m in found.members]
+        lines += [f"| {cell(keys[m['group']])} | `{cell_code(m['id'])}` | {cell(m['type'])} | {cell(m['label'])} | {cell(m['status'] or '-')} |" for m in found.members]
     if found.next:
-        lines += ["", f"다음 쪽: `--after '{found.next}'`"]
+        lines += ["", f"다음 쪽: {to_copy('--after', found.next, 'JSON 답의 next 값 다음부터')}"]
     return "\n".join(lines)

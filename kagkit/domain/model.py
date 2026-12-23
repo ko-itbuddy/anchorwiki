@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -14,6 +15,14 @@ from kagkit.domain.peers import Identity
 TOOL_CHECKED = "tool-checked"
 REFUTED = "refuted"
 PERSON = "person"  # in place of a checklist version: a person gave this verdict, not a model
+
+
+def says_person(checklist_version: object) -> bool:
+    """Also in another case, with spaces, or with characters that nobody sees: for a reader it would say the same."""
+    text = unicodedata.normalize("NFKC", str(checklist_version))
+    return "".join(c for c in text if unicodedata.category(c) != "Cf").strip().casefold() == PERSON
+
+
 MODEL = "model"  # shown on request only; never stored as a grade
 CONFIDENCE_VALUES: tuple[str, ...] = ("heuristic", TOOL_CHECKED, "confirmed")
 ORIGIN_VALUES: tuple[str, ...] = ("extract", "agent", "owner")
@@ -148,6 +157,14 @@ def unsafe_relpath(path: str) -> bool:
 
 class StoreDivergedError(Exception):
     """The derived database holds content that its build did not put there."""
+
+
+class StoreUnreadableError(Exception):
+    """The file of the derived database cannot be read as one."""
+
+
+class DumpFormatError(ValueError):
+    """A line in the dumps that this program does not write."""
 
 
 class SourceUnreachableError(BaseException):

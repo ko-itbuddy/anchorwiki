@@ -16,6 +16,7 @@ from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shown_groups import GroupList, list_of
+from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
 from scripts._wiring import KBContext, make_records
 
 
@@ -100,20 +101,17 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
     zone = _zone(args, ctx)
     lines = [f"[deleted] {len(found.items)} of {found.total} deletion(s), the newest first{''.join(f'; {a}' for a in found.asked)}"]
     for one in found.items:
-        label, more = f": {one['label']}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
-        lines.append(f"  - {one['row_key']}{label} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {one['reason'] or 'none is kept'}")
+        label, more = f": {in_text(one['label'])}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
+        lines.append(f"  - {in_text(one['row_key'])}{label} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {in_text(one['reason']) if one['reason'] else 'none is kept'}")
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
-        lines.append(f"next page: --after '{found.next}'")
+        lines.append(f"next page: {option_in_text('--after', found.next, NEXT_IN_JSON)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
 
 
 def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -> str:
     zone = _zone(args, ctx)
-
-    def cell(text: object) -> str:
-        return " ".join(str(text or "-").replace("|", "\\|").split())
 
     states = {"restorable": "되살릴 수 있음", "purged": "본문까지 지움"}
     lines = [f"## 지운 항목 {found.total}건" + (f" 중 {len(found.items)}건" if len(found.items) < found.total else ""), ""]
@@ -121,12 +119,12 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.items:
         lines += ["", "| 지운 시각 | 항목 | 이름 | 이유 | 함께 지운 행 | 상태 |", "|---|---|---|---|---|---|"]
         lines += [
-            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell(one['row_key'])}` | {cell(one['label'])} | {cell(one['reason'])} "
+            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell_code(one['row_key'])}` | {cell(one['label'] or '-')} | {cell(one['reason'] or '-')} "
             f"| {one['with_it']} | {cell(states.get(one['state'], one['state']))} |" for one in found.items]
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: `--after '{found.next}'`"]
+        lines += ["", f"다음 쪽: {to_copy('--after', found.next, 'JSON 답의 next 값 다음부터')}"]
     return "\n".join(lines)
 
 
@@ -144,7 +142,7 @@ def zone_of(name: str) -> tzinfo:
     try:
         return ZoneInfo(name)
     except (OSError, ValueError, LookupError):  # Windows has no list of zones
-        raise FilterError(f"this computer does not know the time zone {name!r}; give an offset such as +09:00") from None
+        raise FilterError(f"this computer does not know the time zone {in_text(repr(name))}; give an offset such as +09:00") from None
 
 
 def calendar_of(asked: str | None, configured: str, now: datetime) -> Calendar:

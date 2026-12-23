@@ -1,12 +1,19 @@
-"""Remove a folder that a git repository lies in, on every system."""
+"""Folders that a git repository lies in: remove one on every system, and put the dumps of a KB into one."""
 
 from __future__ import annotations
 
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
+
+
+def keep_dumps_in_git(kb: Path) -> None:
+    """Then a write that waits in this KB is known to be of this machine, and is finished without a question."""
+    for args in (["init", "-q"], ["add", "-f", "--", "dumps"]):
+        subprocess.run(["git", *args], cwd=str(kb), check=True, capture_output=True)
 
 
 def remove_tree(folder: Path) -> None:

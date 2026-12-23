@@ -31,24 +31,75 @@ The example knowledge base is in Korean; the question in the last command means 
 
 `install.py --verify` only checks the runtime environment and the examples. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
 
-Open your AI agent in this `anchorwiki` folder too. In 0.2.0 the plugin does not work on its own.
-
-`examples/shop` is a made-up online shop. The last command shows a table and original text like the following. Other related rows appear too; only the top two rows are copied here, with fewer columns.
-
-| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
-|---|---|---|---|
-| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
-| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
-
-The column headings mean confidence, location, version or commit hash, and summary. The first row points to the "refund period" section of the refund policy, and its summary says that a refund can be requested only within 7 days after payment.
-
-The document that states the rule and the code that checks it came out together. `[confirmed:model]` means an AI reviewed it separately and passed it.
+Open your AI agent in this `anchorwiki` folder too and you can ask right away. To use it in other folders, [install the plugin](../reference.md#플러그인으로-설치하기) (Korean).
 
 To have an AI do the installation, paste the sentence below as it is.
 
 ```text
 Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
 ```
+
+### The tool looks first and shows what it found
+
+`examples/shop` is a made-up online shop. The command `answer.py` above uses no AI. The program finds the records and the original text that fit the question and shows them in five parts. This is the real output of that command, shortened wherever you see `…`.
+
+````text
+## 1. 핵심 결과 (DB Query Summary)
+…
+- 조회 건수: 근거 사실 **16건**, 관계 경로 **20건**, …
+…
+## 2. 근거 명세표 (Provenance Table)
+| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |
+…
+| `[confirmed:model]` | `fn.shop-code/refunds.py::check_refund_window` (function) | `shop-code` | `refunds.py:12-14` | - | `git:e50ad5b5f4f6 …` … | Allow refunds only within 7 days after payment. … |
+…
+## 3. 관계 경로 (Cross-Repo / Graph Edges)
+…
+## 4. 원문 발췌 (Verified Excerpts)
+- **`refunds.py:12-14`** (`git:e50ad5b5f4f6 …`) …:
+  > ```
+  > def check_refund_window(order: Order) -> bool:
+  >     """Allow refunds only within 7 days after payment."""
+  >     return 0 <= order.paid_days_ago <= REFUND_WINDOW_DAYS
+  > ```
+…
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.
+…
+````
+
+The five headings mean key results, table of evidence, relations, quoted originals, and what is unconfirmed or needs care. A row of the table holds how far you can trust it, its name, the repository, the file and lines, the commit, and a summary. Part 4 quotes the code or text at that place as it is. `[confirmed:model]` means that another AI checked it and passed it, and that no person did.
+
+### The AI reads this and answers in a set form
+
+This is a real answer from Claude Code (Claude Sonnet 5.6, 23 December 2026) to the same question asked in English, again shortened only where you see `…`. The wording of an AI's answer changes from one time to the next.
+
+> The refund period is checked in **`check_refund_window`, at `refunds.py:12-14`** in `shop-code`:
+>
+> …
+>
+> | Confidence | Item | Source and location | Version |
+> |---|---|---|---|
+> | `[confirmed:model]` **weak** | `check_refund_window` | `shop-code`, `refunds.py:12-14` | `git:e50ad5b5f4f6 blob:9edfa2a3b61c` |
+> | `[confirmed:model]` **weak** | `rule.refund_window` | `shop-docs`, `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
+> | `[heuristic:미확인]` | `check_refund_window` implements `rule.refund_window` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
+> | … | … | … | … |
+>
+> - **Partial match:** the knowledge base marked these rows as matching only part of the question (it matched on "refund"). …
+> - **Confidence:** `[confirmed:model]` means another model checked the row against the evidence, but no person did. …
+
+`미확인` means unconfirmed. The rows are marked weak because the knowledge base is in Korean and the question was in English.
+
+The AI is told to answer like this:
+
+- Copy the mark of confidence exactly as the tool printed it.
+- Give the file and lines, and the commit or version of the document, for each piece of evidence.
+- Write `미확인` where nothing proves a statement.
+- When there is no record, say so and make nothing up.
+
+The program finds and shows the evidence; the form is an instruction to the AI. **Nothing checks by itself whether the AI followed it.** For an answer that you saved, `answer.py --validate-file <file>` looks at the form, and with the tool's result given as `--against` it compares the marks and versions too. It cannot tell whether a sentence is right, so for an answer that matters, open the file and lines it names and compare.
+
+The parts are explained in [Ask questions](../guide/en/ask.md), the marks in [Read the marks on an answer](../guide/en/badges.md).
 
 ## Guides by Task
 
@@ -108,6 +159,62 @@ There are also things it cannot read yet. Today the map reads TypeScript, JavaSc
 - **`map.py` stops saying there is no language server:** run the `anc install ...` in the message as `uv run scripts/anc.py install ...` instead. [Draw the map](../guide/en/connect-repositories.md) shows how.
 - **`build.py` stops:** someone edited `kb.db` directly. Check the copy named in the message. If its content can be thrown away, run `build.py --discard-db-changes`.
 
+## How It Is Stored
+
+<!-- tables: written by tests/draw_tables.py -->
+
+```mermaid
+erDiagram
+  direction LR
+  source ||--o{ chunk : "is cut into"
+  source ||--o{ evidence : "is where it stands"
+  node ||--o{ edge : "connects"
+  node ||..o{ evidence : "backs it up"
+  node ||..o{ review : "checks it"
+  node ||..o{ row_time : "says when"
+  source {
+    text name PK "name of the source"
+    text location "folder or address"
+  }
+  chunk {
+    text source FK "from which source"
+    text text "piece of the original"
+  }
+  node {
+    text id PK "unique name"
+    text label "name for people"
+    text summary "one line about it"
+    text confidence "is it confirmed"
+  }
+  edge {
+    text src PK, FK "from this fact"
+    text rel PK "how they relate"
+    text dst PK, FK "to that fact"
+  }
+  evidence {
+    text row_key PK "what it backs up"
+    text source FK "from which source"
+    text locator_json "file and line"
+    text anchor_json "commit or version, text hash"
+  }
+  review {
+    text row_key PK "what was checked"
+    text verdict "pass, refuted or open"
+    text reviewed_at "when it was checked"
+  }
+  row_time {
+    text row_key PK "whose times these are"
+    text created_at "first written"
+    text updated_at "last changed"
+  }
+```
+
+<!-- /tables -->
+
+One fact is one row of `node`, and a relation between two facts is one row of `edge`. Both have their `evidence`: the file, the line and the hash of the original text, so a change of the original is noticed. The picture shows only the lines of `node`. `review` holds what a check said, and `row_time` says when a row was written and changed.
+
+The original is SQL text that you keep in Git. The SQLite file used for searching is made from it. All tables and columns are in [Table structure](../reference.md#테이블-구조와-바꿔-쓰기) (Korean).
+
 ## What It Reads Out of the Box, and Connecting Other Tools
 
 It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
@@ -117,7 +224,7 @@ It reads code, documents, laws and regulations, papers and web page snapshots fr
 These documents are in Korean.
 
 - [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
-- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../diagrams/kag-schema-erd.html) · [Conventions for external material](../conventions.md)
+- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../reference.md#테이블-구조와-바꿔-쓰기) · [Conventions for external material](../conventions.md)
 - [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
 
 Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.
@@ -126,7 +233,7 @@ Coming next are a desktop program (Rust) for viewing the knowledge map, more con
 
 RAG would fetch pieces that looked similar and make up something plausible from them. CAG, which puts all the material in at once, cost more as the material grew. I also disliked knowledge I had worked to collect being stored without a set format.
 
-As I looked for a way, studied it and tried several approaches, the result came to resemble [KAG (Knowledge-Augmented Generation)](https://github.com/openspg/kag). So I took the strengths of KAG and added them to what the wiki does today.
+I have been researching this since August 2026. As I tried several approaches, the result came to resemble [KAG (Knowledge-Augmented Generation)](https://github.com/openspg/kag). So I took the strengths of KAG and added them to what the wiki does today. I build it from what proved good in real use.
 
 Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
 
@@ -136,13 +243,18 @@ From here on I plan to keep improving performance, and to keep reducing token us
 
 How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
 
+## Disclaimer
+
+AnchorWiki comes as is. A knowledge base holds the text of the documents and the Python code you register, word for word, split into pieces. From code in other languages, too, such things as names, comments of tables and columns, and server addresses go in ([what goes in](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)). Pieces with a value recognized as a password or key are left out, but not every such value is recognized, and names, contact details and other confidential content are not filtered. What goes in and who sees it is decided by the person who uses AnchorWiki, and is their responsibility. The check that stops a push to a public repository lowers the number of mistakes; it is no guarantee against a leak.
+
+As far as the law allows, the maker is not liable for damages from the use of AnchorWiki, leaks of confidential information included. The exact terms are under "No Liability" in the [LICENSE](../../LICENSE).
+
 ## License
 
 - License of this repository: **[Elastic License 2.0](../../LICENSE)**. You may use it, change it and pass it on free of charge, also at work and in companies. The source is available, but this is not an open source license. The `LICENSE` file has the exact terms.
   - **Not as a cloud service:** offering AnchorWiki to others as a hosted or managed service needs a paid license. Ask [ko-itbuddy](https://github.com/ko-itbuddy) on GitHub.
   - **When you pass it on:** give the license along and leave the copyright and license notices in. If you changed AnchorWiki, say so.
-  - **Anthropic, PBC and its affiliates:** need a paid license, as before.
-  - This holds from 0.2.0 on. What was published before stays under the old terms.
+  - **Anthropic, PBC and its affiliates:** need a paid license.
 - Licenses of the tools used with it: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

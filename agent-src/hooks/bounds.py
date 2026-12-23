@@ -1,0 +1,136 @@
+"""What keeps the work of both guards small. A hook that takes 10 seconds is ended, and the call goes on unjudged.
+
+So no text decides how long a guard works: an edit is followed for a few steps only, and a judgment that takes too
+long is ended by the guard itself. Runs with Python 3.8, as `plugin_guard.py` does.
+"""
+
+from __future__ import annotations
+
+import faulthandler
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+from typing import Any, Callable, List, Tuple
+
+SECONDS = 5.0  # with the start of a child in it; the first Python has to start too, and a computer can be slow
+STEPS = 50  # of one change of a kb.toml
+TEXT = 100_000  # signs of a kb.toml while it is followed
+_WORK = 100_000_000  # places that the patterns of one change may try, roughly
+CHILD = "--second-start"
+BY_CHILD = not hasattr(signal, "setitimer")  # Windows; a test switches it on elsewhere
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")
+
+
+class Late(BaseException):
+    """No answer in time. No `except Exception` on the way takes it for an ordinary mistake."""
+
+
+class TooMuch(Exception):
+    """An edit that is not followed to its end."""
+
+
+def in_time(work: Callable[[], Any], args: List[str]) -> Any:
+    """What `work` gives, or `Late`. A signal ends a search inside of `re` too; a child is ended by who started it."""
+    if CHILD in args:  # should that one be gone, this ends by itself
+        faulthandler.dump_traceback_later(SECONDS + 2, exit=True)
+        try:
+            return work()
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+    if BY_CHILD:
+        return work()
+
+    def ring(*_: object) -> None:
+        raise Late
+
+    before = signal.signal(signal.SIGALRM, ring)
+    signal.setitimer(signal.ITIMER_REAL, SECONDS)
+    try:
+        return work()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def needs_child(args: List[str]) -> bool:
+    """Every call does, a short one too: it can name a file that takes long to read. Only an argument says who is the child, so there is never a third one."""
+    return BY_CHILD and CHILD not in args
+
+
+def ask_child(raw: bytes, args: List[str]) -> Tuple[int, bytes, bytes]:
+    """Exit code, output and errors of the same guard in a process that can be ended. `Late` when it gives no answer."""
+    # The python.exe of a venv only starts another one, which would live on.
+    python = getattr(sys, "_base_executable", "") or sys.executable
+    line = [python, "-I", "-B", *(["-X", "utf8"] if sys.flags.utf8_mode else []), SCRIPT, *args, CHILD]
+    said = []
+
+    def talk() -> None:
+        try:
+            said.append(child.communicate(raw))
+        except (OSError, ValueError):
+            pass
+
+    try:
+        child = subprocess.Popen(
+            line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError:
+        raise Late from None
+    talking = threading.Thread(target=talk, daemon=True)  # a pipe that nobody closes holds up this thread only
+    talking.start()
+    talking.join(SECONDS)
+    if not said:
+        child.kill()
+        talking.join(1)
+        child.poll()
+        raise Late
+    if child.returncode not in (0, 2):
+        raise Late
+    return (child.returncode, *said[0])
+
+
+def swapped(before: str, old: str, new: str, most: int = -1) -> str:
+    """`str.replace`, but `TooMuch` instead of a text that grows without end."""
+    times = before.count(old) if most < 0 else min(most, before.count(old))
+    if len(before) + times * (len(new) - len(old)) > TEXT:
+        raise TooMuch
+    return before.replace(old, new, most)
+
+
+def followed(before: str, steps: List[Tuple[str, str, bool]]) -> Tuple[str, bool]:
+    """(the text after every (pattern, what it puts in, whether the case counts not), whether all of them were run).
+
+    A pattern is run on one line at a time where it cannot see more. One that could try too many places is left out.
+    """
+    if len(steps) > STEPS:
+        raise TooMuch
+    work, whole = 0.0, True
+    for old, new, small in steps:
+        bare = re.sub(r"\\.", "x", old)
+        repeats = len(re.findall(r"[*+?}|]", bare))
+        parts = [before] if re.search(r"\\[nrsWDR]|\[\^|\(\?|\[:", old) else before.split("\n")
+        if len(old) > 300 or len(new) > 300 or repeats > 6 or re.search(r"\)[*+{]", bare):
+            whole = False
+            continue
+        cost = sum((len(part) + 1) * max(len(part) / 2, 4.0) ** repeats for part in parts)
+        if work + cost > _WORK:
+            whole = False
+            continue
+        work += cost
+        left = [TEXT - len(before)]
+
+        def given(found: "re.Match[str]", new: str = new, left: List[int] = left) -> str:
+            text = re.sub(r"[\\$](\d)|\\(.)|&", lambda part: (found[int(part[1])] or "") if part[1] else part[2] or found[0], new)
+            left[0] -= len(text) - len(found[0])
+            if left[0] < 0:
+                raise TooMuch
+            return text
+
+        try:
+            pattern = re.compile(old.replace("[:space:]", r"\s").replace("[:blank:]", r" \t"), re.MULTILINE | (re.IGNORECASE if small else 0))
+            before = "\n".join([pattern.sub(given, part) for part in parts])
+        except (re.error, IndexError, RecursionError, OverflowError):
+            continue  # not read
+    return before, whole

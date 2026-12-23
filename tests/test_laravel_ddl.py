@@ -11,6 +11,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema  # noqa: E402
 from kagkit.domain.framework_names import laravel_pivot, laravel_table, spring_physical  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402

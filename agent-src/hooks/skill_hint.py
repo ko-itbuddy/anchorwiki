@@ -57,7 +57,7 @@ def pick_skill(prompt: str, table: dict[str, dict[str, list[str]]], disabled: li
 
 def in_a_clone(folder: str) -> bool:
     """There the hook of the clone names the skill already."""
-    here = Path(folder) if folder else Path.cwd()
+    here = Path(folder)
     return any((place / "agent-src" / "hooks" / "skill_hint.py").is_file() for place in (here, *here.parents))
 
 
@@ -71,11 +71,12 @@ def render(agent: str, skill: str, plugin: bool = False) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Name the skill that fits a prompt.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
-    parser.add_argument("--plugin", action="store_true", help="started by the plugin, in any folder")
+    parser.add_argument("--plugin", action="store_true", help="started by the plugin, for a session in any folder")
+    parser.add_argument("--folder", default="", help="where that session is, when the message does not say it")
     args = parser.parse_args(argv)
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        if args.plugin and in_a_clone(str(data.get("cwd") or "")):
+        if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
         skill = pick_skill(str(data.get("prompt", "")), load_table(), disabled_skills())
         if skill:

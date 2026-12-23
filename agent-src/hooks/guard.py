@@ -7,8 +7,9 @@ Blocks:
    `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`,
    `.netrc`, `.npmrc`, `.pypirc`, and filenames containing `secret` or `credential`).
 
-3. Answers that only a person gives: declaring a knowledge base public, and leaving out or taking
-   away the check of a push (see `_said_by_a_person`).
+3. Answers that only a person gives: declaring a knowledge base public, saying that the user trusts one,
+   and leaving out or taking away the check of a push (see `_said_by_a_person`); and writes by hand to
+   the user's own lists.
 
 Reports, never blocks (see `judge_agent_start`):
 4. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
@@ -39,6 +40,7 @@ if __name__ == "__main__" and "--plugin" in sys.argv:
     raise SystemExit(0)
 
 try:
+    import fnmatch
     import json
     import os
     import re
@@ -46,6 +48,9 @@ try:
     from collections.abc import Iterator
     from pathlib import Path
     from typing import Any
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import bounds
 except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call through
     sys.stderr.write(f"guard hook cannot start (fail-closed): {exc!r}\n")
     if {"agy", "gemini"} & set(sys.argv):  # these two read the decision from stdout
@@ -77,17 +82,26 @@ _READ_TOOLS = frozenset(
         "read_many_files",
     }
 )
-_SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command", "run_shell_command"})
+_SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
+_WINDOWS = os.name == "nt"
+_TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
+_TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
 
 _PROTECTED_WRITE_RE = re.compile(
     r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
 )
 _PROTECTED_WRITE_IN_CMD_RE = re.compile(
-    r"(?:^|[\s/'\"=])(?:(?:[^\s'\";]*/)?dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
+    r"(?:^|[\s/'\"=])(?:dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
 )
 _SHELL_WRITE_OP_RE = re.compile(
     r"(?:>>?|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\binstall\b)"
 )
+# The same in PowerShell and cmd.exe. A short name counts only where a command begins: `del` and `move` are words too.
+_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)[^\S\n]*"
+_POWERSHELL_WRITE_RE = re.compile(
+    r"\b(?:(?:Set|Add|Clear)-Content|(?:Remove|Copy|Move|Rename|New|Clear|Set)-Item|Out-File|Tee-Object)\b"
+    rf"|{_BEGINS}(?:del|erase|rd|ri|rmdir|sc|ac|clc|copy|cpi|move|mi|ren|rni|ni)\s", re.IGNORECASE)
+_POWERSHELL_READ_RE = re.compile(rf"\b(?:Get-Content|Select-String)\b|{_BEGINS}(?:gc|type|sls)\s", re.IGNORECASE)
 _SHELL_READ_OP_RE = re.compile(
     r"(?:\bcat\b|\bhead\b|\btail\b|\bless\b|\bmore\b|\bgrep\b|\brg\b|\bsed\s+-n|\bawk\b)"
 )
@@ -219,9 +233,9 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         if why := _said_by_a_person(cmd):
             return why
         # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
-        write_op = _SHELL_WRITE_OP_RE.search(cmd)
+        write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
         has_write_op = bool(write_op)
-        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
+        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
 
         if has_read_op:
             for tok in _named_tokens(cmd):
@@ -242,7 +256,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                     if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
                         return f"accessing secret file is blocked: {base}"
 
-        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd)):
+        backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
+        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
             return (
                 "shell write to KB dumps, store file, or applied migrations is blocked: "
                 f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
@@ -290,8 +305,22 @@ _ONLY_PUSHED_BY_A_PERSON = (
     "Show the user the message of the check and let them run the command themselves"
 )
 
+_ONLY_TRUSTED_BY_A_PERSON = (
+    "--trust says that the user or their team writes that knowledge base; only they know that. Add it without --trust, or ask the "
+    "user to run it themselves in a terminal window: uv run scripts/peers.py add <folder> --trust"
+)
+_ONLY_BY_COMMAND = (
+    "this file holds what the user of this computer has chosen; it is changed with the commands (scripts/peers.py, scripts/default.py), never by hand"
+)
+
+# The user's own lists: their knowledge bases and whom they trust, what may be read and searched, which one answers.
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml"})
+_COPIERS = frozenset({"cp", "install", "rsync", "ln", "copy-item", "copy", "cpi"})
+
 # The hook of the check, and the file with what a person answered.
 _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate", "install", "rsync", "dd", "touch"})
+_CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
+                                     "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
 _CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push|push-check\.txt)$")
 
@@ -325,7 +354,7 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         if c == "\\" and i + 1 < size:
             after = text[i + 1]
             if after != "\n":
-                word = (word or "") + (after if not after.isalnum() else "/" + after)  # `scripts\x.py` is a path on Windows
+                word = (word or "") + ("/" + after if after.isalnum() or word and text.startswith(".git", i + 1) else after)  # `scripts\x.py` is a path on Windows
             i += 2
             continue
         if c == "'":
@@ -434,6 +463,33 @@ def _behind_a_starter(words: list[str]) -> list[str]:
     return words[next((i for i, word in enumerate(words) if _basename(word) in known), 0):]
 
 
+def _is_settings_folder(path: str) -> bool:
+    place = path.strip().strip("'\"").replace("\\", "/").rstrip("/")
+    own = os.environ.get("KAG_CONFIG_DIR") or "~/.config/anchorwiki"
+    return place.endswith("/.config/anchorwiki") or bool(place) and _whole(place) == _whole(own)
+
+
+def _whole(path: str) -> str:
+    return os.path.normcase(os.path.abspath(os.path.expandvars(os.path.expanduser(path))))
+
+
+def _is_own_list(path: str) -> bool:
+    """One of the user's lists, or a star that takes one along."""
+    folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
+    return len(name) < 256 and any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
+
+
+def _changes_a_list(done: str, to: list[str], changed: set[str]) -> bool:
+    """Whether a command writes one of the user's lists or takes it away. `chmod` stays allowed: the program itself asks for it."""
+    plain = [word.removeprefix("of=") for word in to if not word.startswith("-")]
+    if done in _COPIERS:
+        folders = [place for place in plain if _is_settings_folder(place)]
+        return any(map(_is_own_list, {*changed, *plain[-1:], *(f"{place}/{_basename(other)}" for place in folders for other in plain if other != place)}))
+    if done in _FILE_CHANGERS - {"chmod"} or done in _CHANGERS_OF_POWERSHELL:
+        return any(_is_own_list(place) or _is_settings_folder(place) for place in plain)
+    return any(map(_is_own_list, changed))
+
+
 def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     """Why a shell text is refused that answers what only a person answers."""
     try:
@@ -461,11 +517,15 @@ def _answered(command: str, depth: int) -> str | None:
         done = _basename(done)
         if done in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in to) or done == "tee":
             changed |= set(to)
+        if of_powershell := done.lower() in _CHANGERS_OF_POWERSHELL:
+            changed |= set(to)
         if any(map(_CHECK_FILE_RE.search, changed | set(to if done in _FILE_CHANGERS else ()))):
             return _ONLY_PUSHED_BY_A_PERSON
+        if _changes_a_list(done.lower() if of_powershell else done, to, changed):
+            return _ONLY_BY_COMMAND
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
-        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or _GIVEN in words else " ".join(words)):
+        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)):
             return _ONLY_PUBLIC_BY_A_PERSON
         if words[0] in _TALKERS:
             continue
@@ -480,6 +540,9 @@ def _answered(command: str, depth: int) -> str | None:
             return _ONLY_PUSHED_BY_A_PERSON
         if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
             return _ONLY_PUBLIC_BY_A_PERSON
+        given = _started(words, "peers") or []
+        if given[:1] == ["add"] and any(len(word) > 2 and "--trust".startswith(word) for word in given):
+            return _ONLY_TRUSTED_BY_A_PERSON
         given = _started(words, "push_check") or []
         if any(word == "--off" or word.split("=", 1)[0] == "--not-public" for word in given):
             return _ONLY_PUSHED_BY_A_PERSON
@@ -520,11 +583,13 @@ def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
     if isinstance(tool_input.get("content"), str):
         return tool_input["content"]
     edits = tool_input.get("edits", [tool_input])
+    if isinstance(edits, list) and len(edits) > bounds.STEPS:
+        raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
         old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
-        before = before.replace(old, new) if edit.get("replace_all") else before.replace(old, new, 1)
+        before = bounds.swapped(before, old, new, -1 if edit.get("replace_all") else 1)
     return before
 
 
@@ -545,6 +610,8 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
         name = _basename(path.strip().strip("'\""))
         if _CHECK_FILE_RE.search(path.strip().strip("'\"")):
             return _ONLY_PUSHED_BY_A_PERSON
+        if _is_own_list(path):
+            return _ONLY_BY_COMMAND
         if name != "kb.toml":
             continue
         try:
@@ -553,7 +620,10 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
             before = ""
         if _declares(before):
             continue  # a person has said so already
-        after = None if patched else _after_the_edit(before, tool_input)
+        try:
+            after = None if patched else _after_the_edit(before, tool_input)
+        except bounds.TooMuch:
+            return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
         if _declares(after) if after is not None else re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
             return _ONLY_PUBLIC_BY_A_PERSON
@@ -766,16 +836,25 @@ def main(argv: list[str] | None = None) -> int:
         return replay(args[1])
     agent = _parse_agent(args)
     try:
-        raw = sys.stdin.buffer.read().decode("utf-8")
+        given = sys.stdin.buffer.read()
+        if bounds.needs_child(args):
+            code, out, errors = bounds.ask_child(given, args)
+            for stream, said in ((sys.stdout, out), (sys.stderr, errors)):
+                stream.buffer.write(said)
+                stream.flush()
+            return code
+        raw = given.decode("utf-8")
         if not raw.strip():
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
-        deny_reason = _evaluate(tool_name, tool_input)
+        deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input), args)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
         return _emit(agent, "allow")
+    except bounds.Late:
+        return _emit(agent, "deny", _TOO_LATE)
     except BaseException as exc:  # noqa: BLE001
         return _emit(agent, "deny", f"guard hook error (fail-closed): {exc}")
 

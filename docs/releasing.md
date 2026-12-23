@@ -16,16 +16,16 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
 
-## 처음 한 번: 0.2.0을 내면서 나누기
+## 처음 한 번: 0.2.1을 내면서 나누기
 
-지금까지는 `main` 하나에 모두 올렸습니다. 0.2.0부터 둘로 나눕니다. 저장소 주인이 차례대로 합니다.
+지금까지는 `main` 하나에 모두 올렸습니다. 0.2.1부터 둘로 나눕니다. 저장소 주인이 차례대로 합니다.
 
-1. 0.2.0은 `main`에서 냅니다. 아래 1~6단계를 그대로 하되 `next`가 나오는 곳을 `main`으로 바꿔 읽고, `tests/verify.py`에는 `--base origin/main`을 붙입니다. `main`은 이미 그 커밋에 있으니 5단계에서 옮기지 않습니다.
+1. 0.2.1은 `main`에서 냅니다. 아래 1~6단계를 그대로 하되 `next`가 나오는 곳을 `main`으로 바꿔 읽고, `tests/verify.py`에는 `--base origin/main`을 붙입니다. `main`은 이미 그 커밋에 있으니 5단계에서 옮기지 않습니다.
 2. 태그를 붙인 커밋에서 `next`를 만듭니다.
 
    ```bash
    git fetch origin --tags
-   git push origin 'v0.2.0^{commit}:refs/heads/next'
+   git push origin 'v0.2.1^{commit}:refs/heads/next'
    ```
 
 3. GitHub 설정의 Rules에서 `main`에 걸린 규칙(강제 푸시와 삭제 막기)에 `next`도 더합니다. 기본 브랜치는 `main` 그대로 둡니다.
@@ -59,28 +59,21 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 ## 2. 검사하고 `next`에 푸시하기
 
-바꾼 것을 커밋하고, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다.
+바꾼 것을 커밋하고, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
-uv run python tests/verify.py
+uv run python tests/verify.py <커밋> --record <기록 폴더>
 git push origin HEAD:refs/heads/next
 ```
 
-이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다. `<커밋>`은 위에서 검사한 커밋의 줄이지 않은 번호(`git rev-parse HEAD`), `<내 폴더>`는 지금 폴더의 전체 경로입니다.
+이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다.
 
 ```bash
-PATH="/usr/bin:$PATH" git --version
-PATH="/usr/bin:$PATH" uv run python -m unittest tests.test_untrusted_folders tests.test_trust tests.test_origin_check
-git clone https://github.com/ko-itbuddy/anchorwiki.git ../apple-git-check
-cd ../apple-git-check
-git fetch <내 폴더> <커밋>
-git checkout -B main FETCH_HEAD
-PATH="/usr/bin:$PATH" uv run scripts/install.py --verify
-PATH="/usr/bin:$PATH" uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
+uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더>
 ```
 
-첫 명령에 `Apple Git`이 보여야 합니다. 보이지 않으면 이 검사는 하지 않은 것입니다. 나머지는 모두 종료코드 0이어야 합니다. 테스트만으로는 부족합니다. 테스트는 대부분 컴퓨터의 git 설정을 끄고 돌기 때문에, 새로 받은 폴더에서 하는 마지막 두 명령을 빼면 안 됩니다. 끝나면 원래 폴더로 돌아와 `apple-git-check` 폴더를 지웁니다.
+새로 받은 폴더에서 git 관련 테스트와 설치 확인, 첫 질문까지 해 봅니다. 컴퓨터의 git 설정을 그대로 쓰는 것이 다른 테스트와 다른 점입니다.
 
 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시한 뒤에는 되돌릴 수 없으니 꼭 푸시하기 전에 돌리세요. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
 
@@ -92,8 +85,10 @@ PATH="/usr/bin:$PATH" uv run scripts/answer.py --kb examples/shop/kb "환불 가
 
    ```bash
    git fetch origin
-   uv run python tests/verify.py <커밋>
+   uv run python tests/verify.py <커밋> --record <기록 폴더>
    ```
+
+   생긴 `<커밋>/linux.json`을 Mac의 기록 폴더에 같은 이름으로 복사합니다.
 
 2. Windows는 GitHub에서 돌립니다.
 
@@ -107,28 +102,38 @@ PATH="/usr/bin:$PATH" uv run scripts/answer.py --kb examples/shop/kb "환불 가
 
 하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 **세 곳을 모두** 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/SKILL.md#when-a-run-is-red)(영어)에 있습니다.
 
-쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref next`로 대신합니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다.
+쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref next`로 미리 볼 수 있습니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다. 태그를 붙이려면 Mac에서 만든 기록 두 개가 필요하므로 이것으로 대신하지는 못합니다.
 
 ## 4. 릴리스 글 만들기
 
 ```bash
-uv run scripts/release_notes.py X.Y.Z --out ../release-X.Y.Z.md
+uv run scripts/release_notes.py X.Y.Z --commit <커밋> --out ../release-X.Y.Z.md
 ```
 
-`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
+`CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글 아래에는 커밋의 전체 번호와, 받은 사람이 그 번호와 압축 파일을 비교하는 방법이 붙습니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
 
 ## 5. 태그를 붙이고 `main` 옮기기 (저장소 주인)
 
-3단계에서 본 커밋 번호를 직접 적습니다. 그사이 `next`가 나아갔어도 검사한 커밋에 붙습니다.
+태그는 두 가지가 끝난 뒤에 붙입니다. **새로 넣은 것 전부를 만들지 않은 사람이나 에이전트가 따로 살펴봤고, 릴리스를 바로 공개할 수 있어야 합니다.** 0.2.0은 태그를 먼저 푸시한 뒤에 보안 문제가 나와서, 공개하지 못하고 0.2.1로 다시 냈습니다.
 
-```bash
-git show <커밋>:kagkit/__init__.py
-git ls-remote --tags origin vX.Y.Z
-git tag -a vX.Y.Z <커밋> -m "AnchorWiki X.Y.Z"
-git push origin vX.Y.Z
+살펴본 사람은 결과를 `<기록 폴더>/<커밋>/security-look.txt`에 씁니다. 첫 줄은 `PASS`와 살펴본 사람입니다. 그 아래에는 아직 열려 있는 문제를 한 줄에 하나씩 `OPEN`과 함께 적습니다. 릴리스 글에 똑같은 말이 있어야 합니다. 열린 문제가 없으면 `OPEN none`이라고 적습니다.
+
+```text
+PASS security reviewer
+OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 ```
 
-첫 명령에 `__version__ = "X.Y.Z"`가 보여야 합니다. `.dev0`이 붙어 있으면 태그를 붙이지 말고 1단계부터 다시 합니다. 둘째 명령은 아무것도 나오지 않아야 합니다. 무언가 나오면 이미 쓴 번호입니다.
+빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. 그사이 `next`가 나아갔어도 검사한 커밋에 붙습니다.
+
+```bash
+uv run python tests/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
+uv run python tests/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
+git push origin refs/tags/vX.Y.Z
+```
+
+`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. 세 운영체제, Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 그 글에 커밋의 전체 번호가 있는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지를 봅니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다. `<비공개 낱말 파일>`은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.
+
+기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.
 
 이제 `main`을 같은 커밋으로 옮깁니다. **이때부터 사용자가 새 버전을 받습니다.**
 
@@ -136,18 +141,23 @@ git push origin vX.Y.Z
 git push origin <커밋>:refs/heads/main
 ```
 
-거절되면 `main`에 `next`에 없는 커밋이 있는 것입니다. 강제로 밀지 말고, `main`을 `next`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다. 이런 일이 없도록 태그를 붙이기 전에 `git fetch origin`과 `git merge-base --is-ancestor origin/main <커밋>`이 종료코드 0인지 봅니다.
+거절되면 `main`에 `next`에 없는 커밋이 있는 것입니다. 강제로 밀지 말고, `main`을 `next`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.
 
 태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
 
 ## 6. 릴리스 공개하기 (저장소 주인)
 
+릴리스에는 압축 파일과 그 SHA-256을 함께 올립니다. GitHub가 저절로 만드는 압축 파일은 내용이 같아도 나중에 바이트가 달라질 수 있어서, 값을 적어 두고 비교하기에 알맞지 않습니다. 파일은 저장소 밖의 빈 폴더에 만듭니다.
+
 ```bash
-gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md
+mkdir ../release-X.Y.Z-files
+git archive --format=tar --prefix=anchorwiki-X.Y.Z/ <커밋> | gzip -n -9 > ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz
+(cd ../release-X.Y.Z-files && shasum -a 256 anchorwiki-X.Y.Z.tar.gz > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/SHA256SUMS
 gh release edit vX.Y.Z --draft=false --latest
 ```
 
-첫 명령은 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크를 확인한 뒤 둘째 명령으로 공개하세요.
+`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. 압축 파일은 비교하고 보관하는 용도이고, 설치 방법은 그대로 `git clone`입니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
 
 ## 급하게 고칠 때
 

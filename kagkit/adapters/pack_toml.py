@@ -7,8 +7,11 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.trust import spelled
 from kagkit.domain.links import with_links
+from kagkit.domain.model import says_person
 from kagkit.domain.pack_schema import (
+    CHECKLIST_OF_A_PERSON,
     ChunkerRule,
     EvidenceKindSpec,
     ExtractorRule,
@@ -56,7 +59,7 @@ class TomlPackLoader:
     def load(self, path: str) -> Pack:
         pack_dir = Path(path)
         if not pack_dir.is_dir():
-            raise FileNotFoundError(f"pack directory not found: {pack_dir}")
+            raise FileNotFoundError(f"pack directory not found: {spelled(pack_dir)}")
 
         pack_toml = _parse_toml(pack_dir / "pack.toml")
         types_toml = _parse_toml(pack_dir / "types.toml")
@@ -210,6 +213,8 @@ class TomlPackLoader:
         )
         if taken := reserved_names(pack):  # here, so that no command goes on with rows that would be taken for links
             raise ValueError("; ".join(taken))
+        if says_person(pack.checklist_version):
+            raise ValueError(CHECKLIST_OF_A_PERSON)
         return with_links(pack)
 
     def scaffold(self, name: str, dest: str) -> None:

@@ -5,15 +5,18 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import subprocess
 from typing import Any, Callable
+
+from kagkit.adapters.on_path import on_path
 
 Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 
 
 def _default_runner(argv: list[str], env: dict[str, str], timeout_s: int = 30) -> tuple[int, str, str]:
-    exe = shutil.which(argv[0]) or argv[0]
+    exe = on_path(argv[0])
+    if exe is None:
+        return 127, "", f"{argv[0]} is not on PATH"
     try:
         cp = subprocess.run(
             [exe, *argv[1:]],
@@ -41,7 +44,7 @@ class HerdrCliCollabAdapter:
     ) -> None:
         self.executable = executable
         self._runner = runner or _default_runner
-        self._which = which_fn or shutil.which
+        self._which = which_fn or on_path
         self._env = env
 
     def _clean_env(self) -> dict[str, str]:

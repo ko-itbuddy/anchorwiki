@@ -15,6 +15,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import Clock, DumpCodec
 from kagkit.ports.record_history import RecordHistory
 
@@ -46,7 +47,7 @@ def _known(keys: Collection[str]) -> tuple[str, ...]:
     return tuple(sorted(set(keys)))
 
 
-def _reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
+def reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
     """A reason is written by hand into the dumps: what may stand in no row may not stand in it."""
     if not reason.strip():
         return "--reason must say why"
@@ -96,7 +97,7 @@ def delete_rows(
     state = codec.load(dump_dir)
     try:
         named = _known(keys)
-        if problem := _reason_problem(codec, state, reason):
+        if problem := reason_problem(codec, state, reason):
             return Removal(False, problem, named)
         for key in named:
             if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
@@ -106,7 +107,7 @@ def delete_rows(
         if blocked and apply:
             return Removal(False, blocked, named)
         if back != given:
-            wanted = " ".join(f"--reinstates '{i}'" for i in back or [NO_ID])
+            wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
             problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
             if apply or reinstates:
                 return Removal(False, problem, named)

@@ -79,7 +79,7 @@ def plan_sync_kb(
     now = clock.now()
     rows = codec.read(dump_dir)
     sources = list(own_sources(rows.table("source")))
-    stamp = load_fetch_stamp(fs, kb_dir) or {}
+    stamp = load_fetch_stamp(fs, kb_dir, now) or {}
     effective_ttl = max(0, min(ttl_seconds, FETCH_FRESHNESS_MAX_SECONDS))
 
     ev_sources = {str(e["source"]) for e in rows.table("evidence")}
@@ -153,7 +153,7 @@ def sync_kb(
     now = clock.now()
     rows = codec.read(dump_dir)
     source_names = [str(s["name"]) for s in own_sources(rows.table("source"))]
-    stamp = load_fetch_stamp(fs, kb_dir)
+    stamp = load_fetch_stamp(fs, kb_dir, now)
 
     fetched_list: list[str] = []
     errors: list[str] = []

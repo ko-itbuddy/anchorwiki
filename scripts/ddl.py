@@ -51,6 +51,8 @@ from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -115,7 +117,7 @@ def as_text(found: DbSchema) -> str:
         f"  CREATE TABLE read {found.create_tables_read}, in the text {found.create_tables_in_text}",
         f"  statements that define no table: {skipped}",
     ]
-    return "\n".join(lines)
+    return "\n".join(told(one_line(line)) for line in lines)
 
 
 def _make_readers():
@@ -149,7 +151,7 @@ def draw_tables_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
         )
     except (ImportError, MissingParsers) as error:
-        print(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ...", file=sys.stderr)
+        print(one_line(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ..."), file=sys.stderr)
         failed.append(("", f"tables: {error}"))
         return 1
     if not run.configured:
@@ -158,11 +160,11 @@ def draw_tables_into_kb(
     failed += [("", f"tables: {error}") for error in run.written.errors]
     failed += [(r.source, r.format()) for r in run.written.refused]
     for name, why in run.failed.items():
-        print(f"FAIL tables {name}: {why}; its stored rows were left as they are", file=sys.stderr)
+        print(one_line(f"FAIL tables {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for name, sites in run.low.items():
-        print(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read", file=sys.stderr)
+        print(one_line(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read"), file=sys.stderr)
     for error in run.written.errors:
-        print(f"FAIL tables {error}", file=sys.stderr)
+        print(one_line(f"FAIL tables {error}"), file=sys.stderr)
     if not run.written.ok:
         return 1
     print(
@@ -173,7 +175,7 @@ def draw_tables_into_kb(
     )
     for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted)):
         for item in items:
-            print(f"  {label} {item}")
+            print(one_line(f"  {label} {item}"))
     return max(report_refused(run.written.refused), 1 if run.failed else 0)
 
 
@@ -190,24 +192,27 @@ def _hint_unset(ctx: KBContext) -> None:
         except (RuntimeError, OSError):
             continue  # the run itself reports a source that cannot be read
         if count:
-            print(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read")
+            print(one_line(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read"))
 
 
 def _as_path_text(found: TouchReport) -> str:
+    def said(text: object) -> str:
+        return told(one_line(text))
+
     lines = []
     for touch in found.touches:
-        lines.append(f"{touch.rel} {touch.table}")
+        lines.append(said(f"{touch.rel} {touch.table}"))
         for step in touch.steps:
             mark = "" if step.current else "  CHANGED since it was read: not verified"
-            lines.append(f"  {step.src} -{step.rel}-> {step.dst}  [{step.confidence}] {step.at}{mark}")
+            lines.append(f"  {said(f'{step.src} -{step.rel}-> {step.dst}')}  [{step.confidence}] {said(step.at)}{mark}")
             if step.named_at:
-                rule = f" (the framework's default name for {step.default_name_of})" if step.default_name_of else ""
-                lines.append(f"    table named at {step.named_at}{rule}")
+                rule = f" (the framework's default name for {said(step.default_name_of)})" if step.default_name_of else ""
+                lines.append(f"    table named at {said(step.named_at)}{rule}")
     if not found.touches:
         lines.append("no table was found")
     if found.gaps:
         lines.append(f"open gaps on the way ({len(found.gaps)}): more tables may be involved")
-        lines += [f"  [{g.reason}] {g.what} at {g.at}\n    --gap '{g.id}'" for g in found.gaps]
+        lines += [f"  [{g.reason}] {said(f'{g.what} at {g.at}')}\n    --gap {quoted(g.id)}{in_powershell(g.id)}" for g in found.gaps]
     return "\n".join(lines)
 
 

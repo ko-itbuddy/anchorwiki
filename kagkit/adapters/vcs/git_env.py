@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from kagkit.adapters.on_path import on_path
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
@@ -210,13 +211,10 @@ def git_env() -> dict[str, str]:
 
 
 def _program() -> str:
-    """Windows looks for a program in the current folder first, which may be the foreign one."""
-    if os.name == "nt":
-        for folder in os.get_exec_path():
-            if os.path.isabs(folder) and os.path.isfile(found := os.path.join(folder, "git.exe")):
-                return found
-        raise FileNotFoundError("git.exe is not on PATH")
-    return "git"
+    name = "git.exe" if os.name == "nt" else "git"
+    if found := on_path(name):
+        return found
+    raise FileNotFoundError(f"{name} is not on PATH")
 
 
 def _command(args: list[str]) -> list[str]:

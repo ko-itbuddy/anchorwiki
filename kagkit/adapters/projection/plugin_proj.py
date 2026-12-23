@@ -8,6 +8,7 @@ plugin is the top of the repository, and what the programs look for there is gen
 from __future__ import annotations
 
 import json
+import re
 
 from kagkit import __version__
 from kagkit.adapters.projection._frontmatter import (
@@ -21,24 +22,65 @@ from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, 
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
 
-# A plugin brings the skills but not the programs they call. Only the copies in the plugin say so:
-# whoever works in a clone has the programs.
-NEEDS_CLONE = (
-    "**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. "
-    "Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of "
-    f"{REPO_URL}, and the agent has to be started in that folder. "
-    "Do not search other folders for the scripts and do not clone it yourself.\n\n"
-)
+# The skills are written for a clone, `uv run scripts/answer.py --kb <dir>`. In a plugin the working folder is the user's
+# own and has no `scripts/`, so there every command becomes `anc answer --kb <dir>`, and the first lines say what `anc` is.
+# No program offers one variable for the plugin's folder that all four fill in: a skill knows its own folder, and an
+# agent only the variable of Claude Code.
+_USE = """`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself."""
+
+SKILL_START = f"""**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\\..\\..\\scripts\\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+{_USE}
+
+"""
+AGENT_START = f"""**`anc` below is short for `sh "${{CLAUDE_PLUGIN_ROOT}}/scripts/anc"`**. When a name in `${{...}}` still stands there, use the whole path that you were given for `anc`; without one, ask for it and stop.
+{_USE}
+
+"""
+RULES_START = """`anc` below is the program `scripts/anc` in the folder of this plugin, one folder above this file. Each skill of the plugin says how to start it.
+"""
+
+# What holds in a clone only: (its text in agent-src, what the plugin says instead). Each has to be there, or the
+# change that took it away is told of.
+CLONE_ONLY = {
+    "skills/ask/SKILL.md": (("   Standard KB paths: `kb/`, `examples/shop/kb`, `examples/town-library/kb`.\n", ""),),
+    "skills/map/SKILL.md": (("the command needs `--extra map`", "`anc install parsers` shows what it would fetch; add `--yes` once the user agrees"),),
+    # Without --dest a pack lands in the folder of the plugin, which the next update of the plugin takes away.
+    "skills/new-pack/SKILL.md": (
+        ("scripts/pack.py new <name>`", "scripts/pack.py new <name> --dest <folder of the user>/<name>`"),
+        ("scripts/pack.py lint packs/<name>`", "scripts/pack.py lint <folder of the user>/<name>`"),
+    ),
+    "instructions.md": (
+        ("# kag-harness-universal\n\nZero-API-key, zero-vector KAG knowledge base (`uv run` on macOS/Linux/Windows).\n", "# AnchorWiki\n\n" + RULES_START),
+        (" (`kb/`, `examples/shop/kb`, `examples/town-library/kb`)", ""),
+        ("Use `scripts/record.py`, `review.py`, `promote.py`, `build.py`, `migrate.py`.", "Use `anc record`, `anc review`, `anc promote`, `anc build`, `anc migrate`."),
+        ("7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).\n", ""),
+        ("8. Stay in this folder. Never `cd` into another repository: the guard hook then no longer finds itself and every later tool call is blocked. Name a KB elsewhere with `--kb <dir>` and read its files by path.\n", ""),
+    ),
+}
 
 
-def _with_notice(skill: str) -> str:
-    head, sep, body = skill.partition("\n---\n")
-    return f"{head}{sep}\n{NEEDS_CLONE}{body.lstrip()}" if sep else NEEDS_CLONE + skill
+def for_plugin(rel: str, text: str) -> str:
+    """The text of a skill, an agent or the rules, with commands that work in any folder."""
+    text = text.replace("\r\n", "\n")
+    for old, new in CLONE_ONLY.get(rel, ()):
+        if text.count(old) != 1:
+            raise ValueError(f"agent-src/{rel} no longer holds once what the plugin replaces: {old.strip()[:80]!r}. Change CLONE_ONLY in plugin_proj.py with it")
+        text = text.replace(old, new)
+    text = re.sub(r"uv run (?:--extra \w+ )*scripts/anc\.py", "anc", text)
+    text = re.sub(r"uv run (?:--extra \w+ )*scripts/(\w+)\.py", r"anc \1", text)
+    return re.sub(r"`(?:scripts/)?([a-z_]+)\.py\b", r"`anc \1", text)
+
+
+def _skill(rel: str, text: str) -> str:
+    head, _, body = normalize_skill_frontmatter(for_plugin(rel, text)).partition("\n---\n")
+    return f"{head}\n---\n\n{SKILL_START}{body.lstrip()}"
 
 
 # The tools that agent-src/hooks/plugin_guard.py judges; all others start nothing. A test compares the two.
 GUARDED_TOOLS = (
-    "Bash", "Edit", "Grep", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "Read", "Write", "apply_patch", "edit_file", "exec_command",
+    "Bash", "Edit", "Grep", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "Write", "apply_patch", "edit_file", "exec_command",
     "grep_search", "local_shell", "multi_replace_file_content", "read_file", "read_many_files", "replace", "replace_file_content", "run_command",
     "run_shell_command", "shell", "view_file", "write_file", "write_to_file",
 )
@@ -110,22 +152,20 @@ class PluginProjection:
         out[".antigravity-plugin/plugin.json"] = json.dumps(agy_plugin, indent=2, ensure_ascii=False) + "\n"
 
         if "instructions.md" in agent_src:
-            out["rules/AGENTS.md"] = (
-                agent_src["instructions.md"].replace("\r\n", "\n").rstrip() + "\n"
-            )
+            out["rules/AGENTS.md"] = for_plugin("instructions.md", agent_src["instructions.md"]).rstrip() + "\n"
 
         for rel, content in sorted(agent_src.items()):
             if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[rel] = _with_notice(normalize_skill_frontmatter(content))
+                out[rel] = _skill(rel, content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
-                meta, body = parse_frontmatter(content)
+                meta, body = parse_frontmatter(for_plugin(rel, content))
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
                 out[f"agents/{name}.md"] = (
-                    f"---\nname: {name}\ndescription: {desc}\n---\n\n{body}\n"
+                    f"---\nname: {name}\ndescription: {desc}\n---\n\n{AGENT_START}{body}\n"
                 )
 
         return out

@@ -15,6 +15,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from hosted import use_host  # noqa: E402
 from old_form import commit, git  # noqa: E402
 

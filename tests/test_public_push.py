@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion
@@ -27,7 +28,7 @@ from kagkit.adapters.vcs.questions import open_questions
 from kagkit.adapters.vcs.trust import remember
 from kagkit.application import push_check_uc
 from kagkit.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_configs, verdict
-from scripts import check, init, peers, push_check
+from scripts import check, doctor, init, peers, push_check
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = "application/x-git-upload-pack-advertisement"
@@ -278,6 +279,23 @@ class TestJudging(PushCase):
         self.assertEqual(code, 3, out)
         self.assertIn("지식/a b/", out)
 
+    @unittest.skipIf(os.name == "nt", "a link needs a right of its own on Windows")
+    def test_a_kb_whose_dumps_is_a_link_is_found(self) -> None:
+        self.new_kb()
+        (self.kb / "dumps").rename(self.kb / "rows")
+        (self.tmp / "elsewhere").mkdir()
+        for leads_to in ("rows", str(self.tmp / "elsewhere"), "nowhere"):
+            with self.subTest(leads_to):
+                (self.kb / "dumps").unlink(missing_ok=True)
+                (self.kb / "dumps").symlink_to(leads_to)
+                code, out = self.push(f"{self.url}/open", self.commit())
+                self.assertEqual(code, 3, out)
+                self.assertIn("kb/", out)
+                self.assertEqual(push_hook.kbs_in_checkout(self.repo), [self.kb])
+        toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace("[kb]", '[kb]\nvisibility = "public"'), encoding="utf-8")
+        self.assertEqual(self.push(f"{self.url}/open", self.commit()), (0, ""))
+
     def test_not_known_stops_until_a_person_has_answered(self) -> None:
         self.new_kb()
         sha, address = self.commit(), f"{self.url}/broken"
@@ -447,6 +465,18 @@ class TestHookFile(PushCase):
         self.assertEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
         self.git("push", "-q", "--no-verify", f"ext::git %s {bare.as_posix()}", "main")
         self.assertNotEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
+
+    def test_a_uv_in_the_pushed_repository_is_not_started(self) -> None:
+        self.fake_uv()
+        self.new_kb()
+        marker = self.tmp / "marker"
+        (self.repo / "uv").write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        (self.repo / "uv").chmod(0o755)
+        self.commit()
+        os.environ["PATH"] = f"{os.pathsep}.{os.pathsep}{os.environ['PATH']}"
+        stopped = self.git("push", f"ext::git %s {self.bare().as_posix()}", "main", ok=False)
+        self.assertIn("AnchorWiki stopped this push", stopped.stderr)
+        self.assertFalse(marker.exists())
 
     def test_a_push_from_another_folder_is_seen_too(self) -> None:
         self.fake_uv()
@@ -688,6 +718,21 @@ class TestHookFile(PushCase):
         self.assertEqual(self.switch("--off", answer="y")[0], 0)
         self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
         self.assertIn("off for", self.run_(push_check, "--status", "--kb", str(self.tmp / "second" / "kb"))[1])
+
+    def test_what_could_not_be_looked_at_is_not_called_in_place(self) -> None:
+        self.new_kb()
+        self.assertEqual([(f.state, f.do) for f in doctor._push_check(self.kb, "shop")], [("ok", "")])
+        self.git("config", "core.editor", "mine")
+        git_facts.forget()
+        found, = doctor._push_check(self.kb, "shop")
+        self.assertEqual((found.state, "could not be looked at" in found.said, "not accepted" in found.said), ("wrong", True, True), found)
+        self.assertRegex(found.do, r"^uv run scripts/trust\.py --kb \S")
+        self.assertIn("could not be looked at", push_check.missing_push_check(self.kb))
+        for problem in (RuntimeError("no git; really"), OSError("gone")):
+            with self.subTest(problem=problem), mock.patch.object(push_check.GitPushHook, "state", side_effect=problem):
+                found, = doctor._push_check(self.kb, "shop")
+                self.assertEqual((found.state, "could not be looked at" in found.said), ("wrong", True), found)
+                self.assertRegex(found.do, r"^uv run scripts/push_check\.py --status --kb \S")
 
     def test_switching_off_leaves_what_is_not_ours(self) -> None:
         self.new_kb()
