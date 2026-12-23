@@ -20,7 +20,7 @@ from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 
 
-_NOT_CURRENT = ("changed", "gone", "unchecked")
+NOT_CURRENT = ("changed", "gone", "unchecked")
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ class EvidencePin:
     locator: str
     version: str
     origin_url: str = ""
+    stated_url: str = ""  # what the document itself gives as its link; nobody has checked it
     excerpt: str = ""
     drift_status: str = "same"
     superseded_by: str = ""
@@ -45,6 +46,7 @@ class EvidencePin:
             "locator": self.locator,
             "version": self.version,
             "origin_url": self.origin_url,
+            "stated_url": self.stated_url,
             "excerpt": self.excerpt,
             "drift_status": self.drift_status,
             "superseded_by": self.superseded_by,
@@ -312,6 +314,7 @@ def build_answer_packet(
     decisions: Mapping[str, Mapping[str, Any]] | None = None,
     leads: Sequence[dict[str, Any]] = (),
     kbs: Sequence[Mapping[str, str]] = (),
+    stated_by_ev: Mapping[tuple[str, int], str] | None = None,
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -319,6 +322,7 @@ def build_answer_packet(
     errors = error_by_ev or {}
     drifts_map = drift_by_ev or {}
     dates = date_by_ev or {}
+    stated = stated_by_ev or {}
     records = record_by_key or {}
     home = str(kbs[0].get("name") or "") if kbs else ""
 
@@ -362,7 +366,7 @@ def build_answer_packet(
             info["version"] = ver_s
             info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
-            if status in _NOT_CURRENT:
+            if status in NOT_CURRENT:
                 info["drift_status"] = status
         return info
 
@@ -386,7 +390,8 @@ def build_answer_packet(
                     locator=loc_s,
                     version=ver_s,
                     origin_url=origin_u,
-                    excerpt="" if d_status in _NOT_CURRENT else excerpts.get(ev_id, ""),
+                    stated_url="" if origin_u else stated.get(ev_id, ""),
+                    excerpt="" if d_status in NOT_CURRENT else excerpts.get(ev_id, ""),
                     drift_status=d_status,
                     superseded_by=sup_by if d_status == "superseded" else "",
                     read_error=errors.get(ev_id, ""),
@@ -470,7 +475,8 @@ def build_answer_packet(
                                 locator=loc_s,
                                 version=ver_s,
                                 origin_url=origin_u,
-                                excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
+                                stated_url="" if origin_u else stated.get((cid, 0), ""),
+                                excerpt="" if ch_status in NOT_CURRENT else txt[:400],
                                 drift_status=ch_status,
                                 when=dates.get((cid, 0), SourceDate()),
                                 kb=home,
@@ -562,7 +568,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
             return f"{_cell(ev.version)} [superseded -> {_cell(ev.superseded_by)}]"
-        return f"{_cell(ev.version)} [{ev.drift_status}]" if ev.drift_status in _NOT_CURRENT else _cell(ev.version)
+        return f"{_cell(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _cell(ev.version)
 
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
@@ -610,7 +616,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             written = recorded(f)
             if f.evidence:
                 for ev in f.evidence:
-                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
+                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else f"[문서에 적힌 링크]({ev.stated_url}) (확인 안 함)" if ev.stated_url else "-"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
                         f"`{_cell(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
@@ -659,12 +665,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     shown_excerpts = 0
     for f in packet.facts:
         for ev in f.evidence:
-            if ev.excerpt and ev.drift_status not in _NOT_CURRENT:
+            if ev.excerpt and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`** (`{ev.version}`){_cell_mark(f)}{_notes(f)}:")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
-            elif ev.read_error and ev.drift_status not in _NOT_CURRENT:
+            elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`**: 읽기 오류 (`{ev.read_error}`)")
     if shown_excerpts == 0:
