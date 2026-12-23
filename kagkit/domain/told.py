@@ -23,6 +23,7 @@ _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end th
 _INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK, "[": "&#91;", "(": "&#40;"}
 # "[name]: address" at the start of a line, or its end when the name began on the line before.
 _DEFINES = re.compile(r"((?:(?:\s|>|[-*+]\s|\d+[.)]\s)*\[)?(?:[^\[\]\\]|\\.)*\]):")
+_HEADING = re.compile(r"((?:\s|>|[-*+]\s|\d+[.)]\s)*)#")
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 
@@ -91,9 +92,21 @@ def web_address(url: str) -> str:
     return url if _ADDRESS.fullmatch(url) else ""
 
 
-def original(line: str) -> str:
-    """A line of a quoted original, as it is, but it defines no link that a text elsewhere in the answer could use."""
+def starts_line(text: object) -> str:
+    """A value of the KB that a line begins with: no heading, and no link defined that a text elsewhere in the answer could use."""
+    line = _HEADING.sub(r"\1&#35;", plain(text), count=1)
     return _DEFINES.sub(r"\1&#58;", line, count=1) if _DEFINES.match(line) else line
+
+
+def quotation(text: str, most: int, indent: str) -> list[str]:
+    """The first lines of an original, word for word, so that a person can compare them.
+
+    Nothing in them is Markdown or HTML: they stand in a fence that is longer than every row of backticks they hold.
+    Each line has the mark of a quote as well, for whoever reads the text as it is: a terminal, or a model.
+    """
+    lines = text.splitlines()[:most]
+    fence = "`" * max([3, *(len(row) + 1 for line in lines for row in re.findall("`+", line))])
+    return [f"{indent}> {line}" for line in (fence, *lines, fence)]
 
 
 def address(url: str) -> str:
