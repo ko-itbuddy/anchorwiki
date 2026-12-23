@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
-from kagkit.domain.pack_schema import DATE_RE, Pack
+from kagkit.domain.model import CONFIDENCE_VALUES
+from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, Pack
 
 _ORDER: dict[str, Callable[[Any, Any], bool]] = {
     "<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
@@ -95,13 +96,79 @@ def parse_condition(text: str, pack: Pack, types: Collection[str] = ()) -> Condi
         raise FilterError(f"the field {name!r} is not the same in all types ({said}): name the type")
     (wanted,) = fields[name]
     if op == "~" and wanted != "text":
-        raise FilterError(f"~ looks inside a text, and {name} is {_GIVE.get(wanted, wanted)}")
+        raise FilterError(f"~ looks inside a text, and {name} is {_GIVE[wanted]}")
     if op in _ORDER and wanted == "bool":
         raise FilterError(f"{name} is true or false: it has no order, use = or !=")
     parts = [v for part in found[4].split(",") if (v := part.strip())] if op == "in" else [found[4]]
     if not parts:
         raise FilterError(f"cannot read {text!r}; `in` needs one or more values")
     return Condition(name, op, tuple(_typed(name, wanted, part) for part in parts))
+
+
+REVIEWED = ("no", "pass", "person", "refuted", "unresolved")
+STATES = ("open", "valid", "replaced")
+
+
+@dataclass(frozen=True)
+class Where:
+    """What a row must be to be found at all. All parts must hold; the values inside one part are alternatives."""
+
+    types: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    confidences: tuple[str, ...] = ()
+    reviewed: tuple[str, ...] = ()
+    states: tuple[str, ...] = ()  # of a decision, as worked out and not as stored
+    in_force: bool = False  # a decision that is valid, and nothing is wrong with what it rests on
+    conditions: tuple[Condition, ...] = ()
+    ids: tuple[frozenset[str], ...] = ()  # the parts that a store cannot work out, as the rows they leave
+
+    def __bool__(self) -> bool:
+        return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids))
+
+    def said(self) -> str:
+        parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states)]
+        return "; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
+            f"{c.field} {c.op} {', '.join('true' if v is True else 'false' if v is False else str(v) for v in c.values)}" for c in self.conditions])
+
+
+def settled(where: Where, nodes: Mapping[str, dict[str, Any]], states: Mapping[str, str], in_force: Collection[str], value: Value) -> Where:
+    """The states as rows: whether a decision holds is worked out for each answer, and a store has only what is recorded."""
+    ids = list(where.ids)
+    if where.states:
+        ids.append(frozenset(i for i, state in states.items() if state in where.states))
+    if where.in_force:
+        ids.append(frozenset(in_force))
+    for c in (c for c in where.conditions if c.field == "state"):
+        ids.append(frozenset(i for i, n in nodes.items() if c.holds(value(n, "state"))))
+    return replace(where, states=(), in_force=False, conditions=tuple(c for c in where.conditions if c.field != "state"), ids=tuple(ids))
+
+
+def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
+    parts = tuple(dict.fromkeys(v for part in given.split(",") if (v := part.strip())))
+    wrong = [p for p in parts if allowed and p not in allowed]
+    if wrong or not parts:
+        there = f"; there are: {', '.join(allowed)}" if allowed else ""
+        raise FilterError(f"unknown {what} {', '.join(map(repr, wrong)) or repr(given)}{there}")
+    return parts
+
+
+def read_where(
+    pack: Pack, *, types: str | None = None, sources: str | None = None, confidence: str | None = None,
+    reviewed: str | None = None, state: str | None = None, in_force: bool = False, conditions: Collection[str] = (),
+) -> Where:
+    """The options of a command, checked against the pack; which sources there are is checked with the rows."""
+    kinds = _listed("type", types, sorted(pack.node_types)) if types is not None else ()
+    if (state is not None or in_force) and not any(pack.node_types[t].role == DECISION for t in kinds or pack.node_types):
+        raise FilterError("a state belongs to decisions, and " + ("the types asked for are none" if kinds else "this pack has none"))
+    return Where(
+        kinds,
+        _listed("source", sources, ()) if sources is not None else (),
+        _listed("confidence", confidence, CONFIDENCE_VALUES) if confidence is not None else (),
+        _listed("review", reviewed, REVIEWED) if reviewed is not None else (),
+        _listed("state", state, STATES) if state is not None else (),
+        in_force,
+        tuple(parse_condition(text, pack, kinds) for text in conditions),
+    )
 
 
 def _blob(row: Mapping[str, Any], column: str) -> dict[str, Any]:
@@ -134,9 +201,9 @@ def kind(value: Any) -> str:
     return "a list" if isinstance(value, (list, tuple)) else "an object"
 
 
-def is_date_of(row: Mapping[str, Any], name: str, pack: Pack) -> bool:
+def declared_for(row: Mapping[str, Any], name: str, pack: Pack) -> FieldSpec | None:
     spec = pack.node_types.get(str(row.get("type"))) if "attrs_json" in row else None
-    return bool(spec and name in spec.fields and spec.fields[name].field_type == "date")
+    return spec.fields.get(name) if spec else None
 
 
 def argument(op: str, out: str, args: Mapping[str, Any], name: str) -> Any:
@@ -158,17 +225,17 @@ def check_field(where: str, items: Iterable[dict[str, Any]], name: str, value: V
         raise FilterError(f"{where}: no row in hand has the field {name!r}; fields there are: {', '.join(sorted(there))}")
 
 
-def matches(where: str, row: Mapping[str, Any], name: str, held: Any, op: str, wanted: Any, day: bool = False) -> bool:
-    """A row without a value matches nothing but `== null` and `!= <value>`. `day`: the pack declares a date."""
+def matches(where: str, row: Mapping[str, Any], name: str, held: Any, op: str, wanted: Any, spec: FieldSpec | None = None) -> bool:
+    """A row without a value matches nothing but `== null` and `!= <value>`. `spec`: what the pack declares."""
     if op in ("contains", "~"):
         return held is not None and str(wanted).lower() in str(held).lower()
     if op == "in":
         if not isinstance(wanted, list) or not wanted:
             raise FilterError(f"{where}: `in` needs a list of values for the field {name!r}")
-        return any([matches(where, row, name, held, "==", one, day) for one in wanted])
+        return any([matches(where, row, name, held, "==", one, spec) for one in wanted])
     if op not in ("==", "=", "!=", *_ORDER):
         raise FilterError(f"{where}: unknown comparison {op!r}; there are ==, !=, <, <=, >, >=, in, contains")
-    if day and isinstance(wanted, str) and not is_day(wanted):
+    if spec and spec.field_type == "date" and isinstance(wanted, str) and not is_day(wanted):
         raise FilterError(f"{where}: {name} is {_GIVE['date']}; {wanted!r} is not")
     if op in _ORDER and kind(wanted) not in _ORDERED:
         raise FilterError(f"{where}: {op} needs a text or a number for the field {name!r}, and the plan gives {kind(wanted)}")

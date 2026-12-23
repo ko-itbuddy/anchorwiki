@@ -20,6 +20,7 @@ from kagkit.domain.model import (
     Rows,
     Source,
 )
+from kagkit.domain.filters import Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.source_date import SourceDate
 
@@ -113,6 +114,15 @@ class OpenOnce(Protocol):
     """Optional for a store that is slow to open: a search makes all its reads inside `reading`."""
 
     def reading(self) -> AbstractContextManager[None]: ...
+
+
+class Filters(Protocol):
+    """Optional for a store that can filter. Its searches then take `where` too, and apply it before their limit;
+    `search_chunks` finds the passages that are linked to a matching row."""
+
+    def matching(self, where: Where) -> set[str]:
+        """The ids of the nodes that `where` leaves."""
+        ...
 
 
 class WordHolders(Protocol):

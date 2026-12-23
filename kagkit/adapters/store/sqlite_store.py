@@ -8,7 +8,7 @@ import sqlite3
 import time
 import unicodedata
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,9 @@ from kagkit.domain.model import (
     Rows,
     StoreDivergedError,
 )
+from kagkit.domain.filters import Where
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_hash import node_verdicts
 from kagkit.domain.validator import generate_sqlite_ddl
 
 
@@ -50,6 +52,36 @@ def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
 
 def _content_hash(conn: sqlite3.Connection) -> str:
     return hashlib.sha256(repr(_core_rows(conn)).encode("utf-8", "backslashreplace")).hexdigest()
+
+
+_SQL_OPS = {op: op for op in ("=", "!=", "<", "<=", ">", ">=")}
+
+
+def _where_sql(where: Where) -> tuple[str, list[Any]]:
+    """` AND ...` on `node n`. Only our own names enter the statement, every value is bound."""
+    parts: list[str] = []
+    given: list[Any] = []
+
+    def part(sql: str, values: Collection[Any]) -> None:
+        parts.append(f"AND {sql.replace('??', ', '.join('?' for _ in values))} ")
+        given.extend(values)
+
+    if where.types:
+        part("n.type IN (??)", where.types)
+    if where.confidences:
+        part("n.confidence IN (??)", where.confidences)
+    if where.sources:
+        part("n.id IN (SELECT node_id FROM node_source WHERE source IN (??))", where.sources)
+    if where.reviewed:
+        asked = [*where.reviewed, *(["person"] if "pass" in where.reviewed else [])]
+        none = " OR n.id NOT IN (SELECT node_id FROM node_review)" if "no" in where.reviewed else ""
+        part(f"(n.id IN (SELECT node_id FROM node_review WHERE verdict IN (??)){none})", asked)
+    for ids in where.ids:
+        part("n.id IN (SELECT value FROM json_each(?))", [json.dumps(sorted(ids), ensure_ascii=False)])
+    for c in where.conditions:
+        test = {"in": "val IN (" + ", ".join("?" for _ in c.values) + ")", "~": "holds_text(val, ?)"}.get(c.op) or f"val {_SQL_OPS[c.op]} ?"
+        part(f"n.id IN (SELECT node_id FROM node_attr WHERE field = ? AND {test})", [c.field, *c.values])
+    return "".join(parts), given
 
 
 class SqliteStore:
@@ -84,6 +116,7 @@ class SqliteStore:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.create_function("holds_text", 2, lambda held, part: str(part).lower() in str(held).lower(), deterministic=True)
         return conn
 
     def _populate_vocab(self, conn: sqlite3.Connection, pack: Pack) -> None:
@@ -230,6 +263,14 @@ class SqliteStore:
                     (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
                 )
 
+            conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
+                (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
+                for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
+            ))
+            conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
+                {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
+            conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
+
             conn.execute(
                 "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
                 (fingerprint,),
@@ -277,16 +318,23 @@ class SqliteStore:
             return Rows(tables)
 
     def search_nodes(
-        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = Where()
     ) -> list[dict[str, Any]]:
-        return self._search_rows("node_fts", query_terms, types, limit)
+        return self._search_rows("node_fts", query_terms, types, limit, where)
 
     def search_said(
-        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = Where()
     ) -> list[dict[str, Any]]:
-        return self._search_rows("said_fts", query_terms, types, limit)
+        return self._search_rows("said_fts", query_terms, types, limit, where)
 
-    def _search_rows(self, index: str, query_terms: list[str], types: list[str] | None, limit: int) -> list[dict[str, Any]]:
+    def matching(self, where: Where) -> set[str]:
+        if not self.db_path.is_file():
+            return set()
+        also, given = _where_sql(where)
+        with self._read() as conn:
+            return {r[0] for r in conn.execute(f"SELECT n.id FROM node n WHERE 1 {also}", given)}
+
+    def _search_rows(self, index: str, query_terms: list[str], types: list[str] | None, limit: int, where: Where) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
         expr = match_expr(query_terms)
@@ -306,6 +354,9 @@ class SqliteStore:
                 placeholders = ", ".join("?" for _ in types)
                 sql += f"AND n.type IN ({placeholders}) "
                 params.extend(types)
+            also, given = _where_sql(where)
+            sql += also
+            params.extend(given)
             sql += "ORDER BY rank ASC, n.id ASC LIMIT ?"
             params.append(limit)
             rows = conn.execute(sql, params).fetchall()
@@ -316,12 +367,16 @@ class SqliteStore:
                 out.append(d)
             return out
 
-    def search_chunks(self, query_terms: list[str], limit: int = 20) -> list[dict[str, Any]]:
+    def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = Where()) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
         expr = match_expr(query_terms)
         if not expr:
             return []
+        also, given = _where_sql(where)
+        if also:  # a passage is found for the rows it is linked to
+            one = f"EXISTS (SELECT 1 FROM %s l JOIN node n ON n.id = l.node_id WHERE l.chunk_id = c.chunk_id {also})"
+            also, given = f"AND ({one % 'chunk_node'} OR {one % 'chunk_node_rule'}) ", [*given, *given]
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT c.chunk_id, c.source, c.locator_json, c.anchor_json, c.parent_id, c.text, "
@@ -329,9 +384,9 @@ class SqliteStore:
                 "FROM chunk_fts "
                 "JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid "
                 "JOIN chunk c ON c.chunk_id = k.chunk_id "
-                "WHERE chunk_fts MATCH ? "
+                f"WHERE chunk_fts MATCH ? {also}"
                 "ORDER BY rank ASC, c.chunk_id ASC LIMIT ?",
-                (expr, limit),
+                (expr, *given, limit),
             ).fetchall()
             out: list[dict[str, Any]] = []
             for r in rows:

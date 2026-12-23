@@ -110,6 +110,15 @@ def checked_by_person(rows: Rows) -> frozenset[str]:
     return frozenset(k for k, verdict in said.items() if verdict == "pass" and current[k]["verdict"] == "pass")
 
 
+def node_verdicts(rows: Rows) -> list[tuple[str, str]]:
+    """(node id, its latest verdict that counts) of every reviewed node; `person` for a pass that a person gave."""
+    by_person = checked_by_person(rows)
+    return sorted(
+        (key.removeprefix("node:"), "person" if key in by_person else str(review["verdict"]))
+        for key, review in latest_verdicts(rows).items() if key.startswith("node:")
+    )
+
+
 def latest_verdicts(rows: Rows) -> dict[str, dict[str, Any]]:
     """Row key -> its latest review, when that was given to the row and evidence as they are now."""
     evidence: dict[str, list[dict[str, Any]]] = {}

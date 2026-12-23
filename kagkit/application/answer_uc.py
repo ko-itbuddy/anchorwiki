@@ -16,6 +16,7 @@ from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
+from kagkit.domain.filters import Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Source
@@ -87,6 +88,7 @@ def produce_answer(
     include_stale: bool = False,
     include_refuted: bool = False,
     peers: PeerGuard | None = None,
+    where: Where = Where(),
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     fetched, fetch_errors = refresh_stamp(
@@ -106,7 +108,7 @@ def produce_answer(
     result = query_view(
         fs, codec, clock, pack, evidence_adapters, view,
         kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
-        question=question, plan=plan, use_alignment=use_alignment, cache=cache,
+        question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where,
     )
     qres = result.outcome
     if not qres.ok:
@@ -211,5 +213,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, result=qres.result, near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*(f"거른 조건: {f.replace(' row(s) match it)', '건이 맞음)')}" for f in qres.filtered), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

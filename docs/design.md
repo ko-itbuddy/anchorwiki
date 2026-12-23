@@ -313,7 +313,7 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 
 | Operator | Args | Returns |
 |---|---|---|
-| `Seed` | `text`, `types?`, `limit` | Nodes from node search after term expansion (§7), plus nodes linked from the top chunk hits |
+| `Seed` | `text`, `types?`, `where?`, `limit` | `where` is a list of conditions, such as `["decided_on >= 2026-12-01"]`. Nodes from node search after term expansion (§7), plus nodes linked from the top chunk hits |
 | `Expand` | `var`, `rel?`, `dir`, `depth` ≤ 2 | Neighbours by BFS, with edge evidence |
 | `Path` | `a`, `b`, `max` ≤ 4 | Shortest edge path |
 | `Chunks` | `var` | Linked chunks; falls back to chunk search on the labels |
@@ -324,6 +324,8 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 | `Output` | `vars` | Final evidence bundle |
 
 A `Filter`, `Sort` or `Count` on a field that no row in hand has, and that the pack declares for none of their types, fails (exit 2) and names the fields there are; so does a comparison of unlike values, such as a number with a text. A row without a value for the field matches only `== null` and `!= <value>`. With no row in hand the step gives an empty result.
+
+**Filters of a search** (`--type`, `--source`, `--confidence`, `--reviewed`, `--state`, `--in-force`, `--where`; `domain/filters.py`): all of them must hold, values joined by a comma are alternatives. They are part of the statement that ranks, so a match that ranks low is found; a `Filter` step sees only what the search brought. They hold for every search of a question: rows, passages (found for the rows they are linked to) and unreviewed everyday words. Relations and neighbours follow the rows found and may be others. A row without a value for a field of `--where` does not match. `--state` and `--in-force` use the state worked out for this answer, since a store has only what is recorded. The derived tables are `node_attr`, `node_source` and `node_review`. A mistake ends with exit 2 and names what is allowed.
 
 `Deduce` is not code: the agent writes the answer from the printed outputs and cites them. Default plan for `query.py "question"`: `Seed → Expand(2) → Chunks → Source(top 5) → Output`. Reflection: at most 3 plans; the third answer must state what stayed unverified.
 

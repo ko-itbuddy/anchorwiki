@@ -18,6 +18,7 @@ from kagkit.domain.answer_schema import extract_version_and_locator, render_stal
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
+from kagkit.domain.filters import Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
@@ -507,6 +508,7 @@ def query_view(
     with_dates: bool = False,
     records: RecordHistory | None = None,
     kept_records: Readings | None = None,
+    where: Where = Where(),
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -525,6 +527,7 @@ def query_view(
             with_dates=with_dates and searched is store,  # only for the text that is shown
             drift=drift_of(view),
             records=records, kept_records=kept_records,
+            where=where,
             known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
         )
 
