@@ -28,6 +28,8 @@ Pk = tuple[str, ...]
 Times = Mapping[str, tuple[str | None, str | None]]  # row key -> (created_at, updated_at)
 Upgrade = Callable[[Rows, Sequence[str]], Rows]  # (rows, migrations they have seen) -> the rows as today's pack has them
 UNKNOWN = (None, None)
+Held = tuple[str, dict[str, list[Row]]]  # deleted key -> the rows of one of its lines
+_REASON = {"id": "", "type": "", "label": "", "summary": "", "attrs_json": "{}", "origin": "owner", "confidence": "heuristic"}
 
 
 class RestoreError(ValueError):
@@ -303,11 +305,19 @@ class Deletions:
             key for key, entries in self.entries.items()
             if self.status(key) == PURGED and any(e.line["content"] or e.line["reason"] for e in entries))
 
-    def texts(self) -> Iterator[tuple[str, str]]:
-        """(key, text) of every reason and content that is not purged: what is deleted is still private."""
+    def held(self) -> Iterator[Held]:
+        """Every text in the lines, as rows, line by line: what is deleted is still private and still in the file.
+
+        Whoever looks for what may not be said looks here too. A reason is given as a row that a person wrote.
+        What stands beside a purge mark is left out: it is nobody's any more, and the next write destroys it.
+        """
         for key, entries in self.entries.items():
-            if self.status(key) != PURGED:
-                yield from ((key, str(e.line[c])) for e in entries for c in ("reason", "content") if e.line[c])
+            for entry in entries if self.status(key) != PURGED else ():
+                rows = {t: list(items) for t, items in entry.content.rows.items()}
+                if entry.line["reason"]:
+                    rows.setdefault("node", []).append({**_REASON, "summary": entry.line["reason"]})
+                if rows:
+                    yield key, rows
 
     # -- new lines
 

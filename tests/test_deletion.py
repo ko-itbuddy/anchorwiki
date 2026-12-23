@@ -9,10 +9,11 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,6 +22,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -138,6 +140,7 @@ class TestCommands(_KB):
         self.assertEqual((self.nodes(), self.files()["deleted_row.sql"]), ("", lines))
         self.draw(node("a"), node("x"), edges="a>x")  # and none draws the row again
         self.assertEqual((self.nodes(), self.edges(), self.files()["deleted_row.sql"]), ("a", "", lines))
+        self.assertFalse([name for name in ("node.sql", "edge.sql") if b"'x'" in self.files()[name]])
 
     def test_a_person_is_told_what_was_deleted(self) -> None:
         self.start()
@@ -206,6 +209,109 @@ class TestCommands(_KB):
                 with self.assertRaisesRegex(ValueError, r"deleted_row\.sql:1: ") as caught:
                     self.codec.read(self.dumps)
                 self.assertNotIn("text of", str(caught.exception))
+
+
+class TestChecks(_KB):
+    """What a deletion holds is looked at as any row is, and C19 names what does not agree."""
+
+    def look(self, name: str) -> CheckResult:
+        results = run_checks(fs=LocalFS(ROOT), codec=self.codec, store=None, pack=PACK, kb_dir=str(self.kb), dump_dir=self.dumps, now=self.clock.now())
+        return next(r for r in results if r.name.startswith(name))
+
+    def times(self, change: Callable[[str], str]) -> None:
+        path = Path(self.dumps) / "row_time.sql"
+        path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+
+    def test_a_value_that_may_not_be_stored_is_found_in_a_deletion(self) -> None:
+        self.start()
+        value = "abc" + "123" * 4
+        with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):  # as an older program left it
+            self.draw(node("x", "pass" + f"word = {value}"))
+            self.assertFalse(self.look("C14").ok)
+            self.delete(X)
+        found = self.look("C14")
+        self.assertIn("dumps/deleted_row.sql, deletion of node:x: node.summary", found.detail)
+        self.assertEqual((found.ok, value in found.detail), (False, False))
+        self.purge(X)
+        self.assertTrue(self.look("C14").ok)
+
+    def test_a_kb_in_order_passes(self) -> None:
+        self.start(edges="a>x")
+        self.delete(X)
+        self.assertEqual((self.look("C19").ok, self.look("C6").ok), (True, True))
+        self.restore(X)
+        self.assertTrue(self.look("C19").ok)
+
+    def test_a_row_beside_its_deletion_is_named_until_a_write(self) -> None:
+        self.start(edges="a>x")
+        old = self.files()
+        self.delete(X)
+        (Path(self.dumps) / "edge.sql").write_bytes(old["edge.sql"])
+        found = self.look("C19")
+        self.assertEqual((found.ok, self.look("C6").ok), (False, True))
+        self.assertIn(f"{key_of('a>x')} stands beside the deletion of node:x", found.detail)
+        self.assertIn("restore.py 'node:x' keeps it", found.detail)
+        self.draw(node("m", "another write"))
+        self.assertTrue(self.look("C19").ok)
+
+    def test_a_row_beside_a_purge_mark_is_not_promised_back(self) -> None:
+        self.start()
+        old = self.files()
+        self.delete(X)
+        held = self.files()["deleted_row.sql"]
+        self.purge(X)
+        (Path(self.dumps) / "node.sql").write_bytes(old["node.sql"])
+        with (Path(self.dumps) / "deleted_row.sql").open("ab") as lines:
+            lines.write(held)
+        found = self.look("C19")
+        self.assertIn("nothing restores it", found.detail)
+        self.assertIn("node:x has text beside its purge mark", found.detail)
+        self.assertNotIn("restore.py", found.detail)
+        self.draw(node("m", "another write"))
+        self.assertTrue(self.look("C19").ok)
+
+    def test_a_key_that_is_nowhere_is_named(self) -> None:
+        self.start()
+        self.delete(X)
+        without = self.files()["node.sql"]
+        self.restore(X)
+        (Path(self.dumps) / "node.sql").write_bytes(without)
+        found = self.look("C19")
+        self.assertIn("node:x is in no live table and not deleted by its count: restore.py 'node:x'", found.detail)
+        self.delete(X)
+        self.assertTrue(self.look("C19").ok)
+
+    def test_the_file_that_joins_the_lines_must_be_there(self) -> None:
+        self.start()
+        path = Path(self.dumps) / ".gitattributes"
+        path.write_text(path.read_text(encoding="utf-8").replace("deleted_row.sql merge=union\n", ""), encoding="utf-8")
+        found = self.look("C19")
+        self.assertEqual((found.ok, "lacks deleted_row.sql merge=union" in found.detail), (False, True))
+
+    def line(self) -> str:
+        return next(x for x in self.files()["row_time.sql"].decode().splitlines() if "'node:a'" in x)
+
+    def test_times_that_cannot_be(self) -> None:
+        self.start("a")
+        created = self.line().split("'")[3]
+        self.times(lambda text: text.replace(f"'{created}', '{created}'", f"'{created}', '2026-01-01T00:00:00Z'"))
+        self.assertIn("updated_at is before created_at", self.look("C19").detail)
+
+    def test_what_is_only_unclear_is_counted(self) -> None:
+        self.start("a")
+        before, line = self.files()["row_time.sql"].decode(), self.line()
+        created, said = line.split("'")[3], line.rsplit("'", 2)[1]
+        for new, told in (
+            (line.replace(created, "2027-01-01T00:00:00Z"), "1 rows with a time in the future"),
+            (line.replace(said, "0" * 16), "1 rows whose date is of another content"),
+            ("", "1 rows without a known time"),
+            (f"{line}\n{line.replace(created, '2026-01-01T00:00:00Z')}", "1 rows with lines of both sides of a merge"),
+        ):
+            with self.subTest(told):
+                self.times(lambda _, new=new: before.replace(f"{line}\n", new and f"{new}\n"))
+                found = self.look("C19")
+                self.assertEqual((found.ok, found.warning), (True, True))
+                self.assertIn(told, found.detail)
 
 
 class TestMerges(_KB):

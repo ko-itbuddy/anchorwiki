@@ -15,6 +15,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import parse_line, read_apart
 from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
@@ -36,6 +37,7 @@ from kagkit.domain.disclosure import (
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
+from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
 
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
@@ -170,8 +172,20 @@ class PeersOfThisMachine:
         said = self.telling(rows, {("unit", (unit_id,)): list(texts)}).values()
         return next((Refusal("unit", unit_id, source, unit_id, why) for why in said), None)
 
-    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
-        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
+    def _in_deletions(self, rows: Rows, held: Iterable[Held]) -> list[str]:
+        """What a deletion keeps leaves with the repository as any row does."""
+        problems = []
+        for key, tables in held:
+            its = Rows({**tables, "source": rows.table("source")})
+            wrong = {k: f"names the knowledge base {name}, and {why}" for k, (name, why) in closed_rows(its, self._me, self.known).items()}
+            if not self.blind():
+                texts = {k: list(texts_of(k[0], row)) for k, row in written_by_hand(its, graded=True).items() if k[0] != "source"}
+                wrong |= self.telling(rows, texts)
+            problems += [f"the deletion of {shown(key)}: {what} (delete.py --purge)" for k, what in sorted(wrong.items(), key=repr) if k[0] != "source"]
+        return problems
+
+    def check(self, rows: Rows, held: Collection[Held] = ()) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows, in deletions (`held`) and in the history, what was looked at, and whether a part was not."""
         problems = list(self._problems)
         if self._me.visibility == PRIVATE:
             return problems, "private, so it may name other knowledge bases", False
@@ -182,6 +196,7 @@ class PeersOfThisMachine:
             problems.append(f"{len(hand)} hand-written row(s) {blind}")
         else:
             problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in looked_at.items()}).items()]
+        problems += self._in_deletions(rows, held)
         if self._closed and not blind:
             said = f"{len(hand)} hand-written row(s) compared with {', '.join(p.name for p in self._closed)}"
             if unchecked := len(looked_at) - len(hand):
@@ -190,7 +205,8 @@ class PeersOfThisMachine:
             said = "names checked, text NOT compared: no private knowledge base is on the list of this machine"
         others = peer_sources(rows.table("source"))
         cut = False
-        named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table))
+        named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table)) or any(
+            peers_named(table, row, others) for _, tables in held for table, items in tables.items() for row in items)
         if self._closed or named or self._me.visibility == PUBLIC:
             found, looked, cut = self._in_history(claims(rows.table("source")))
             problems += found
@@ -206,7 +222,7 @@ class PeersOfThisMachine:
         seen: dict[str, str] = {}  # name -> the latest commit that brought it
         tells: dict[str, str] = {}
         earlier: dict[str, set[tuple[str, str]]] = {}
-        files = [f"dumps/{table}.sql" for table in TABLE_ORDER]
+        files = [f"dumps/{table}.sql" for table in (*TABLE_ORDER, DELETIONS)]
         commit = ""
         with stream_git(self._kb_dir, ["log", "-p", "--cc", "--no-color", "--no-renames", "--format=%x01%H", "HEAD", "--", *files]) as log:
             for line in log.out:
@@ -219,12 +235,12 @@ class PeersOfThisMachine:
                     if peer_id in line:
                         tells.setdefault(ids[peer_id], commit)
                 if b"kb" in line:
-                    table, row = _old_row(line[added.end() :], added.group(1).decode("ascii"))
-                    for name in peers_named(table, row) if row else ():
-                        seen.setdefault(name, commit)
-                    if row and table == "source":
-                        for name, claim in claims([row]).items():
-                            earlier.setdefault(name, set()).add(claim)
+                    for table, row in _old_rows(line[added.end() :], added.group(1).decode("ascii")):
+                        for name in peers_named(table, row):
+                            seen.setdefault(name, commit)
+                        if table == "source":
+                            for name, claim in claims([row]).items():
+                                earlier.setdefault(name, set()).add(claim)
             if log.failed:
                 return ["the git history of the dumps could not be read to its end"], "history not read", False
         # A public KB that is no longer linked was named rightly at the time.
@@ -281,14 +297,18 @@ def _shown_key(key: RowKey) -> str:
     return shown(f"{key[0]}:{'|'.join(map(str, key[1]))}")
 
 
-def _old_row(statement: bytes, table: str) -> tuple[str, dict[str, Any]]:
-    """A row as some version wrote it, or an empty one when it cannot be read."""
+def _old_rows(statement: bytes, table: str) -> list[tuple[str, dict[str, Any]]]:
+    """The row as some version wrote it, the ones in a deletion, or none when it cannot be read."""
     try:
         row = parse_line(statement.decode("utf-8").rstrip("\r\n"), table)
-        peers_named(table, row)
-    except (ValueError, KeyError):
-        return table, {}
-    return table, row
+        rows = [(table, row)]
+        if table == DELETIONS:
+            rows = [(t, r) for _, tables in Deletions([row]).held() for t, items in tables.items() for r in items]
+        for one in rows:
+            peers_named(*one)
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return []
+    return rows
 
 
 def _as_it_is(entry: ListedKB) -> Peer:

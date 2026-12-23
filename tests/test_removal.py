@@ -248,14 +248,14 @@ class RemovalTest(unittest.TestCase):
 
     def test_a_purge_leaves_the_key_and_no_text(self) -> None:  # r10
         deleted = KB(rows_of()).delete("node:x")
-        self.assertTrue(any("text of x" in text for _, text in deleted.deleted.texts()))
+        self.assertTrue(any("text of x" in str(rows) for _, rows in deleted.deleted.held()))
         a = KB(deleted.rows, deleted.deleted.purge(["node:x"], "2026-04"))
-        self.assertEqual((a.deleted.status("node:x"), list(a.deleted.texts()), len(a.deleted.lines())), (PURGED, [], 1))
+        self.assertEqual((a.deleted.status("node:x"), list(a.deleted.held()), len(a.deleted.lines())), (PURGED, [], 1))
         self.assertNotIn("text of x", str(a.deleted.lines()))
         self.refused(a, "was purged", "node:x")
         for one, other in ((a, deleted), (deleted, a)):
             kb = one.with_(other, a.rows)
-            self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.texts())), (PURGED, ["node:x"], []))
+            self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.held())), (PURGED, ["node:x"], []))
             self.assertEqual(kb.write().deleted.lines(), a.deleted.lines())
         with self.assertRaisesRegex(ValueError, "only a deleted row is purged"):
             a.deleted.purge(["node:m"], "2026-04")

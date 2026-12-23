@@ -306,7 +306,11 @@ def _parse_files(
 def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB, whatever its format is."""
     tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True)[0]
-    return {table: rows for table, rows in tables.items() if table not in SIDE_SPECS}
+    known = {table: rows for table, rows in tables.items() if table not in SIDE_SPECS}
+    for _, held in Deletions(tables.get(deleted.TABLE, ())).held():  # what it deleted it still does not want to be told
+        for table, rows in held.items():
+            known.setdefault(table, []).extend(rows)
+    return known
 
 
 def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
@@ -335,6 +339,7 @@ class SqlDumpCodec:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets."""
         self.tables = DUMP_FORMATS[dump_format]
+        self.keeps_times = "row_time" in self.tables
         self._clock = clock or SystemClock()
         self._guard = guard
 
@@ -365,7 +370,7 @@ class SqlDumpCodec:
     def load(self, dump_dir: str) -> DumpState:
         base = Path(dump_dir)
         if not base.is_dir():
-            return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"])
+            return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self.locked(dump_dir):
             files = _files(base)
         tables, errors = _parse_files(files, self.tables, strict=True)
@@ -452,7 +457,7 @@ class SqlDumpCodec:
                 f"{line}\n" for line in _encoded(deleted.TABLE, SIDE_SPECS[deleted.TABLE][0], deletions.lines())).encode("utf-8")
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
-        if "row_time" in self.tables:
+        if self.keeps_times:
             contents["row_time"] = _times_file(times(state, rows))
             if differs("row_time"):
                 changed["row_time.sql"] = contents["row_time"]

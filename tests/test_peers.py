@@ -19,10 +19,12 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_source import _whole
 from kagkit.adapters.peers import list_file, read_identity, read_list
+from kagkit.application.removal_uc import delete_rows
 from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from scripts import add_source, check, design_unit, ingest, init, peers, query, record
+from kagkit.domain.row_time import MERGE_ATTRIBUTES
+from scripts import add_source, check, delete, design_unit, ingest, init, peers, query, record
 from scripts._wiring import load_kb_context
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -747,9 +749,12 @@ class TestCheck(NamingCase):
         line = next(line for line in out.splitlines() if "C18_other_kbs" in line)
         return line.startswith("ok"), line
 
+    def stored(self, kb: Path) -> Rows:
+        return load_kb_context(str(kb), sources="skip").codec.read(str(kb / "dumps"))
+
     def replace_rows(self, rows: Rows) -> None:
         """As an editor or a merge does it: no guard."""
-        SqlDumpCodec().write(str(self.home / "dumps"), rows)
+        SqlDumpCodec(load_kb_context(str(self.home), sources="skip").cfg.codec).write(str(self.home / "dumps"), rows)
 
     def listed_shop(self, visibility: str = "private") -> str:
         shop = self.new_kb("shop", "--name", "shop", "--visibility", visibility)
@@ -791,6 +796,63 @@ class TestCheck(NamingCase):
         self.replace_rows(self.link("public"))
         self.save()
         self.assertTrue(self.c18()[0], self.c18()[1])
+
+    def with_times(self, *kbs: Path) -> None:
+        """The format that has a table for deletions."""
+        for kb in kbs:
+            path = kb / "kb.toml"
+            path.write_text(path.read_text(encoding="utf-8").replace('"sqldump-2"', '"sqldump-3"'), encoding="utf-8")
+            (kb / "dumps" / ".gitattributes").write_text(MERGE_ATTRIBUTES, encoding="utf-8")
+
+    def delete(self, kb: Path, *more: str) -> None:
+        self.ok(delete, "node:rule.one", "--apply", "--kb", str(kb), *more)
+
+    def test_what_a_private_kb_has_deleted_is_not_told_either(self) -> None:
+        self.state("public")
+        self.listed_shop()
+        shop = self.tmp / "shop"
+        self.with_times(shop)
+        told = self.rule("rule.two", "approve the refund by hand")
+        self.assertIn("approve the refund by hand", self.write(self.home, told)[1])
+        self.delete(shop, "--reason", "nobody orders by letter now")
+        self.assertIn("approve the refund by hand", self.write(self.home, told)[1])
+        self.with_times(self.home)
+        self.assertEqual(self.write(self.home, self.rule("rule.mine", "a rule of this one"))[1], "")
+        said = self.refused(delete, "node:rule.mine", "--reason", "we approve the refund by hand", "--apply", "--kb", str(self.home))
+        self.assertIn("--reason is refused", said)
+        self.delete(shop, "--purge")
+        self.assertEqual(self.write(self.home, told)[1], "")
+
+    def test_what_a_deletion_holds_is_looked_at(self) -> None:
+        """The text of a private KB, deleted here before that KB was on the list."""
+        self.state("public")
+        self.with_times(self.home)
+        self.assertEqual(self.write(self.home, self.rule("rule.one", "approve the refund by hand"))[1], "")
+        self.delete(self.home, "--reason", "why")
+        self.assertTrue(self.c18()[0], self.c18()[1])
+        self.listed_shop()
+        fine, line = self.c18()
+        self.assertFalse(fine)
+        self.assertIn("the deletion of node:rule.one: tells 'approve the refund by hand' of the knowledge base shop", line)
+        self.delete(self.home, "--purge")
+        self.assertTrue(self.c18()[0], self.c18()[1])
+
+    def test_a_name_in_a_deletion_is_found_there_and_in_the_history(self) -> None:
+        self.with_times(self.home)
+        self.write(self.home, self.link("private"))
+        ctx = load_kb_context(str(self.home), sources="skip")
+        done = delete_rows(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, ["node:rule.own"], reason="why", apply=True)
+        self.assertEqual(done.error, "")
+        rows = self.stored(self.home)
+        for table in ("evidence", "edge"):
+            rows.set_table(table, [])
+        rows.set_table("node", [n for n in rows.table("node") if n["id"] != "ext.kb.shop/rule.refund"])
+        self.replace_rows(rows)
+        self.save()  # the only place left that names the KB, beside its source
+        self.state("public")
+        fine, line = self.c18()
+        self.assertFalse(fine)
+        self.assertIn("the deletion of node:rule.own: names the knowledge base shop", line)
 
     def test_a_claim_that_the_list_contradicts_fails(self) -> None:
         self.state("public")

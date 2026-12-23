@@ -1,0 +1,66 @@
+"""C19: what the lines beside the rows say, about times and deletions, agrees with the rows and with itself."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from kagkit.domain.model import DumpState
+from kagkit.domain.removal import PURGED
+from kagkit.domain.row_time import MERGE_ATTRIBUTES, TIMED_TABLES, as_text, times_of
+from kagkit.ports.protocols import DumpCodec, WorkspaceFS
+
+_SLOW_CLOCK = timedelta(minutes=5)  # two computers never agree to the second
+
+
+def _wrong(state: DumpState) -> list[str]:
+    known = state.deletions
+    found = []
+    for key, content in sorted(state.beside.items()):
+        names = ", ".join(content.keys()[:3]) + (f" and {len(content.keys()) - 3} more" if len(content.keys()) > 3 else "")
+        if known.status(key) == PURGED:
+            found.append(f"{names or key} stands beside the purge mark of {key}: the next write destroys it and nothing restores it; copy what is wanted")
+        else:
+            found.append(f"{names or key} stands beside the deletion of {key}: the next write moves it in; restore.py '{key}' keeps it")
+    found += [f"{key} has text beside its purge mark: the next write destroys it" for key in known.unclean()]
+    found += [
+        f"{key} is in no live table and not deleted by its count: restore.py '{key}' brings it back, delete.py '{key}' settles it"
+        for key in known.lost(state.rows)
+    ]
+    found += [
+        f"{key}: updated_at is before created_at"
+        for key, lines in sorted(state.times.items()) for line in lines
+        if line["created_at"] and line["updated_at"] and line["updated_at"] < line["created_at"]
+    ]
+    return found
+
+
+def _unclear(state: DumpState, now: datetime | None) -> list[str]:
+    told = times_of(state.rows, state.times)
+    other = sum(line["updated_at"] is None and any(x["updated_at"] for x in state.times[key]) for key, line in told.items())
+    unknown = sum(line["created_at"] is None or line["updated_at"] is None for line in told.values()) - other
+    unknown += sum(len(state.rows.table(t)) for t in TIMED_TABLES) - len(told)
+    latest = as_text(now + _SLOW_CLOCK) if now else ""
+    ahead = sum(any((line[c] or "") > latest for c in ("created_at", "updated_at")) for line in told.values()) if now else 0
+    counts = (
+        (sum(len(lines) > 1 for lines in state.times.values()), "rows with lines of both sides of a merge, which the next write joins"),
+        (unknown, "rows without a known time"), (other, "rows whose date is of another content"), (ahead, "rows with a time in the future"),
+    )
+    return [f"{count} {what}" for count, what in counts if count]
+
+
+def times_and_deletions(
+    fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None
+) -> tuple[bool, str, bool]:
+    """(whether it holds, what is wrong or was counted, whether it is a warning)."""
+    if not codec.keeps_times:
+        return True, "0 (this format keeps no times)", False
+    wrong = _wrong(state)
+    path = fs.join_path(dump_dir, ".gitattributes")
+    lines = fs.read_text(path).splitlines() if fs.exists(path) else []
+    if missing := [line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines]:
+        wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files")
+    if wrong:
+        return False, "; ".join(wrong[:5]) + (f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""), False
+    if unclear := _unclear(state, now):
+        return True, "; ".join(unclear), True
+    return True, str(len(state.times) + len(state.deletions.entries)), False

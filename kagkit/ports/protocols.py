@@ -21,7 +21,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.removal import Deletions
+from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.source_date import SourceDate
 
 
@@ -36,6 +36,7 @@ class PackLoader(Protocol):
 
 class DumpCodec(Protocol):
     name: str
+    keeps_times: bool  # its format has lines beside the rows, for times and deletions
 
     def locked(self, dump_dir: str) -> AbstractContextManager[None]: ...
     def read(self, dump_dir: str) -> Rows: ...
@@ -86,8 +87,8 @@ class PeerGuard(Protocol):
         """`rows` without those that name a KB which this one may not name."""
         ...
 
-    def check(self, rows: Rows) -> tuple[list[str], str, bool]:
-        """What breaks the rules in all rows and in the history, what was looked at, and whether a part was not."""
+    def check(self, rows: Rows, held: Collection[Held] = ()) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows, in deletions (`held`) and in the history, what was looked at, and whether a part was not."""
         ...
 
 
