@@ -26,6 +26,16 @@ uv run scripts/anc.py install typescript java spring --yes
 
 They are installed only under `~/.local/share/anchorwiki/` in your home folder. To remove one, use `uv run scripts/anc.py uninstall <name>`.
 
+### When you only read Python code
+
+You need no language server. Register the repository as in [step 2](#2-register-the-repositories), then run this command.
+
+```bash
+uv run scripts/update.py --no-map --kb ../team-wiki/kb
+```
+
+Within it, `extract.py` finds the functions and classes of Python and the calls between functions. Functions in other languages, and the path from a screen through the server to a table, appear only when you draw the map.
+
 ## 2. Register the repositories
 
 ```bash
