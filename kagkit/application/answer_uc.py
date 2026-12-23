@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
+from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
@@ -48,6 +48,14 @@ class AnswerOutcome:
     packet: AnswerPacket | None = None
     errors: tuple[str, ...] = ()
     result: str = FOUND
+
+
+def _beside_the_rows(found: QueryOutcome) -> list[str]:
+    """What a reader must know of the search and does not see in the rows."""
+    out = [f"한곳에 다 있지 않음: {'; '.join(', '.join(one['words']) + ' → ' + ', '.join(one['in']) for one in found.stands)}"] if found.stands else []
+    out += [f"{name} 은(는) 여기서 이렇게 적음: {', '.join(ways)}" for name, ways in found.spelled.items()]
+    out += [f"맞지만 자리가 없어 뺀 것: {found.no_place}건 (--limit 으로 더 보임)"] if found.no_place else []
+    return out + ([f"질문에 덜 맞아 뺀 행: {weaker}건"] if (weaker := found.left_out - found.no_place) else [])
 
 
 def _filter_lines(done: Filtered, listing: bool) -> list[str]:
@@ -225,5 +233,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

@@ -1,0 +1,130 @@
+"""Names that are written as one piece: `word-word`, `a.b`, `a/b`, `a::b`, `a_b`, `CamelCase`, and quoted words.
+
+Such a name is one word of a question. A text that holds its parts here and there does not hold the name.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+
+from kagkit.domain.alignment import content_words, squeeze, strip_korean_particle
+
+_WORD = "[A-Za-z0-9가-힣_]+"
+_JOINED = re.compile(rf"{_WORD}(?:(?:::|->|[-‐‑./\\#]){_WORD})+")
+_PIECE = re.compile(r"::|->|[-‐‑./\\#_]|[A-Za-z0-9가-힣]+")
+_HUMP = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also written `utf-8`
+# An apostrophe inside a word opens and closes nothing.
+_QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
+_HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
+# What may stand between two parts, by the sign that was typed. Languages write a member in different ways.
+_BETWEEN = {"-": "[-‐‑_]?", "short": "[-‐‑_ ]?", "_": "[-‐‑_]?", "hump": "[-‐‑_]?", ".": r"(?:\.|::|\#|->)", "/": r"[/\\]", "quoted": r"[\W_]{1,4}"}
+_KIND = {"‐": "-", "‑": "-", "::": ".", "->": ".", "#": ".", "\\": "/"}
+
+
+@dataclass(frozen=True)
+class Name:
+    typed: str  # without a particle behind it
+    start: int
+    end: int
+    parts: tuple[str, ...]  # small letters
+    pattern: re.Pattern[str]
+
+    @property
+    def key(self) -> str:
+        return self.typed.lower()
+
+    def in_text(self, text: str) -> str:
+        """How `text` writes this name, or "" when it does not hold it."""
+        found = self.pattern.search(unicodedata.normalize("NFC", text))
+        return found.group() if found else ""
+
+
+def _short(one: str, other: str) -> bool:
+    return all(p.isascii() and p.isalpha() for p in (one, other)) and min(len(one), len(other)) <= 3
+
+
+def _name(typed: str, start: int, end: int, parts: Sequence[str], between: Sequence[str]) -> Name:
+    # `re use` and `sign in` are `re-use` and `sign-in`; two longer words side by side may stand there by chance.
+    between = ["short" if kind == "-" and _short(*parts[n : n + 2]) else kind for n, kind in enumerate(between)]
+    body = re.escape(parts[0]) + "".join(_BETWEEN[kind] + re.escape(part) for kind, part in zip(between, parts[1:]))
+    before = "(?<![A-Za-z0-9_])" if parts[0][0].isascii() else ""
+    last = parts[-1][-1]
+    after = r"(?![A-Za-z0-9_]|\.[0-9])" if last.isdigit() else "(?:e?s)?(?![A-Za-z0-9_])" if last.isascii() else ""
+    return Name(typed, start, end, tuple(p.lower() for p in parts), re.compile(before + body + after, re.IGNORECASE))
+
+
+def _split(typed: str) -> tuple[list[str], list[str]]:
+    """The parts of a joined name and what stands between them."""
+    parts: list[str] = []
+    between: list[str] = []
+    sign = ""
+    for piece in _PIECE.findall(typed):
+        if not piece[0].isalnum():
+            sign = sign or _KIND.get(piece, piece)
+            continue
+        for n, part in enumerate(_HUMP.split(piece)):
+            if parts:
+                between.append("hump" if n else sign or "-")
+            parts.append(part)
+        sign = ""
+    return parts, between
+
+
+def _without_particle(typed: str) -> str:
+    if (bare := _HANGUL_END.sub("", typed)) != typed:
+        return bare  # `word-word는`
+    last = re.split(r"[-‐‑./\\#:>_]", typed)[-1]
+    return typed[: len(typed) - len(last) + len(strip_korean_particle(last))]
+
+
+def exact_names(question: str) -> list[Name]:
+    """The names in a question, in its order. Numbers, dates and amounts are none, and no sign with a space beside it joins."""
+    found: list[Name] = []
+    taken: list[tuple[int, int]] = []
+    for m in _QUOTED.finditer(question):
+        inside = next(g for g in m.groups() if g is not None)
+        words = re.findall("[A-Za-z0-9가-힣]+", inside)
+        if len(inside.split()) > 1 and len(words) > 1:
+            found.append(_name(inside.strip(), m.start(), m.end(), words, ["quoted"] * (len(words) - 1)))
+            taken.append(m.span())
+    for m in re.finditer(rf"{_JOINED.pattern}|{_WORD}", question):
+        if any(start < m.end() and m.start() < end for start, end in taken):
+            continue
+        # The end of a sentence without a space behind it joins nothing.
+        at = m.start()
+        for typed in re.split(r"(?<=[가-힣])\.(?=[가-힣])", m.group()):
+            start, at = at, at + len(typed) + 1
+            name = _without_particle(typed)
+            parts, between = _split(name)
+            if key := _KEY.fullmatch(name):
+                parts, between = list(key.groups()), ["hump"]
+            if len(parts) < 2 or not re.search("[A-Za-z가-힣]", parts[0]) or set(between) == {"."} and all(len(p) == 1 for p in parts):
+                continue
+            found.append(_name(name, start, start + len(typed), parts, between))
+    return sorted(found, key=lambda name: name.start)
+
+
+def rest_of(question: str, names: Collection[Name]) -> str:
+    """The question with a gap of the same length where these names stand."""
+    for name in names:
+        question = question[: name.start] + " " * (name.end - name.start) + question[name.end :]
+    return question
+
+
+def words_with(question: str, names: Sequence[Name]) -> list[str]:
+    """The content words of a question in which each of these names is one word."""
+    out: list[str] = []
+    at = 0
+    for name in names:
+        out += [*content_words(question[at : name.start]), name.key]
+        at = name.end
+    return list(dict.fromkeys([*out, *content_words(question[at:])]))
+
+
+def joined_to(name: Name, typed: str) -> bool:
+    """Whether these words of a question, which name a concept, hold the whole name."""
+    return squeeze(name.typed).replace("_", "") in squeeze(typed).replace("_", "")

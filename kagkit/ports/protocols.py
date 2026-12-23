@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence
 
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
@@ -184,6 +184,16 @@ class WordHolders(Protocol):
         With `said`, a row also holds its unreviewed everyday words. With `whole`, a Korean word
         of one syllable is held only where it is a word of its own, not a part of another.
         """
+        ...
+
+    def holding(self, parts: Sequence[str], written: Callable[[str], str]) -> dict[str, str]:
+        """Every row and passage that holds a name of these parts -> how it is written there.
+
+        `written` reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
+        ...
+
+    def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
+        """These passages, in the form of `search_chunks`."""
         ...
 
     def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
