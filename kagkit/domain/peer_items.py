@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,6 +11,7 @@ from kagkit.domain.model import Drift, DriftStatus, Rows
 from kagkit.domain.removal import LIVE, Deletions
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts, row_key_for_row
 
+NAME_LIMIT = 200
 # Nodes a KB keeps for its own work. They say nothing about its subject.
 _BOOKKEEPING = frozenset({"source_index", "gap", "binding", "cluster"})
 
@@ -41,6 +42,8 @@ class PeerReading:
     newest: str = ""  # the latest time it wrote down for a row, by its clock
     whole: bool = True  # every node that its evidence and reviews name is there
     deletions: Deletions = field(default_factory=lambda: Deletions([]))
+    # The id an item has there now, by the tables of `migrate.py --ids`; ValueError says why they cannot be used.
+    moved: Callable[[str], str] = field(default=lambda item_id: item_id, compare=False)
 
 
 def items_of(rows: Rows) -> tuple[dict[str, PeerItem], bool]:
@@ -64,13 +67,26 @@ def items_of(rows: Rows) -> tuple[dict[str, PeerItem], bool]:
     return items, not any(key.startswith("node:") and key not in nodes for key in named)
 
 
+def quoted(text: str, limit: int = NAME_LIMIT) -> str:
+    """Words of another KB on one line, with nothing a terminal or a table acts on."""
+    line = " ".join("".join(c if c.isprintable() else " " for c in text).split()).replace("`", "'")
+    return line if len(line) <= limit else f"{line[: limit - 1]}…"
+
+
 def compared(reading: PeerReading, item_id: str, sha256: str) -> Drift:
     """`same` means that the item says there what it said when it was recorded, not that its evidence still holds."""
     if reading.peer.problem:
         return Drift(DriftStatus.UNCHECKED, reading.peer.problem)
     item = reading.items.get(item_id)
     if item is None:
-        state, since = reading.deletions.state_of(f"node:{item_id}")
+        try:
+            now = reading.moved(item_id)
+        except ValueError as exc:
+            return Drift(DriftStatus.UNCHECKED, str(exc))
+        if now in reading.items:  # what a file of theirs says is shown, and only a person follows it
+            return Drift(DriftStatus.UNCHECKED, (
+                f"its id there is '{quoted(now)}' now. Look at that item, then link.py add with the new id and link.py remove with the old one"))
+        state, since = reading.deletions.state_of(f"node:{now}")
         if state != LIVE:  # that KB says so itself
             return Drift(DriftStatus.GONE, f"deleted there{f' on {since[:10]}' if since else ''}")
         if not reading.whole:  # a file cut short, or files of two moments

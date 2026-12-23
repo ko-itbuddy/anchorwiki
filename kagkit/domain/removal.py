@@ -187,7 +187,7 @@ def in_order(moves: Iterable[Move]) -> list[Move]:
 NewId = Callable[[str], str]
 
 
-def _follow(moves: Sequence[Move], seen: Collection[str]) -> NewId:
+def follow(moves: Sequence[Move], seen: Collection[str]) -> NewId:
     """Takes a node id through the runs that its line has not seen, each once."""
     unseen = [m.nodes for m in moves if m.name not in seen]
 
@@ -290,7 +290,7 @@ class Deletions:
         self.moves = in_order(moves)
         self.entries: dict[str, list[Entry]] = {}
         for line in {canonical_json(line): line for line in lines}.values():
-            new = _follow(self.moves, json.loads(line["moves"] or "[]"))
+            new = follow(self.moves, json.loads(line["moves"] or "[]"))
             entry = Entry(_moved_key(str(line["row_key"]), new), int(line["n"]), line, _moved_content(Content.read(line["content"]), new))
             self.entries.setdefault(entry.key, []).append(entry)
         for entries in self.entries.values():

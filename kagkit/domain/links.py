@@ -16,12 +16,12 @@ from typing import Any
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_ITEM, PEER_KIND, PEER_SOURCE, REFERS_TO, SAME_AS, STAND_IN, RowKey, claims, leave_out
 from kagkit.domain.model import DriftStatus, Rows, canonical_json
 from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec, Pack, RelSpec
-from kagkit.domain.peer_items import PeerItem, PeerReading, compared
+from kagkit.domain.peer_items import PeerItem, PeerReading, compared, quoted
+from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import row_key_for_row
 
 RELATIONS = (REFERS_TO, SAME_AS)
 ADAPTER = "kb"
-NAME_LIMIT = 200
 _ADDRESS = re.compile(r"(https?)://(?:[^/?#]*@)?([\w.-]+(?::\d+)?)(/[^?#]*)?(?:\?[^#]*)?(?:#(.*))?", re.IGNORECASE)
 # Where a repository can be fetched. A host without a dot is a short name of one computer or one network.
 _HOST = r"([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+)"
@@ -155,12 +155,6 @@ def link_rows(
     }
 
 
-def quoted(text: str, limit: int = NAME_LIMIT) -> str:
-    """Words of another KB on one line, with nothing a terminal or a table acts on."""
-    line = " ".join("".join(c if c.isprintable() else " " for c in text).split()).replace("`", "'")
-    return line if len(line) <= limit else f"{line[: limit - 1]}…"
-
-
 def address_of(item: PeerItem, others: Iterable[PeerItem] = ()) -> str:
     """The web address of an item without who asks, what is asked and any token. "" when it has none."""
     given = _object(item.attrs_json).get("origin_url")
@@ -191,6 +185,29 @@ def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and link.newest and reading.newest < link.newest:
         return DriftStatus.UNCHECKED.value, "the copy on this machine is older than the one that was linked; bring it up to date"
     return drift.status.value, drift.detail
+
+
+def without_unused(rows: Rows, held: Iterable[Mapping[str, Iterable[Mapping[str, Any]]]], were: Iterable[str]) -> tuple[Rows, list[str]]:
+    """`rows` without the stand-ins among the ids `were` that nothing leads to any more, and without the source of a KB that has none left.
+
+    `held`: the rows that deletions keep. A restore needs both ends of its relation, so what these name stays.
+    """
+    tables: list[Mapping[str, Iterable[Mapping[str, Any]]]] = [rows.to_dict(), *held]
+
+    def named(table: str, *columns: str) -> set[str]:
+        return {str(row[column]) for some in tables for row in some.get(table, ()) for column in columns}
+
+    theirs = {i for i in were if i.startswith(STAND_IN)}
+    used = named("edge", "src", "dst") | named("chunk_node", "node_id") | named("node_concept", "node_id")
+    gone = [f"node:{i}" for i in sorted(theirs - used) if rows.get("node", (i,))]
+    left = take_out(rows, gone)[0]
+    tables[0] = left.to_dict()
+    names = {PEER_SOURCE + i.removeprefix(STAND_IN).partition("/")[0] for i in theirs}
+    names -= named("evidence", "source") | named("chunk", "source")
+    kept = [s for s in left.table("source") if s["kind"] != PEER_KIND or s["name"] not in names]
+    gone += [f"source:{s['name']}" for s in left.table("source") if s not in kept]
+    left.set_table("source", kept)
+    return left, gone
 
 
 def called(kb: str, now: str) -> str:

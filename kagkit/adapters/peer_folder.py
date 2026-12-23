@@ -7,14 +7,16 @@ an answer that quotes it may go to other people.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import time
 import tomllib
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.codec.deletions import TABLE as DELETIONS
+from kagkit.adapters.codec.deletions import TABLE as DELETIONS, nodes_of
 from kagkit.adapters.codec.sqldump import rows_in
 from kagkit.adapters.peers import read_list
 from kagkit.adapters.seen_kbs import seen
@@ -22,7 +24,7 @@ from kagkit.domain.disclosure import Peer
 from kagkit.domain.model import DUMP_FORMATS, Rows
 from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
-from kagkit.domain.removal import Deletions, take_out
+from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
 from kagkit.domain.row_time import newest_of
 
 TABLES = ("node", "evidence", "review", "source")  # what an item is made of, and where its evidence lies
@@ -87,12 +89,37 @@ def read_folder(entry: ListedKB) -> PeerReading:
         items, whole = items_of(rows)
         whole = whole and bool(items)  # without any, only what is said to be deleted is known to be gone
         peer = Peer(entry.name, entry.id, who.visibility, path=entry.path, listed=bool(entry.name))
-        return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, max(newest_of(times), deletions.newest()), whole, deletions)
+        return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, max(newest_of(times), deletions.newest()), whole, deletions,
+                           _moved_ids(kb))
     except _NotRead as exc:
         problem = str(exc)
     except Exception as exc:  # noqa: BLE001  # whatever a file made go wrong, it was not read; its words stay out
         problem = f"its files cannot be used ({type(exc).__name__})"
     return PeerReading(Peer(entry.name, entry.id, who.visibility, problem, entry.path, bool(entry.name)))
+
+
+def _moved_ids(kb: Path) -> NewId:
+    """Old id -> the one of now. The tables may be large, so they are read when an item is missing, once."""
+
+    @cache
+    def ids() -> NewId | str:
+        try:
+            left, moves = MAX_DUMPS, []
+            for name in sorted(p.name for p in _listed(kb) if p.name.startswith("id-migration-") and p.suffix == ".json"):
+                data = _bytes_of(kb, name, left)
+                left -= len(data)
+                table = json.loads(data)
+                moves.append(Move(name, nodes_of(table), frozenset(table.get("after", ()))))
+            return follow(in_order(moves), ())
+        except Exception:  # noqa: BLE001  # as in `read_folder`
+            return "it is not there under this id, and the file that says which ids moved there cannot be used"
+
+    def new(item_id: str) -> str:
+        if isinstance(found := ids(), str):
+            raise ValueError(found)
+        return found(item_id)
+
+    return new
 
 
 def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:

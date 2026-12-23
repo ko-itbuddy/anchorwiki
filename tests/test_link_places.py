@@ -12,9 +12,10 @@ from unittest import mock
 from kagkit.adapters import seen_kbs
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.seen_kbs import note, repository_of
+from kagkit.domain.disclosure import leave_out
 from kagkit.domain.links import stored_address
 from kagkit.domain.model import TABLE_ORDER, Rows
-from scripts import answer, build, init, link, peers, restore
+from scripts import answer, build, check, delete, init, link, peers, restore
 from scripts._wiring import load_kb_context
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import run
@@ -308,6 +309,114 @@ class TestCopies(PlaceCase):
     def test_a_link_is_made_only_to_one_on_the_list(self) -> None:
         self.seen_in(self.shop)
         self.assertIn("not on your list", self.add(POLICY, "shop", API)[1])
+
+
+class TestLeftovers(PlaceCase):
+    """What stands for the other item stays as long as a deletion may bring a link back, and no longer."""
+
+    def edge_to(self, item: str, rel: str = "ext.refers_to") -> str:
+        return f"edge:{POLICY}|{rel}|ext.kb.shop/{item}"
+
+    def left(self) -> tuple[list[str], list[str]]:
+        rows = self.rows()
+        return sorted(n["id"] for n in rows.table("node") if n["type"] == "ext.item"), list(self.places())
+
+    def purge(self, key: str, *more: str) -> str:
+        return self.ok(delete, "--purge", key, *more, "--kb", str(self.plan))
+
+    def remove(self, item: str) -> str:
+        return self.ok(link, "remove", POLICY, "shop", item, "--reason", "x", "--kb", str(self.plan))
+
+    def test_the_purge_of_the_last_link_takes_them_along(self) -> None:
+        self.put(self.shop, OTHER, "다른 것", "다른 것을 말한다")
+        self.link()
+        self.assertEqual(self.add(POLICY, "shop", API, "--rel", "same_as")[0], 0)
+        self.assertEqual(self.add(POLICY, "shop", OTHER)[0], 0)
+        said = self.remove(API)
+        self.assertIn(f"delete.py --purge '{self.edge_to(API)}' '{self.edge_to(API, 'ext.same_as')}' --apply", said)
+        both, one, name = [f"ext.kb.shop/{OTHER}", f"ext.kb.shop/{API}"], [f"ext.kb.shop/{OTHER}"], ["kb.shop"]
+        self.assertEqual(self.left(), (both, name))
+        self.purge(self.edge_to(API), "--apply")
+        self.assertEqual(self.left(), (both, name))  # the deletion of the other relation may still be restored
+        said = self.purge(self.edge_to(API, "ext.same_as"))
+        self.assertIn(f"node:ext.kb.shop/{API}", said)
+        self.assertEqual(self.left(), (both, name))  # only a preview
+        self.purge(self.edge_to(API, "ext.same_as"), "--apply")
+        self.assertEqual(self.left(), (one, name))
+        self.assertNotIn(API, words(self.rows()))
+        self.remove(OTHER)
+        self.assertIn("kb.shop", self.purge(self.edge_to(OTHER), "--apply"))
+        self.assertEqual(self.left(), ([], []))
+        self.assertNotIn("ext.", words(self.rows()))
+        for name in ("C5_rows", "C6_ref", "C18_other", "C19_times", "C20_links"):
+            self.assertNotIn("FAIL", next(x for x in run(check, "--kb", str(self.plan))[1].splitlines() if name in x))
+        self.assertIn("deleted for good", self.add(POLICY, "shop", API)[1])  # as every row that was purged
+        self.assertEqual(self.left(), ([], []))
+        self.assertEqual(self.add(POLICY, "shop", OTHER, "--rel", "same_as")[0], 0)  # another relation is another row
+
+    def test_a_link_that_lives_keeps_them(self) -> None:
+        self.link()
+        self.remove(API)
+        self.ok(restore, self.edge_to(API), "--apply", "--kb", str(self.plan))
+        self.purge(self.edge_to(API), "--apply")
+        self.assertEqual(self.one()["status"], "same")
+
+    def test_the_purge_of_my_own_row_takes_its_link_along(self) -> None:
+        self.link()
+        self.ok(delete, f"node:{POLICY}", "--reason", "x", "--apply", "--kb", str(self.plan))
+        self.assertEqual(len(self.left()[0]), 1)
+        self.purge(f"node:{POLICY}", "--apply")
+        self.assertEqual(self.left(), ([], []))
+
+
+class TestMovedIds(PlaceCase):
+    """`migrate.py --ids` over there writes down which id became which."""
+
+    NOW = "rule.refund_api_now"
+
+    def move(self, name: str, table: object) -> None:
+        text = table if isinstance(table, str) else json.dumps(table)
+        (self.shop / f"id-migration-{name}.json").write_text(text, encoding="utf-8")
+
+    def moved(self) -> None:
+        """The item stands there under its new id only."""
+        self.link()
+        self.put(self.shop, self.NOW, "환불 API", "POST /refunds 가 환불을 처리한다")
+        ctx = load_kb_context(str(self.shop), sources="skip")
+        rows = leave_out(ctx.codec.read(str(ctx.dump_dir)), [("node", (API,))])
+        rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] != f"node:{API}"])
+        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+
+    def test_the_new_id_is_named_and_never_followed(self) -> None:
+        self.moved()
+        self.assertEqual(self.one()["status"], "gone")
+        self.move("b", {"moved_paths": {API: "rule.between"}})
+        self.move("a", {"moved_paths": {"rule.between": self.NOW}, "after": ["id-migration-b.json"]})
+        found = self.one()
+        self.assertEqual((found["status"], found["usable"], found["item"]), ("unchecked", False, API))
+        self.assertIn(self.NOW, found["detail"])
+        self.assertTrue(self.c20().startswith("WARN"), self.c20())
+        # What the message says to do.
+        self.assertEqual(self.add(POLICY, "shop", self.NOW)[0], 0)
+        self.ok(link, "remove", POLICY, "shop", API, "--reason", "its id moved", "--kb", str(self.plan))
+        self.ok(build, "--kb", str(self.plan))
+        self.assertEqual(self.one()["status"], "same")
+
+    def test_a_new_id_that_is_not_there_either_is_gone(self) -> None:
+        self.moved()
+        self.move("a", {"moved_paths": {API: "rule.nowhere"}})
+        self.assertEqual(self.one()["status"], "gone")
+
+    def test_a_table_that_cannot_be_used_proves_nothing(self) -> None:
+        self.moved()
+        for text in ("{", "[]", '{"moved_paths": 3}', '{"outcomes": [1]}', "[" * 100000):
+            self.move("a", text)
+            found = self.one()
+            self.assertEqual(found["status"], "unchecked", text[:20])
+            self.assertNotIn(str(self.tmp), found["detail"])
+        (self.shop / "id-migration-a.json").unlink()
+        (self.shop / "id-migration-a.json").symlink_to(self.tmp / "elsewhere.json")
+        self.assertEqual(self.one()["status"], "unchecked")
 
 
 if __name__ == "__main__":

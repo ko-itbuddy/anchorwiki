@@ -127,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.command == "remove":
         print("\n".join(f"deleted {key}; uv run scripts/restore.py '{key}' brings it back" for key in res.keys))
+        purge = " ".join(f"'{key}'" for key in res.keys)
+        print(f"for that the item and the name of {peer} stay stored here; to take them out for good, after which this link cannot be added again: uv run scripts/delete.py --purge {purge} --apply")
     said = "" if res.applied else " (it says that already)"
     print(f"ok link {args.command} {args.node} -> {peer} {quoted(args.item)}{said}; run build.py next")
     return 0
