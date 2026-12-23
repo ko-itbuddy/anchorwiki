@@ -75,7 +75,7 @@ class TestAnswerWithoutGit(unittest.TestCase):
             with self.subTest(script=script.__name__):
                 code, said = run(script, "refund", "--kb", self.kb)
                 self.assertNotEqual(code, 0)
-                self.assertIn("git is not on PATH", said)
+                self.assertRegex(said, r"git(\.exe)? is not on PATH")
                 self.assertNotIn(NEW, said)
         with self.assertRaisesRegex(SourceUnreachableError, "lies in a repository"):
             GitVersionControl().versions(Source(name="notes", kind="doc", location=str(self.notes), main_branch=None, settings_json="{}"), "b.md")
