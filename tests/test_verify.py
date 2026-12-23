@@ -46,6 +46,41 @@ class TestVerify(unittest.TestCase):
         where, read = verify.places_with([re.compile("quillfeather", re.I)], one.format("clean"), commits, "")
         self.assertEqual((where, read), (["x.md:2 in commit aaa"], 1))
 
+    def test_a_private_word_written_while_merging_is_found(self) -> None:
+        """Real git: the word stands only in the resolution of a conflict, and the next commit takes it away."""
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args: str, ok: bool = True) -> str:
+                done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.autocrlf=false",
+                                       "-c", "core.quotePath=false", *args], cwd=tmp, capture_output=True, encoding="utf-8")
+                self.assertEqual(done.returncode == 0, ok, done.stderr)
+                return done.stdout
+
+            def write(text: str, name: str = "a.md") -> None:
+                Path(tmp, name).write_text(text, encoding="utf-8", newline="\n")
+                git("add", ".")
+
+            git("init", "-q", "-b", "main")
+            write("top\none\nend\n")
+            git("commit", "-qm", "start")
+            git("switch", "-qc", "side")
+            write("top\nside\nend\n")
+            git("commit", "-qm", "side")
+            git("switch", "-q", "main")
+            write("top\nmain\nend\n")
+            write("x\n", "까마귀.md")
+            git("commit", "-qm", "main")
+            git("merge", "side", ok=False)
+            write("top\nside\nmain\nby Quillfeather\nend\n")
+            git("commit", "-qm", "merge")
+            merge = git("rev-parse", "--short", "HEAD").strip()
+            write("top\nside\nmain\nend\n")
+            git("commit", "-qm", "clean")
+            commits = git("log", "-p", "-c", "--format=%x1e%h", "main~2^..main")
+            words = [re.compile("quillfeather", re.I)]
+            self.assertEqual(verify.places_with(words, "", commits, "")[0], [f"a.md:4 in commit {merge}"])
+            self.assertEqual(len(verify.places_with([re.compile("^(side|main)$")], "", commits, "")[0]), 2)  # each where it was written
+            self.assertEqual(len(verify.places_with([re.compile("까마귀")], "", commits, "")[0]), 1)
+
     def test_the_list_of_private_words_stays_outside_and_is_not_empty(self) -> None:
         with self.assertRaisesRegex(verify.CannotRun, "outside"):
             verify.private_words(ROOT / "README.md", ROOT)

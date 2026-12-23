@@ -16,7 +16,6 @@ Each command must end with exit code 0. Otherwise stop there and show its output
 2. `uv run scripts/security_audit.py --include-git-history`. It comes first because it takes seconds and a pushed commit cannot be taken back. It looks at every local branch: a login-like address once stayed in the history after the file was corrected. Then the commit is made anew, by its author, on every branch that holds it.
 3. `uv run python tests/verify.py C --private-words FILE`. FILE is the maintainer's own list outside the repository; without one, ask for it, or say in your report that private words were not compared. A word that a later commit took away counts too, since the history is published: that commit is made anew. Wait for the last line. A result was once reported from a run that had not ended, and two tests in it had failed. To stop a run, end the process id in its first line and no other: somebody once ended "all test processes" by a name pattern and took five other sessions down with them.
 4. Go through the Windows list below for everything in `git diff origin/main...C`, not only the last commit. Nothing on this computer finds these. If you find one, stop: the writer repairs it, and you begin again with the new commit.
-<!-- Open: whether a check branch has to pass CI before main. When decided, the step goes here. -->
 5. Repeat step 1. Then `git push origin C:refs/heads/main`. Never with force: people have already pulled what is there.
 
 ## After the push

@@ -133,23 +133,26 @@ def places_with(words: list[re.Pattern[str]], diff: str, commits: str, messages:
 
 
 def _added(diff: str) -> Iterator[tuple[str, str, str]]:
-    """(commit, place, text) of each added line and each new name of a file."""
-    commit, name, line, in_hunk = "", "?", 0, False
+    """(commit, place, text) of each added line and each new name of a file.
+
+    In the diff of a merge (`git log -c`) every line begins with one sign for each parent. A line that
+    is new against all of them was written while merging and stands in no other commit.
+    """
+    commit, name, line, parents = "", "?", 0, 0
     for text in diff.split("\n"):
         if text.startswith("\x1e"):
-            commit, in_hunk = text[1:], False
-        elif text.startswith("diff --git "):
-            in_hunk = False
-        elif not in_hunk and text.startswith("+++ "):
-            name = text[4:].removeprefix("b/")
+            commit, parents = text[1:], 0
+        elif text.startswith("diff --"):
+            parents = 0
+        elif not parents and (named := re.match(r"(?:\+\+\+ (?:b/)?|rename to |Binary files .* and b/)(.*)", text)):
+            name = named.group(1)
             yield commit, "a file name", name
-        elif text.startswith("@@"):
-            in_hunk, line = True, int(re.search(r"\+(\d+)", text).group(1)) - 1
-        elif in_hunk and text.startswith("+"):
+        elif hunk := re.match(r"(@@+) .*?\+(\d+)", text):
+            parents, line = len(hunk.group(1)) - 1, int(hunk.group(2)) - 1
+        elif parents and text[:1] in ("+", "-", " ") and "-" not in text[:parents]:
             line += 1
-            yield commit, f"{name}:{line}", text[1:]
-        elif in_hunk and text.startswith(" "):
-            line += 1
+            if text[:parents] == "+" * parents:
+                yield commit, f"{name}:{line}", text[parents:]
 
 
 def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
@@ -227,9 +230,10 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         print(f"FAIL {known} tests are known and {ran} ran")
     private = "private=not-compared"
     if words:
-        diff = _ask(["git", "diff", "--no-color", "--no-ext-diff", f"{base}...{sha}"], ROOT, env)
+        plain = ["git", "-c", "core.quotePath=false"]  # a Korean file name as it is
+        diff = _ask([*plain, "diff", "--no-color", "--no-ext-diff", f"{base}...{sha}"], ROOT, env)
         messages = _ask(["git", "log", "--format=%x1e%h%n%B", f"{base}..{sha}"], ROOT, env)
-        commits = _ask(["git", "log", "-p", "--no-merges", "--no-color", "--no-ext-diff", "--format=%x1e%h", f"{base}..{sha}"], ROOT, env)
+        commits = _ask([*plain, "log", "-p", "-c", "--no-color", "--no-ext-diff", "--format=%x1e%h", f"{base}..{sha}"], ROOT, env)
         where, read = places_with(words, diff, commits, messages)
         private = f"private={len(where)} in {read} added lines since {base}"
         for place in where[:20]:
