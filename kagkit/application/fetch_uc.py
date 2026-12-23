@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from kagkit.domain.model import Source
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
@@ -17,18 +17,6 @@ class FetchOutcome:
     fetched: dict[str, str]
     errors: list[str]
     failed: dict[str, str] = field(default_factory=dict)  # source -> why; the others were fetched
-
-
-def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-        settings_json=str(raw["settings_json"]),
-    )
 
 
 def fetch_sources(
@@ -44,7 +32,7 @@ def fetch_sources(
 ) -> FetchOutcome:
     """With `go_on` a source that fails is only named; its stamp keeps the time it was last fetched.
     `leave` are sources not to touch."""
-    sources = codec.read_table(dump_dir, "source")
+    sources = own_sources(codec.read_table(dump_dir, "source"))
     if not sources:
         return FetchOutcome(ok=False, fetched={}, errors=["empty input: zero sources registered"])
 
@@ -65,7 +53,7 @@ def fetch_sources(
     for raw in sources:
         if raw["name"] in leave:
             continue
-        src = _resolve_source(raw, kb_dir, fs)
+        src = resolve_source(raw, kb_dir, fs)
         # Web sources are not re-fetched by fetch.py; stamp them if snapshots folder exists.
         if src.kind == "web":
             stamp[src.name] = now_iso

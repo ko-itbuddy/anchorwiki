@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.alignment import (
     LEADS,
     LONGER,
@@ -98,18 +99,6 @@ class QueryOutcome:
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
     leads_left_out: int = 0
-
-
-def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-        settings_json=str(raw["settings_json"]),
-    )
 
 
 def _shortest_path(
@@ -340,7 +329,7 @@ def execute_query(
     node_by_id = {n["id"]: n for n in rows.table("node")}
     chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
     ev_by_key = CitedEvidence(store)
-    src_map = {s["name"]: _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
+    src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     term_rules = store.term_rules()
     # A link that review refuted does not come back because the text names the node.
     cn_rules = [r for r in store.chunk_node_rules() if row_key_for_row("chunk_node", r) not in refuted]
@@ -509,7 +498,7 @@ def execute_query(
 
     # Pre-check freshness if any step is Source or Drift.
     if any(s.op in ("Source", "Drift") for s in active_plan.steps):
-        all_src_names = [s["name"] for s in rows.table("source")]
+        all_src_names = [s["name"] for s in own_sources(rows.table("source"))]
         if all_src_names:
             err = _check_fresh(all_src_names)
             if err:

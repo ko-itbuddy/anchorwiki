@@ -330,6 +330,11 @@ class Deletions:
         dates = [str(d) for e in telling if (d := e.line["deleted_at"] or e.line["purged_at"])]
         return state, min(dates, default=None)
 
+    def newest(self) -> str:
+        """The latest moment that a line names, "" when none does. The time of a deleted row is in no other table."""
+        named = ("deleted_at", "restored_at", "moved_at", "purged_at", "created_at", "updated_at")
+        return max((str(e.line[c]) for entries in self.entries.values() for e in entries for c in named if e.line[c]), default="")
+
     def keys(self) -> frozenset[str]:
         """The keys that nobody may see: deleted and purged ones."""
         return frozenset(key for key in self.entries if self.status(key) != LIVE)

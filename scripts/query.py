@@ -13,10 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.links import render_links  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_text, page_of, wants_deleted, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -28,6 +31,7 @@ from scripts._wiring import (  # noqa: E402
     make_history,
     make_vcs_by_kind,
     make_view,
+    originals_of,
 )
 
 
@@ -120,6 +124,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL query {err}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    listed = [str(n.get("id")) for v in res.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    links, more = links_for(content_words(res.question), view.links, listed, ctx.folders, originals_of(ctx.folders), view.by_person)
+    if links:
+        print(f"[links] {len(links)} of {len(links) + more} item(s) in other knowledge bases; no facts of this one, and in no count")
+        if res.result == NOTHING:
+            print(ONLY_THERE)
+        print("\n".join(render_links(links, more)))
     if age := ctx.age():
         print(f"read: {age}")
     if res.result == NOTHING and not res.filtered:  # a filter that leaves nothing is no gap in the KB

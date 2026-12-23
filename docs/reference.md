@@ -143,7 +143,7 @@ KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 
 ```bash
 uv run scripts/peers.py name --name shop --visibility private --kb <dir>   # 이 KB가 누구인지 적기
 uv run scripts/peers.py add <dir>      # 내 컴퓨터의 KB 목록에 넣기
-uv run scripts/peers.py list           # 목록 보기
+uv run scripts/peers.py list           # 목록 보기 (읽을 수 있는지와 항목 수도 나옴)
 uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
 ```
 
@@ -182,7 +182,21 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 - git 이력에서는 다른 KB의 이름과 `id`만 찾고, 지금 KB가 있는 폴더의 이력만 봅니다. 일부만 받은 저장소(shallow clone)에서는 `WARN`과 함께 이력을 보지 못했다고 말합니다.
 - `private`이나 `public`을 잘못 적어도 알아채지 못합니다.
 
-KB끼리 잇는 기능은 아직 없습니다.
+### 다른 KB의 항목과 잇기
+
+내 KB의 항목에서 다른 KB의 항목으로 연결을 답니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 상대 KB가 `peers.py list`에 있어야 합니다.
+
+```bash
+uv run scripts/link.py find shop 환불                                # 상대 KB에서 항목 찾기
+uv run scripts/link.py add rule.refund_policy shop rule.refund_api --kb kb   # 연결 달기
+uv run scripts/link.py list --kb kb                                  # 연결마다 지금 상태 보기
+uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "합쳐짐" --kb kb
+```
+
+- 두 항목이 같은 것을 말하면 `add`에 `--rel same_as`를 붙입니다. 붙이지 않으면 `refers_to`(가리킴)입니다.
+- 답에는 연결된 항목의 이름과 상태가 함께 나옵니다. 상태는 `same`(그대로), `changed`(바뀜), `gone`(없어짐), `unchecked`(확인하지 못함)입니다. 상대 KB가 내 컴퓨터에 없으면 `unchecked`입니다.
+- 상대 항목이 바뀌거나 없어지면 `check.py`의 `C20_links`가 실패합니다. 내용을 확인한 뒤 `add`를 다시 실행하면 지금 내용으로 맞춰집니다.
+- 지운 연결은 다른 행처럼 `restore.py`로 되살립니다.
 
 ## 날짜로 찾기
 

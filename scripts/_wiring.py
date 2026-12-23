@@ -12,7 +12,7 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -29,22 +29,26 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peers import PeersOfThisMachine
+from kagkit.adapters.peer_folder import PeerFolders
+from kagkit.adapters.peers import PeersOfThisMachine, place_of
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
 from kagkit.adapters.vcs.trust import Question
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
@@ -66,13 +70,14 @@ class KBContext:
     store: Any
     grouper: Any = None
     peers: PeersOfThisMachine | None = None
+    folders: PeerFolders = field(default_factory=PeerFolders)  # the other KBs, read once in one command
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
     def age(self) -> str:
         """Which state of each source this command read, and how old that is."""
-        names = [str(s["name"]) for s in self.codec.read_table(str(self.dump_dir), "source")]
+        names = [str(s["name"]) for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))]
         return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir)), names, self.clock.now())
 
 
@@ -244,7 +249,7 @@ def make_store(name: str, kb_dir: Path) -> Any:
 def drawn_again_now(ctx: KBContext) -> list[str]:
     """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
     state = ctx.codec.load(str(ctx.dump_dir))
-    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in state.rows.table("source")}
+    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in own_sources(state.rows.table("source"))}
     return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
 
 
@@ -308,9 +313,38 @@ def make_vcs_by_kind() -> dict[str, Any]:
     }
 
 
-def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
+def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
+    """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
+    def opened(kb_id: str) -> Originals | str:
+        entry = place_of(kb_id)
+        if isinstance(entry, str):
+            return entry
+        if not entry.trust:
+            return "you have not said that you trust that knowledge base (peers.py add <folder> --trust)"
+        kb_dir, fs = Path(entry.path).resolve(), LocalFS(REPO_ROOT)
+        try:
+            sources = own_sources(folders.read(kb_id).sources.values())
+            pack_path = resolve_pack_path(fs.read_kb_config(str(kb_dir)).pack)
+            places = [(s, Path(fs.resolve_path(str(kb_dir), str(s["location"])))) for s in sources if not str(s["location"]).startswith(("http://", "https://"))]
+            packs = [] if pack_path.is_relative_to(REPO_ROOT) else [pack_path]
+            if linked_folders(kb_dir) or open_questions(kb_dir, [place for _, place in places], packs):
+                return "it names places or settings that you have not accepted on this machine"
+            pack = TomlPackLoader().load(str(pack_path))
+            vcs, closed = last_fetched(kb_dir, [
+                (str(s["name"]), place, s["main_branch"], (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code")
+                for s, place in places
+            ])
+        except Exception:  # noqa: BLE001  # the words of the error may hold a path of this machine
+            return "its settings, its pack or its sources could not be opened here"
+        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs), str(kb_dir), closed)
+
+    return opened
+
+
+def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None) -> dict[str, Any]:
+    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo)
     adapters: dict[str, Any] = {
+        "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(git_vcs),
         "doc": DocEvidenceAdapter(),
     }
@@ -411,7 +445,7 @@ def resolve_pack_path(pack_ref: str) -> Path:
 
 def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
-    places = [str(row["location"]) for row in codec.read_table(str(kb_dir / "dumps"), "source")]
+    places = [str(row["location"]) for row in own_sources(codec.read_table(str(kb_dir / "dumps"), "source"))]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 

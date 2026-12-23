@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from kagkit.application.code_rows import resolve_source
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.row_hash import format_row_key
@@ -61,7 +61,7 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
         return TouchReport(error=f"no function, class, module or route named {name!r} is in the KB")
     if len(start) > 1:
         return TouchReport(error=f"{name!r} is not one place; use an id: {', '.join(start[:10])}")
-    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
     evidence = evidence_by_key(rows)
     edges = {(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in rows.table("edge")}
     found, visited = reach(start, edges)

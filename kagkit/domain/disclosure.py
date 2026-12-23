@@ -21,11 +21,15 @@ RESERVED = "ext."  # names of kinds, types and relations that begin so are for l
 PEER_KIND = "ext.kb"
 PEER_SOURCE = "kb."  # source `kb.<name>` of that kind; an older KB may have an ordinary source of such a name
 PEER_EVIDENCE = "ext.kb_item"
+PEER_ITEM = "ext.item"
+SAME_AS, REFERS_TO = "ext.same_as", "ext.refers_to"
 STAND_IN = "ext.kb."  # node `ext.kb.<name>/<item id>`
 _NAMED_IN_TEXT = re.compile(r"ext\.kb\.([a-z0-9-]+)/")
 
 # Where a row says what it is.
 KIND_COLUMNS = {"source": "kind", "node": "type", "edge": "rel", "evidence": "kind"}
+# The names with that beginning that this version writes and reads.
+_KNOWN = {"source": {PEER_KIND}, "node": {PEER_ITEM}, "edge": {SAME_AS, REFERS_TO}, "evidence": {PEER_EVIDENCE}}
 
 RowKey = tuple[str, tuple[Any, ...]]
 Guard = Callable[[Rows, Rows, Collection[RowKey]], Mapping[RowKey, Refusal]]
@@ -55,8 +59,8 @@ class KnownPeers:
 
 
 def needs_newer(table: str, row: Mapping[str, Any]) -> bool:
-    """A row of a link to another KB. This version keeps the names free for a later one and opens no KB that has such a row."""
-    return table in KIND_COLUMNS and str(row[KIND_COLUMNS[table]]).startswith(RESERVED)
+    """A row of a kind of link that a later version may add. No KB that has such a row is opened."""
+    return table in KIND_COLUMNS and (said := str(row[KIND_COLUMNS[table]])).startswith(RESERVED) and said not in _KNOWN[table]
 
 
 def _of_id(node_id: str) -> str:

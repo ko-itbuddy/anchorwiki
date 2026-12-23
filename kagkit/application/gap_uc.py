@@ -12,11 +12,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.map_write_uc import call_gap_changes
 from kagkit.application.gateway import same_place
 from kagkit.application.proof_uc import CitedCode, call_problem, none_problem
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import CodePlace, OpenCall
 from kagkit.domain.model import Change, Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, source_of
@@ -192,7 +192,7 @@ def _call_now(
     listed = usable_calls(rows, known)[0].get(source)
     if listed is None:
         return None, None, "", f"the uncertain calls of {source!r} are not from the stored map; run map.py --full"
-    src = resolve_source(next(s for s in rows.table("source") if s["name"] == source), kb_dir, fs)
+    src = resolve_source(next(s for s in own_sources(rows.table("source")) if s["name"] == source), kb_dir, fs)
     if vcs.blob_sha(src, vcs.head(src), "") != listed.tree:
         return None, None, "", f"source {source!r} changed since it was mapped; run map.py first"
     return listed.calls[gap_id], src, listed.commit, ""

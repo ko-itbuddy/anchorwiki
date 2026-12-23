@@ -29,7 +29,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, page_of, wants_deleted, where_of  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
 
 
 @closes_snapshots("answer")
@@ -160,6 +160,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             page=page,
             include_refuted=include_refuted,
             peers=ctx.peers,
+            folders=ctx.folders,
+            originals=originals_of(ctx.folders),
             latest_sources=ctx.snapshotted,
             history=make_history(),
             notes=ctx.notes,

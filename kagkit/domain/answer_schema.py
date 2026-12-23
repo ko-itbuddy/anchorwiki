@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.domain.addresses import address_note
 from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, stands_beside
 from kagkit.domain.decision import describe as describe_decision
+from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
@@ -126,6 +127,8 @@ class AnswerPacket:
     leads_left_out: int = 0
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
+    links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
+    links_left_out: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -156,6 +159,8 @@ class AnswerPacket:
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
+            "links": [dict(x) for x in self.links],
+            "links_left_out": self.links_left_out,
             "unverified_badge": self.unverified_badge,
         }
 
@@ -642,6 +647,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             undecided = f" **[undecided: {', '.join(e['undecided'])}]**" if e.get("undecided") else ""
             lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}{undecided}")
 
+    if packet.links:
+        lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
+        lines.extend(render_links(packet.links, packet.links_left_out))
+
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
         for c in packet.counts:
@@ -783,6 +792,16 @@ def validate_ai_response_against_packet(
             errors.append(f"decision {nid!r} is not taken yet; say so where it is cited, it is no basis for a statement of fact")
         if about and state == REPLACED and not re.search(r"replaced|대체|바뀌기 전|예전|옛", about):
             errors.append(f"decision {nid!r} was replaced by {fact['decision']['replaced_by']!r}; say so where it is cited")
+    for link in packet_data.get("links") or []:
+        nid = str(link.get("item"))
+        if link.get("usable") or nid in facts_by_id:
+            continue
+        for line in md_text.splitlines():
+            if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line) and not re.search(
+                r"미확인|확인하지 (?:못|않)|바뀌|바뀜|없음|없어|사라|사실로 쓰지|not checked|not looked at|changed|gone|not there|unverified", line, re.IGNORECASE
+            ):
+                errors.append(f"{nid!r} of {link.get('kb')} is {link.get('status')!r} and no basis for a statement of fact; say so where it is cited")
+                break
     for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
         grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)

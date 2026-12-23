@@ -42,6 +42,7 @@ class ParseConditionTest(unittest.TestCase):
         said = self.refused("effective_from > 2026-01-01", RULES, ("article",))
         self.assertTrue(said.endswith("there are: number"), said)
         self.assertIn("unknown type 'rule'; there are: article", self.refused("number = 1", RULES, ("rule",)))
+        self.assertNotIn("ext.item", self.refused("number = 1", RULES, ("ext.item",)).partition(";")[2])  # in no search
 
     def test_a_wrong_value_says_what_the_field_is(self) -> None:
         for text in ("decided_on >= soon", "decided_on = 2026-02-30", "decided_on in 2026-01-01,x"):

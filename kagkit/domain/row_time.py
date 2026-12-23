@@ -89,6 +89,11 @@ def by_key(lines: Iterable[Line]) -> dict[str, list[Line]]:
     return found
 
 
+def newest_of(lines: Iterable[Line]) -> str:
+    """The latest moment that some row was written, "" when none is known."""
+    return max((x[c] for x in lines if x["row_key"] != SINCE for c in ("created_at", "updated_at") if x[c] is not None), default="")
+
+
 def said_by(table: str, row: Line, evidence: Iterable[Line]) -> str:
     """Tells one content of a row from another, in the sense of a review: not who wrote it, how sure it is,
     or where the same text stands by now. It lies in the dumps: another way to work it out needs a prefix."""
