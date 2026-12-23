@@ -21,9 +21,11 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
+from kagkit.domain.told import address, inert, plain, span
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
+NEXT_PAGE = "다음 쪽:"  # begins the line of `about` that holds a command
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,11 @@ class AnswerPacket:
     links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
     links_left_out: int = 0
 
+    def _about_in_json(self) -> list[str]:
+        """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
+        odd = any(set("'\"\\") & set(str(one.get("next") or "")) for one in self.filter)
+        return [f"{NEXT_PAGE} filter 의 next 값 다음부터" if odd and line.startswith(NEXT_PAGE) else line for line in self.about]
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": 3,
@@ -156,7 +163,7 @@ class AnswerPacket:
             "stale": [dict(s) for s in self.stale],
             "gone": self.gone,
             "warnings": list(self.warnings),
-            "about": list(self.about),
+            "about": self._about_in_json(),
             "result": self.result,
             "missing": list(self.missing),
             "near": list(self.near),
@@ -567,11 +574,21 @@ def _notes(fact: CitedFact) -> str:
 
 
 def _cell(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ").strip()
+    """A value of the KB in a cell or a line."""
+    return _row(plain(text))
+
+
+def _code(text: str) -> str:
+    """The same between backticks."""
+    return _row(span(text))
+
+
+def _row(text: str) -> str:
+    return re.sub(r"\\*\|", r"\\|", text).replace("\n", " ").strip()  # a backslash of the value would undo ours
 
 
 def _cell_mark(fact: CitedFact) -> str:
-    return f" {_cell(describe_decision(fact.decision))}" if fact.decision else ""
+    return f" {_row(inert(describe_decision(fact.decision)))}" if fact.decision else ""
 
 
 def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
@@ -582,10 +599,10 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
         since = f" since {day}" if (day := day_of(s.get("outdated_since", ""))) else ""
         if not since and (day := day_of(s.get("outdated_noticed_at", ""))):
             since = f", first noticed {day}"
-        lines.append(f"- `{s['id']}` **`{s['locator']}`** (`{s['source']}`, {status}{since})")
+        lines.append(f"- `{_code(s['id'])}` **`{_code(s['locator'])}`** (`{_code(s['source'])}`, {status}{since})")
         lines.append("  - 기록 당시 (recorded):")
         lines.extend(f"    > {ln}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
-        version = f" {s['current_version']}" if s["current_version"] else ""
+        version = f" {_cell(s['current_version'])}" if s["current_version"] else ""
         lines.append(f"  - 현재 (current{version}):")
         lines.extend(f"    > {ln}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
     return [" ".join(line.splitlines()) for line in lines]
@@ -599,15 +616,15 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
 
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
-            return f"{_cell(ev.version)} [superseded -> {_cell(ev.superseded_by)}]"
-        return f"{_cell(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _cell(ev.version)
+            return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]"
+        return f"{_code(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _code(ev.version)
 
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
 
     def pinned(fact: CitedFact) -> str:
         """The evidence of a row outside the table, with its dates."""
-        pins = ", ".join(f"`{_cell(ev.locator)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
+        pins = ", ".join(f"`{_code(ev.locator)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
         return f"{pins or packet.unverified_badge}{recorded(fact)}"
 
     has_any = bool(packet.facts or packet.edges or packet.counts or packet.drifts)
@@ -621,9 +638,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         ),
         "## 1. 핵심 결과 (DB Query Summary)",
         f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
-        f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{', '.join(packet.sync_fetched) or 'none(fresh)'}`",
+        f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
         f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
-        *(f"- {line}" for line in packet.about),
+        *(f"- {plain(line)}" for line in packet.about),
         "",
         "## 2. 근거 명세표 (Provenance Table)",
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
@@ -648,14 +665,14 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             written = recorded(f)
             if f.evidence:
                 for ev in f.evidence:
-                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else f"[문서에 적힌 링크]({ev.stated_url}) (확인 안 함)" if ev.stated_url else "-"
+                    origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
                     lines.append(
-                        f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
-                        f"`{_cell(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
+                        f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}` | "
+                        f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                     )
             else:
                 lines.append(
-                    f"| `{packet.unverified_badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
+                    f"| `{packet.unverified_badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
                     f"{_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
 
@@ -664,7 +681,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         for f in waiting:
             until = f"그때까지 쓰는 것: {_cell(f.decision['default'])}" if f.decision["default"] else "그때까지 쓰는 것 없음 (nothing is in use)"
             lines.append(
-                f"- `[open]` `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{f.id}`: {_cell(f.decision['question'] or f.label)}"
+                f"- `[open]` `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}`: {_cell(f.decision['question'] or f.label)}"
                 f" — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pinned(f)}{doubt_about(f.decision)}{_notes(f)}")
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
@@ -674,11 +691,11 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         for e in packet.edges[:20]:
             ebadge = grade_badge(e, packet.unverified_badge)
             when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
-            extra = f" ({e['locator']} @ {e['version']}{dated(when)})" if e.get("locator") else ""
+            extra = f" ({_cell(e['locator'])} @ {_cell(e['version'])}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
-            undecided = f" **[undecided: {', '.join(e['undecided'])}]**" if e.get("undecided") else ""
-            lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}{undecided}")
+            undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
+            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
@@ -688,14 +705,14 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
         for c in packet.counts:
             if "group" in c:
-                lines.append(f"- `{c['group']}`: **{c['count']}**")
+                lines.append(f"- `{_code(str(c['group']))}`: **{c['count']}**")
             else:
                 lines.append(f"- total: **{c.get('count', 0)}**")
 
     if packet.drifts:
         lines.extend(["", "## 3c. 드리프트 점검 (Drift)"])
         for d in packet.drifts:
-            lines.append(f"- `{d.get('status')}` `{d.get('citation')}` ({d.get('detail')})")
+            lines.append(f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})")
 
     lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
     shown_excerpts = 0
@@ -703,12 +720,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         for ev in f.evidence:
             if ev.excerpt and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
-                lines.append(f"- **`{ev.locator}`** (`{ev.version}`){_cell_mark(f)}{_notes(f)}:")
+                lines.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
             elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
-                lines.append(f"- **`{ev.locator}`**: 읽기 오류 (`{ev.read_error}`)")
+                lines.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
     if shown_excerpts == 0:
         lines.append("- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)")
 
@@ -728,7 +745,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:
         for w in packet.warnings:
-            lines.append(f"- {w}")
+            lines.append(f"- {plain(w)}")
     elif not has_any:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
     else:
@@ -757,7 +774,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
                       "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
         for f in packet.leads:
-            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_cell(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
+            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 

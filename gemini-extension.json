@@ -2,5 +2,5 @@
   "name": "anchorwiki",
   "version": "0.3.0.dev0",
   "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
-  "contextFileName": "GEMINI.md"
+  "contextFileName": "rules/AGENTS.md"
 }

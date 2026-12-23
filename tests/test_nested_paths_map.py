@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import tests  # noqa: E402, F401 - settings of its own
 from test_map_kb import NEEDS_PARSERS, ROOT, KbCase, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_nested_paths import old_version  # noqa: E402

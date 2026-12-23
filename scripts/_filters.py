@@ -17,6 +17,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.shown_groups import GroupList, list_of
+from kagkit.domain.told import span, told
 from scripts._wiring import KBContext, make_records
 
 
@@ -102,7 +103,7 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
     lines = [f"[deleted] {len(found.items)} of {found.total} deletion(s), the newest first{''.join(f'; {a}' for a in found.asked)}"]
     for one in found.items:
         label, more = f": {one['label']}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
-        lines.append(f"  - {one['row_key']}{label} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {one['reason'] or 'none is kept'}")
+        lines.append(f"  - {told(one['row_key'])}{told(label)} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {told(one['reason']) if one['reason'] else 'none is kept'}")
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
@@ -114,7 +115,7 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     zone = _zone(args, ctx)
 
     def cell(text: object) -> str:
-        return " ".join(str(text or "-").replace("|", "\\|").split())
+        return " ".join(told(text or "-").replace("|", "\\|").split())
 
     states = {"restorable": "되살릴 수 있음", "purged": "본문까지 지움"}
     lines = [f"## 지운 항목 {found.total}건" + (f" 중 {len(found.items)}건" if len(found.items) < found.total else ""), ""]
@@ -122,7 +123,7 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.items:
         lines += ["", "| 지운 시각 | 항목 | 이름 | 이유 | 함께 지운 행 | 상태 |", "|---|---|---|---|---|---|"]
         lines += [
-            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell(one['row_key'])}` | {cell(one['label'])} | {cell(one['reason'])} "
+            f"| {cell(shown(one['deleted_at'], zone) if one['deleted_at'] else '모름')} | `{cell(span(one['row_key']))}` | {cell(one['label'])} | {cell(one['reason'])} "
             f"| {one['with_it']} | {cell(states.get(one['state'], one['state']))} |" for one in found.items]
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]

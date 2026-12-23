@@ -3,16 +3,21 @@ name: review
 description: Check unconfirmed rows independently. "미확인 검토", "믿어도 돼?", "verify these facts".
 ---
 
-**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
 
 # review
 
-1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key "<key>"` for one.
+In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
+
+1. Fetch the next unreviewed row: `anc review next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key '<key>'` for one.
 2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.
-3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict <pass|refuted|unresolved> --reason "<reason>"`. It counts as a model's verdict. Never use `--by-person`: when the user wants to confirm a row personally, give them the command to run in their own terminal.
+3. Record the verdict: `anc review add --kb <dir> --row-key '<key>' --verdict <pass|refuted|unresolved> --reason '<reason>'`. It counts as a model's verdict. Never use `--by-person`: when the user wants to confirm a row personally, give them the command to run in their own terminal.
 4. Act on the verdict:
-   - `pass`: promote with `uv run scripts/promote.py "<key>" --kb <dir>`. When it refuses a base address because only part of the calls fit, another server fits as well, or no line of the server names the host of the address, the row stays `미확인`: show the user what fits and give them `uv run scripts/review.py add --kb <dir> --row-key "<key>" --verdict pass --reason "<reason>" --by-person` to run in their own terminal, then promote.
+   - `pass`: promote with `anc promote '<key>' --kb <dir>`. When it refuses a base address because only part of the calls fit, another server fits as well, or no line of the server names the host of the address, the row stays `미확인`: show the user what fits and give them `anc review add --kb <dir> --row-key '<key>' --verdict pass --reason '<reason>' --by-person` to run in their own terminal, then promote.
    - `refuted`: the row does not become a fact. For a filled gap, the gap is open again and the refuted target is listed under `refuted`; the row itself stays `미확인` with its reviews. The gap can be filled with another target if evidence shows one; the same target needs new evidence. A refuted `none` answer opens the gap again too (`none_refuted`).
    - `unresolved`: the row stays `미확인`. Do not ask for another verdict on the same evidence.
-5. Everyday words of single rows are not in this list; `uv run scripts/words.py --kb <dir> --review` hands them out. Follow step 5 of the `build-terms` skill.
-6. Repeat until `next` prints `none`, then verify with `uv run scripts/build.py --kb <dir>` and `uv run scripts/check.py --kb <dir>`.
+5. Everyday words of single rows are not in this list; `anc words --kb <dir> --review` hands them out. Follow step 5 of the `build-terms` skill.
+6. Repeat until `next` prints `none`, then verify with `anc build --kb <dir>` and `anc check --kb <dir>`.

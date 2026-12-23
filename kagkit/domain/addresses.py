@@ -12,6 +12,7 @@ from typing import Any
 from kagkit.domain.model import MODEL, TOOL_CHECKED, Rows
 from kagkit.domain.node_id import source_of
 from kagkit.domain.route_map import split_path
+from kagkit.domain.told import told
 from kagkit.domain.writer_rules import attrs_of
 
 UNREVIEWED = "nobody"
@@ -59,4 +60,4 @@ def address_note(edge: Mapping[str, Any]) -> str:
     """What is shown beside the relation; "" when it rests on nothing or a person confirmed it."""
     found = edge.get("rests_on") or []
     said = {MODEL: "reviewed by a model only", UNREVIEWED: "not reviewed"}
-    return "".join(f" [address {said[x['checked_by']]}: {x['id']}]" for x in found)
+    return "".join(f" [address {said[x['checked_by']]}: {told(x['id'])}]" for x in found)

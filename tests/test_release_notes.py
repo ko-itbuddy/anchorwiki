@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__
 from scripts import release_notes as script
 from scripts.release_notes import MAX_CHARS, REPO_URL, release_notes

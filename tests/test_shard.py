@@ -14,6 +14,7 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
 
+import tests  # noqa: E402, F401 - settings of its own
 import shard  # noqa: E402
 
 

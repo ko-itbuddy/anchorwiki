@@ -540,6 +540,7 @@ One script; stdin is the tool call as JSON.
 - **Guard of the plugin (`guard.py --plugin`, `plugin_guard.py`)**: runs in every folder, so it refuses only what really touches a KB, the user's lists, a person's answer or a file of keys, and whatever fails lets the call go on. The command ends with 0 by itself, because `uv` ends with 2 when it cannot open its cache; Antigravity ignores any other ending. It starts only for the tools that it judges.
 - **Hint of the plugin (`skill_hint.py --plugin`)**: names the skill of the plugin; silent in a clone, where the clone's own hook speaks.
 - **Codex** skips both until the person has accepted them, and again after every update that changes them.
+- **Texts of the plugin**: `agent-src/` is written for a clone. `plugin_proj.py` turns every `uv run scripts/NAME.py` into `anc NAME`, puts lines on top of each skill and agent that say how to start `scripts/anc` by its path, and replaces what holds in a clone only (`CLONE_ONLY`; it stops when such a line is gone). The rules that matter for writing stand in those lines too, since Claude Code and Codex do not read `rules/`. Gemini's extension names `rules/AGENTS.md`.
 
 Where an agent has no blocking hook, the projection puts the same rules into that agent's instructions file, and the gateway plus `check.py` remain the hard floor.
 
@@ -621,7 +622,7 @@ The source row also says where the other KB is kept: `addresses` (a list), `fold
 
 **Where a source can be fetched** (`domain/repository.py`). The row of a code or document source keeps `{address, folder, public}` of its repository under `repository` in `settings_json`, so that two KBs can tell that they read the same one. The address is the `origin` as `stored_address` writes it: no login, and nothing for a folder of this computer. A KB that states that it is private keeps it when the source is registered. Any other keeps it only after `add_source.py <name> --address` asked its server, without a login, and was shown the repository; "not public" and "no clear answer" both take a stored one out. The writer refuses every other way, and C18 names what a KB kept before it became public, in its rows and in its git history. Nothing compares the addresses yet.
 
-**What a stranger's KB can do.** An item whose id is longer than 300 characters or cannot be shown is not linked. The newest time of another KB counts at most as the moment of reading, and a stored one that is still to come says nothing, so neither turns "changed" into "older copy". Its names stay inside our quotes and bring no picture, link or tag into an answer.
+**What a stranger's KB can do.** An item whose id is longer than 300 characters or cannot be shown is not linked. The newest time of another KB counts at most as the moment of reading, and a stored one that is still to come says nothing, so neither turns "changed" into "older copy". Its words stay inside our quotes and bring no tag into an answer (`domain/told.py`).
 
 **When a KB becomes private or this one public.** `review.py next` and `link.py list` then show nothing of the item, as an answer does. A purge leaves the row key, and in it the name of the KB and the id of the item: C18 looks at these keys as well, in the rows and in the git history.
 

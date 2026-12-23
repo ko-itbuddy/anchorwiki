@@ -18,14 +18,17 @@
 - **KB 옆에 둔 팩:** 직접 만든 팩을 지식 베이스 옆에 두면 어느 컴퓨터에서든 찾습니다. `init.py`는 이런 팩을 짧은 경로로 적습니다.
 - **공개 저장소 푸시 확인:** 푸시 확인을 꺼 둔 저장소에 ID가 없는 지식 베이스가 새로 들어와도 한 번 알려 줍니다.
 - **함께 묶인 것 보기:** `kb.toml`에 `grouper = "by-table"`을 적으면 테이블마다 그 테이블을 읽거나 쓰는 코드를 묶어 저장합니다. 답에 나온 항목이 묶음에 들어 있으면 답 아래에 근거와 따로 보여 주고, `--group-of <id>`로 함께 묶인 것을 모두 봅니다. 묶음은 계산 결과일 뿐 근거가 아닙니다. `update.py`가 필요할 때만 다시 계산하고, 오래됐거나 섞이면 `check.py`가 알려 줍니다. 기본값은 묶지 않는 것이고, 다른 알고리즘은 `docs/grouper.md`를 보고 더할 수 있습니다.
+- **플러그인만 설치해도 동작:** 저장소를 clone 하지 않아도 됩니다. 플러그인에 프로그램이 함께 들어 있어서, 어느 폴더에서 에이전트를 열어도 스킬을 쓸 수 있습니다. [설치하는 방법](docs/reference.md#플러그인으로-설치하기)
 - **플러그인에 함께 오는 보호 장치:** 플러그인으로 설치해도, 에이전트가 KB에 저장된 파일을 직접 고치거나, 사람만 할 수 있는 허락을 대신 하거나, 키와 비밀번호 파일을 읽으려 하면 막습니다. 어느 폴더에서 열든 같습니다. 무엇을 하는지 알아낼 수 없는 명령과 보호 장치가 시작되지 못한 때는 막지 않습니다. Codex에서는 사용자가 훅을 허락해야 켜지고, 업데이트로 훅이 바뀌면 다시 허락해야 합니다.
+- **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다. 뺀 폴더가 다시 생기면 허락할지 새로 묻습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
 
-### 0.2.0에서 올릴 때
+### 0.2.0이나 0.2.1에서 올릴 때
 
+- 플러그인을 설치해 두었다면 지웠다가 다시 깔 필요 없이 업데이트하면 됩니다. Claude Code에서는 `claude plugin marketplace update anchorwiki-marketplace`를 먼저, `claude plugin update anchorwiki@anchorwiki-marketplace`를 그다음에 실행하고 다시 시작하세요. 첫 명령을 빼면 옛 버전이 최신이라고 나옵니다. Codex에서는 `codex plugin marketplace upgrade anchorwiki-marketplace`를 실행하고, 새로 시작한 뒤 `/hooks`에서 보호 장치를 허락하세요.
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
-- 연결이 하나라도 있는 KB는 0.2.0에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
-- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0은 짧은 경로로 적은 팩을 찾지 못합니다.
+- 연결이 하나라도 있는 KB는 0.2.0과 0.2.1에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
+- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0과 0.2.1은 짧은 경로로 적은 팩을 찾지 못합니다.
 
 ### 0.3.0 in English
 
@@ -41,10 +44,60 @@
 - **A pack beside the KB:** a pack of your own beside the KB is found on every computer, and `init.py` writes it as a short path.
 - **Push check:** when a KB without an id comes into a repository whose push check is off, you are told once.
 - **See what belongs together:** with `grouper = "by-table"` in `kb.toml`, the code that reads or writes a table is stored as one group with it. When a row of an answer is in a group, the group is shown below the answer, apart from the evidence, and `--group-of <id>` lists everything in it. A group is calculated and is no evidence. `update.py` calculates it again only when needed, and `check.py` says when it is old or mixed. By default nothing is grouped; `docs/grouper.md` says how to add another algorithm.
+- **The plugin works on its own:** no clone is needed. The plugin brings the program along, so the skills work in whatever folder you open your agent. [How to install it](docs/reference.md#플러그인으로-설치하기) (Korean)
 - **The plugin brings its guard along:** installed as a plugin, too, AnchorWiki stops an agent that wants to edit the stored files of a KB by hand, to give a permission that only a person gives, or to read files of keys and passwords, in whatever folder you open it. It does not stop a command whose effect it cannot tell, nor anything when the guard itself cannot start. In Codex the hooks run only after you have accepted them, and again after an update that changes them.
+- **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`. If such a folder comes back, you are asked about it anew.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
 
-When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.
+When you upgrade from 0.2.0 or 0.2.1: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 and 0.2.1 do not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 and 0.2.1 do not find such a pack.
+
+If you have the plugin, update it; you need not remove it first. In Claude Code run `claude plugin marketplace update anchorwiki-marketplace`, then `claude plugin update anchorwiki@anchorwiki-marketplace`, and restart. Without the first command it says that the old version is the latest. In Codex run `codex plugin marketplace upgrade anchorwiki-marketplace`, start it again and accept the guard in `/hooks`.
+
+## 0.2.1
+
+2026-12-23 · [English](#021-in-english)
+
+모르는 사람이 만든 KB를 열 때 생길 수 있는 보안 문제를 고쳤습니다. 0.2.0은 태그만 붙이고 릴리스로 공개하지 않았으니, 0.1.0에서 올린다면 아래 [0.2.0](#020)의 내용과 [올리는 순서](#010에서-올리기)도 함께 보세요. 0.2.0에서 올린다면 KB를 바꿀 일은 없습니다.
+
+### 보안: 남이 만든 KB가 명령과 답을 속일 수 있었습니다
+
+**모르는 사람이 만든 KB를 열어 본다면 바로 올리세요.** 나와 우리 팀만 고치는 KB를 쓴다면 해당하지 않습니다.
+
+- **화면에 나온 명령:** AnchorWiki는 다음에 할 일을 복사해서 쓸 수 있는 명령으로 보여 줍니다. KB를 만든 사람이 KB에 적은 이름을 꾸며, 그 줄에 자기 명령을 끼워 넣을 수 있었습니다. 줄을 터미널에 붙여 넣거나 에이전트가 대신 실행하면 끼워 넣은 명령도 내 컴퓨터에서 실행됩니다. 화면에 나오는 것만으로는 실행되지 않습니다. 이제 KB에서 온 id와 이름, 파일 경로, 폴더 이름을 따옴표로 감싸 글자로만 읽히게 합니다. 명령을 만드는 곳을 찾아 고쳤고, 새로 생기는 곳을 대부분 찾아내는 테스트를 더했습니다. PowerShell용 따옴표는 글자로만 시험했고 PowerShell에서 실행해 보지는 않았습니다.
+- **스킬이 시키는 명령:** 에이전트는 이제 id와 이름을 작은따옴표로 감쌉니다. 이름 안에 작은따옴표나 줄바꿈이 들어 있으면 명령에 넣지 않고 사용자에게 보여 줍니다. 에이전트가 따르는 지침이라서, 프로그램이 막아 주는 것은 아닙니다.
+- **답에 나오는 표시:** KB의 설정 파일이 "미확인" 표시를 다른 말로 바꿔, 확인되지 않은 내용을 사람이 확인한 것처럼 보이게 할 수 있었습니다. 인용에 원본 위치와 버전이 꼭 있어야 한다는 조건도 KB의 설정으로 낮출 수 있었습니다. 이제 이 세 설정은 AnchorWiki 폴더의 `kag.yaml`에서만 읽습니다. KB의 `kag.yaml`에서 표시를 일부러 바꿔 썼다면 그 설정을 옮기세요.
+- **답에 나오는 근거 표:** 원본 링크를 꾸며 표에 가짜 커밋과 가짜 문장을 넣을 수 있었습니다. 이제 정상적인 웹 주소일 때만 링크로 보여 줍니다. 표와 id에서는 KB의 글이 확인됐다는 표시처럼 보이거나, 칸을 벗어나거나, HTML을 넣는 것도 막습니다. 원문 발췌와 바뀐 원본에 인용한 글은 원본 그대로 보여 주므로, 거기에 적힌 표시는 AnchorWiki가 붙인 것이 아닙니다. id에 든 백틱(`` ` ``)은 비슷하게 생긴 다른 글자로 바꿔 보여 줍니다.
+- **보이지 않는 글자:** 사람 눈에는 안 보이고 AI는 읽는 글자를 `answer.py`와 `query.py`의 출력에서 바꿔 보여 줍니다. 잉글랜드, 스코틀랜드, 웨일스 깃발 이모지는 이 글자로 만들어져서 제대로 나오지 않습니다.
+
+프로그램이 만들지 않는 줄이 KB 원본에 있으면, 이제 `check.py`, `query.py`, `answer.py`가 긴 오류 대신 한 줄로 알려 주고 종료코드 1로 끝납니다.
+
+**할 일:** 0.2.0을 저장소에서 받았다면 AnchorWiki 폴더에서 `git pull`을 실행하세요. 플러그인에는 프로그램이 들어 있지 않아서 플러그인만 업데이트해서는 고쳐지지 않습니다.
+
+**0.1.0도 해당합니다.** 코드를 읽어 보니 답의 표시와 근거 표, 스킬의 큰따옴표, `sync.py schedule`이 보여 주는 명령에 같은 문제가 있습니다. 0.1.0에는 [0.2.0에서 막은 더 큰 문제](#남에게-받은-kb나-폴더를-여는-사람은-바로-올리세요)도 있으니 0.2.1로 올리세요.
+
+알려진 곳을 고친 것이고, 아무 KB나 열어도 된다는 뜻은 아닙니다. 남이 만든 KB에 적힌 "확인됨"은 그 사람의 말일 뿐이니, 인용된 원문을 직접 확인하세요.
+
+### 0.2.1 in English
+
+This release fixes security problems that can appear when you open a KB made by someone you do not know. Version 0.2.0 was tagged but never published as a release, so if you come from 0.1.0, also read what [0.2.0](#020-in-english) brings and [how to upgrade](#upgrading-from-010). From 0.2.0, no KB has to be converted.
+
+**Security: a KB made by someone else could tamper with commands and answers**
+
+**Upgrade now if you open KBs made by people you do not know.** It does not concern you if only you and your team change the KB.
+
+- **Printed commands:** AnchorWiki shows the next step as a command to copy. Whoever made the KB could craft a name in it so that a command of their own ended up in that line. Pasting the line into a terminal, or letting an agent run it, ran that command on your computer too. Showing it on the screen alone runs nothing. Ids, names, file paths and folder names that come from a KB are now quoted, so that they are read as plain text. The places that make commands were looked for and repaired, and a new test finds most places added later. The quotes for PowerShell were tested as text only, not run in PowerShell.
+- **Commands in the skills:** agents now put ids and names in single quotes. One that itself holds a single quote or a line break is shown to you instead of going into a command. This is an instruction that the agent follows, not something the program enforces.
+- **The mark in an answer:** the settings file of a KB could reword the mark for unconfirmed content, so that it looked confirmed by a person. The same file could lower the rule that a citation needs a place and a version. These three settings are now read only from the `kag.yaml` in the AnchorWiki folder. If you changed the mark on purpose in the `kag.yaml` of a KB, move the setting there.
+- **The table of evidence:** a crafted link to the original could put a false commit and a false sentence into the table. It is now shown as a link only when it is an ordinary web address. In the table and in ids, text from a KB can also no longer look like a mark that says "confirmed", leave its cell or put HTML into the answer. Quoted originals, in the parts with excerpts and changed originals, are shown as they are: a mark that stands there is not from AnchorWiki. A backtick in an id is shown as a similar-looking mark.
+- **Invisible characters:** characters that people cannot see but an AI reads are now replaced in what `answer.py` and `query.py` print. The flag emoji of England, Scotland and Wales are made of them and no longer show properly.
+
+When the original files of a KB hold a line that this program does not write, `check.py`, `query.py` and `answer.py` now say so in one line and end with exit code 1 instead of a long error.
+
+**What to do:** if you took 0.2.0 from the repository, run `git pull` in the AnchorWiki folder. The plugin does not contain the program, so updating only the plugin does not fix it.
+
+**Version 0.1.0 is affected too.** From reading its code, the mark and the table of evidence in answers, the double quotes in the skills and the commands that `sync.py schedule` shows have the same problem. Version 0.1.0 also has [the larger problems that 0.2.0 closed](#020-in-english), so upgrade to 0.2.1.
+
+Known places were repaired; this does not make every KB safe to open. "Confirmed" in a KB from someone else is only their word, so read the cited original yourself.
 
 ## 0.2.0
 

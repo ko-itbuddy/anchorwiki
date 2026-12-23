@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import unittest
 
+import tests  # noqa: F401 - settings of its own
+
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("sqlglot", "tree_sitter", "tree_sitter_typescript"))
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (uv run --extra map --extra ddl)")
 

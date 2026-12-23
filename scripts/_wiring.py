@@ -6,6 +6,7 @@ import argparse
 import atexit
 import contextlib
 import functools
+import re
 import signal
 import sys
 import tempfile
@@ -136,11 +137,15 @@ def report_refused(refused: Iterable[Any]) -> int:
     return code
 
 
-# What a terminal acts on, and marks that show text in another order than it has.
+# What a terminal acts on, marks that show text in another order than it has, and characters that nobody sees but a
+# model reads. U+200C and U+200D stay: some scripts and emoji need them.
 _CONTROLS = {
     c: "\N{REPLACEMENT CHARACTER}"
-    for c in (*range(9), *range(11, 32), *range(127, 160), 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+    for c in (*range(9), *range(11, 32), *range(127, 160), 0x061C, 0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2060, 0x2070), 0xFEFF, *range(0xE0000, 0xE0080))
 }
+# One of these shapes or joins the characters beside it; a row of them can only carry hidden text.
+_SHAPES, _JOINERS = "\ufe00-\ufe0f\U000e0100-\U000e01ef", "\u200c\u200d"
+_HIDDEN = re.compile(f"[{_SHAPES}{_JOINERS}]{{3,}}|[{_SHAPES}]{{2,}}|[{_JOINERS}]{{2,}}")
 
 
 class _PlainStream:
@@ -150,7 +155,7 @@ class _PlainStream:
         self._stream = stream
 
     def write(self, text: str) -> int:
-        self._stream.write(text.replace("\r\n", "\n").translate(_CONTROLS))
+        self._stream.write(_HIDDEN.sub("\N{REPLACEMENT CHARACTER}", text.replace("\r\n", "\n").translate(_CONTROLS)))
         return len(text)
 
     def writelines(self, lines: Iterable[str]) -> None:

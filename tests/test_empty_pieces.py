@@ -17,6 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.application import ingest_uc  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections, says_something  # noqa: E402

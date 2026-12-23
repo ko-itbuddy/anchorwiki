@@ -22,6 +22,7 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
         sys.path.insert(0, entry)
 
 import plugin_guard  # noqa: E402
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
 

@@ -17,6 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
 
