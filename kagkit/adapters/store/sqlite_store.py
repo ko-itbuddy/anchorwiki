@@ -15,6 +15,7 @@ from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, match_expr
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS
+from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
     row_words,
     chunk_title,
@@ -213,7 +214,8 @@ class SqliteStore:
                 )
                 if words := said.get(node["id"]):
                     conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
-            for docid, chunk in enumerate(rows.table("chunk"), start=1):
+            # A KB that was ingested by an older version still holds rules (`---`) as pieces.
+            for docid, chunk in enumerate((c for c in rows.table("chunk") if says_something(c["text"])), start=1):
                 conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))
                 conn.execute(
                     "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",

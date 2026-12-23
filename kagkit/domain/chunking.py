@@ -28,6 +28,11 @@ def stable_chunk_id(source: str, locator_hint: str, text: str) -> str:
     return f"chk.{h.hexdigest()[:16]}"
 
 
+def says_something(text: str) -> bool:
+    """A rule, a table's separator line or bare punctuation is a paragraph to count, but nothing to find or show."""
+    return any(ch.isalnum() for ch in text)
+
+
 def glob_matches(rel_path: str, pattern: str) -> bool:
     """Pure-Python simple glob matcher (`*`, `?`, `**`)."""
     norm_path = rel_path.replace("\\", "/")
