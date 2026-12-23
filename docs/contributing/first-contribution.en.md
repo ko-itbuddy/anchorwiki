@@ -11,20 +11,21 @@ From a fork to a draft pull request. The commands are the same on macOS, Linux a
 
 ## 2. Choose an issue
 
-1. Pick one from the [list of issues](https://github.com/ko-itbuddy/anchorwiki/issues). If what you want is not there, open an issue that says what you want to change and why. A typo or a small bug needs no issue.
-2. Comment on the issue that you are taking it, so that two people do not do the same work.
-3. Look up the folders of that work in [Which files to change](areas.md). If you need others too, say so in the issue first.
+1. Pick one from the [list of issues](https://github.com/ko-itbuddy/anchorwiki/issues). If what you want is not there, open an issue that says what you want to change and why. A typo needs no issue.
+2. Before you start, comment on the issue that you are taking it, so that two people do not do the same work. A maintainer assigns it to you.
+3. Look at the milestone of the issue. With `v0.4.0` you work on `release/0.4.0`, and `<version>` below is `0.4.0`. If there is no milestone, wait until a maintainer has set one. The rule is in [Contributing](../i18n/CONTRIBUTING.en.md#work-begins-with-an-issue).
+4. Look up the folders of that work in [Which files to change](areas.md). If you need others too, say so in the issue first.
 
 ## 3. Fork and make a branch
 
-Press **Fork** in the [repository](https://github.com/ko-itbuddy/anchorwiki), then run:
+Press **Fork** in the [repository](https://github.com/ko-itbuddy/anchorwiki), then run the commands below. If you have write access to the repository, do not fork and put `ko-itbuddy` in the place of `<your account>`. Everything else is the same.
 
 ```bash
 git clone https://github.com/<your account>/anchorwiki.git
 cd anchorwiki
 git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
-git fetch upstream next
-git switch --no-track -c feat/<what-changes> upstream/next
+git fetch upstream release/<version>
+git switch --no-track -c feat/<what-changes> upstream/release/<version>
 ```
 
 The name of the branch is `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `feat/group-by-calls`.
@@ -63,7 +64,7 @@ If you work with an AI, open it in this folder now and say, for example, "I want
 uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
-It looks at the name of the branch, the newest `next`, the sign-off, tokens and keys, and the tests that belong to the changed files. It repairs nothing and sends nothing. It cannot see names of companies or customers and internal addresses: look for those yourself with `git diff upstream/next...HEAD`. Below each `MISSING` line, `->` says how to repair it. Repair until the last line says `READY`.
+It looks at the name of the branch, the newest `release/<version>`, the sign-off, tokens and keys, and the tests that belong to the changed files. It repairs nothing and sends nothing. It cannot see names of companies or customers and internal addresses: look for those yourself with `git diff upstream/release/<version>...HEAD`. Below each `MISSING` line, `->` says how to repair it. Repair until the last line says `READY`. If it cannot tell for which version the branch is, add `--base release/<version>` to the command.
 
 You can open a pull request before everything is done. Say in it what is still missing.
 
@@ -71,24 +72,26 @@ You can open a pull request before everything is done. Say in it what is still m
 
 ```bash
 git push -u origin HEAD
-gh pr create --repo ko-itbuddy/anchorwiki --base next --draft
+gh pr create --repo ko-itbuddy/anchorwiki --base release/<version> --draft
 ```
 
 Without `gh`, open the address that the push printed.
 
-1. Change **base** from `main` to `next`.
+1. Change **base** from `main` to `release/<version>`.
 2. Fill in the form. Write one sentence on what changes for users. A maintainer moves it into `CHANGELOG.md`.
 3. Choose **Create draft pull request**.
 
 ## 7. Afterwards
 
 - **Checks:** A maintainer has to approve the checks of your first pull request. `ready` looks at the same things as step 5, and `verify` runs every test on Linux. If one is red, read its log, repair and push again.
-- **When `next` has moved:** Merge it into your branch and repeat step 5. In a conflict, keep the meaning of both sides.
+- **When `release/<version>` has moved:** Merge it into your branch and repeat step 5. In a conflict, keep the meaning of both sides.
 
   ```bash
-  git fetch upstream next
+  git fetch upstream release/<version>
   git merge --signoff FETCH_HEAD
   ```
+
+- **When that version came out first:** A maintainer moves the base of your pull request to the next version and says so there. Your branch stays as it is. Merge with the commands above and the new version, and add `--base release/<new version>` to the command of step 5.
 
 - **When it is done:** Press **Ready for review** in the pull request.
 

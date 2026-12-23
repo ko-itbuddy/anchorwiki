@@ -59,6 +59,7 @@ def _beside_the_rows(found: QueryOutcome) -> list[str]:
     out = [f"한곳에 다 있지 않음: {'; '.join(', '.join(one['words']) + ' → ' + ', '.join(one['in']) for one in found.stands)}"] if found.stands else []
     out += [f"{name} 은(는) 여기서 이렇게 적음: {', '.join(ways)}" for name, ways in found.spelled.items()]
     out += [f"맞지만 자리가 없어 뺀 것: {found.no_place}건 (--limit 으로 더 보임)"] if found.no_place else []
+    out += [f"물은 이름과 똑같은 행이 더 있음: {found.called_left_out}건 (--limit 으로 더 보임)"] if found.called_left_out else []
     return out + ([f"질문에 덜 맞아 뺀 행: {weaker}건"] if (weaker := found.left_out - found.no_place) else [])
 
 
@@ -190,7 +191,7 @@ def produce_answer(
         warnings.append(f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})")
     warnings.extend(told(note) for note in notes)
     if qres.several_unread:
-        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없습니다.")
+        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있습니다.")
 
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if fetched:
@@ -243,5 +244,5 @@ def produce_answer(
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
+    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

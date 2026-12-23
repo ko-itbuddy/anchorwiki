@@ -157,7 +157,7 @@ class CodeEvidenceAdapter:
     def definitions(
         self, src: Source, commit: str, paths: list[str]
     ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
-        """path -> (function | class, name) -> first line of each definition. None: its parser is missing.
+        """path -> (function | class, name) -> first line of each definition. None: nobody looked, `definitions_in` says why.
 
         A file that is not there or cannot be read holds nothing; the evidence says that already.
         """

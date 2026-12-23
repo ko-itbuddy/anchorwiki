@@ -119,6 +119,17 @@ class TestCheckRelease(unittest.TestCase):
                 self.said["gh run"] = answer
                 self.refused("MISSING Windows")
 
+    def test_before_1_0_0_the_run_on_macos_is_enough(self) -> None:
+        script.record_file(self.records, COMMIT, "linux").unlink()
+        self.runs = []
+        self.refused("MISSING Linux", "MISSING Windows")
+        self.said["git show"] = (0, '__version__ = "0.9.0"\n')
+        self.assertEqual(self.call(version="0.9.0")[0], 0)
+        script.record_file(self.records, COMMIT, "macos").unlink()
+        code, out = self.call(version="0.9.0")
+        self.assertEqual((code, out.count("MISSING ")), (1, 1), out)
+        self.assertIn("MISSING macOS", out)
+
     def test_what_git_says_about_the_commit_and_the_number(self) -> None:
         for command, answer, said in (
             ("git show", (0, '__version__ = "1.2.0.dev0"\n'), "calls itself 1.2.0.dev0"), ("git show", (128, ""), "the version 1.2.0"),

@@ -316,6 +316,14 @@ class RevisionedDocPort(Protocol):
     def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str: ...
 
 
+class ClosedFolders(Protocol):
+    """Optional for a `VersionControl` that reads folders as they are on this machine; one that reads commits needs it not."""
+
+    def closed_folders(self, src: Source) -> list[str]:
+        """The folders below this source that the user may not list or not enter. `list_files` has nothing of them."""
+        ...
+
+
 class VersionControl(Protocol):
     name: str
 

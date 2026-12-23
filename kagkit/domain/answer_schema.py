@@ -140,6 +140,7 @@ class AnswerPacket:
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
+    edges_left_out: int = 0  # relations beyond the limit of the pack
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     beside: Beside = Beside()  # calculated groups that rows of the answer are in: no evidence, and nothing to cite
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
@@ -184,6 +185,7 @@ class AnswerPacket:
             "left_out": self.left_out,
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
+            "edges_left_out": self.edges_left_out,
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             **self.beside.to_dict(),
             "links": [{**x, "url": web_address(str(x.get("url") or ""))} for x in self.links],
@@ -737,7 +739,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     if not packet.edges:
         lines.append("- 연결된 관계 경로 없음")
     else:
-        for e in packet.edges[:20]:
+        shown_edges = packet.edges[:20]
+        for e in shown_edges:
             ebadge = grade_badge(e, packet.unverified_badge)
             when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
             extra = f" ({_cell(e['locator'])} @ {_cell(e['version'])}{dated(when)})" if e.get("locator") else ""
@@ -746,6 +749,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
             several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
             lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
+        if more_edges := len(packet.edges) - len(shown_edges) + packet.edges_left_out:
+            lines.append(f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))")
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])

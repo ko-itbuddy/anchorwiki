@@ -8,13 +8,13 @@ looked up counts as missing. For the maintainers of AnchorWiki; the whole order 
 verify.py and not in scripts/, because it is no part of the program and starts git as it is on this computer.
 
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
-- macos.json and linux.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed. The one
-  of the other computer is copied here.
+- macos.json, and from 1.0.0 on linux.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed.
+  The one of the other computer is copied here.
 - apple-git.json: `apple-git` writes it, on a Mac.
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
   With nothing open the second line is `OPEN none`.
-Windows is asked at GitHub. The private words are the list that verify.py takes too, one regular expression on each
+From 1.0.0 on Windows is asked at GitHub. The private words are the list that verify.py takes too, one regular expression on each
 line of a file outside the repository; a line of the release text that holds one is named by its number only. The records keep an honest maintainer from forgetting a step. They prove nothing
 against one who writes them by hand, and nobody but you can tell whether the look was independent.
 
@@ -196,12 +196,13 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
     private = [str(n) for n, line in enumerate(text.splitlines(), 1) if any(word.search(line) for word in words)]
     if private:
         found.append(f"a release text without private words: look at line {', '.join(private)}")
+    every_system = int(version.split(".")[0]) >= 1  # before 1.0.0 the whole run on macOS is enough
     found += [f"{name}: run {command}" for check, name, command in (
         ("macos", "macOS", f"`uv run python tests/verify.py {commit} --record DIR` on a Mac"),
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
         (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
-    ) if not _has_record(records, commit, check)]
-    return [*found, *_security(records, commit, text), *_windows(commit), *_git(version, commit)]
+    ) if (every_system or check != "linux") and not _has_record(records, commit, check)]
+    return [*found, *_security(records, commit, text), *(_windows(commit) if every_system else ()), *_git(version, commit)]
 
 
 # --- Apple's git -----------------------------------------------------------------------------

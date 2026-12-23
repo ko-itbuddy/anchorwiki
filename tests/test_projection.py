@@ -79,7 +79,13 @@ class TestProjection(unittest.TestCase):
         rules = PluginProjection().render(LocalFS(ROOT).load_agent_src())["rules/AGENTS.md"]
         self.assertNotIn("agent-src", rules)
         self.assertNotIn("Stay in this folder", rules)
+        self.assertNotIn("To change AnchorWiki", rules)
         self.assertEqual(re.findall(r"(?m)^(\d)\. ", rules), list("123456"))
+
+    def test_every_program_reads_at_the_start_where_work_on_anchorwiki_goes(self) -> None:
+        for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".agents/rules/kag.md"):
+            with self.subTest(name=name):
+                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki: comment on the issue first, branch from and PR into its `release/X\.Y\.Z`")
 
     def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
         agent_src = dict(LocalFS(ROOT).load_agent_src())

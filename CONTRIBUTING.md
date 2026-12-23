@@ -15,26 +15,35 @@
 - **다국어 번역 (`docs/i18n/`)**: 오타 수정, 신규 언어 README 추가
 - **Rust 네이티브 GUI 툴**: `Agenda`의 멀티 레포 그래프 탐색기·번들 뷰어 개발 참여
 
-## 기능을 더하고 싶다면
+## 작업은 이슈에서 시작합니다
 
-1. [이슈](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose)에 무엇을 왜 넣고 싶은지 적어 주세요. 코드는 아직 쓰지 않아도 됩니다.
-2. 관리자가 넣을지, 어느 버전에 넣을지 이슈에 답합니다. 맡을 파일과 돌릴 테스트도 함께 알려 드립니다.
-3. 저장소를 fork 하고 최신 `next`에서 `feat/<영어 이름>` 브랜치를 만들어 작업합니다. 커밋은 `git commit -s`로 합니다.
-4. 다 되지 않았어도 일찍 `next`로 draft PR을 열어 주세요. GitHub는 처음에 `main`을 골라 두니 대상 브랜치(base)를 `next`로 바꿔야 합니다. 방향이 다르면 빨리 알 수 있습니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
+기여하는 분과 관리자 모두 이 순서를 지킵니다.
 
-그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 오타나 작은 버그는 이슈 없이 바로 PR을 열어도 됩니다.
+1. **이슈:** [이슈](https://github.com/ko-itbuddy/anchorwiki/issues)를 고르거나 [새로 엽니다](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). 무엇을 왜 바꾸고 싶은지 적습니다.
+2. **댓글:** 시작하기 전에 하겠다고 이슈에 댓글을 답니다. 관리자가 담당자로 정하고, 맡을 파일과 돌릴 테스트를 알려 드립니다. 이슈에 마일스톤이 없으면 관리자가 넣은 뒤에 시작합니다.
+3. **브랜치:** 마일스톤이 브랜치를 정합니다. `v0.4.0`이면 `release/0.4.0`입니다. 이 브랜치의 최신 커밋에서 자기 브랜치를 만들고 `git commit -s`로 커밋합니다.
+4. **PR:** 다 되지 않았어도 일찍 같은 `release/0.4.0`으로 draft PR을 엽니다. GitHub는 처음에 `main`을 골라 두니 대상 브랜치(base)를 바꿔야 합니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
+
+오타는 이슈 없이 고쳐도 됩니다. 열려 있는 `release/X.Y.Z` 중 번호가 가장 낮은 곳으로 PR을 엽니다.
+
+그 버전을 낼 때까지 끝나지 않으면 관리자가 이슈와 PR을 다음 버전으로 옮기고 PR에 알립니다. 작업한 브랜치는 그대로 있습니다. 새 `release/X.Y.Z`를 합치고 이어서 하면 됩니다.
 
 ## 브랜치
 
-- 오래 두는 브랜치는 둘입니다. `main`에는 정식으로 낸 버전만 있고, 사용자는 `main`을 받습니다. 평소 작업은 `next`에 모읍니다.
-- 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 최신 `next`에서 만듭니다. 예: `fix/stale-fetch`
+| 브랜치 | 들어 있는 것 |
+|---|---|
+| `main` | 정식으로 낸 버전만. 사용자는 이것을 받습니다 |
+| `release/X.Y.Z` | 마일스톤 `vX.Y.Z`에서 하는 일. 모든 작업은 여기서 시작해 여기로 돌아옵니다. 버전을 내면 `main`에 들어가고 지워집니다 |
+| `feat/`, `fix/`, `perf/`, `docs/` | 작업 하나 |
+
+- `release/X.Y.Z`는 저장소 주인과 관리자가 만듭니다. 여러 버전이 함께 열려 있을 수 있고, 버전마다 관리자 한 사람이 이끕니다. 관리자가 지킬 규칙은 [새 버전 내기](docs/releasing.md#반드시-보이는-곳에서-만들기)에 있고, 버전마다 하는 일과 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/anchorwiki/issues)에서 볼 수 있습니다.
+- 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
 - 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
-- `next`로 PR을 열고, CI가 통과해야 합칩니다. `main`으로 연 PR에는 대상 브랜치를 바꾸라는 안내만 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
-- 전체 검사는 `next`에 올릴 것을 모은 뒤, 푸시하는 사람이 macOS나 Linux 한 곳에서 한 번 돌립니다(`uv run python tests/verify.py`). 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다.
-- Windows, Linux, macOS 세 곳의 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
+- PR은 CI가 통과해야 합칩니다. `main`이나 `next`로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
+- 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 1.0.0 전에는 macOS에서, 1.0.0부터는 Windows, Linux, macOS에서 모두 통과해야 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
-- 관리자는 전체 검사와 `uv run scripts/security_audit.py --include-git-history`를 통과한 커밋을 PR 없이 `next`에 푸시할 수 있습니다. `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다.
-- `main`과 `next`에는 강제 푸시(force push)를 하지 않습니다.
+- `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다.
+- `main`과 `release/X.Y.Z`에는 강제 푸시(force push)를 하지 않습니다.
 - 커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 `!`를 붙입니다.
 
 ## 버전과 릴리스
