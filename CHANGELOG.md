@@ -19,15 +19,15 @@
 - **함께 묶인 것 보기:** `kb.toml`에 `grouper = "by-table"`을 적으면 테이블마다 그 테이블을 읽거나 쓰는 코드를 묶어 저장합니다. 답에 나온 항목이 묶음에 들어 있으면 답 아래에 근거와 따로 보여 주고, `--group-of <id>`로 함께 묶인 것을 모두 봅니다. 묶음은 계산 결과일 뿐 근거가 아닙니다. `update.py`가 필요할 때만 다시 계산하고, 오래됐거나 섞이면 `check.py`가 알려 줍니다. 기본값은 묶지 않는 것이고, 다른 알고리즘은 `docs/grouper.md`를 보고 더할 수 있습니다.
 - **플러그인만 설치해도 동작:** 저장소를 clone 하지 않아도 됩니다. 플러그인에 프로그램이 함께 들어 있어서, 어느 폴더에서 에이전트를 열어도 스킬을 쓸 수 있습니다. [설치하는 방법](docs/reference.md#플러그인으로-설치하기)
 - **플러그인에 함께 오는 보호 장치:** 플러그인으로 설치해도, 에이전트가 KB에 저장된 파일을 직접 고치거나, 사람만 할 수 있는 허락을 대신 하거나, 키와 비밀번호 파일을 읽으려 하면 막습니다. 어느 폴더에서 열든 같습니다. 무엇을 하는지 알아낼 수 없는 명령과 보호 장치가 시작되지 못한 때는 막지 않습니다. Codex에서는 사용자가 훅을 허락해야 켜지고, 업데이트로 훅이 바뀌면 다시 허락해야 합니다.
-- **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다.
+- **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다. 뺀 폴더가 다시 생기면 허락할지 새로 묻습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
 
-### 0.2.0에서 올릴 때
+### 0.2.0이나 0.2.1에서 올릴 때
 
 - 플러그인을 설치해 두었다면 지웠다가 다시 깔 필요 없이 업데이트하면 됩니다. Claude Code에서는 `claude plugin marketplace update anchorwiki-marketplace`를 먼저, `claude plugin update anchorwiki@anchorwiki-marketplace`를 그다음에 실행하고 다시 시작하세요. 첫 명령을 빼면 옛 버전이 최신이라고 나옵니다. Codex에서는 `codex plugin marketplace upgrade anchorwiki-marketplace`를 실행하고, 새로 시작한 뒤 `/hooks`에서 보호 장치를 허락하세요.
 - KB가 필요한 명령에 `--kb`를 적지 않았고 지금 폴더에서 KB를 찾지 못하면, 한 문장으로 이유를 알려 주고 종료코드 2로 끝납니다. 전에는 1로 끝나기도 했습니다.
-- 연결이 하나라도 있는 KB는 0.2.0에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
-- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0은 짧은 경로로 적은 팩을 찾지 못합니다.
+- 연결이 하나라도 있는 KB는 0.2.0과 0.2.1에서 열리지 않습니다. 팀이 모두 0.3.0으로 올린 다음 연결을 다세요.
+- `kb.toml`의 `pack`을 짧은 경로로 바꾸려면 팀이 모두 0.3.0으로 올린 다음 바꾸세요. 0.2.0과 0.2.1은 짧은 경로로 적은 팩을 찾지 못합니다.
 
 ### 0.3.0 in English
 
@@ -44,10 +44,10 @@
 - **See what belongs together:** with `grouper = "by-table"` in `kb.toml`, the code that reads or writes a table is stored as one group with it. When a row of an answer is in a group, the group is shown below the answer, apart from the evidence, and `--group-of <id>` lists everything in it. A group is calculated and is no evidence. `update.py` calculates it again only when needed, and `check.py` says when it is old or mixed. By default nothing is grouped; `docs/grouper.md` says how to add another algorithm.
 - **The plugin works on its own:** no clone is needed. The plugin brings the program along, so the skills work in whatever folder you open your agent. [How to install it](docs/reference.md#플러그인으로-설치하기) (Korean)
 - **The plugin brings its guard along:** installed as a plugin, too, AnchorWiki stops an agent that wants to edit the stored files of a KB by hand, to give a permission that only a person gives, or to read files of keys and passwords, in whatever folder you open it. It does not stop a command whose effect it cannot tell, nor anything when the guard itself cannot start. In Codex the hooks run only after you have accepted them, and again after an update that changes them.
-- **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`.
+- **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`. If such a folder comes back, you are asked about it anew.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
 
-When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 does not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 does not find such a pack.
+When you upgrade from 0.2.0 or 0.2.1: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 and 0.2.1 do not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 and 0.2.1 do not find such a pack.
 
 If you have the plugin, update it; you need not remove it first. In Claude Code run `claude plugin marketplace update anchorwiki-marketplace`, then `claude plugin update anchorwiki@anchorwiki-marketplace`, and restart. Without the first command it says that the old version is the latest. In Codex run `codex plugin marketplace upgrade anchorwiki-marketplace`, start it again and accept the guard in `/hooks`.
 
