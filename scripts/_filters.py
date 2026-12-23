@@ -99,7 +99,10 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: `--after {quoted(found.next)}`{in_powershell(found.next)}"]
+        # Copied with its marks, a backtick in the id would end them for a shell, quotes or not; a line end would end them for Markdown.
+        odd = "`" in found.next or not found.next.isprintable()
+        lines += ["", "다음 쪽: 위 표의 마지막 항목 다음부터. 그 ID 에 명령으로 옮길 수 없는 글자가 있어 명령을 적지 않습니다" if odd
+                  else f"다음 쪽: `--after {quoted(found.next)}`{in_powershell(found.next)}"]
     return "\n".join(lines)
 
 

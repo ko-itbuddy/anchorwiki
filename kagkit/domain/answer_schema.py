@@ -609,8 +609,8 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             else []
         ),
         "## 1. 핵심 결과 (DB Query Summary)",
-        f"- KB: `{packet.kb}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
-        f"- 동기화: `mode={packet.sync_mode}` | 시각: `{packet.synced_at or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
+        f"- KB: `{_code(packet.kb)}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
+        f"- 동기화: `mode={_code(packet.sync_mode)}` | 시각: `{_code(packet.synced_at) or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
         f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') != 'same')}건**",
         *(f"- {plain(line)}" for line in packet.about),
         "",

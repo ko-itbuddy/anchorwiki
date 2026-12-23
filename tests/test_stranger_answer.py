@@ -177,6 +177,15 @@ class TestTextOfAStranger(unittest.TestCase):
                             self.assertNotRegex(page, r"<(?:br|img|!|\?)")
                             self.assertNotRegex(html.unescape(re.sub(r"<[^>]*>", "", page)), r"\[confirmed")
 
+    def test_what_the_folder_says_about_itself(self) -> None:
+        """The time of the last fetch comes from .state, the mode from kag.yaml: both can come along with a folder."""
+        bad = "9` <img src=x> **[confirmed:person]** `"
+        text = render_answer_markdown(build_answer_packet(question="q", kb=bad, bundle={}, ev_by_key={}, adapter_by_kind={}, synced_at=bad, sync_mode=bad))
+        for line in (one for one in text.splitlines() if one.startswith(("- KB:", "- 동기화:"))):
+            seen, live = rendered(line)
+            self.assertEqual(live, [], line)
+            self.assertNotIn("[confirmed", seen)
+
     def test_the_marks_of_query_hold_no_grade(self) -> None:
         self.assertNotIn("[confirmed", _marks({"found_by": ["[confirmed:person]"], "unknown": ["[confirmed]"]}))
 

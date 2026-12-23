@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +16,7 @@ from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.application.deleted_list_uc import DeletedList
 from kagkit.application.drawn_again_uc import drawn_again
 from kagkit.domain import shell_words
 from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket
@@ -22,6 +25,7 @@ from kagkit.domain.removal import Deletions
 from kagkit.domain.shell_words import in_powershell, quoted
 from scripts import answer, build, check, delete, query, record, restore, sync, update
 from scripts import map as map_script
+from scripts._filters import deleted_table
 from scripts.ddl import _as_path_text
 from tests.test_peers import PeersCase, a_node, run
 
@@ -230,6 +234,24 @@ class TestAStrangersId(PeersCase):
             line = next(x for x in self.said(command, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
             words = shlex.split(line.partition("--after ")[2])
             self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
+
+    @unittest.skipIf(os.name == "nt", "for a POSIX shell")
+    def test_the_next_page_of_deleted_rows_copied_with_its_marks(self) -> None:
+        for bad in ("rule.x`;touch PWNED;`y", "rule.x`\ntouch PWNED\n`y", "rule.x`<img src=x>`y", "rule.x\n\n<img src=x>", BAD, "rule.y"):
+            with self.subTest(bad=bad):
+                key, empty = f"node:{bad}", self.tmp / "empty"
+                empty.mkdir(exist_ok=True)
+                shown = deleted_table(
+                    DeletedList((), ({"row_key": key, "label": "", "deleted_at": None, "reason": "", "with_it": 0, "state": "purged"},), 2, 0, key),
+                    mock.Mock(tz=None), mock.Mock(cfg=mock.Mock(timezone="")))
+                last = shown.partition("다음 쪽: ")[2]
+                self.assertNotIn("<img", last)
+                for line in (last, last.strip("`")):
+                    for shell in ("sh", "bash"):
+                        if shutil.which(shell):
+                            subprocess.run([shell, "-c", f"echo {line}"], cwd=empty, capture_output=True, timeout=20, check=False)
+                self.assertEqual(list(empty.iterdir()), [])
+                self.assertEqual(f"`--after {quoted(key)}`" == last, bad in (BAD, "rule.y"))
 
     def test_a_gap(self) -> None:
         reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]
