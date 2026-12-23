@@ -26,7 +26,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 )
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_table, page_of, wants_deleted, where_of  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 
 
@@ -112,6 +112,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
+        if wants_deleted(args):
+            gone = deleted_of(args, ctx)
+            as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
+            print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone))
+            return 0
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)
         if not args.question and not args.plan and not where:

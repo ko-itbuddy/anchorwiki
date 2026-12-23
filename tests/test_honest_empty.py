@@ -26,7 +26,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
-from kagkit.domain.alignment import content_words, judge, nearest, telling  # noqa: E402
+from kagkit.domain.alignment import content_words, forms, judge, names_in, nearest, telling  # noqa: E402
 from kagkit.domain.model import Change, KBConfig  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from hosted import accept_places  # noqa: E402
@@ -44,6 +44,18 @@ class TellingTest(unittest.TestCase):
         ):
             with self.subTest(question):
                 self.assertEqual(telling(content_words(question)), wanted)
+
+
+    def test_what_looks_like_a_name(self) -> None:
+        for question, wanted in (
+            ("가나다상사 환불 기간은 며칠이야?", ["가나다상사"]), ("별빛상회에서 무슨 일이 있었는지 알려 줘", ["별빛상회"]), ("카카오페이로 되나요", ["카카오페이"]),
+            ("Elasticsearch 색인은 얼마마다 만들어?", ["Elasticsearch"]), ("What did we do with Kubernetes on this crawler?", ["Kubernetes"]),
+            ("How does 되돌리기 work here?", []), ("물건이 들어오면 처음에 어떻게 해야 하나요", []), ("환불했던 주문", []),
+        ):
+            with self.subTest(question):
+                self.assertEqual(names_in(question), wanted)
+        self.assertIn("정산배치", forms("정산배치들"))
+        self.assertIn("refund", forms("refunds"))
 
 
 class JudgeTest(unittest.TestCase):

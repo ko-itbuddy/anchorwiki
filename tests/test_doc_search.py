@@ -161,6 +161,20 @@ class SentenceTest(DocKbCase):
                 self.assertTrue(found and all(f["weak"] for f in found), found)
         self.assertFalse(self.facts("일")[0]["weak"])  # the word is all there is
 
+    def test_a_name_that_is_nowhere_is_said_once_above_the_rows(self) -> None:
+        question = "가나다상사 예약 서버는 며칠이야?"
+        text, table, packet = self.ask(query, question), self.ask(answer, question), json.loads(self.ask(answer, question, "--format", "json"))
+        self.assertEqual(packet["missing"], ["가나다상사"])
+        self.assertEqual(text.count("not in this knowledge base: 가나다상사"), 1)
+        self.assertLess(text.index("not in this knowledge base"), text.index("[s1]"))
+        self.assertEqual(table.count("이 지식 베이스에 없는 낱말: 가나다상사"), 1)
+        self.assertLess(table.index("없는 낱말"), table.index("| 신뢰도 |"))
+        self.assertEqual([f["evidence"] for f in packet["facts"]], [f["evidence"] for f in self.facts("예약 서버는 며칠이야?")])
+        for known in ("나무소프트에서는 무슨 일을 했어?", "바다시스템들 배치", "what did I do at 나무소프트?", "Java API 개발"):
+            with self.subTest(known):
+                self.assertEqual(json.loads(self.ask(answer, known, "--format", "json"))["missing"], [])
+        self.assertEqual(json.loads(self.ask(answer, "What did we do with Kubernetes and MySQL?", "--format", "json"))["missing"], ["Kubernetes"])
+
     def test_a_small_part_of_a_longer_question_is_weak_and_each_row_says_what_it_holds(self) -> None:
         found = self.facts("예약 서버 조회 속도 배치")
         held = {text: (f["weak"], f["holds"]) for text, f in zip(self.texts(found), found, strict=True)}

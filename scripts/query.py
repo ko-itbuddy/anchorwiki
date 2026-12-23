@@ -18,7 +18,7 @@ from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, page_of, where_of  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_text, page_of, wants_deleted, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
@@ -57,6 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
 
     try:
+        if wants_deleted(args):
+            print(deleted_text(deleted_of(args, ctx)))
+            return 0
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)
         if not args.question and not args.plan and not where:

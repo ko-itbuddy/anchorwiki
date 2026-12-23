@@ -119,6 +119,7 @@ class AnswerPacket:
     answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
     result: str = "found"  # or "weak", "nothing", "undecided"
+    missing: tuple[str, ...] = ()  # words of the question that can be a name and are nowhere in this KB
     near: tuple[str, ...] = ()  # known words to ask again with, when nothing was found
     left_out: int = 0  # matches that hold too little of the question to be shown
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
@@ -149,6 +150,7 @@ class AnswerPacket:
             "warnings": list(self.warnings),
             "about": list(self.about),
             "result": self.result,
+            "missing": list(self.missing),
             "near": list(self.near),
             "left_out": self.left_out,
             "leads": [f.to_dict() for f in self.leads],

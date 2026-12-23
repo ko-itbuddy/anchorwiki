@@ -7,10 +7,13 @@ import re
 from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
+from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
+from kagkit.application.removal_uc import TABLE as DELETIONS, list_deletions
 from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
+from scripts._wiring import KBContext, make_records
 
 
 def add_filter_options(parser: argparse.ArgumentParser) -> None:
@@ -28,6 +31,9 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     for field, does in (("created", "were written down"), ("updated", "or whose evidence last changed")):
         for way, side in (("since", "from D on"), ("until", "up to the end of D")):
             group.add_argument(f"--{field}-{way}", metavar="D", default=None, help=f"Rows that {does} {side}: 2026-12-01, 2026-12, today, 7d, 2w, 3m, 1y, last-week, this-month, ...")
+    group.add_argument("--deleted", action="store_true", help="List what was deleted, when and why, instead of rows; goes with --tz, --limit and --after only")
+    for way, side in (("since", "from D on"), ("until", "up to the end of D")):
+        group.add_argument(f"--deleted-{way}", metavar="D", default=None, help=f"The same, only what was deleted {side}")
     group.add_argument("--tz", metavar="ZONE", default=None, help="Whose days are meant, such as Asia/Seoul or +09:00 (default: timezone under [kb] in kb.toml, else this computer's)")
     group.add_argument("--include-unknown", action="store_true", help="List rows without a value for a field or date that is asked for too, marked")
     group.add_argument("--sort", metavar="FIELD", default=None, help="rank (for a question), created, updated or an attribute of the pack; rows without a value come last. Without a question: updated")
@@ -36,6 +42,54 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     direction.add_argument("--asc", action="store_true", help="Lowest first, which is the default for an attribute; created and updated start with the newest")
     group.add_argument("--limit", type=int, default=None, help="Rows on a page (default 20 with a filter)")
     group.add_argument("--after", metavar="ID", default=None, help="The next page: what comes behind this row")
+
+
+def wants_deleted(args: argparse.Namespace) -> bool:
+    return args.deleted or args.deleted_since is not None or args.deleted_until is not None
+
+
+def deleted_of(args: argparse.Namespace, ctx: KBContext) -> DeletedList:
+    """What was deleted. Nothing that chooses live rows goes with it."""
+    others = ("question", "plan", "type", "source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
+              "updated_since", "updated_until", "include_unknown", "include_stale", "include_refuted", "sort", "desc", "asc")
+    if given := [name if name == "question" else f"--{name.replace('_', '-')}" for name in others if getattr(args, name)]:
+        raise FilterError(f"--deleted lists deletions, not rows; it takes --deleted-since, --deleted-until, --tz, --limit and --after, and not {', '.join(given)}")
+    if DELETIONS not in ctx.codec.tables:
+        raise FilterError("this KB has an older format without a place for deletions; `uv run scripts/migrate.py --times --apply` adds it")
+    return page_of_deleted(
+        list_deletions(ctx.codec, str(ctx.dump_dir), make_records(ctx.dump_dir)), calendar_of(args.tz, ctx.cfg.timezone, ctx.clock.now()),
+        {"since": args.deleted_since, "until": args.deleted_until}, args.limit, args.after, ctx.pack.max_rows)
+
+
+def deleted_text(found: DeletedList) -> str:
+    lines = [f"[deleted] {len(found.items)} of {found.total} deletion(s), the newest first{''.join(f'; {a}' for a in found.asked)}"]
+    for one in found.items:
+        label, more = f": {one['label']}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
+        lines.append(f"  - {one['row_key']}{label} — {one['deleted_at'] or 'unknown day'}; {one['state']}{more}; reason: {one['reason'] or 'none is kept'}")
+    if found.undated:
+        lines.append(f"{found.undated} more without a known day")
+    if found.next:
+        lines.append(f"next page: --after '{found.next}'")
+    return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
+
+
+def deleted_table(found: DeletedList) -> str:
+    def cell(text: object) -> str:
+        return " ".join(str(text or "-").replace("|", "\\|").split())
+
+    states = {"restorable": "되살릴 수 있음", "purged": "본문까지 지움"}
+    lines = [f"## 지운 항목 {found.total}건" + (f" 중 {len(found.items)}건" if len(found.items) < found.total else ""), ""]
+    lines += [f"- 조건: {cell(a)}" for a in found.asked]
+    if found.items:
+        lines += ["", "| 지운 시각 | 항목 | 이름 | 이유 | 함께 지운 행 | 상태 |", "|---|---|---|---|---|---|"]
+        lines += [
+            f"| {cell(one['deleted_at'] or '모름')} | `{cell(one['row_key'])}` | {cell(one['label'])} | {cell(one['reason'])} "
+            f"| {one['with_it']} | {cell(states.get(one['state'], one['state']))} |" for one in found.items]
+    if found.undated:
+        lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
+    if found.next:
+        lines += ["", f"다음 쪽: `--after '{found.next}'`"]
+    return "\n".join(lines)
 
 
 def page_of(args: argparse.Namespace, pack: Pack, where: Where) -> Page | None:
