@@ -1,0 +1,113 @@
+"""`.state` belongs to one machine. What someone else put there must not pass for what this one wrote.
+
+A waiting write in it replaces the dumps, and git shows only the dumps to a reviewer. The times of the last fetch
+stand there too. So nothing in it is used while git tracks any of it, and a write that waits is finished without a
+question only where git can say that it did not come from there.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import unicodedata
+from pathlib import Path
+
+from kagkit.adapters.vcs.git_env import run_git
+from kagkit.adapters.vcs.inside import is_inside
+from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
+from kagkit.domain.shell_words import in_powershell, quoted
+
+STATE = ".state"
+
+
+def journal_of(kb_dir: Path) -> Path:
+    return kb_dir / STATE / "dumps-journal"
+
+
+def waits(kb_dir: Path) -> bool:
+    """Whether a committed write is there that was not moved to its end."""
+    return (journal_of(kb_dir) / "COMMIT").exists()
+
+
+def refuse_foreign_state(kb_dir: Path) -> None:
+    """ValueError, on one line, when git tracks anything in `.state` or a link in it leads out of the KB."""
+    place = kb_dir / STATE
+    if tops := sorted({name.split("/")[0] for name in _tracked(kb_dir) or () if _is_state(name.split("/")[0])}):
+        kb = str(kb_dir)
+        raise ValueError(  # the command stands last and without marks: a folder can be named so that it ends them
+            "git tracks files in the .state folder of this knowledge base, which belongs to one machine only. A write that waits there "
+            "would replace the dumps unseen, so nothing in it was read. Add .state/ to .gitignore, run the command at the end of this line, "
+            "which leaves the files on the disk, commit, and run fetch.py, because the fetch times in it may be those of someone else"
+            f"{in_powershell(kb, tops[0])}: git -C {quoted(kb)} rm -r --cached -- {quoted(tops[0])}"
+        )
+    if place.is_dir():
+        real = place.resolve()  # the folder itself may lie elsewhere when the user accepted that
+        for path in place.rglob("*"):
+            if not (is_inside(real, path) or is_inside(kb_dir, path)):
+                raise ValueError(f"{spelled(path)} is a link that leads out of the knowledge base; delete the link, nothing in the folder was read")
+
+
+def journal_question(kb_dir: Path) -> Question | None:
+    """What to ask before a waiting write is finished. None: there is none, git shows that it was made here, or it is no
+    journal of this program, which whoever would move it refuses."""
+    journal = journal_of(kb_dir)
+    if not waits(kb_dir) or journal.is_symlink():
+        return None
+    files = sorted(journal.iterdir())
+    if any(path.is_symlink() or not path.is_file() for path in files) or _made_here(kb_dir):
+        return None
+    told = hashlib.sha256()
+    for path in files:
+        told.update(f"{path.name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\0".encode("utf-8", "surrogatepass"))
+    names = ", ".join(shown(path.stem, 40) for path in files if path.suffix == ".sql") or "no table"
+    return Question(kb_dir.resolve(), (f"finish the write {told.hexdigest()}",), (
+        f"an unfinished write waits in {spelled(journal)} and would replace dumps of this knowledge base ({names}). A command that was cut "
+        "off leaves one, but whoever gave you this folder may have put it there, and git cannot tell. If you do not know it, "
+        "do not accept it and delete that folder: the dumps stay as they are."
+    ))
+
+
+def open_journal_question(kb_dir: Path) -> list[Question]:
+    asked = journal_question(kb_dir)
+    return [asked] if asked and not is_trusted(asked.folder, asked.facts) else []
+
+
+def refuse_unknown_journal(kb_dir: Path) -> None:
+    """Before a waiting write is finished: ValueError unless it was made here or the user accepted it."""
+    refuse_foreign_state(kb_dir)
+    for asked in open_journal_question(kb_dir):
+        raise ValueError(f"{asked.why}\n{how_to_accept(kb_dir)}\n{how_to_trust(asked.folder, asked.facts)}")
+
+
+def _is_state(name: str) -> bool:
+    """As a file system may take it: some ignore case, and characters that nobody sees."""
+    return "".join(c for c in name if unicodedata.category(c) != "Cf").casefold() == STATE
+
+
+def _tracked(kb_dir: Path) -> list[str] | None:
+    """The files of the KB in git, from the folder of the KB on. None outside a repository."""
+    real = kb_dir.resolve()
+    if not any((folder / ".git").exists() for folder in (real, *real.parents)):
+        return None
+    return _asked(real, ["ls-files", "-z"])
+
+
+def _made_here(kb_dir: Path) -> bool:
+    """Git keeps the dumps of this KB and never had anything of its `.state`: then the write came from no one else.
+
+    The history counts, because taking a tracked journal out of git leaves it on the disk.
+    """
+    if not any(name.split("/")[0] == "dumps" for name in _tracked(kb_dir) or ()):
+        return False
+    ever = _asked(kb_dir.resolve(), ["log", "--all", "--full-history", "-m", "--name-only", "-z", "--format=%x00", "--", "."])
+    return not any(_is_state(part) for name in ever for part in name.strip("\n").split("/"))
+
+
+def _asked(folder: Path, args: list[str]) -> list[str]:
+    try:
+        done = run_git(folder, args)
+    except OSError as exc:
+        raise ValueError(f"git cannot be asked what it tracks in {spelled(folder)} ({type(exc).__name__})") from None
+    if done.returncode:
+        why = shown(done.stderr.decode("utf-8", "replace").strip(), 300)
+        raise ValueError(f"git does not say what it tracks in {spelled(folder)}: {why}")
+    return [name for name in done.stdout.decode("utf-8", "surrogateescape").split("\0") if name.strip("\n")]
