@@ -95,6 +95,27 @@ git -C ../team-wiki push -u origin <새 브랜치>
 
 **웹 편집기에서 한쪽만 고르지 마세요.** 다른 사람이 지운 기록이 흔적 없이 사라져, 지운 내용을 명령으로 되살릴 수 없고 누가 왜 지웠는지도 알 수 없게 됩니다. 날짜도 함께 사라집니다.
 
+## 옛 형식의 지식 베이스 옮기기
+
+0.1.0에서 만든 지식 베이스는 새 형식으로 옮겨야 날짜로 찾고, 틀린 내용을 지우고 되살릴 수 있습니다. 옮긴 뒤에는 0.2.0 이상에서만 열리니 팀원 모두 AnchorWiki를 먼저 올리세요. 그다음 한 사람이 터미널에서 차례로 실행합니다. 두 `migrate.py` 명령은 `--apply`를 빼면 바뀔 내용만 보여 줍니다.
+
+```bash
+uv run scripts/trust.py --kb ../team-wiki/kb
+uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "함수 이름을 새 형식으로"
+uv run scripts/migrate.py --times --apply --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "행의 날짜 저장"
+```
+
+- **첫 명령에는 사람이 답합니다.** 둘째 명령이 함수의 정확한 이름을 원본 코드에서 읽으므로, 그 폴더를 읽어도 되는지 묻습니다. 한 번 허락하면 폴더를 옮기거나 폴더의 Git 설정이 바뀔 때까지 다시 묻지 않습니다.
+- **다른 곳에 복사한 지식 베이스는 다시 묻습니다.** 자기 저장소 밖의 폴더를 읽는다면 복사한 자리에서 새로 허락해야 합니다.
+- **내 컴퓨터의 폴더에서 `git clone`한 저장소도 묻습니다.** 원격 주소가 서버가 아니라 폴더라서, Git이 그 폴더까지 열기 때문입니다.
+- **날짜가 모두 `unknown`이어도 고장이 아닙니다.** 날짜는 Git 기록에서 정확히 알 수 있는 것만 가져옵니다. 지식 베이스 파일이 커밋 하나로 한꺼번에 들어왔다면, 그 전에 언제 적었는지는 기록에 없습니다. 옮긴 뒤에 바뀌는 행에는 정확한 시각이 남습니다.
+- **직접 만든 팩을 쓰면 `kb.toml`의 `pack`을 확인하세요.** 전체 경로가 아니면 AnchorWiki 폴더를 기준으로 찾습니다. `pack directory not found`가 나오면 팩 폴더를 팀 저장소에 두고 `pack = "../team-wiki/my-pack"`처럼 AnchorWiki 폴더에서 본 경로를 적으세요. 두 저장소를 나란히 둔 팀원은 같은 설정을 그대로 씁니다.
+
 ## 자주 보는 메시지
 
 | 메시지 | 뜻 |

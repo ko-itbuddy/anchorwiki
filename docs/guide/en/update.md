@@ -95,6 +95,27 @@ After the push, merge the new branch instead of the old one.
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 
+## Move a knowledge base of an older format
+
+A knowledge base made with 0.1.0 has to move to the new format before you can search it by date, or delete something wrong and bring it back. After that only version 0.2.0 or later opens it, so everyone in the team updates AnchorWiki first. Then one person runs these in a terminal, in this order. Without `--apply`, the two `migrate.py` commands only show what would change.
+
+```bash
+uv run scripts/trust.py --kb ../team-wiki/kb
+uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Move the functions to their new names"
+uv run scripts/migrate.py --times --apply --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Store the dates of the rows"
+```
+
+- **A person answers the first command.** The second one reads the exact names of the functions from the original code, so you are asked whether those folders may be read. One yes holds until the folder is moved or its Git settings change.
+- **A knowledge base copied to another place asks again.** If it reads folders outside its own repository, accept them once more for the copy.
+- **A repository cloned from a folder on your computer asks too.** Its remote address is a folder and not a server, and Git would open that folder as well.
+- **If every date is `unknown`, nothing is broken.** Only dates that the Git history tells exactly are taken over. If the files of the knowledge base came in one single commit, the history does not say when anything was written before it. Rows that change from now on get their exact time.
+- **With a pack of your own, look at `pack` in `kb.toml`.** Unless it is a whole path, it is looked for from the AnchorWiki folder. If you see `pack directory not found`, keep the pack in the team repository and write its path as seen from the AnchorWiki folder, such as `pack = "../team-wiki/my-pack"`. Teammates who have both repositories side by side use the same setting.
+
 ## Common messages
 
 | Message | Meaning |
