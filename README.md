@@ -104,6 +104,62 @@ https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv 
 - **`map.py`가 언어 서버가 없다며 멈춤:** 메시지에 나온 `anc install ...`은 `uv run scripts/anc.py install ...`로 바꿔 실행하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
 - **`build.py`가 멈춤:** 누가 `kb.db`를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 `build.py --discard-db-changes`를 실행합니다.
 
+## 어떻게 저장되나
+
+<!-- tables: written by tests/draw_tables.py -->
+
+```mermaid
+erDiagram
+  direction LR
+  source ||--o{ chunk : "글을 나눈다"
+  source ||--o{ evidence : "근거가 나온 곳"
+  node ||--o{ edge : "잇는다"
+  node ||..o{ evidence : "근거"
+  node ||..o{ review : "검토"
+  node ||..o{ row_time : "때"
+  source {
+    text name PK "소스 이름"
+    text location "폴더나 주소"
+  }
+  chunk {
+    text source FK "어느 소스에서"
+    text text "원문 조각"
+  }
+  node {
+    text id PK "하나뿐인 이름"
+    text label "사람이 읽는 이름"
+    text summary "한 줄 설명"
+    text confidence "확인됐는지"
+  }
+  edge {
+    text src PK, FK "어느 사실에서"
+    text rel PK "무슨 관계로"
+    text dst PK, FK "어느 사실로"
+  }
+  evidence {
+    text row_key PK "무엇의 근거인지"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄"
+    text anchor_json "커밋이나 버전, 원문 해시"
+  }
+  review {
+    text row_key PK "무엇을 봤는지"
+    text verdict "통과, 반박, 보류"
+    text reviewed_at "검토한 때"
+  }
+  row_time {
+    text row_key PK "무엇의 때인지"
+    text created_at "처음 적은 때"
+    text updated_at "바뀐 때"
+  }
+```
+
+<!-- /tables -->
+
+사실 하나가 `node` 한 줄이고, 사실과 사실의 관계가 `edge` 한 줄입니다. 둘 다 `evidence`에 근거를 답니다. 그림에는 `node` 쪽 선만 그렸습니다. 근거에는 파일, 줄 번호, 원문의 해시가 있어서 원본이 바뀌면 알 수 있습니다. `review`는 확인한 결과를, `row_time`은 언제 적고 고쳤는지를 담습니다.
+
+원본은 Git에 함께 올리는 SQL 텍스트 파일입니다. 검색에 쓰는 SQLite 파일은 거기서 만들어 냅니다. 모든 테이블과 열은 [테이블 구조](docs/reference.md#테이블-구조와-바꿔-쓰기)에 있습니다.
+
 ## 기본으로 읽는 것과 다른 도구 연결하기
 
 Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본을 읽습니다. Figma, Confluence, Jira에서 가져오는 연결 부품도 들어 있습니다. 다른 도구를 연결하는 방법은 [자세한 설정과 규격](docs/reference.md#다른-도구-연결하기)에 있습니다.
@@ -111,7 +167,7 @@ Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본
 ## 더 읽을 것
 
 - [자세한 설정과 규격](docs/reference.md): 에이전트별 파일과 모델, 동기화 설정, 테이블 구조, Figma·Confluence·Jira
-- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/diagrams/kag-schema-erd.html) · [외부 자료 규격](docs/conventions.md)
+- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/reference.md#테이블-구조와-바꿔-쓰기) · [외부 자료 규격](docs/conventions.md)
 - [변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 문제 알리기](SECURITY.md)
 
 앞으로 할 일은 지식 지도를 눈으로 보는 데스크톱 프로그램(Rust), 연결 부품 추가(Notion, Linear, GitLab), 번역 확충입니다.
