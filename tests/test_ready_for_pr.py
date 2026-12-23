@@ -94,8 +94,10 @@ class ReadyTest(unittest.TestCase):
         out = self.said(1)
         for wanted in ("the branch is called my-work", "git branch -m feat/", "no Signed-off-by in ", "git rebase --signoff ", "1 file(s) are not committed: forgotten.txt",
                        "CHANGELOG.md is changed: write the sentence into the text of the pull request", "this is wrong here", "change agent-src/", "take it out of every commit",
+                       "MISSING a token, a key or a file of secrets is in this branch: this is wrong here", "MISSING files for the AI programs differ",
                        "test_layers fails: FAIL: test_it", "-p test_layers.py", "NOT READY: 7 thing(s) are missing"):
             self.assertIn(wanted, out)
+        self.assertNotIn("was found", out)
         for line, after in zip(out.splitlines(), out.splitlines()[1:]):
             if line.startswith("MISSING"):
                 self.assertTrue(after.startswith("        -> "), line)

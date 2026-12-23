@@ -122,13 +122,13 @@ class Look:
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
 
-    def checked(self, what: str, repair: str, *command: str) -> None:
+    def checked(self, good: str, bad: str, repair: str, *command: str) -> None:
         done = subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
         if done.returncode:
             said = [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()]
-            self.say("missing", f"{what}: " + " | ".join(said[-6:])[-600:], repair)
+            self.say("missing", f"{bad}: " + " | ".join(said[-6:])[-600:], repair)
         else:
-            self.say("ok", what)
+            self.say("ok", good)
 
     def env(self) -> dict[str, str]:
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
@@ -239,8 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         look.others()
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
-            look.checked("the files for the AI programs are the generated ones", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
-            look.checked("no token, key or file of secrets was found. Names of companies and customers and internal addresses only you can see: git diff " + look.start[:12] + "...HEAD", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
+            look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
+            look.checked("no token, key or file of secrets was found. Names of companies and customers and internal addresses only you can see: git diff " + look.start[:12] + "...HEAD", "a token, a key or a file of secrets is in this branch", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
             if not args.no_tests:
                 look.tests(Path(folder).resolve())
     except CannotLook as why:
