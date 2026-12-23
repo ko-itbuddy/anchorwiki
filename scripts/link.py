@@ -1,5 +1,6 @@
 """CLI: uv run scripts/link.py find KB_NAME [WORDS ...]              look for an item in another knowledge base
      uv run scripts/link.py add NODE KB_NAME ITEM [--rel refers_to|same_as] [--as NAME] [--address URL] [--branch NAME] [--kb KB]
+     uv run scripts/link.py scan KB_NAME [--apply] [--kb KB]        find links by equal keys: tickets, wiki pages, design frames
      uv run scripts/link.py list [--kb KB]                          each link and what it leads to now
      uv run scripts/link.py remove NODE KB_NAME ITEM --reason TEXT [--kb KB]
 
@@ -21,13 +22,15 @@ from kagkit.adapters.peer_folder import PeerFolders  # noqa: E402
 from kagkit.adapters.peers import id_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.application.links_uc import Kept, add_link, all_states, find_items, remove_link  # noqa: E402
+from kagkit.application.link_scan_uc import open_gaps, scan_links  # noqa: E402
 from kagkit.domain.disclosure import RESERVED, claims  # noqa: E402
+from kagkit.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
 from kagkit.domain.links import RELATIONS, REFERS_TO, quoted, stored_address  # noqa: E402
 from kagkit.domain.model import DriftStatus  # noqa: E402
 from kagkit.domain.peer_items import PeerReading  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
-from scripts._wiring import add_kb_option, kb_or_exit, load_kb_context  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, kb_or_exit, load_kb_context  # noqa: E402
 
 SHORT = [rel.removeprefix(RESERVED) for rel in RELATIONS]
 
@@ -52,11 +55,66 @@ def _find(name: str, words: list[str]) -> int:
 def _wrong(args: argparse.Namespace) -> str:
     if args.name and (problem := problem_with("name", args.name)):
         return f"--as: {problem}"
+    if args.command == "scan":
+        return "" if args.limit > 0 else "--limit is at least 1"
     if not all(map(stored_address, args.address)):
         return "--address takes the https or ssh address of a repository on a server that teammates can reach, not a folder or a short name of this computer"
     if args.branch and (not re.fullmatch(r"[\w.][\w./-]*", args.branch) or ".." in args.branch):
         return "--branch is no name of a branch"
     return ""
+
+
+_WHY = {
+    SEVERAL: "more than one item holds this key. Which are the same",
+    NO_SITE: "for one of them nobody can tell which site gave the key. Are they the same",
+    IN_ADDRESS: "one of them has the key only in its address. Are they the same",
+}
+
+
+def _side(items: tuple[Keyed, ...]) -> str:
+    return ", ".join(quoted(k.id) for k in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+
+def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
+    reading = _named(ctx.folders, peer)
+    address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
+    done = scan_links(
+        ctx.codec, str(ctx.dump_dir), ctx.pack, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir),
+        name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec, apply=args.apply,
+    )
+    if done.error:
+        print(f"FAIL link scan {done.error}", file=sys.stderr)
+        return 1
+    would = "" if done.applied else "would "
+    lines = {
+        "link": [f"{m.id} -> {peer} {quoted(t.id)} ({t.kind} {quoted(m.value)} at {quoted(m.site)})" for m, t in done.added],
+        "update": [f"{m.id} -> {peer} {quoted(t.id)} (it says something else there now)" for m, t in done.updated],
+        "remove": [f"{x.node} -> {x.kb} {quoted(x.item)} (no longer the one item on each side with an equal key)" for x in done.removed],
+    }
+    for word, found in lines.items():
+        for line in found[: args.limit]:
+            print(f"{would}{word} {line}")
+        if len(found) > args.limit:
+            print(f"  {len(found) - args.limit} more to {word}; --limit {len(found)} shows all")
+    for gap in done.gaps[: args.limit]:
+        why = _WHY.get(gap.why) or (
+            f"equal at {quoted(sites_of(gap.mine))} and {quoted(sites_of(gap.theirs))}"
+            + (f", as {gap.keys - 1} more key(s) are" if gap.keys > 1 else "") + ". Are the two sites one system")
+        print(f"gap {gap.kind} {quoted(gap.value)}: here {_side(gap.mine)}; in {peer} {_side(gap.theirs)}: {why}, or none?")
+    if len(done.gaps) > args.limit:
+        print(f"  {len(done.gaps) - args.limit} more gap(s); --limit {len(done.gaps)} shows all")
+    if done.gaps:
+        print(f"answer a gap with: uv run scripts/link.py add <item here> {peer} <item there> --rel same_as")
+    if done.older:
+        print(f"note: {done.older} link(s) were left alone: the copy of {peer} here is older than the one they were made from")
+    counts = f"{len(done.added)} to link, {len(done.updated)} to update, {len(done.removed)} to remove, {len(done.gaps)} gap(s)"
+    if not done.applied:
+        print(f"ok link scan preview: {counts}; nothing was written, the same command with --apply does it")
+        return 0
+    if done.added or done.updated:
+        print("these links count only after a review: uv run scripts/review.py next --row-key '<edge>', then review.py add and promote.py")
+    print(f"ok link scan {counts.replace(' to ', ' ')}; run build.py next")
+    return 0
 
 
 def _listed_id(name: str) -> str:
@@ -85,14 +143,19 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("--branch", help="the branch it lies on, when that is not the one the server gives by itself")
     remove.add_argument("--reason", required=True, help="why; it is kept with the deletion")
     listing = commands.add_parser("list", help="each link and what it leads to now")
-    for command in (add, remove, listing):
+    scan = commands.add_parser("scan", help="find links by equal keys of tickets, wiki pages and design frames; shows them, --apply stores them")
+    scan.add_argument("peer", help="name on your list (peers.py list)")
+    scan.add_argument("--apply", action="store_true", help="store the links; without this only a preview")
+    scan.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
+    scan.add_argument("--limit", type=int, default=20, metavar="N", help="show at most N of each (20); all are counted")
+    for command in (add, remove, listing, scan):
         add_kb_option(command)
     args = parser.parse_args(argv)
     peer = getattr(args, "peer", "").removeprefix("@")
     if args.command == "find":
         return _find(peer, args.words)
-    if args.command == "add" and (wrong := _wrong(args)):
-        print(f"FAIL link add {wrong}", file=sys.stderr)
+    if args.command in ("add", "scan") and (wrong := _wrong(args)):
+        print(f"FAIL link {args.command} {wrong}", file=sys.stderr)
         return 1
     try:
         ctx = load_kb_context(args.kb, sources="skip")
@@ -106,8 +169,13 @@ def main(argv: list[str] | None = None) -> int:
         for state in states:
             link, why = state.link, state.why
             print(f"{state.status} {link.node} --{link.rel}--> {state.kb} {quoted(link.item)} \"{quoted(link.name)}\"{f' ({why})' if why else ''}")
+        for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir)).items():
+            name = next((n for n, who in stored.items() if who[0] == kb_id), "") or ctx.folders.read(kb_id).peer.name or "a knowledge base that is not on your list"
+            print(f"{number} gap(s) with {name} since the last scan; link.py scan shows them")
         print(f"ok link list {len(states)}")
         return 1 if any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
+    if args.command == "scan":
+        return _scan(ctx, args, peer)
     if args.command == "remove":
         res = remove_link(ctx.codec, dumps, ctx.pack, ctx.clock, node=args.node, kb=peer, item_id=args.item, reason=args.reason, kb_id=_listed_id(peer))
     else:

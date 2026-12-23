@@ -240,6 +240,7 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 uv run scripts/link.py find shop 환불                                # 상대 KB에서 항목 찾기
 uv run scripts/link.py add rule.refund_policy shop rule.refund_api --kb kb   # 연결 달기
 uv run scripts/link.py list --kb kb                                  # 연결마다 지금 상태 보기
+uv run scripts/link.py scan shop --kb kb                             # 같은 키로 이어질 항목 찾기(미리 보기)
 uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "합쳐짐" --kb kb
 ```
 
@@ -251,6 +252,10 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 - 상대 항목이 바뀌거나 없어지면 `check.py`의 `C20_links`가 실패합니다. 내용을 확인한 뒤 `add`를 다시 실행하면 지금 내용으로 맞춰집니다.
 - 상대 KB가 항목 ID를 새로 바꾸면 상태가 `unchecked`로 나오고 새 ID를 알려 줍니다. 내용을 확인한 뒤 새 ID로 `add`를 실행하고 옛 연결은 `remove`로 지우세요.
 - 상대 항목의 근거 원본까지 비교하는 것은 내 컴퓨터에 그 원본이 있고, 상대 KB를 믿는다고 정했을 때(`peers.py add <폴더> --trust`)뿐입니다. 그 밖에는 항목의 글이 그대로인지만 확인하며, 답에 그렇게 적힙니다.
+- `scan`은 Jira 티켓, 위키 페이지, Figma 화면을 번호로 비교합니다. 같은 사이트의 같은 번호를 양쪽에서 한 항목씩만 갖고 있을 때만 잇습니다. 이름이 같다는 이유로는 잇지 않습니다. 먼저 보여 주기만 하고, `--apply`를 붙이면 저장합니다.
+- `scan`이 저장한 연결은 검토를 통과해야 쓸 수 있습니다. 그전에는 답에 "아직 검토 전"이라고 나옵니다.
+- 같은 번호를 가진 항목이 여럿이거나 어느 사이트의 번호인지 알 수 없으면 잇지 않고 `gap`으로 보여 줍니다. 맞는 짝을 알면 `add`에 `--rel same_as`를 붙여 직접 이어 주세요.
+- `scan`을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.
 - 지운 연결은 다른 행처럼 `restore.py`로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 `remove`가 알려 주는 `delete.py --purge` 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.
 
 ## 날짜로 찾기

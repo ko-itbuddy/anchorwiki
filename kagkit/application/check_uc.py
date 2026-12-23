@@ -530,8 +530,10 @@ def run_checks(
     # C20: what the links lead to is still there and says what it said
     links = [] if folders is None else all_states(rows, folders)
     mixed = [f"{x.link.row_key}: {x.why}" for x in links if x.link.mixed_up]
-    lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone")]
+    lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone") and not x.link.waits]
     unseen = [f"{x.link.row_key}: not looked at ({x.why})" for x in links if x.status == "unchecked" and not x.link.mixed_up]
+    unseen += [f"{x.link.row_key}: found by a scan, not reviewed, and {x.status} there since; link.py scan {x.link.kb} --apply brings it up to date"
+               for x in links if x.link.waits and x.status in ("changed", "gone")]
     detail = "; ".join([*mixed[:5], *lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
     if lost:
         detail += ". Look at the item there, then link it again (link.py add) or take the link away (link.py remove)"
