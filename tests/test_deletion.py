@@ -159,6 +159,26 @@ class TestCommands(_KB):
         with self.assertRaisesRegex(ValueError, "for good"):
             self.put(rows_of("a g m x z"), (("node", ("x",)),))
 
+    def test_the_state_of_a_key_and_since_when(self) -> None:
+        def state(key: str) -> tuple[str, str | None]:
+            return self.codec.load(self.dumps).deletions.state_of(key)
+
+        self.start(edges="a>x a>m")
+        self.assertEqual((state(X), state("node:nobody")), (("live", None), ("live", None)))
+        self.delete(X)
+        first = state(X)
+        self.assertEqual((first[0], state(key_of("a>x")), state(key_of("a>m"))), ("deleted", first, ("live", None)))
+        self.assertRegex(first[1] or "", r"^2026-01-\d\dT")
+        self.restore(X)
+        self.assertEqual((state(X), state(key_of("a>x"))), (("live", None), ("live", None)))
+        self.delete(X)
+        again = state(X)
+        self.assertGreater(again[1] or "", first[1] or "")
+        self.purge(X)
+        purged = state(X)
+        self.assertEqual(purged[0], "purged")
+        self.assertGreater(purged[1] or "", again[1] or "")  # its line keeps no other date
+
     def test_a_restored_row_is_reviewed_again_and_others_stay_confirmed(self) -> None:
         def judge(key: str, said: str) -> bool:
             return add_review_verdict(self.codec, self.clock, self.dumps, PACK, row_key=key, verdict=said, reason="looked").ok

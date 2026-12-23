@@ -280,6 +280,20 @@ class Deletions:
             return PURGED
         return DELETED if self.top(key) % 2 else LIVE
 
+    def state_of(self, key: str) -> tuple[str, str | None]:
+        """(LIVE, DELETED or PURGED, since when) of a key that is in no live table, also of a row that went with another.
+
+        The date is for people to read: the earliest that the deletion in force names, and of a
+        purged key the day of the purge, which is all its line keeps. LIVE: no line tells of it."""
+        state, telling = self.status(key), [e for e in self.entries.get(key, ()) if e.n == self.top(key)]
+        if state == LIVE:
+            owners = [k for k, entries in self.entries.items() if self.status(k) == DELETED and any(key in e.content.keys() for e in entries if e.n == self.top(k))]
+            if not owners:
+                return LIVE, None
+            state, telling = DELETED, [e for k in owners for e in self.entries[k] if e.n == self.top(k)]
+        dates = [str(d) for e in telling if (d := e.line["deleted_at"] or e.line["purged_at"])]
+        return state, min(dates, default=None)
+
     def keys(self) -> frozenset[str]:
         """The keys that nobody may see: deleted and purged ones."""
         return frozenset(key for key in self.entries if self.status(key) != LIVE)
