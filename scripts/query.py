@@ -140,8 +140,11 @@ def main(argv: list[str] | None = None) -> int:
         if res.result == NOTHING:
             print(ONLY_THERE)
         print("\n".join(render_links(links, more)))
-    if age := ctx.age():
+    age, unread = ctx.age()
+    if age:
         print(f"read: {age}")
+    if unread:
+        print(f"not read: {unread}")
     if res.result == NOTHING and not res.filtered:  # a filter that leaves nothing is no gap in the KB
         try:
             if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), res.question):

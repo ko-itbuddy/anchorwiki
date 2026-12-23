@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             latest_sources=ctx.snapshotted,
             history=make_history(),
             notes=ctx.notes,
-            about=lambda: (f"읽은 원본: {age}",) if (age := ctx.age()) else (),
+            about=lambda: tuple(f"{label}: {line}" for label, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),
             fs=ctx.fs,
             codec=ctx.codec,
             stores=stores,

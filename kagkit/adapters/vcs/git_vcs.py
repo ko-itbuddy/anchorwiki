@@ -129,13 +129,12 @@ class GitVersionControl:
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
         search_dir = loc if loc.is_dir() else loc.parent
+        if not search_dir.is_dir():
+            raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer)")
         try:
             known = repository_at(search_dir)
             cp = None if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])
-        except FileNotFoundError as exc:
-            if not search_dir.is_dir():
-                raise
-            # git itself is not here
+        except FileNotFoundError as exc:  # git itself is not here
             if any((d / ".git").exists() for d in (search_dir, *search_dir.parents)):
                 raise SourceUnreachableError(f"source {src.name!r}: {exc}, and its folder lies in a repository") from exc
             raise RuntimeError(f"not a git repository: {src.location} ({exc})") from exc

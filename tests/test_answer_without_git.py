@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -73,6 +74,43 @@ class TestAnswerWithoutGit(unittest.TestCase):
                 self.assertNotIn(NEW, said)
         with self.assertRaisesRegex(SourceUnreachableError, "lies in a repository"):
             GitVersionControl().versions(Source(name="notes", kind="doc", location=str(self.notes), main_branch=None, settings_json="{}"), "b.md")
+
+    def test_a_folder_that_is_away_is_unchecked_and_no_traceback(self) -> None:
+        """The folder itself or the one above it, with and without git, for a plain folder and one in a repository."""
+        above = self.tmp / "above"
+        above.mkdir()
+        (above / "other").mkdir()
+        (above / "other" / "c.md").write_text("# Delivery\n\nA delivery takes four days.\n", encoding="utf-8")
+        for name, place in (("other", "../above/other"), ("stays", "../stays")):
+            (self.tmp / "stays").mkdir(exist_ok=True)
+            (self.tmp / "stays" / "d.md").write_text("# Visit\n\nA visit takes an hour.\n", encoding="utf-8")
+            self.ok(add_source, name, place, "--kind", "doc", "--kb", self.kb)
+        self.ok(ingest, "--kb", self.kb)
+        self.ok(build, "--kb", self.kb)
+        self.ok(answer, "refund", "--kb", self.kb)  # each source was looked at a moment ago
+        self.notes.rename(self.tmp / "notes-away")
+        above.rename(self.tmp / "above-away")
+        for git_is_here in (True, False):
+            if not git_is_here:
+                self.without_git()
+            for script in (answer, query):
+                for word in ("refund", "delivery", "visit"):
+                    with self.subTest(script=script.__name__, word=word, git=git_is_here):
+                        said = self.ok(script, word, "--kb", self.kb)
+                        self.assertNotIn("Traceback", said)
+                        unread = next(line for line in said.splitlines() if "notes" in line and "other" in line)
+                        self.assertNotIn("just now", unread.replace("stays from this machine, last checked just now", ""))
+                        self.assertIn("stays from this machine, last checked just now", said)
+
+    def test_a_folder_that_is_away_and_was_not_looked_at_before_is_named_in_one_line(self) -> None:
+        shutil.rmtree(self.tmp / "kb" / ".state", ignore_errors=True)
+        self.notes.rename(self.tmp / "notes-away")
+        for script in (answer, query):
+            with self.subTest(script=script.__name__):
+                code, said = run(script, "refund", "--kb", self.kb)
+                self.assertEqual(code, 1)
+                self.assertEqual(len(said.strip().splitlines()), 1, said)
+                self.assertIn("source 'notes': source path missing", said)
 
 
 if __name__ == "__main__":
