@@ -777,14 +777,17 @@ def execute_query(
                 return {str(n["id"]): float(n["score"]) for n in search(pairs, types=types, limit=row_budget, **filters)} if pairs else {}
 
             # A search takes the best rows only, and a long row that is called just so may stand behind hundreds of short ones with the same words.
+            # Of a longer name that was typed, what could be read is not the thing asked for.
+            whole = {name.typed.lower() for name in in_one_piece if not name.cut}
             alone_asked = text.strip(" \t\n?!.,\"'`").lower()
             called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
-                use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept))}
+                use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept if key in whole))}
             # `order` in a sentence may be the table or just the word: beside the word of its type it is the table, and else such a row is
             # looked at and stands where it fits.
-            everyday = {w.lower() for w in content_words(text)} if use_alignment else set()
+            words_alone = rest_of(text, [name for name in in_one_piece if name.goes_beyond_words])
+            everyday = {w.lower() for w in content_words(words_alone)} if use_alignment else set()
             called_so |= {nid for nid, node in node_by_id.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
-                text, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
+                words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
             if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
                 called_so = whole_id  # who asks for one of several by its full id wants that one
             called |= called_so

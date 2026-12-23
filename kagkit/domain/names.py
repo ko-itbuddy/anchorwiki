@@ -9,12 +9,20 @@ import re
 import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from functools import cached_property, lru_cache
 
 from kagkit.domain.alignment import content_words, names_in, squeeze, strip_korean_particle
 
 _WORD = "[A-Za-z0-9가-힣_]+"
-_JOINED = re.compile(rf"{_WORD}(?:(?:::|->|[-‐‑./\\#]){_WORD})+")
-_PIECE = re.compile(r"::|->|[-‐‑./\\#_]|[A-Za-z0-9가-힣]+")
+# A place in an address that takes any value: `{orderId}`, `${id}`, `<name>`, `[slug]`, `:id`, and `{}` as the map writes it.
+_ANY_VALUE = r"(?:\$?\{[^{}\s]{0,99}\}|<[^<>\s]{1,99}>|\[{1,2}[^\[\]\s]{1,99}\]{1,2}|:[A-Za-z_][A-Za-z0-9_]{0,99})"
+_JOINED = re.compile(rf"(?:{_WORD}|(?<=/){_ANY_VALUE})(?:(?:::|->|[-‐‑./\\#]){_WORD}|/{_ANY_VALUE})+")
+_PIECE = re.compile(rf"(?:(?<=/)|^){_ANY_VALUE}|::|->|[-‐‑./\\#_]|[A-Za-z0-9가-힣]+")
+_PLACE = re.compile(_ANY_VALUE)
+_IN_ADDRESS = re.compile(rf"(?<=/){_ANY_VALUE}")
+# What was typed goes on right behind the name that was read, or began before it: that name is not what was asked for.
+_GOES_ON = re.compile(r"/(?!\*\*)(?:\.\w|[^\s/.,;!?)\]}>\"'`’”」』])|[-.,;:~+]?\$?\{|<[A-Za-z]|\[[^\s\]]|:[A-Za-z]")
+_BEGAN_BEFORE = re.compile(r"[}\]>]/$|[~$%]$")
 _HUMP = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also written `utf-8`
 # An apostrophe inside a word opens and closes nothing.
@@ -37,27 +45,50 @@ class Name:
     typed: str  # without a particle behind it
     start: int
     end: int
-    parts: tuple[str, ...]  # small letters
-    pattern: re.Pattern[str]
+    parts: tuple[str, ...]  # small letters, those that stand side by side
+    pieces: tuple[str, ...]
+    between: tuple[str, ...]
+    cut: bool = False  # more was typed than this
+
+    @property
+    def goes_beyond_words(self) -> bool:
+        """The words in it are not things of their own: `/orders/{id}` is no `orders`."""
+        return self.cut or any(_PLACE.fullmatch(piece) for piece in self.pieces)
 
     @property
     def key(self) -> str:
         return self.typed.lower()
 
+    @cached_property
+    def pattern(self) -> re.Pattern[str]:
+        return _pattern(self.pieces, self.between)
+
     def in_text(self, text: str) -> str:
         """How `text` writes this name, or "" when it does not hold it."""
-        found = self.pattern.search(unicodedata.normalize("NFC", text))
+        text = unicodedata.normalize("NFC", text)
+        found = self.pattern.search(text) if len(text) >= len(self.pieces) else None
         return found.group() if found else ""
 
 
-def _name(typed: str, start: int, end: int, parts: Sequence[str], between: Sequence[str]) -> Name:
+def _name(typed: str, start: int, end: int, pieces: Sequence[str], between: Sequence[str], cut: bool = False) -> Name:
+    runs: list[list[str]] = [[]]
+    for piece in pieces:
+        if _PLACE.fullmatch(piece):
+            runs.append([])
+        else:
+            runs[-1].append(piece.lower())
+    return Name(typed, start, end, tuple(max(runs, key=len)), tuple(pieces), tuple(between), cut)
+
+
+def _pattern(pieces: Sequence[str], between: Sequence[str]) -> re.Pattern[str]:
     between = [
-        kind if kind in _BETWEEN else "letter" if any(len(p) == 1 and p.isalpha() for p in parts[n : n + 2]) else "joined" for n, kind in enumerate(between)]
-    body = re.escape(parts[0]) + "".join(_BETWEEN[kind] + re.escape(part) for kind, part in zip(between, parts[1:]))
-    before = "(?<![A-Za-z0-9_])" if parts[0][0].isascii() else ""
-    last = parts[-1][-1]
-    after = r"(?![A-Za-z0-9_]|\.[0-9])" if last.isdigit() else "(?:e?s)?(?![A-Za-z0-9_])" if last.isascii() else ""
-    return Name(typed, start, end, tuple(p.lower() for p in parts), re.compile(before + body + after, re.IGNORECASE))
+        kind if kind in _BETWEEN else "letter" if any(len(p) == 1 and p.isalpha() for p in pieces[n : n + 2]) else "joined" for n, kind in enumerate(between)]
+    written = [_ANY_VALUE if _PLACE.fullmatch(piece) else re.escape(piece) for piece in pieces]
+    body = written[0] + "".join(_BETWEEN[kind] + piece for kind, piece in zip(between, written[1:]))
+    before = "(?<=/)" if _PLACE.fullmatch(pieces[0]) else "(?<![A-Za-z0-9_])" if pieces[0][0].isascii() else ""
+    last = pieces[-1][-1]
+    after = "" if _PLACE.fullmatch(pieces[-1]) else r"(?![A-Za-z0-9_]|\.[0-9])" if last.isdigit() else "(?:e?s)?(?![A-Za-z0-9_])" if last.isascii() else ""
+    return re.compile(before + body + after, re.IGNORECASE)
 
 
 def _split(typed: str) -> tuple[list[str], list[str]]:
@@ -66,6 +97,12 @@ def _split(typed: str) -> tuple[list[str], list[str]]:
     between: list[str] = []
     sign = ""
     for piece in _PIECE.findall(typed):
+        if _PLACE.fullmatch(piece):
+            if parts:
+                between.append(sign or "/")
+            parts.append(piece)
+            sign = ""
+            continue
         if not piece[0].isalnum():
             sign = sign or _KIND.get(piece, piece)
             continue
@@ -78,6 +115,8 @@ def _split(typed: str) -> tuple[list[str], list[str]]:
 
 
 def _without_particle(typed: str) -> str:
+    if typed[-1] in "}]>":
+        return typed
     if (bare := _HANGUL_END.sub("", typed)) != typed:
         return bare  # `word-word는`
     last = re.split(r"[-‐‑./\\#:>_]", typed)[-1]
@@ -99,7 +138,7 @@ def _names(question: str) -> list[Name]:
     taken: list[tuple[int, int]] = []
     for m in _QUOTED.finditer(question):
         inside = next(g for g in m.groups() if g is not None)
-        words = re.findall("[A-Za-z0-9가-힣]+", inside)
+        words = re.findall(rf"(?<=/){_ANY_VALUE}|[A-Za-z0-9가-힣]+", inside)
         if len(inside.split()) > 1 and len(words) > 1:
             found.append(_name(inside.strip(), m.start(), m.end(), words, ["quoted"] * (len(words) - 1)))
             taken.append(m.span())
@@ -114,9 +153,14 @@ def _names(question: str) -> list[Name]:
             parts, between = _split(name)
             if key := _KEY.fullmatch(name):
                 parts, between = list(key.groups()), ["hump"]
-            if len(parts) < 2 or not re.search("[A-Za-z가-힣]", parts[0]) or set(between) == {"."} and all(len(p) == 1 for p in parts):
+            words = [part for part in parts if not _PLACE.fullmatch(part)]
+            if len(parts) < 2 or not words or not re.search("[A-Za-z가-힣]", words[0]) or set(between) == {"."} and all(len(p) == 1 for p in parts):
                 continue
-            found.append(_name(name, start, start + len(typed), parts, between))
+# Only an address goes on: `getOrders<Order>`, `$order_items` and `rows_of[0]` mean the thing itself.
+            address = "/" in name or "/" in (question[start - 1 : start], question[m.end() : m.end() + 1])
+            behind, before = at > m.end() and _GOES_ON.match(question, m.end()), start == m.start() and _BEGAN_BEFORE.search(question[max(0, start - 2) : start])
+            cut = address and bool(behind or before)
+            found.append(_name(name, start, start + len(typed), parts, between, cut))
     return sorted(found, key=lambda name: name.start)
 
 
@@ -151,11 +195,20 @@ def words_with(question: str, names: Sequence[Name]) -> list[str]:
     return list(dict.fromkeys([*out, *content_words(question[at:])]))
 
 
+@lru_cache(maxsize=64)
+def _address(name: str) -> str:
+    return _IN_ADDRESS.sub("{}", f"/{name}")[1:]
+
+
 def is_called(row_id: str, label: str, name: str) -> bool:
-    """Whether `name` (small letters) is the whole label of a row, its id, or the last part of its id."""
-    if label.lower() == name:
+    """Whether `name` (small letters) is the whole label of a row, its id, or the last part of its id.
+
+    An address is the same one whatever its places are called: `/orders/{id}` is `/orders/{orderId}` and `/orders/{}`."""
+    end, label = row_id.lower(), label.lower()
+    if "{}" in (address := _address(name)):
+        name, end, label = address, _IN_ADDRESS.sub("{}", end), _IN_ADDRESS.sub("{}", label)
+    if label == name:
         return True
-    end = row_id.lower()
     return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", ".", "/", ":", "#")
 
 
