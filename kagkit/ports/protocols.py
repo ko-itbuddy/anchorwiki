@@ -23,7 +23,7 @@ from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.removal import Deletions, Held
+from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.source_date import SourceDate
 from kagkit.domain.stale_note import Seen
 
@@ -73,12 +73,12 @@ class DumpCodec(Protocol):
         """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
         """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
         ...
 
-    def settled(self, state: DumpState) -> Deletions:
-        """The deletions of `state` with what a merge has brought beside them."""
+    def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
+        """The deletions of `state` with what a merge, or a move of ids (`more`), has brought beside them."""
         ...
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = ()) -> tuple[Rows, tuple[Refusal, ...]]:

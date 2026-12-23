@@ -40,6 +40,24 @@ def source_of(node_id: str) -> str:
     return re.sub(r"%([0-9A-F]{2})", lambda m: chr(int(m.group(1), 16)), name)
 
 
+def place_of(node_id: str) -> tuple[str, str, str, str] | None:
+    """(kind, source, path, name inside the file) of an id made by `new_id`; None: it names no file."""
+    kind, dot, rest = node_id.partition(".")
+    source, slash, rest = rest.partition("/")
+    if not dot or not slash:
+        return None
+    path, _, name = rest.partition("::")
+    plain = (re.sub(r"%([0-9A-F]{2})", lambda m: chr(int(m.group(1), 16)), part) for part in (source, path, name))
+    return (kind, *plain)
+
+
+def in_file(node_id: str, source: str, old_path: str, new_path: str) -> str | None:
+    """The id after its file moved; None: it is of another file."""
+    kind = node_id.partition(".")[0]
+    old, new = (f"{kind}.{_escape(source, '/')}/{_escape(path)}" for path in (old_path, new_path))
+    return new + node_id[len(old):] if node_id == old or node_id.startswith(f"{old}::") else None
+
+
 def gap_id(source: str, path: str, qualname: str, kind: str, key: dict[str, str]) -> str:
     """Where it is and what is missing, never the line: the id survives moved lines."""
     digest = hashlib.sha256(canonical_json(key).encode("utf-8")).hexdigest()[:8]

@@ -5,11 +5,13 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import shutil
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT), str(ROOT / "tests")):
@@ -17,6 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 from kagkit.adapters.clock import FixedClock  # noqa: E402
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
@@ -36,7 +39,8 @@ class TimesMigrationTest(unittest.TestCase):
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
-        git(self.repo, "config", "core.autocrlf", "false")
+        for name, value in (("core.autocrlf", "false"), ("maintenance.auto", "false"), ("gc.auto", "0")):  # it is copied
+            git(self.repo, "config", name, value)
         self.kb = self.repo / "kb"
         self.init("sqldump-2")
         self.commit("2020-01-01")
@@ -138,6 +142,75 @@ class TimesMigrationTest(unittest.TestCase):
         code, said = self.migrate("--apply", "--unknown")
         self.assertEqual((code, self.told("a")), (0, (None, None)), said)
         self.assertIn("both=0 one=0", said)
+
+    def stopped(self) -> None:
+        """The run was ended after kb.toml said the new format and before the times were there."""
+        with mock.patch.object(SqlDumpCodec, "begin_times", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.migrate("--apply")
+        self.assertIn('"sqldump-3"', (self.kb / "kb.toml").read_text(encoding="utf-8"))
+
+    def test_a_run_that_was_stopped_is_finished_by_the_next(self) -> None:
+        self.three_rows()
+        whole = self.repo.parent / "whole"
+        shutil.copytree(self.repo, whole)
+        self.assertEqual(self.migrate("--apply", kb=whole / "kb")[0], 0)
+        self.stopped()
+        code, said = self.migrate("--apply")
+        self.assertEqual((code, self.files()), (0, self.files(whole / "kb")), said)
+
+    def test_also_after_a_write_in_between(self) -> None:
+        now, first = "2026-05-01T00:00:00Z", DAY.format("2021-01-01")
+        for day in ("", "2026-06-01"):  # what was written is not committed, or it is
+            with self.subTest(day):
+                shutil.rmtree(self.repo)
+                self.setUp()
+                self.three_rows()
+                self.stopped()
+                self.write([node(summary="three"), node("b"), node("d")], [proof(), proof("b")], day, codec="sqldump-3")
+                self.assertEqual([self.told(n) for n in "abd"], [(None, now), (None, None), (now, now)])
+                code, said = self.migrate("--apply")
+                self.assertEqual(code, 0, said)
+                # The time of a write stays; the history gives what is missing.
+                self.assertEqual([self.told(n) for n in "abd"], [(first, now), (first, first), (now, now)])
+                after = self.files()
+                code, said = self.migrate("--apply")
+                self.assertEqual((code, self.files()), (0, after), said)
+                self.assertIn("nothing to do", said)
+
+    def test_a_second_run_has_nothing_to_do_also_when_the_history_told_nothing(self) -> None:
+        self.write([node()], [proof()])
+        shutil.rmtree(self.repo / ".git")
+        git(self.repo, "init", "-q", "-b", "main")
+        self.commit("2021-01-01")  # all of it came with the first commit
+        shallow = self.repo.parent / "shallow"
+        self.write([node(summary="two")], [proof()], "2022-01-01")
+        git(self.repo.parent, "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow))
+        git(shallow, "remote", "set-url", "origin", "https://example.invalid/kb.git")
+        git(self.repo, "reset", "-q", "--hard", "HEAD~1")
+        for name, kb, *more in (("one commit", self.kb), ("shallow", shallow / "kb"), ("not asked", shallow / "kb", "--unknown")):
+            with self.subTest(name):
+                self.assertEqual(self.migrate("--apply", *more, kb=kb)[0], 0)
+                self.assertEqual(self.told("a", kb), (None, None))
+                after = self.files(kb)
+                for args in (("--apply",), ()):
+                    code, said = self.migrate(*args, *more, kb=kb)
+                    self.assertEqual((code, self.files(kb)), (0, after), said)
+                    self.assertIn("nothing to do", said)
+        # What a clone without the history could not tell can still be told by a whole one.
+        shutil.copytree(shallow / "kb", whole := self.repo.parent / "whole" / "kb")
+        git(self.repo, "reset", "-q", "--hard", "HEAD@{1}")
+        shutil.copytree(self.repo / ".git", whole.parent / ".git")
+        self.assertEqual(self.migrate("--apply", kb=whole)[0], 0)
+        self.assertEqual(self.told("a", whole), (None, DAY.format("2022-01-01")))
+
+    def test_a_kb_that_had_times_from_its_first_row_has_nothing_to_do(self) -> None:
+        shutil.rmtree(self.kb)
+        self.init("sqldump-3")
+        for summary in ("", "one"):
+            code, said = self.migrate("--apply")
+            self.assertEqual(code, 0, said)
+            self.assertIn("nothing to do", said)
+            self.write([node(summary=summary)], [proof()], codec="sqldump-3")
 
     def test_it_stops_before_dumps_that_are_not_committed(self) -> None:
         self.three_rows()

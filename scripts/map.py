@@ -77,6 +77,7 @@ from kagkit.ports.route_map import RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     closes_snapshots,
+    drawn_again_now,
     load_kb_context,
     make_evidence_adapters,
     make_readings,
@@ -367,6 +368,8 @@ def draw_into_kb(
     if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)
+    for line in drawn_again_now(ctx):
+        print(f"WARN map {line}")
     print(f"next{in_powershell(str(ctx.kb_dir))}: uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}")
     return 1 if done.failed else code
 
