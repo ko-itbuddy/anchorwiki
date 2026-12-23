@@ -41,6 +41,7 @@ Of what you register, these SQL files hold the following.
 - **Python code:** the bodies of functions and classes as they are. A file with neither goes in whole.
 - **Code in other languages:** file paths and line numbers; names of functions, APIs, tables, columns and message queues; column types; the full comments of tables and columns; addresses of servers that the code calls; short summaries; commit numbers and checksums. When we tried Java, TypeScript, Vue, PHP, SQL and MyBatis code without language servers, no bodies went in.
 - **The place of a source:** the folder as you wrote it when you registered it. A full path can show the user name on your computer, so write a relative one such as `../docs`, as in step 3 below.
+- **Links to another KB:** the name and id of that KB, whether it is public, and when it last changed; where known, also the address, branch and folder of the repository it lies in. Of the linked item: its id, type, name, web address if it has one, and checksum. This is so for a private KB too.
 - **What is recorded by hand:** what a person or an AI writes goes in as written.
 
 Do not give access to `team-wiki` to anyone who must not read this.
