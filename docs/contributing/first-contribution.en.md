@@ -4,8 +4,6 @@
 
 From a fork to a draft pull request. The commands are the same on macOS, Linux and Windows (PowerShell). Replace `<...>` with your own values.
 
-If you work with an AI, open it in the folder you cloned and say, for example, "I want to try issue 12". Claude Code, Codex, Gemini CLI and Antigravity read the skill `contribute` and follow these steps. The AI asks you before it pushes or opens a pull request.
-
 ## 1. What you need
 
 - [git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a GitHub account. uv fetches Python.
@@ -37,6 +35,8 @@ A commit holds a name and a mail address that everybody can see. Decide first wh
 git config user.name "<name>"
 git config user.email "<mail address>"
 ```
+
+If you work with an AI, open it in this folder now and say, for example, "I want to try issue 12". Open it after you made the branch, because a fresh clone stands on `main`, which may not have the skill `contribute` yet. Claude Code, Codex, Gemini CLI and Antigravity read that skill and follow the remaining steps. The AI asks you before it pushes or opens a pull request.
 
 ## 4. Test first, then change
 

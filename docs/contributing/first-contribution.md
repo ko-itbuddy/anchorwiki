@@ -4,8 +4,6 @@
 
 fork부터 draft PR까지의 순서입니다. 명령은 macOS, Linux, Windows(PowerShell)에서 같습니다. `<...>`는 자기 값으로 바꿉니다.
 
-AI와 함께 작업한다면 받은 폴더에서 AI를 열고 「12번 이슈를 해 보고 싶어」처럼 말하세요. Claude Code, Codex, Gemini CLI, Antigravity가 `contribute` 스킬을 읽고 이 순서를 따릅니다. 푸시와 PR은 AI가 먼저 물어본 뒤에 합니다.
-
 ## 1. 준비
 
 - [git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/), GitHub 계정이 필요합니다. Python은 uv가 받아 옵니다.
@@ -37,6 +35,8 @@ git switch --no-track -c feat/<what-changes> upstream/next
 git config user.name "<이름>"
 git config user.email "<메일 주소>"
 ```
+
+AI와 함께 작업한다면 이제 이 폴더에서 AI를 열고 「12번 이슈를 해 보고 싶어」처럼 말하세요. 브랜치를 만든 뒤에 여는 이유는, 막 받은 폴더는 `main`이라서 AI가 읽을 `contribute` 스킬이 아직 없을 수 있기 때문입니다. Claude Code, Codex, Gemini CLI, Antigravity가 이 스킬을 읽고 나머지 순서를 따릅니다. 푸시와 PR은 AI가 먼저 물어본 뒤에 합니다.
 
 ## 4. 테스트부터 쓰고 고치기
 
