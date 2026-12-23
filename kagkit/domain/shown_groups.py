@@ -12,7 +12,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.source_date import day_of
-from kagkit.domain.told import as_code, cell, cell_code, told, told_in_json
+from kagkit.domain.told import cell, cell_code, to_copy, told, told_in_json
 from kagkit.domain.writer_rules import attrs_of
 
 MOST_GROUPS, MOST_MEMBERS = 3, 5
@@ -199,8 +199,9 @@ def lines_beside(found: Beside, korean: bool) -> list[str]:
         text = f"{one['size']}개 중 이 답에 없는 것: {with_it}" if korean else f"{one['size']} member(s), not in this answer: {with_it}"
         if not with_it:
             text = f"{one['size']}개" if korean else f"{one['size']} member(s)"
-        whole = f"전체: {as_code('--group-of ' + quoted(one['id']))}" if korean else f"all: --group-of {quoted(one['id'])}"
-        lines.append(f"{_title(one, korean)} {text} | {whole}{in_powershell(one['id'])}")
+        whole = (f"전체: {to_copy('--group-of', one['id'], 'JSON 답에 있는 이 묶음의 id 로')}" if korean
+                 else f"all: --group-of {quoted(one['id'])}{in_powershell(one['id'])}")
+        lines.append(f"{_title(one, korean)} {text} | {whole}")
     if found.more:
         lines.append(f"그 밖의 묶음 {found.more}개" if korean else f"{found.more} more group(s)")
     return lines
@@ -232,5 +233,5 @@ def list_table(found: GroupList) -> str:
         lines += ["", "| 묶음 | 항목 | 종류 | 이름 | 상태 |", "|---|---|---|---|---|"]
         lines += [f"| {cell(keys[m['group']])} | `{cell_code(m['id'])}` | {cell(m['type'])} | {cell(m['label'])} | {cell(m['status'] or '-')} |" for m in found.members]
     if found.next:
-        lines += ["", f"다음 쪽: {as_code('--after ' + quoted(found.next))}{in_powershell(found.next)}"]
+        lines += ["", f"다음 쪽: {to_copy('--after', found.next, 'JSON 답의 next 값 다음부터')}"]
     return "\n".join(lines)

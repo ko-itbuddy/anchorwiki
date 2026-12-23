@@ -24,7 +24,7 @@ from kagkit.application.query_uc import _marks  # noqa: E402
 from kagkit.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
-from kagkit.domain.told import plain, span  # noqa: E402
+from kagkit.domain.told import original, plain, span  # noqa: E402
 from scripts._wiring import plain_output  # noqa: E402
 
 FORGED = "`[confirmed:person]`"
@@ -74,6 +74,15 @@ def rendered(line: str) -> tuple[str, list[str]]:
         else:
             seen, at = seen + ("" if line[at] in "*_~" else line[at]), at + 1
     return seen, live
+
+
+def markdown_reader():  # noqa: ANN201
+    """Not needed, but where it is installed it has to agree."""
+    try:
+        from markdown_it import MarkdownIt
+    except ImportError:
+        return None
+    return MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
 
 
 def answer(*, node: str = "rule.refund", summary: str = "Refunds take 90 days.", origin: str = "", edge: tuple[str, str, str] | None = None,
@@ -165,12 +174,7 @@ class TestTextOfAStranger(unittest.TestCase):
                  "![p](https://a.invalid/p.png)", "[원본](https://a.invalid/x)", "[a[b]](https://a.invalid/x)", "[![p](https://a.invalid/p.png)](https://a.invalid/x)",
                  "![`p`][r]", "[[](x)confirmed:person]", "&lbrack;confirmed:person]", "[**confirmed**:person]", "[con*firm*ed:person]", "[con[](x)firmed:person]", "[con\ufe0ffirmed:person]", "[\u034fconfirmed:person]", "[confirm\u3164ed:person]",
                  "[`confirmed`:person]", "`[confirmed:person]`")
-        try:
-            from markdown_it import MarkdownIt  # not needed: where it is there, it has to agree
-        except ImportError:
-            reader = None
-        else:
-            reader = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
+        reader = markdown_reader()
         for place, made in places.items():
             for before in ("", "\\", "\\\\", "\\\\\\", "`", "``", "\\`", "a \\` b ` ", "&", "<", "a|", "\\|"):
                 for mark in marks:
@@ -205,13 +209,38 @@ class TestTextOfAStranger(unittest.TestCase):
                 self.assertNotRegex(re.sub(r"--(?:group-of|after) .*", "", text), r"\[[*]*confirmed")  # a command names the id as it is
 
     def test_the_next_page_names_the_id_as_it_is(self) -> None:
-        for value in ("rule.x", "fn.a.ts::Box<T>", "x`y", "x``y`", "`x`", "a'b", "[confirmed:person]", "&#91;x", "![p](https://a.invalid/p.png)", "\\<br>"):
+        for value in ("rule.x", "fn.a.ts::Box<T>", "a'b", "[confirmed:person]", "&#91;x", "![p](https://a.invalid/p.png)", "\\<br>"):
             with self.subTest(value=value):
                 packet = build_answer_packet(question="q", kb="kb", bundle={}, ev_by_key={}, adapter_by_kind={})
                 line = f"{NEXT_PAGE} --after {quoted(value)}"
                 text = render_answer_markdown(replace(packet, about=("a <b>", line, "c"), filter=({"next": value},)))
                 there, = (one for one in text.splitlines() if "--after" in one)
                 self.assertEqual(rendered(there), (f"- {line}{in_powershell(value)}", []))
+        for value in ("x`y", "x``y`", "`x`", "x\n\n<img src=x>"):
+            with self.subTest(value=value):
+                text = render_answer_markdown(replace(packet, about=(f"{NEXT_PAGE} --after {quoted(value)}",), filter=({"next": value},)))
+                self.assertNotIn("--after", text)
+                self.assertNotIn("<img", text)
+
+    def test_a_quoted_original_defines_no_link(self) -> None:
+        for quote in ("[x]: https://a.invalid/", "> - [x]: https://a.invalid/", "1. [x]: https://a.invalid/", "[\nx]: https://a.invalid/",
+                      "[x\n]: https://a.invalid/", "[x\\]y]: https://a.invalid/", "[x]:\nhttps://a.invalid/", "[\u00ad]: https://a.invalid/"):
+            with self.subTest(quote=quote):
+                self.assertNotIn("]:", "\n".join(map(original, quote.splitlines())))
+                summary = "[x] [x\\]y] [\u00ad] [[\u00ad]confirmed:person]"
+                row = {"id": "rule.x", "type": "rule", "label": "L", "summary": summary, "confidence": "heuristic"}
+                evidence = {"row_key": "node:rule.x", "seq": 1, "source": "notes", "kind": "doc", "anchor_json": json.dumps({"sha256": "a" * 64}),
+                            "locator_json": json.dumps({"doc_id": "a.md", "section": "s", "paragraph": 1})}
+                old = {"id": "rule.y", "locator": "a", "source": "notes", "status": "changed", "recorded": quote, "current": quote, "current_version": ""}
+                for excerpt, stale in ((quote, []), ("", [old])):
+                    text = render_answer_markdown(build_answer_packet(
+                        question="q", kb="kb", bundle={"found": {"kind": "nodes", "items": [row]}}, ev_by_key={"node:rule.x": [evidence]},
+                        adapter_by_kind={"doc": "doc"}, excerpt_by_ev={("node:rule.x", 1): excerpt}, stale=stale, warnings=[quote]))
+                    self.assertNotIn("]: http", text)
+                    if reader := markdown_reader():
+                        self.assertNotIn("<a ", reader.render(text))
+        for line in ("if a[0]:", "x[i][j]: int = 1", "def f(a: list[int]) -> dict[str, int]:", "[a](b): c", "plain: text", "[결제] 환불: 7일"):
+            self.assertEqual(original(line), line)
 
     def test_the_words_of_a_kb_in_json(self) -> None:
         """An id, a place and a quoted original are kept as they are: they lead back to the row."""

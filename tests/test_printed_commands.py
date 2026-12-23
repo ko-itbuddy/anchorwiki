@@ -7,8 +7,11 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import unittest
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -16,11 +19,12 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.drawn_again_uc import drawn_again
 from kagkit.domain import shell_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, render_answer_markdown
 from kagkit.domain.model import Rows
 from kagkit.domain.removal import Deletions
 from kagkit.domain.shell_words import in_powershell, quoted
-from scripts import answer, build, check, delete, query, record, restore, sync, update
+from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table
+from scripts import _filters, answer, build, check, delete, query, record, restore, sync, update
 from scripts import map as map_script
 from scripts.ddl import _as_path_text
 from tests.test_peers import PeersCase, a_node, run
@@ -231,10 +235,35 @@ class TestAStrangersId(PeersCase):
     def test_a_lone_backtick_becomes_no_quote_in_a_command(self) -> None:
         self.forge(*(self.rule(i) for i in ("rule.a", "rule.x`; touch PWNED #", "rule.z")))
         self.ok(build, "--kb", str(self.kb))
-        for command in (query, answer):
-            line = next(x for x in self.said(command, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
-            words = shlex.split(line.partition("--after ")[2])
-            self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
+        line = next(x for x in self.said(query, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
+        words = shlex.split(line.partition("--after ")[2])
+        self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
+        # Between the marks of Markdown the same command would run what stands in the id.
+        said = self.said(answer, "--created-since", "7d", "--limit", "2")
+        self.assertNotIn("--after", said)
+        self.assertIn("다음 쪽: JSON 답의 filter 에 있는 next 값 다음부터", said)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+    def test_nothing_of_an_id_runs_with_the_marks_and_without(self) -> None:
+        for value in ("x``touch PWNED #", "x`` touch PWNED ``y", "x`touch PWNED`", "x'; touch PWNED; '", "$(touch PWNED)", "x\\'; touch PWNED #",
+                      "x\\`touch PWNED\\`", "x\ntouch PWNED\n", "x; touch PWNED"):
+            group = {"id": value, "key": "k", "label": "l", "grouper": "g", "version": "1", "calculated_at": None, "current": True, "size": 1, "of": [], "members": []}
+            page = replace(build_answer_packet(question="q", kb="kb", bundle={}, ev_by_key={}, adapter_by_kind={}),
+                           about=(f"{NEXT_PAGE} --after {quoted(value)}",), filter=({"next": value},))
+            deleted = mock.Mock(items=(), asked=(), total=0, undated=0, next=value)
+            with mock.patch.object(_filters, "_zone", return_value=None):
+                texts = (*lines_beside(Beside((group,)), True), list_table(GroupList("r", (), (), 1, value)),
+                         render_answer_markdown(page), _filters.deleted_table(deleted, mock.Mock(), mock.Mock()))
+            for text in texts:
+                for line in text.splitlines():
+                    if not (code := re.search(r"`+--(?:after|group-of) .*`", line)):
+                        continue
+                    for pasted in (code[0], code[0].strip("`")):
+                        with self.subTest(pasted=pasted):
+                            subprocess.run(["sh", "-c", f"echo {pasted}"], cwd=self.tmp, capture_output=True, timeout=20)
+                            self.assertFalse((self.tmp / "PWNED").exists())
+            safe = "`" not in value and value.isprintable()
+            self.assertEqual([("--after" in text or "--group-of" in text) for text in texts], [safe] * 4, value)
 
     def test_a_gap(self) -> None:
         reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]

@@ -21,8 +21,7 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import address, as_code, cell as _cell, cell_code as _code, cell_note, inert, plain, told_in_json, web_address
+from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, inert, original, plain, to_copy, told_in_json, web_address
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -140,7 +139,7 @@ class AnswerPacket:
 
     def _about_in_json(self) -> list[str]:
         """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
-        odd = any(set("'\"\\") & set(str(one.get("next") or "")) for one in self.filter)
+        odd = any(set("'\"\\`") & set(str(one.get("next") or "")) for one in self.filter)
         return [f"{NEXT_PAGE} filter 의 next 값 다음부터" if odd and line.startswith(NEXT_PAGE) else line for line in self.about]
 
     def to_dict(self) -> dict[str, Any]:
@@ -591,10 +590,10 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
             since = f", first noticed {day}"
         lines.append(f"- `{_code(s['id'])}` **`{_code(s['locator'])}`** (`{_code(s['source'])}`, {status}{since})")
         lines.append("  - 기록 당시 (recorded):")
-        lines.extend(f"    > {ln}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
+        lines.extend(f"    > {original(ln)}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
         version = f" {_cell(s['current_version'])}" if s["current_version"] else ""
         lines.append(f"  - 현재 (current{version}):")
-        lines.extend(f"    > {ln}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
+        lines.extend(f"    > {original(ln)}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
     return [" ".join(line.splitlines()) for line in lines]
 
 
@@ -615,7 +614,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         """The id in a command to copy stays as it is."""
         if not line.startswith(NEXT_PAGE) or not (after := next(pages, "")):
             return plain(line)
-        return f"{NEXT_PAGE} {as_code(f'--after {quoted(after)}')}{in_powershell(after)}"
+        return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
@@ -720,7 +719,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
                 for eln in ev.excerpt.splitlines()[:6]:
-                    lines.append(f"  > {eln}")
+                    lines.append(f"  > {original(eln)}")
             elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
@@ -743,7 +742,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:
         for w in packet.warnings:
-            lines.append(f"- {plain(w)}")
+            lines.append(f"- {original(plain(w))}")
     elif not has_any:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
     else:

@@ -17,7 +17,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.shown_groups import GroupList, list_of
-from kagkit.domain.told import as_code, cell, cell_code, told
+from kagkit.domain.told import cell, cell_code, to_copy, told
 from scripts._wiring import KBContext, make_records
 
 
@@ -125,7 +125,7 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: {as_code('--after ' + quoted(found.next))}{in_powershell(found.next)}"]
+        lines += ["", f"다음 쪽: {to_copy('--after', found.next, 'JSON 답의 next 값 다음부터')}"]
     return "\n".join(lines)
 
 

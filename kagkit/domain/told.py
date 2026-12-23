@@ -10,6 +10,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from kagkit.domain.shell_words import in_powershell, quoted
+
 # Characters that are printed and that nobody sees, and the marks of Markdown that vanish from a rendered word.
 _UNSEEN = "\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e0fff"
 _MARKS = "*_~`\\\\" + _UNSEEN
@@ -19,6 +21,8 @@ _CODE = re.compile(r"(?<![`\\])`[^`]+`(?!`)")
 _ACTIVE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[0-9A-Za-z]+;)|`|(?<=!)\[|(?<=\])[(\[]")
 _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end the quotes of a command that holds the value
 _INSTEAD = {"<": "&lt;", "&": "&amp;", "`": _TICK, "[": "&#91;", "(": "&#40;"}
+# "[name]: address" at the start of a line, or its end when the name began on the line before.
+_DEFINES = re.compile(r"((?:(?:\s|>|[-*+]\s|\d+[.)]\s)*\[)?(?:[^\[\]\\]|\\.)*\]):")
 _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 
@@ -46,10 +50,15 @@ def plain(text: object) -> str:
     return inert(told(text))
 
 
-def as_code(command: str) -> str:
-    """A piece of code that shows a command as it is: its marks are longer than any run of backticks inside."""
-    marks = "`" * (max(map(len, re.findall("`+", command)), default=0) + 1)
-    return f"{marks}{command}{marks}"
+def to_copy(option: str, value: str, instead: str) -> str:
+    """An option with its value as a piece of code in Markdown, the value as it is, or the words `instead`.
+
+    Some copy the marks too, and a shell runs what stands between backticks: a backtick in the value would end
+    that, inside quotes as well, and the rest of the value would run. A line end would end the piece of code.
+    """
+    if "`" in value or not value.isprintable():
+        return instead
+    return f"`{option} {quoted(value)}`{in_powershell(value)}"
 
 
 def _one_line(text: str) -> str:
@@ -75,6 +84,11 @@ def cell_note(text: str) -> str:
 def web_address(url: str) -> str:
     """"" for what could end a link or a cell, or is no address of the web."""
     return url if _ADDRESS.fullmatch(url) else ""
+
+
+def original(line: str) -> str:
+    """A line of a quoted original, as it is, but it defines no link that a text elsewhere in the answer could use."""
+    return _DEFINES.sub(r"\1&#58;", line, count=1) if _DEFINES.match(line) else line
 
 
 def address(url: str) -> str:
