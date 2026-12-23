@@ -1,0 +1,44 @@
+# Keeps https://github.com/users/ko-itbuddy/projects/7 equal to the issues and pull requests.
+# GitHub starts this only from the file on `main`. It never checks out or runs anything of a pull request.
+name: board
+
+on:
+  issues:
+    types: [opened, reopened, closed, assigned, unassigned, labeled, unlabeled]
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, edited, reopened, closed, ready_for_review, converted_to_draft]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: board
+
+jobs:
+  board:
+    name: board
+    runs-on: ubuntu-latest
+    environment: board
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Put every issue where it belongs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOARD_TOKEN: ${{ secrets.BOARD_TOKEN }}
+        run: |
+          if [ -z "$BOARD_TOKEN" ]; then
+            echo "::error::The value BOARD_TOKEN of the environment board is missing or has expired."
+            exit 1
+          fi
+          python3 -I .github/board/sync_board.py
