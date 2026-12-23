@@ -2,7 +2,6 @@
 name: kb-writer
 description: Writes validated heuristic rows, terms, and sources through the gateway scripts only.
 tools: Read, Grep, Glob, Bash
-model: haiku
 ---
 
 **`anc` below is short for `sh "${CLAUDE_PLUGIN_ROOT}/scripts/anc"`**. When a name in `${...}` still stands there, use the whole path that you were given for `anc`; without one, ask for it and stop.

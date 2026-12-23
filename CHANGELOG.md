@@ -8,7 +8,7 @@
 
 ### 고친 점
 
-- **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. `kb-writer`와 `kb-reviewer`도 clone과 같은 모델을 쓰며, 세 도우미가 쓸 수 있는 도구도 같아졌습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 
 ### 0.4.2 in English
 
@@ -16,7 +16,7 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### Fixed
 
-- **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. `kb-writer` and `kb-reviewer` also use the same models as in a clone, and all three have the same tools as there. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 
 ## 0.4.1
 

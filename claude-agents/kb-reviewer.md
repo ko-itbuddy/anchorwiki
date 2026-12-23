@@ -2,8 +2,6 @@
 name: kb-reviewer
 description: Independent adversarial reviewer that tries to refute heuristic rows using only evidence and the pack reviewer checklist.
 tools: Read, Grep, Glob, Bash
-model: sonnet
-omitClaudeMd: true
 ---
 
 **`anc` below is short for `sh "${CLAUDE_PLUGIN_ROOT}/scripts/anc"`**. When a name in `${...}` still stands there, use the whole path that you were given for `anc`; without one, ask for it and stop.

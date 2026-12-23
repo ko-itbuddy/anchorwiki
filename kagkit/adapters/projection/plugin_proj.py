@@ -2,7 +2,7 @@
 
 Each program copies only the folder of the plugin, and the skills need `scripts/`, `kagkit/` and `packs/`. So the
 plugin is the top of the repository, and what the programs look for there is generated here: `skills/`, `agents/`,
-`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `claude-agents/` is for Claude Code alone: its agents name a model. `gemini-extension.json` comes from gemini_proj.py.
+`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `claude-agents/` is for Claude Code alone: its reader names a light model. `gemini-extension.json` comes from gemini_proj.py.
 """
 
 from __future__ import annotations
@@ -171,7 +171,8 @@ class PluginProjection:
                 out[f"agents/{name}.md"] = (
                     f"---\nname: {name}\ndescription: {desc}\n---\n\n{AGENT_START}{body}\n"
                 )
-                models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
+                sections = parse_models_toml_text(agent_src.get("models.toml", ""))
+                models = {**sections["claude"], **sections.get("claude_plugin", {})}
                 out[f"claude-{rel}"] = f"{agent_head(rel, meta, models)}{AGENT_START}{body}\n"
 
         return out

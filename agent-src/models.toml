@@ -15,6 +15,12 @@ reader_model = "haiku"
 fast_model = "haiku"
 strong_model = "sonnet"
 
+# Installed as a plugin in Claude Code: what differs from [claude]. "main" is the model of the main conversation.
+# The writer (fast) and the reviewer (strong) stay on it: a weaker reviewer may let a false fact pass.
+[claude_plugin]
+fast_model = "main"
+strong_model = "main"
+
 [codex]
 default_model = "gpt-5.4"
 lead_effort = "medium"
