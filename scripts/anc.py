@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +34,7 @@ if str(ROOT) not in sys.path:
 sys.pycache_prefix = os.path.join(os.environ.get("KAG_CACHE_DIR") or Path.home() / ".cache" / "kag-harness", "pycache")
 
 from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
 
@@ -50,9 +50,27 @@ def _shim_text(windows: bool) -> str:
     """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
     script = ROOT / "scripts" / "anc.py"
     if windows:
-        return f'@rem {_MARK}\r\n@uv run --project "{ROOT}" "{script}" %*\r\n'
+        # As in scripts/anc.cmd: uv is looked up from the folder of this file and never from the open one.
+        return "\r\n".join([
+            f"@rem {_MARK}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"', '@set "uv="', '@pushd "%~dp0"',
+            '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
+            "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
+            f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
+        ])
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    return f"#!/bin/sh\n# {_MARK}\nexec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    # As in scripts/anc: no empty or relative entry of PATH, which leads into the open folder.
+    return f"""#!/bin/sh
+# {_MARK}
+folders=
+IFS=:
+set -f
+for folder in $PATH; do case $folder in (/*) folders=$folders:$folder;; esac; done
+set +f
+unset IFS
+PATH=${{folders#:}}
+[ "$PATH" ] || PATH=/usr/bin:/bin
+exec uv run --project '{quoted[0]}' '{quoted[1]}' "$@"
+"""
 
 
 def _shim() -> tuple[Path, str]:
@@ -80,7 +98,7 @@ def _setup(argv: list[str]) -> int:
         path.unlink(missing_ok=True)
         print(f"ok removed {path}" if there else f"ok {path} was not there")
         return 0
-    other = shutil.which("anc")
+    other = on_path("anc")
     if other and Path(other) != path and not _is_ours(Path(other)):
         print(f"FAIL another program is already called anc: {other}", file=sys.stderr)
         return 1
@@ -94,7 +112,7 @@ def _setup(argv: list[str]) -> int:
 
 
 def _install_parsers(yes: bool) -> int:
-    uv = shutil.which("uv")
+    uv = on_path("uv")
     if not uv:
         print("FAIL parsers: uv fetches them; install it first: https://docs.astral.sh/uv/", file=sys.stderr)
         return 1
@@ -155,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         if why := parser_packages.missing(ROOT, verb):
             print(why, file=sys.stderr)
             return 4
-        if (uv := shutil.which("uv")) or parser_packages.environment(ROOT):
+        if (uv := on_path("uv")) or parser_packages.environment(ROOT):
             command, env = parser_packages.start(ROOT, uv or "", script)
     return subprocess.run([*command, *rest], env=env, check=False).returncode
 

@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.projection._frontmatter import (  # noqa: E402
     is_skill_ignored,
     parse_frontmatter,
@@ -53,7 +54,7 @@ def _compute_budget(root: Path, max_bytes: int) -> dict[str, object]:
         is_ignored_fn=is_skill_ignored,
         max_always_bytes=max_bytes,
     )
-    ss_bin = shutil.which("skillshare")
+    ss_bin = on_path("skillshare")
     ss_info: dict[str, object] = {"installed": ss_bin is not None}
     if ss_bin is not None:
         cp = subprocess.run(

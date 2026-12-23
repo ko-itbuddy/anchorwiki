@@ -26,7 +26,6 @@ if _old := python_too_old(sys.version_info[:3]):  # before an import that such a
 
 import argparse  # noqa: E402
 import platform  # noqa: E402
-import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import tomllib  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
@@ -35,6 +34,7 @@ from importlib.util import find_spec  # noqa: E402
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.program import kind_of, program_line, shim_target, version_in  # noqa: E402
@@ -88,14 +88,14 @@ class Doctor:
         self.kind = kind_of(ROOT)
         self.update = how_to_update(self.kind, str(ROOT))
         self.shim = self._shim()
-        self.uv = shutil.which("uv")
+        self.uv = on_path("uv")
         script = quoted(str(ROOT / "scripts" / "anc.py"))
         here = f'uv run --no-project --python ">=3.11" {script}' if self.uv else f"{quoted(sys.executable)} {script}"
         self.anc = "anc" if self.uv and self.shim and self.shim.root == str(ROOT) else here
 
     @staticmethod
     def _shim() -> Shim | None:
-        if not (found := shutil.which("anc")):
+        if not (found := on_path("anc")):
             return None
         if not (target := shim_target(Path(found))):
             return Shim(found) if target is None else Shim(found, "a folder it does not name")

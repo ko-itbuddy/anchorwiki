@@ -2,6 +2,16 @@
 # Starts AnchorWiki from any folder: sh "<folder of the program>/scripts/anc" ask "question"
 # With the Python that uv knows; without uv, or where uv cannot run, with a python3 of 3.11 or newer.
 # Nothing is written into the folder of the program (see anc.py). On Windows: anc.cmd.
+# An empty or relative entry of PATH leads into the open folder, which may be a stranger's.
+folders=
+IFS=:
+set -f
+for folder in $PATH; do case $folder in (/*) folders=$folders:$folder;; esac; done
+set +f
+unset IFS
+PATH=${folders#:}
+[ "$PATH" ] || PATH=/usr/bin:/bin
+
 case $0 in (*/*) here=${0%/*};; (*) here=.;; esac
 
 found=$(uv python find --system --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null) &&

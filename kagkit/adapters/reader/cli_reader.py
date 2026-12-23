@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from typing import Any, Callable
 
+from kagkit.adapters.on_path import on_path
 from kagkit.adapters.reader.config import parse_reader_json
 
 Runner = Callable[[list[str], str], tuple[int, str, str]]
 
 
 def _default_runner(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
-    exe = shutil.which(argv[0]) or argv[0]
+    exe = on_path(argv[0])
+    if exe is None:
+        return 127, "", f"{argv[0]} is not on PATH"
     try:
         cp = subprocess.run(
             [exe, *argv[1:]],
