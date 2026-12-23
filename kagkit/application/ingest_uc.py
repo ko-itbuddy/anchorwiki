@@ -22,6 +22,7 @@ from kagkit.domain.chunking import (
     glob_matches,
 )
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
+from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.pack_schema import Pack
@@ -34,7 +35,7 @@ class IngestOutcome:
     chunks_written: int
     errors: list[str]
     refused: tuple[Refusal, ...] = ()
-    unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file) -> why
+    unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file, or folder with a / at its end) -> why
     gone: int = 0  # texts that stood in the rows before and do not any more
     held: tuple[str, ...] = ()  # reviewed passages that no original has any more, and that stay
     without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
@@ -125,7 +126,8 @@ def chunk_rows(
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
     `go_on`: a source without anything to chunk is no error, and loses the chunks it had. A file that
-    cannot be read is named in `unread` and keeps the chunks it had.
+    cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
+    user may not open, always: it is named there with a "/" at its end.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -201,6 +203,11 @@ def chunk_rows(
         except (RuntimeError, OSError) as exc:
             errors.append(f"source {src.name!r}: {exc}")
             continue
+        for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
+            if adapter_name in _NAMES_FILE:
+                unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
+            else:
+                errors.append(f"source {src.name!r}: {folder}/: {FOLDER_CLOSED}")
         chunked = [(rel, rule) for rel in rel_files if (rule := next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None))]
         vcs.prefetch(src, sha, [rel for rel, _ in chunked])
         for rel, matched_rule in chunked:
@@ -289,7 +296,7 @@ def chunk_rows(
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         for old_chunk in rows.table("chunk"):
             where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
-            if (old_chunk["source"], where) in unread:
+            if any(source == old_chunk["source"] and (where == at or at.endswith("/") and str(where).startswith(at)) for source, at in unread):
                 new_chunks.append(dict(old_chunk))
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
