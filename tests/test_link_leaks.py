@@ -152,6 +152,13 @@ class TestWords(unittest.TestCase):
         self.assertNotIn("a.invalid", self.rendered(url="https://w.example/a![p](https://a.invalid/p.png)")[0])
         self.assertIn(" https://w.example/a/b", self.rendered(url="https://w.example/a/b")[0])
 
+    def test_no_part_of_a_link_makes_a_line(self) -> None:
+        for part in ("node", "rel", "kb", "kb_now", "item", "name", "name_when_linked", "url", "detail", "as_of", "says", "claimed"):
+            for status in ("same", "changed", "unchecked"):
+                fine = {part: "x y", "status": status, "usable": False}
+                lines = self.rendered(**{**fine, part: "x\ny"})
+                self.assertEqual((len(lines), [x for x in lines if len(x.splitlines()) != 1]), (len(self.rendered(**fine)), []), part)
+
     def test_their_words_bring_no_picture(self) -> None:
         bad = "![p](https://a.invalid/p.png)"
         self.assertNotIn(bad, "\n".join(self.rendered(name=bad, name_when_linked=bad + "2", says=bad)))

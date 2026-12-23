@@ -21,6 +21,7 @@ from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records  # noqa: E402
 
 OUT_OF_REACH = (
@@ -72,13 +73,18 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
     return 0
 
 
+def _said(text: str) -> str:
+    """What a row held, in a line of ours: it makes no line of its own and gives no grade."""
+    return told(one_line(mask_values(text or "")))
+
+
 def show_list(ctx: KBContext, limit: int) -> int:
     gone = list_deletions(ctx.codec, str(ctx.dump_dir), make_records(ctx.dump_dir))
     for one in gone[:limit]:
-        label = f' "{mask_values(one.label)}"' if one.label else ""
+        label = ' "{}"'.format(_said(one.label).replace('"', "'")) if one.label else ""
         hung = f", {one.hung} rows with it" if one.hung else ""
-        print(f"{shown(one.at)}  {mask_values(one.key)}{label}")
-        print(f"    {one.state}{hung} | by {one.who or 'unknown or not committed yet'} | {mask_values(one.reason) or 'no reason is kept'}")
+        print(f"{shown(one.at)}  {_said(one.key)}{label}")
+        print(f"    {one.state}{hung} | by {_said(one.who) or 'unknown or not committed yet'} | {_said(one.reason) or 'no reason is kept'}")
     more = f"; --limit {len(gone)} shows all" if len(gone) > limit else ""
     print(f"ok delete {min(limit, len(gone))} of {len(gone)} deletions, the newest first{more}")
     return 0

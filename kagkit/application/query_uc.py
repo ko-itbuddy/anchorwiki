@@ -71,7 +71,7 @@ from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
-from kagkit.domain.told import told
+from kagkit.domain.told import plain, quotation, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -1112,8 +1112,7 @@ def execute_query(
                 if s.get("read_error"):
                     lines.append(f"      <read error: {told(s['read_error'])}>")
                 else:
-                    for ln in str(s["text"]).splitlines()[:4]:
-                        lines.append(f"      {ln}")
+                    lines.extend(quotation(str(s["text"]), 4, "      "))
         elif kind == "chunks":
             lines.append(f"[{vname}] {len(items)} chunk(s){', text of the sources and no reviewed rows' if any(c.get('beside') for c in items) else ''}")
             for ch in items[:10]:
@@ -1128,7 +1127,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {told(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {told(first_line[:100])}")
+                lines.append(f"  - {told(cite)}{when(ch['chunk_id'], 0)}{marks.get(ch['chunk_id'], '')}{_marks(ch, said)}: {plain(first_line[:100])}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:
