@@ -83,3 +83,7 @@ link this to the item in the other wiki	record
 have the linked items changed?	refresh
 이 두 문단을 이어 줘	-
 위키 페이지에 링크 하나 달아 줘	-
+환불이랑 같이 묶이는 게 뭐야?	ask
+이 테이블하고 함께 묶인 코드 보여 줘	ask
+what belongs together with the orders table?	ask
+이 커밋들 같이 묶어 줘	-
