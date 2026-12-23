@@ -76,9 +76,26 @@ _ASKING = frozenset(
     "수 것 거 게 데 때 좀 저 제 이 그 이거 그거 이번 그런 이런 다 더 또 안 못 알려줘 알려주세요 알고 싶어요 싶은데 궁금해요 보통 대체 혹시 "
     "the a an is are do does how what where when who why which can to of in for".split()
 )
+# What can follow 있, 없, 했 and 됐, written out: `없는` carries a question, `없는회사` is a name.
+_ENDINGS = "|".join((
+    "[어다고지죠나네니냐더게음기자]?", "어(?:요|서|도|야|야지|야죠|야만)", "다(?:고|고요|는데|면|면서|가|거나|던데|지)", "단|단다|답니다|대|대요|댔어요?",
+    # A bound noun is often written without its space: `있는것`, `했을때`.
+    "(?:는|은|을|던)(?:|거|것|건|걸|걸요|게|거야|거예요|거죠|곳|분|줄|때|때는|때도|때만|때마다|동안|중|만큼|대로|수|뿐|데|데요|데도|지|지요|지도|가|가요)", "더(?:라|라고|라고요|라면|라도|니)", "고요|구나|구요|군요?", "지(?:요|만|만요|도)", "나요|네요|냐고|냐고요|냐면",
+    "는구나|을(?:까|까요|까봐|게요|래|래요|수록|건데|텐데|텐데요|만한|뻔)",
+    "으(?:면|면서|며|나|니|니까|니까요|므로|려|려고|려면|라|라고|세요|셔요|신|신가요|신지|신지요|신데|시면|시나요|시죠|실|실까요|십니까|십니다)",
+    "습니(?:다|다만|까)|습디까|사오니", "거(?:나|든|든요|늘|니와|라)", "도록|기(?:는|도|만|에|로|까지|엔)|길래|길|게끔|게요|잖아|잖아요|소|오|구만|건만|음(?:은|도|을|에도)",
+))
+_PAST = f"(?:었|었었|으셨)?(?:{_ENDINGS})"
+_GIVING = (  # 알려 and a form of 주다, 드리다, 달다 or 지다
+    "줘[요서도야]?|줬(?:{0})|주(?:|세요|셔요|시면|시고|시나요|시죠|신|신다면|실|실래요?|실까요?|실수|시겠어요|시겠습니까|시겠나요|시기|십시오|시길|셨(?:{0})|고|고요|는|는데|는지|면|면서|"
+    "면요|나|나요|네요|니|냐|지|지요|지만|죠|기|기만|게|려|려고|려면|라|라고|자|거나|던|도록|므로|겠(?:{0}))|준|준다|준다면|준다고|준다는|준대|줄|줄래|줄래요|줄까|줄까요|줄게|줄게요|줄수|줄것|줄거|줄때|줌|줍니까|"
+    "줍니다|줍시다|드[려릴린립림](?:|요|도|서|야|까요?|게요?|니다|니까|다)|드리(?:고|는|면|기|겠(?:{0})|려고|지|세요)|드렸(?:{0})|달(?:라|라고|라는|래|래요|란)|다오|"
+    "진|질|짐|지(?:|는|고|면|기|지|나요)|져|져서|져요|져야|져도|져있(?:{0})|졌(?:{0})"
+).replace("{0}", _PAST)
 # Words that only carry a question: they say nothing of its subject, unless no other word stands in the KB (`할 일 목록`).
 _CARRYING = re.compile(
-    "일들?[을이은도만]?|했[가-힣]*|됐[가-힣]*|돼[가-힣]*|있[가-힣]*|없[가-힣]*|알려[가-힣]*|하던|하고|하는지|되어|되고|줘요?|주세요|지금|건"
+    f"일들?[을이은도만]?|(?:[있없했됐]|돼있|돼버렸|없어졌|없앴){_PAST}|돼(?:|요|서|도|야|야지|야죠|야만|야해|야하는|야하나요|버린|있)|알려(?:{_GIVING})?"
+    "|없이|없애(?:|요|서|도|야|고|는|면|려고|려면|기|지|나요|주세요|줘|줘요|버려)?|없앤|없앨|없앨까요?|없어(?:지|진|질|져|져서|져요|지는|지면|지고|지나요|지기)|있으[시셔]|하던|하고|하는지|되어|되고|줘요?|주세요|지금|건"
     "|관련[된해]?|관련해서|대[해한]|대해서|내용"
     "|did|done|i|we|you|me|my|our|it|this|that|there|was|were|has|have|had|been|at|on|by|with|from|about|and|or|tell|show|happened"
 )
@@ -197,6 +214,7 @@ def telling(words: list[str]) -> list[str]:
 
 
 # Endings of verbs, amounts, days and people spoken to: such a word is no name, however long it is.
+_AT = re.compile("([가-힣]+?)(?:에서|에게|에게서|한테|한테서|께서)(?:는|도|만|의|부터|까지)?")  # these follow a noun only, whatever it ends in
 _NO_NAME = re.compile(
     "[가-힣]*(?:면|던|간|온|른|진|린|운|한|할|될|줄|갈|을|를|다|요|까|나|냐|니|네|죠|지|데|고|서|라|려|며|게|여|함|음|럼|듯|록|느라|어치|짜리|한테|에게|이랑|거나|이나|부터|아야|어야|해야|주시|아내|오늘|요일|요일에|동안|어|로|실|든|기|킨|용|종일)")
 
@@ -211,7 +229,7 @@ def forms(word: str) -> list[str]:
 def names_in(question: str) -> list[str]:
     """The words of a question that look like a name, for a reader who is told that the KB has none of them.
 
-    A Korean one has four syllables or more and no ending of a verb; one in Latin letters stands in a
+    A Korean one has four syllables or more and no ending of a verb, or stands before 에서 or 에게; one in Latin letters stands in a
     Korean question or has a capital inside the sentence. Others are left out: `처음` or `들어오면` say nothing
     when they are missing, and naming them stood above 145 of 204 questions that were answered.
     """
@@ -219,13 +237,14 @@ def names_in(question: str) -> list[str]:
     korean, found = 2 * sum(bool(_HANGUL_RE.search(w)) for w in words) >= len(words), {}
     for m in _TOKEN_RE.finditer(question):
         raw = m.group()
-        word = raw[: len(strip_korean_particle(raw))]  # as it was typed
-        if raw[-1] in "이은을과" and _hangul(word) and (ord(word[-1]) - ord("가")) % 28 == 0:
+        noun = _AT.fullmatch(raw)
+        word = noun[1] if noun else raw[: len(strip_korean_particle(raw))]  # as it was typed
+        if not noun and raw[-1] in "이은을과" and _hangul(word) and (ord(word[-1]) - ord("가")) % 28 == 0:
             word = raw  # these follow a closed syllable only, so this one belongs to the name: `카카오페이`
         if word.lower() in _ASKING or raw.lower() in _ASKING or _CARRYING.fullmatch(word.lower()):
             continue
         if _hangul(word):
-            fits = len(word) >= 4 and not _NO_NAME.fullmatch(word)
+            fits = len(word) >= 4 and (bool(noun) or not _NO_NAME.fullmatch(word))
         else:
             letters = re.match("[A-Za-z]{3,}[A-Za-z0-9_]*$", word)
             fits = bool(letters) and (korean or m.start() > 0 and raw != raw.lower())

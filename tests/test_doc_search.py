@@ -155,7 +155,7 @@ class SentenceTest(DocKbCase):
                 self.assertNotIn("제목과 상태", " ".join(self.texts(found)))
 
     def test_a_name_that_the_kb_does_not_know_gets_no_row_without_a_mark(self) -> None:
-        for question in ("구름소프트에서 무슨 일을 했어?", "할 일 목록"):
+        for question in ("구름소프트에서 무슨 일을 했어?", "없는회사에서 무슨 일을 했어?", "있는그대로에서 무슨 일을 했어?", "알려줌컴퍼니에서 무슨 일을 했어?", "할 일 목록"):
             with self.subTest(question):
                 found = self.facts(question)
                 self.assertTrue(found and all(f["weak"] for f in found), found)
@@ -170,6 +170,9 @@ class SentenceTest(DocKbCase):
         self.assertEqual(table.count("이 지식 베이스에 없는 낱말: 가나다상사"), 1)
         self.assertLess(table.index("없는 낱말"), table.index("| 신뢰도 |"))
         self.assertEqual([f["evidence"] for f in packet["facts"]], [f["evidence"] for f in self.facts("예약 서버는 며칠이야?")])
+        for name in ("없는회사", "있는그대로", "알려줌컴퍼니", "하나투어"):
+            with self.subTest(name):
+                self.assertEqual(json.loads(self.ask(answer, f"{name}에서 무슨 일을 했어?", "--format", "json"))["missing"], [name])
         for known in ("나무소프트에서는 무슨 일을 했어?", "바다시스템들 배치", "what did I do at 나무소프트?", "Java API 개발"):
             with self.subTest(known):
                 self.assertEqual(json.loads(self.ask(answer, known, "--format", "json"))["missing"], [])
