@@ -48,6 +48,15 @@ def _folder() -> Path:
     return default_cache_dir() / "seen"
 
 
+def _make_folder() -> None:
+    """The cache folder above it too: `parents=True` leaves that one to the umask, and the other caches
+    refuse a folder that others can write."""
+    folder = _folder()
+    folder.parent.parent.mkdir(parents=True, exist_ok=True)
+    for place in (folder.parent, folder):
+        place.mkdir(mode=0o700, exist_ok=True)
+
+
 def _file(kb: Path) -> Path:
     return _folder() / f"{hashlib.sha256(os.fsencode(kb)).hexdigest()[:32]}.json"
 
@@ -113,7 +122,7 @@ def note(kb_dir: Path) -> None:
         kb = kb_dir.resolve()
         if not (kb / "kb.toml").is_file():
             return
-        _folder().mkdir(parents=True, exist_ok=True, mode=0o700)
+        _make_folder()
         if _usable() and _note(kb, RAN):
             project = kb.parent if kb.name == "kb" else kb  # where no repository says how far it goes
             top = next((place for place in (kb, *kb.parents) if (place / ".git").exists()), project)
@@ -197,7 +206,7 @@ def set_search_folders(folders: list[str]) -> None:
 def search(seconds: float = 10.0) -> bool:
     """Look through the allowed folders. False = the time was over before the end."""
     end = time.monotonic() + seconds
-    _folder().mkdir(parents=True, exist_ok=True, mode=0o700)
+    _make_folder()
     if not _usable():
         raise ValueError(f"{_folder()} can be written by others: take that right away")
     (_folder() / "searched").touch(mode=0o600)
