@@ -1,6 +1,6 @@
 """CLI: uv run scripts/check_release.py apple-git COMMIT --records DIR
-        uv run scripts/check_release.py ready X.Y.Z COMMIT --notes FILE --records DIR
-        uv run scripts/check_release.py tag   X.Y.Z COMMIT --notes FILE --records DIR
+        uv run scripts/check_release.py ready X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
+        uv run scripts/check_release.py tag   X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
 
 `ready` names all that is still missing before exactly this commit may become version X.Y.Z. `tag` does the
 same and makes the tag on this computer only when nothing is missing; it pushes nothing. What cannot be
@@ -13,7 +13,8 @@ DIR lies outside the repository and holds a folder for each commit, named by its
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
   With nothing open the second line is `OPEN none`.
-Windows is asked at GitHub. The records keep an honest maintainer from forgetting a step. They prove nothing
+Windows is asked at GitHub. The private words are the list that verify.py takes too, one regular expression on each
+line of a file outside the repository; a line of the release text that holds one is named by its number only. The records keep an honest maintainer from forgetting a step. They prove nothing
 against one who writes them by hand, and nobody but you can tell whether the look was independent.
 
 Exit codes: 0 nothing is missing, 1 something is, 2 it could not start.
@@ -65,6 +66,19 @@ def full_id(commit: str) -> str:
     if code:
         raise CannotStart(f"there is no commit {commit} in {ROOT}")
     return out.strip()
+
+
+def private_words(path: Path, repository: Path) -> list[re.Pattern[str]]:
+    if path.resolve().is_relative_to(repository.resolve()):
+        raise CannotStart("the list of private words lies in the repository; keep it outside")
+    try:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+        found = [re.compile(line, re.I) for line in lines if line and not line.startswith("#")]
+    except (OSError, UnicodeDecodeError, re.error):
+        raise CannotStart("the list of private words cannot be read (one regular expression on each line)") from None
+    if not found:
+        raise CannotStart("the list of private words is empty")
+    return found
 
 
 # --- The records -----------------------------------------------------------------------------
@@ -165,7 +179,7 @@ def _git(version: str, commit: str) -> Iterator[str]:
         yield f"a number that is still free: the tag v{version} is on this computer"
 
 
-def missing(version: str, commit: str, notes: Path, records: Path) -> list[str]:
+def missing(version: str, commit: str, notes: Path, records: Path, words: list[re.Pattern[str]]) -> list[str]:
     """`commit` is the full id. Everything is looked at, so that one call names all there is to do."""
     found = []
     try:
@@ -176,6 +190,9 @@ def missing(version: str, commit: str, notes: Path, records: Path) -> list[str]:
         found.append(f"the release text: {notes} is not there or empty")
     if len(text) > MAX_CHARS:
         found.append(f"a release text that GitHub takes: this one has {len(text)} characters, {MAX_CHARS} are allowed")
+    private = [str(n) for n, line in enumerate(text.splitlines(), 1) if any(word.search(line) for word in words)]
+    if private:
+        found.append(f"a release text without private words: look at line {', '.join(private)}")
     found += [f"{name}: run {command}" for check, name, command in (
         ("macos", "macOS", f"`uv run python tests/verify.py {commit} --record DIR` on a Mac"),
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
@@ -231,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         one.add_argument("commit")
         if verb != "apple-git":
             one.add_argument("--notes", required=True, type=Path, metavar="FILE", help="the text of the release")
+            one.add_argument("--private-words", required=True, type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
         one.add_argument("--records", required=True, type=Path, metavar="DIR", help="a folder outside the repository")
     args = parser.parse_args(argv)
     if os.environ.get(RUNS):
@@ -243,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             return apple_git(commit, args.records)
         if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
             raise CannotStart(f"{args.version} is no X.Y.Z")
-        found = missing(args.version, commit, args.notes, args.records)
+        found = missing(args.version, commit, args.notes, args.records, private_words(args.private_words, ROOT))
     except CannotStart as why:
         print(f"FAILED could not start: {why}", file=sys.stderr)
         return 2

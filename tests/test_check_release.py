@@ -21,7 +21,8 @@ PARTS = [f"tests (windows-latest, {n}/4)" for n in range(1, 5)] + ["checks (wind
 class TestCheckRelease(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.records, self.notes = self.top / "records", self.top / "notes.md"
+        self.records, self.notes, self.words = self.top / "records", self.top / "notes.md", self.top / "words.txt"
+        self.words.write_text("# a made-up name\nquillfeather\n", encoding="utf-8")
         self.notes.write_text("New.\n\nPictures are still shown.\n", encoding="utf-8")
         for check in ("macos", "linux", "apple-git"):
             script.write_record(self.records, COMMIT, check, "ok")
@@ -49,7 +50,7 @@ class TestCheckRelease(unittest.TestCase):
 
     def call(self, verb: str = "ready", version: str = "1.2.0") -> tuple[int, str]:
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
-            code = script.main([verb, version, "HEAD", "--notes", str(self.notes), "--records", str(self.records)])
+            code = script.main([verb, version, "HEAD", "--notes", str(self.notes), "--records", str(self.records), "--private-words", str(self.words)])
         return code, out.getvalue()
 
     def refused(self, *words: str) -> None:
@@ -133,6 +134,15 @@ class TestCheckRelease(unittest.TestCase):
         script.record_file(self.records, COMMIT, "linux").unlink()
         self.runs = []
         self.refused("the release text", "MISSING Linux", "MISSING Windows")
+
+    def test_a_private_word_is_told_by_its_line_only(self) -> None:
+        self.notes.write_text("New.\n\nThanks to Quillfeather. Pictures are still shown.\n", encoding="utf-8")
+        self.refused("look at line 3")
+        self.assertNotIn("uillfeather", self.call()[1])
+        for text in (None, "# nothing\n", "("):  # not there, empty, no expression
+            with self.subTest(text=text):
+                self.words.unlink(missing_ok=True) if text is None else self.words.write_text(text, encoding="utf-8")
+                self.assertEqual(self.call()[0], 2)
 
     def test_what_cannot_start(self) -> None:
         self.assertEqual(self.call(version="1.2.0.dev0")[0], 2)

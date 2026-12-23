@@ -41,7 +41,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
-from scripts.check_release import SYSTEMS, CannotStart, record_file, write_record  # noqa: E402
+from scripts.check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
+from scripts.check_release import CannotStart as CannotRun  # noqa: E402
 from shard import SECONDS, weight  # noqa: E402
 
 SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts of about this length
@@ -58,10 +59,6 @@ def ids(suite):
         yield from ids(x) if isinstance(x, unittest.TestSuite) else [x.id()]
 print(json.dumps({f: sorted(ids(unittest.TestLoader().discover("tests", pattern=f))) for f in sys.argv[1:]}))
 """
-
-
-class CannotRun(Exception):
-    pass
 
 
 def new_folder() -> Path:
@@ -183,19 +180,6 @@ def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[s
     return [(file, tests) for _, file, tests in sorted(jobs, key=lambda j: -j[0])]
 
 
-def private_words(path: Path, repository: Path) -> list[re.Pattern[str]]:
-    if path.resolve().is_relative_to(repository.resolve()):
-        raise CannotRun("the list of private words lies in the repository; keep it outside")
-    try:
-        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
-        found = [re.compile(line, re.I) for line in lines if line and not line.startswith("#")]
-    except (OSError, UnicodeDecodeError, re.error):
-        raise CannotRun("the list of private words cannot be read (one regular expression on each line)") from None
-    if not found:
-        raise CannotRun("the list of private words is empty")
-    return found
-
-
 def places_with(words: list[re.Pattern[str]], diff: str, commits: str, messages: str) -> tuple[list[str], int]:
     """Where such a word stands, never the word; and how many added lines the whole change has.
 
@@ -294,10 +278,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
     if record:
-        try:
-            record_file(record, sha, SYSTEMS[platform.system()]).unlink(missing_ok=True)  # what counts is the last run
-        except CannotStart as why:
-            raise CannotRun(why) from why
+        record_file(record, sha, SYSTEMS[platform.system()]).unlink(missing_ok=True)  # what counts is the last run
     words = private_words(words_file, ROOT) if words_file else []
     tests, checks = work / "tests", work / "checks"
     changes = 0

@@ -126,12 +126,12 @@ OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. 그사이 `next`가 나아갔어도 검사한 커밋에 붙습니다.
 
 ```bash
-uv run scripts/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더>
-uv run scripts/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더>
+uv run scripts/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
+uv run scripts/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
 git push origin refs/tags/vX.Y.Z
 ```
 
-`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. 세 운영체제, Apple의 git, 따로 한 보안 점검, 릴리스 글, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지를 봅니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다.
+`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. 세 운영체제, Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지를 봅니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다. `<비공개 낱말 파일>`은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.
 
 기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.
 
