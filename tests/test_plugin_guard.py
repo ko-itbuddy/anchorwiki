@@ -165,7 +165,7 @@ class WorkLogTest(_Folders):
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(
             "anc log add done '[shop] made anc log confirm work'", "anc log add todo '[shop] run: anc log init' --day 2026-12-14", "anc log index", "anc log auto off", "anc log auto",
-            "anc log confirm --help", "anc ask 'what does anc log confirm do?'", "echo anc log init", "grep -n 'anc log confirm' notes.md", "git commit -m 'anc log init asks first'",
+            "anc log confirm --help", "anc log ask --type waiting --open", "anc log report --week last --check /tmp/week.md", "anc ask 'what does anc log confirm do?'", "echo anc log init", "grep -n 'anc log confirm' notes.md", "git commit -m 'anc log init asks first'",
             "script -q out.txt ls", "git log confirm", f"uv run {OURS}/build.py --kb @work", "cat <<'EOF' > notes.md\nanc log init\nEOF",
         )
 

@@ -34,19 +34,28 @@ Exit 4 means that a person has to do something first, such as `init`: pass on th
 
 ## Ask
 
-`uv run scripts/answer.py --kb @work` with:
+`uv run scripts/log.py ask` with:
 
 | Asked | Options |
 |---|---|
-| "지난주에 shop에서 뭐 했지?" | `--type done --where 'done_on >= last-week' --where 'done_on <= last-week' --where 'project = shop'` |
-| "어제 뭐 했지?" | `--type done --where 'done_on = yesterday'` |
-| "답 기다리는 거 뭐 있어?" | `--type waiting --where 'status = open'` |
-| "사흘 안에 끝낼 거 있어?" | `--type todo --where 'status = open' --where 'due <= YYYY-MM-DD'` |
-| "왜 7일로 했지?" | `--type decision '7일'`; a decision that was replaced is no longer the reason |
-| "환불에서 배운 거 있어?" | `--type lesson '환불'` |
+| "지난주에 shop에서 뭐 했지?" | `--type done --project 'shop' --when last-week` |
+| "답 기다리는 거 뭐 있어?" | `--type waiting --open` |
+| "사흘 안에 끝낼 거 있어?" | `--due-within 3`; it shows what is overdue too |
+| "왜 7일로 했지?" | `'7일' --type decision`; a decision that was replaced is no longer the reason |
+| "shop에서 얻은 교훈 있어?" | `--type lesson --project 'shop'` |
 
-- Work out a day that lies ahead and write it in full: `3d` means three days ago.
 - Cite file and line for each thing and keep the marks. `tool-checked` says that the log says so, not that it is true.
+- When it names lines that are not in the index yet, run `index` and `build.py` as above and ask again.
 - No row: say that the log holds nothing on it. Do not fill the gap from memory or from git.
-- Before you begin a larger piece of work in a project, ask once for its lessons: `--type lesson --where 'project = <project>'`.
+- Before you begin a larger piece of work in a project, ask once for its lessons.
 - The log is private: never carry its text into another knowledge base, a commit or a message to others unless the user says so for that text.
+
+## Report
+
+`uv run scripts/log.py report --day YYYY-MM-DD`, or `--week this` or `--week last`, shows the lines by project. That table is often enough.
+
+When the user wants it as a text:
+
+1. Write it into a file outside every repository. Each line names the `log.<date>.<id>` it rests on, and says `미확인` where the row does.
+2. Run the same command with `--check '<file>'` added. Show the text only after exit 0; on exit 1 mend the lines it names.
+3. The check does not see whether a sentence means what its line says: compare them yourself.
