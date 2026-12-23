@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("delete")  # before an import that such a Python cannot do
+
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402

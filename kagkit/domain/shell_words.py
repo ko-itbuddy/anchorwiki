@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import re
 
-from kagkit.domain.redaction import holds_value
-
 _BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
 _BARE_POSIX = re.compile(r"[\w@%+=:,./-]+", re.ASCII)
 WITHHELD = "<holds a key, not shown>"  # in quotes no shell takes it for a file, and no row, source or KB has this name
@@ -20,6 +18,8 @@ on_windows = False  # this layer does not ask the system: kagkit/adapters/vcs/ s
 def quoted(text: str, windows: bool | None = None) -> str:
     """One argument of a command that a person may paste. On Windows it is right in PowerShell and in
     cmd.exe when it needs no quotes, and else only in PowerShell: say so with `in_powershell`."""
+    from kagkit.domain.redaction import holds_value  # not above: `anc --version` runs on an older Python, which cannot load it
+
     if holds_value(text):
         text = WITHHELD
     if not (on_windows if windows is None else windows):

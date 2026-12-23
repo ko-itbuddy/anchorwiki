@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("link")  # before an import that such a Python cannot do
+
 from kagkit.adapters.peer_folder import PeerFolders  # noqa: E402
 from kagkit.adapters.peers import id_of, read_list  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402

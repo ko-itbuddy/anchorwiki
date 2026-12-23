@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("record")  # before an import that such a Python cannot do
+
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.cite_uc import evidence_at  # noqa: E402

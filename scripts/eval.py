@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("eval")  # before an import that such a Python cannot do
+
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
