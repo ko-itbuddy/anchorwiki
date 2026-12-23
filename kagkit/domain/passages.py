@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.derived import chunk_title
+
+
+BESIDE = 3  # how many passages of documents are shown beside rows
+
+
+def beside_rows(hits: Sequence[Mapping[str, Any]], strong: Collection[str], evidence: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Of the passages of documents, best first, those that are shown although rows were found.
+
+    Only those that hold enough of the question (`strong`): a weak one beside rows is noise. Never one that is the
+    `evidence` (source, place) of a shown row: that row brings its text.
+    """
+    fit = [hit for hit in hits if hit["chunk_id"] in strong and (hit["source"], hit["locator_json"]) not in evidence]
+    return [{**hit, "beside": True} for hit in fit[:BESIDE]]
 
 
 def best_first(hits: Sequence[Mapping[str, Any]], strong: Mapping[str, float], held: Mapping[str, float] | None = None) -> list[Mapping[str, Any]]:
