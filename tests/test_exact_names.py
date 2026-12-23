@@ -94,6 +94,22 @@ class OrderTest(unittest.TestCase):
         held = {h["chunk_id"]: ["w"] for h in hits}
         self.assertIn("z", self.ids(hits, held, held, 10)[:10])
 
+    def test_a_name_in_one_file_has_half_of_the_places(self) -> None:
+        named = [hit(f"n{i}", "one") for i in range(10)]
+        rest = [hit(f"r{i:02}", f"r{i:02}") for i in range(14)]
+        held = {**{h["chunk_id"]: ["a-b"] for h in named}, **{h["chunk_id"]: ["x", "y"] for h in rest}}
+        ids = self.ids([*rest, *named], held, held, 10, {h["chunk_id"] for h in named})
+        self.assertEqual(ids[:10], ["r00", "n0", "r01", "n1", "r02", "n2", "r03", "n3", "r04", "n4"])
+        self.assertEqual(sorted(ids), sorted(held))
+
+    def test_the_name_with_one_of_the_words_comes_before_the_words_without_it(self) -> None:
+        rest = [hit(f"r{i}", f"r{i}") for i in range(5)]
+        named = [hit("n0", "n"), hit("n1", "m")]
+        held = {**{h["chunk_id"]: ["x", "y"] for h in rest}, "n0": ["a-b", "x"], "n1": ["a-b"]}
+        self.assertEqual(self.ids([*rest, *named], held, held, 10, {"n0", "n1"})[:4], ["n0", "r0", "n1", "r1"])
+        held["n0"] = ["a-b"]  # the name alone answers less than all the rest
+        self.assertEqual(self.ids([*rest, *named], held, held, 10, {"n0", "n1"})[0], "r0")
+
     def test_a_name_and_the_rest_stand_apart_only_when_nothing_holds_both(self) -> None:
         held = {"n": {"a-b": 5.0}, "t": {"x": 3.0, "y": 3.0}}
         self.assertEqual(two_sides(["a-b"], ["a-b", "x", "y"], held, ["n", "t"]), (["n"], ["t"]))

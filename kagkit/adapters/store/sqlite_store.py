@@ -105,6 +105,9 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
     return "".join(parts), given
 
 
+FIRST_PARTS = 20  # of a joined name go into a search; more make its expression too deep
+
+
 class SqliteStore:
     name = "sqlite"
 
@@ -495,22 +498,25 @@ class SqliteStore:
                     out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out
 
-    def holding(self, parts: Sequence[str], written: Callable[[str], str]) -> dict[str, str]:
-        out: dict[str, str] = {}
-        if not self.db_path.is_file():
+    def holding(self, asked: Sequence[tuple[Sequence[Sequence[str]], Callable[[str], str]]]) -> list[dict[str, str]]:
+        out: list[dict[str, str]] = [{} for _ in asked]
+        if not asked or not self.db_path.is_file():
             return out
         with self._read() as conn:
             for name, key in (("node_fts", "id"), ("chunk_fts", "chunk_id")):
-                found = {r[0]: r[1] for r in conn.execute(
-                    f"SELECT k.docid, k.{key} FROM {name} JOIN {name}_key k ON k.docid = {name}.rowid WHERE {name} MATCH ?", (side_by_side(parts),))}
-                for doc, text in self._texts(conn, name, list(found), False).items():
-                    if said := written(f"{found[doc]}\n{text}" if key == "id" else text):
-                        out[found[doc]] = said
-            # The path of a document is in no index.
-            has = " AND ".join("instr(lower(c.locator_json), ?)" for _ in parts)
-            for r in conn.execute(f"SELECT c.chunk_id, c.locator_json FROM chunk_fts_key k JOIN chunk c ON c.chunk_id = k.chunk_id WHERE {has}", list(parts)):
-                if r[0] not in out and (said := written(document_of(r[1]))):
-                    out[r[0]] = said
+                for (ways, written), mine in zip(asked, out):
+                    expr = " OR ".join(side_by_side(parts[:FIRST_PARTS]) for parts in ways)  # `written` reads the whole name
+                    found = {r[0]: r[1] for r in conn.execute(
+                        f"SELECT k.docid, k.{key} FROM {name} JOIN {name}_key k ON k.docid = {name}.rowid WHERE {name} MATCH ?", (expr,))}
+                    for doc, text in self._texts(conn, name, list(found), False).items():
+                        if said := written(f"{found[doc]}\n{text}" if key == "id" else text):
+                            mine[found[doc]] = said
+            # The path of a document is in no index, so all of them are read, once for all names.
+            for chunk_id, place in conn.execute("SELECT c.chunk_id, c.locator_json FROM chunk_fts_key k JOIN chunk c ON c.chunk_id = k.chunk_id"):
+                low = place.lower()
+                for (ways, written), mine in zip(asked, out):
+                    if chunk_id not in mine and any(all(p in low for p in parts) for parts in ways) and (said := written(document_of(place))):
+                        mine[chunk_id] = said
         return out
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
