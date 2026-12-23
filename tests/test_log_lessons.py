@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
+from kagkit.adapters.clock import SystemClock
 from kagkit.application.review_uc import add_review_verdict, promote_row
+from scripts import log
 from scripts._wiring import load_kb_context
+from tests.test_log_ask import NOW
 from tests.test_log_index import NEXT, LogCase
 
 THIRD = "2026-12-16.md"
@@ -90,6 +94,105 @@ class TestCorrected(LessonCase):
     def test_nobody_writes_it_by_hand(self) -> None:
         self.write("## 교훈\n- [shop] 하나 -> 가 (corrected_by: ^l2, by: person) ^l1\n")
         self.assertIn("no key 'corrected_by'", self.index(5))
+
+
+OLD = """# 2026-12-14
+
+## 교훈
+- [shop] 하루 짧았다 -> 하루를 더한다 (when: 날짜 계산을 고칠 때, files: src/refund.py, by: person) ^l1
+- [shop] 시험이 느렸다 -> 필요한 것만 돌린다 (by: person) ^l3
+- [library] 표가 깨졌다 -> 먼저 그려 본다 (files: web/table.tsx, by: agent) ^l4
+- [library] 같은 이름의 파일을 고쳤다 -> 폴더를 확인한다 (files: lib/refund.py, by: person) ^l5
+"""
+NEW = """# 2026-12-15
+
+## 교훈
+- [shop] 더해도 틀렸다 -> 공휴일 표를 읽는다 (corrects: ^l1, by: person) ^l2
+- [library] 그려도 몰랐다 -> 좁은 화면도 본다 (corrects: ^l5, by: agent) ^l6
+
+## 한 일
+- [shop] 환불 하루 계산을 고침 (files: src/refund.py, by: person) ^a1
+"""
+
+
+class TestFound(LessonCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.object(SystemClock, "now", lambda _: NOW))
+        self.write(OLD)
+        self.write(NEW, NEXT)
+        self.index()
+
+    def asked(self, *args: str, expected: int = 0) -> str:
+        code, out = self.call(log, "lessons", *args, "--kb", str(self.kb))
+        self.assertEqual(code, expected, out)
+        return out
+
+    def ids(self, *args: str) -> list[str]:
+        return [line.split("`")[3].rpartition(".")[2] for line in self.asked(*args).splitlines() if line.startswith("- ")]
+
+    def test_by_file_project_and_words(self) -> None:
+        for args, expected in (
+            (("--files", "src/refund.py", "--project", "shop"), ["l2"]),  # the one that holds in place of l1
+            (("--files", "/home/me/shop/src/refund.py"), ["l2"]),
+            (("--files", "refund.py"), ["l2", "l5"]),  # the shorter name fits both
+            (("--files", "table.tsx,other.py"), ["l4"]),
+            (("--files", "fund.py"), []),
+            (("--project", "library"), ["l5", "l4"]),
+            (("하루",), ["l2"]),
+            (("필요한", "--project", "library"), []),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(sorted(self.ids(*args)), sorted(expected))
+
+    def test_the_corrected_one_stands_below_the_one_that_holds(self) -> None:
+        out = self.asked("--files", "src/refund.py", "--project", "shop")
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "- 공휴일 표를 읽는다 `[tool-checked]` `log.2026-12-15.l2` (2026-12-15.md:4)")
+        self.assertIn("  바로잡기 전: 하루를 더한다 `log.2026-12-14.l1`", lines)
+
+    def test_a_proposal_of_a_model_does_not_take_its_place(self) -> None:
+        out = self.asked("--files", "lib/refund.py", "--project", "library")
+        self.assertIn("- 폴더를 확인한다 `[tool-checked]` `log.2026-12-14.l5`", out)
+        self.assertIn("  고치자는 제안, 미확인: 좁은 화면도 본다 `log.2026-12-15.l6`", out)
+
+    def test_what_nobody_confirmed_says_so(self) -> None:
+        self.assertIn("[heuristic:미확인]", self.asked("--files", "table.tsx"))
+
+    def test_it_stays_short_and_says_what_it_left_out(self) -> None:
+        self.write("## 교훈\n" + "".join(f"- [big] 일 {n} -> 다음 {n} (by: person) ^b{n}\n" for n in range(10, 20)), "2026-12-16.md")
+        self.index()
+        out = self.asked("--project", "big")
+        self.assertEqual(len(self.ids("--project", "big")), 3)
+        self.assertIn("7 more", out)
+        self.assertLess(len(out.encode()), 1200)
+        self.assertEqual(len(self.ids("--project", "big", "--limit", "20")), 10)
+
+    def test_nothing_fits_or_nothing_was_asked(self) -> None:
+        self.assertEqual(self.asked("--files", "none.py").strip(), "no lesson fits")
+        self.assertIn("--files", self.asked(expected=1))
+
+    def test_a_refuted_or_changed_one_is_not_shown(self) -> None:
+        self.review("l3", "refuted")
+        self.assertEqual(self.ids("시험이"), [])
+        self.write(OLD.replace("먼저 그려 본다", "늘 그려 본다"))
+        out = self.asked("--files", "table.tsx")
+        self.assertIn("no lesson fits", out)
+        self.assertIn("log.2026-12-14.l4", out)  # named, without what it said
+
+    def test_it_writes_nothing(self) -> None:
+        before = {k: v for k, v in self.files().items() if k.startswith(("log", "dumps"))}
+        self.asked("하루", "--files", "refund.py")
+        self.assertEqual({k: v for k, v in self.files().items() if k.startswith(("log", "dumps"))}, before)
+
+    def test_add_names_the_lessons_of_its_files(self) -> None:
+        code, out = self.call(log, "add", "done", "[shop] 고침 (files: src/refund.py)", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        self.assertIn("공휴일 표를 읽는다", out)
+        code, out = self.call(log, "add", "done", "[shop] 다른 일", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("다음", out)
+        self.assertNotIn("교훈", out)
 
 
 if __name__ == "__main__":

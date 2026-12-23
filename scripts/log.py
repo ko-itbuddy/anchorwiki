@@ -3,6 +3,7 @@
      uv run scripts/log.py index                                    turn the lines into rows
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
+     uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
 The work log: one file per day in the folder `log` of a knowledge base with the pack work-log. See docs/work-log.md.
@@ -21,6 +22,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import unicodedata
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -36,7 +38,8 @@ from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # n
 from kagkit.application.log_add_uc import add_lines, confirm_line, to_confirm  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, PERSON, TODO, WrongLine, given_line, is_day, type_named  # noqa: E402
+from kagkit.domain.log_lessons import Lessons, fitting, render as render_lessons  # noqa: E402
+from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
@@ -56,6 +59,7 @@ from scripts._wiring import (  # noqa: E402
 from scripts.push_check import agrees  # noqa: E402
 
 ONLY_A_PERSON, PARTLY = 4, 5
+SHOWN = 3  # lessons at once: they are read in the middle of other work
 PACK, NAME = "packs/work-log", "work"
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # without those that look alike
 
@@ -206,7 +210,7 @@ def _tell(done: Indexed) -> int:
 # ---- add and confirm ----------------------------------------------------------------------------
 
 
-def _add(ctx: KBContext, kind: str, texts: list[str], day: str) -> int:
+def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], day: str) -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
     given = []
     for number, text in enumerate(texts, start=1):
@@ -230,6 +234,8 @@ def _add(ctx: KBContext, kind: str, texts: list[str], day: str) -> int:
     for row in rows:
         print(row)
     print(f"ok log add: {len(rows)} line(s) in {day}.md below {HEADINGS[kind]}; next: {_command('index')}")
+    if files := list(dict.fromkeys(name for line in given for value in line.keys.get("files", ()) for name in _comma(value))):
+        _show_lessons(ctx, kb, files, "", None, SHOWN)
     return 0
 
 
@@ -327,19 +333,21 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     return answer_script.main([*given, *more, "--kb", kb, *(["--", args.words] if args.words else [])], asked=True)
 
 
-def _packet(ctx: KBContext, kb: str, first: date, last: date) -> dict:
-    """The answer about these days, all of its pages in one."""
+def _page(kb: str, given: list[str]) -> dict:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = answer_script.main([*given, "--format", "json", "--kb", kb])
+    if code:
+        raise CannotIndex("the rows could not be asked for; see above")
+    return json.loads(out.getvalue())
+
+
+def _packet(ctx: KBContext, kb: str, given: list[str]) -> dict:
+    """The answer to these conditions, all of its pages in one."""
     whole: dict = {}
     after: list[str] = []
     while True:
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = answer_script.main([
-                "--where", f"day >= {first.isoformat()}", "--where", f"day <= {last.isoformat()}", "--type", ",".join(HEADINGS), "--sort", "day",
-                "--limit", str(ctx.pack.max_rows), *after, "--format", "json", "--kb", kb])
-        if code:
-            raise CannotIndex("the rows could not be asked for; see above")
-        page = json.loads(out.getvalue())
+        page = _page(kb, ["--limit", str(ctx.pack.max_rows), *given, *after])
         if not whole:
             whole = page
         else:
@@ -361,7 +369,8 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         raise CannotIndex(f"{first} is still to come")
     last = min(last, now)
     _say_not_indexed(ctx)
-    packet = _packet(ctx, kb, first, last)
+    packet = _packet(ctx, kb, [
+        "--where", f"day >= {first.isoformat()}", "--where", f"day <= {last.isoformat()}", "--type", ",".join(HEADINGS), "--sort", "day"])
     attrs = {str(n["id"]): json.loads(n["attrs_json"] or "{}") for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["type"] in HEADINGS}
     changed = dict.fromkeys(str(s["id"]).removeprefix("node:") for s in packet["stale"])
     report = Reported(
@@ -381,6 +390,64 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     if not problems:
         print("ok log report: each line of the text names lines of the log")
     return 1 if problems else 0
+
+
+# ---- lessons ------------------------------------------------------------------------------------
+
+
+def _lessons_of(ctx: KBContext, kb: str) -> tuple[Lessons, list[str]]:
+    """Every lesson as its line stands now, and the nodes whose line says something else, or is gone."""
+    packet = _packet(ctx, kb, ["--type", LESSON, "--sort", "day", "--desc"])
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    attrs = {str(n["id"]): json.loads(n["attrs_json"] or "{}") for n in rows.table("node") if n["type"] == LESSON}
+    facts = {str(f["id"]): f for f in packet["facts"] if f["id"] in attrs}
+    proposed = {
+        str(e["src"]): str(e["dst"]) for e in rows.table("edge")
+        if e["rel"] == "corrects" and e["src"] in facts and attrs.get(str(e["dst"]), {}).get("corrected_by") != e["src"]
+        and facts[str(e["src"])].get("confidence") == "heuristic"}
+    changed = dict.fromkeys(i for s in packet["stale"] if (i := str(s["id"]).removeprefix("node:")) in attrs)
+    return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
+
+
+def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
+    """Prints them and returns how many fit."""
+    lessons, changed = _lessons_of(ctx, kb)
+    if changed:
+        print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
+    found = None
+    if words:
+        plan = {"question": words, "steps": [  # only what holds the words, without what is tied to it
+            {"op": "Seed", "args": {"text": words, "limit": ctx.pack.max_rows}, "out": "s1"}, {"op": "Output", "args": {"vars": ["s1"]}, "out": "out"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "plan.json"
+            file.write_text(json.dumps(plan), encoding="utf-8")
+            packet = _page(kb, ["--type", LESSON, "--plan", str(file)])
+        found = [str(f["id"]) for f in packet["facts"]]
+    chosen = fitting(lessons, project=project, files=files, found=found)
+    for line in render_lessons(lessons, chosen[:limit], {}):
+        print(line)
+    if len(chosen) > limit:
+        print(f"{len(chosen) - limit} more: --limit {len(chosen)}")
+    return len(chosen)
+
+
+def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
+    if not (args.words or args.files or args.project):
+        raise CannotIndex("say what the work is about: words, --files or --project")
+    _say_not_indexed(ctx)
+    if not _show_lessons(ctx, kb, args.files, unicodedata.normalize("NFC", args.project or ""), args.words, args.limit):
+        print("no lesson fits")
+    return 0
+
+
+def _comma(text: str) -> list[str]:
+    return [part for one in text.split(",") if (part := one.strip())]
+
+
+def _count(text: str) -> int:
+    if not text.isdecimal() or not 0 < int(text) <= 1000:
+        raise argparse.ArgumentTypeError("a number from 1 to 1000")
+    return int(text)
 
 
 def _week(text: str) -> date | str:
@@ -424,6 +491,12 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
     ask.add_argument("--json", action="store_true")
     add_kb_option(ask, preview=True, what=which)
+    lessons = verbs.add_parser("lessons", help="what was learned about the files or words of the work at hand, in few lines; writes nothing")
+    lessons.add_argument("words", nargs="?", default=None, metavar="WORDS")
+    lessons.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files that are to be changed")
+    lessons.add_argument("--project", default=None, help="only lessons of this project")
+    lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
+    add_kb_option(lessons, preview=True, what=which)
     report = verbs.add_parser("report", help="the lines of a day or a week by project, with their grade and place; writes nothing")
     period = report.add_mutually_exclusive_group()
     period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
@@ -445,11 +518,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.verb == "init":
                 return _init(args.kb, args.name)
             ctx = _open(args.kb)
-            if args.verb in ("ask", "report"):
-                kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
-                return (_ask if args.verb == "ask" else _report)(ctx, kb, args)
+            kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
+            if asks := {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb):
+                return asks(ctx, kb, args)
             if args.verb == "add":
-                return _add(ctx, args.type, args.lines, day)
+                return _add(ctx, kb, args.type, args.lines, day)
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
