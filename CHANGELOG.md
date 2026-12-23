@@ -12,6 +12,8 @@
 
 ### 고친 점
 
+- **없는 폴더를 확인했다고 하지 않기:** 소스의 폴더가 없으면 답이 이제 그 소스를 방금 확인했다고 하지 않습니다. 읽지 못했다는 것과 마지막으로 읽은 때를 알려 줍니다.
+- **열 수 없는 폴더:** 이 컴퓨터에서 소스의 폴더를 열 권한이 없으면, 오류 메시지에 어느 소스인지 나옵니다. 이때 종료 코드는 1이 아니라 4입니다.
 - **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
 
@@ -25,6 +27,8 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### Fixed
 
+- **A folder that is away is not called checked:** when the folder of a source is away, an answer no longer calls it checked just now. It says that the source could not be read and when it was last read.
+- **A folder that cannot be opened:** when this computer does not allow opening the folder of a source, the message names the source. The exit code is then 4 instead of 1.
 - **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
 
