@@ -29,6 +29,8 @@ The work log is the user's private knowledge base of what they did, decided, put
    Another day than today: `--day YYYY-MM-DD`. The program marks your lines `by: agent`; never write `by: person`.
 3. `uv run scripts/log.py index`, then `uv run scripts/build.py --kb @work`. Exit 5: some lines were left out; tell the user each one with its reason.
 4. Say that the lines stay `미확인` until the user confirms them, and give the command with the ids that `add` printed: `uv run scripts/log.py confirm <id> <id>`.
+   - `ends` closes the other line at once. When the user wrote that one, put its id into the command too.
+   - `replaces` changes a decision of the user only after that command. Until then the old decision holds: say so.
 
 Exit 4 means that a person has to do something first, such as `init`: pass on the message with its command.
 
