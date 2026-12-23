@@ -18,7 +18,7 @@ description: Answer from the KB with citations. "어디서 처리해?", "근거�
    - Decisions `--type decision`, those that hold now `--in-force`, not decided yet `--state open`. Who: `--where "decided_by ~ 기획"` for decided ones, `owner` for open ones. A wrong name ends with exit 2 and prints the names that exist.
    - Say how many rows were left out because nobody recorded the value; `--include-unknown` lists them. Say when there is a next page.
    - It names `migrate.py --times`: this knowledge base stores no dates yet. Go on as `refresh` says.
-4. A row marked as fitting only **in part** counts as an answer when its cited sentence states what was asked; keep the mark beside it. **Leads** and rows marked **open** are not the answer. How the marks look is listed under "Marks".
+4. A row may name the words of the question that it **holds**. Compare them with the question: no message says that a name is missing. If the name that was asked for (a company, a screen, a product) is not among them and not in the cited sentence, say that first ("가나다상사에 대한 기록은 없습니다") and give the row only as what holds in general, never as the answer about that name. A row marked **weak** counts as an answer when its cited sentence states what was asked; keep the mark beside it and say in words that the answer rests on a row that fits the question only in part. **Leads** and rows marked **open** are not the answer. How the marks look is listed under "Marks".
 5. Of decisions, only one in force is the answer. Replaced: name the one that replaced it. Two in conflict, or doubt about the newest: say so and do not choose. Open: say who decides and what is used until then.
 6. Explain the Python output to the user in plain Korean, keeping the provenance table intact:
    - Confidence badge (`[confirmed:model]`: another model checked it against the evidence, no person did; `[confirmed:person]`: a person confirmed it; `[tool-checked]`: found by a tool in the code, not reviewed; `[heuristic:미확인]`). Copy the badge exactly as printed, and keep a note such as `[address reviewed by a model only: ...]` or `[address not reviewed: ...]` beside its relation
@@ -31,7 +31,8 @@ description: Answer from the KB with citations. "어디서 처리해?", "근거�
 
 As printed by `answer.py`, then by `query.py`:
 
-- in part: `[weak: 질문의 일부만 맞음]`, `[weak: holds only a part of the question]`
+- holds, not weak: `[맞는 낱말: `, `[holds `; `query.py` says it once for each row. No such mark: the row holds every word, or was found in another way
+- weak: `[weak: 질문의 일부만 맞음`, `[weak: holds `, with the words when they are known
 - lead: `답이 아닌 단서`, `[leads]`; the words that led there: `검토 안 된 일상어로만 찾음`, `found only through unreviewed everyday words`
 - lead that stands in the answer too, and counts as that row: `위의 표에도 있음`, `also in the answer`
 - open, recorded but not decided yet: `[undecided: 아직 정해지지 않음]`, `[undecided: `

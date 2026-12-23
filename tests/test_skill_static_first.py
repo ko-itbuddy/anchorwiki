@@ -154,7 +154,8 @@ class TestSkillStaticFirst(unittest.TestCase):
     def test_the_cited_text_decides_and_not_the_mark(self) -> None:
         # Measured: told that a weak row is never the answer, a small model refused 7 of 40 recorded answers.
         text = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8")
-        for needed in ("counts as an answer when its cited sentence states what was asked", "keep the mark beside it", "are not the answer"):
+        for needed in ("counts as an answer when its cited sentence states what was asked", "keep the mark beside it", "are not the answer",
+                       "no message says that a name is missing", "say in words that the answer rests on"):
             with self.subTest(text=needed):
                 self.assertIn(needed, text)
 
@@ -182,7 +183,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         for page in ("docs/guide/badges.md", "docs/guide/en/badges.md"):
             decisions = ("[valid since ", "[replaced by ", "[conflicts with ", "what holds now is not certain", "[state not recorded]")
             self.assertLessEqual(set(decisions), set(listed))
-            for mark in ("[weak: 질문의 일부만 맞음]", "답이 아닌 단서", "위의 표에도 있음", "[undecided: 아직 정해지지 않음]", *decisions):
+            for mark in ("[weak: 질문의 일부만 맞음", "[맞는 낱말: ", "답이 아닌 단서", "위의 표에도 있음", "[undecided: 아직 정해지지 않음]", *decisions):
                 with self.subTest(page=page, mark=mark):
                     self.assertIn(mark, printed)
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
