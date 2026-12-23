@@ -219,6 +219,15 @@ def migrate_rows(rows: Rows, pack: Pack, now_iso: str) -> tuple[Rows, MigrationS
     return working, MigrationStatus(ok=True, applied=applied, errors=[])
 
 
+def upgraded_rows(rows: Rows, pack: Pack, seen: Collection[str]) -> Rows:
+    """Rows from a deletion, taken through the steps of the pack that they have not seen."""
+    working = rows.copy()
+    for mig in (m for m in pack.migrations if m.version not in seen):
+        for step in mig.steps:
+            _apply_step(working, step.op, step.params)
+    return working
+
+
 @locks_dumps
 def apply_pending_migrations(
     codec: DumpCodec,

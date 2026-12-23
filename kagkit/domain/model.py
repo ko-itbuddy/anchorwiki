@@ -94,6 +94,10 @@ _TABLES_2: tuple[str, ...] = (
 SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "row_time": (("row_key", "created_at", "updated_at", "said"), ("row_key",)),
     "note": (("kind", "subject", "reason", "noticed_at"), ("kind", "subject")),
+    "deleted_row": (  # see domain/removal.py
+        ("row_key", "n", "deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "moves", "content"),
+        ("row_key", "n"),
+    ),
 }
 DUMP_FORMATS: dict[str, tuple[str, ...]] = {
     "sqldump": _TABLES_2, "sqldump-2": _TABLES_2, "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
@@ -108,7 +112,7 @@ JSON_COLUMNS: frozenset[str] = frozenset(
     {"settings_json", "attrs_json", "locator_json", "anchor_json"}
 )
 
-INT_COLUMNS: frozenset[str] = frozenset({"seq", "round", "after_round"})
+INT_COLUMNS: frozenset[str] = frozenset({"seq", "round", "n"})
 
 
 def canonical_json(value: Any) -> str:
@@ -549,6 +553,8 @@ class DumpState:
     format_errors: list[str]
     times: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # row key -> its lines of `row_time`
     notes: tuple[dict[str, Any], ...] = ()
+    deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
+    beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
 
 
 @dataclass(frozen=True)

@@ -13,16 +13,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
-from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
 LIVE, DELETED, PURGED = "live", "deleted", "purged"
-COLUMNS = (
-    "row_key", "n", "deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "moves", "content",
-)
+COLUMNS = SIDE_SPECS["deleted_row"][0]
 
 Row = dict[str, Any]
 Line = dict[str, Any]
@@ -349,15 +347,12 @@ class Deletions:
             self._taken(key, self.top(key) + 1, found.get(key, Content()), times or {}, applied, deleted_at=now, reason=reason)
             for key in sorted(keys))
 
-    def move_in(
-        self, rows: Rows, now: str, times: Times | None = None, applied: Sequence[str] = (),
-    ) -> tuple[Rows, Deletions, dict[str, Content]]:
-        """Takes in what a merge brought beside a deletion. Beside a purge mark it goes for good, and so does old text."""
-        left, beside = take_out(rows, self.keys())
+    def move_in(self, beside: Mapping[str, Content], now: str, times: Times | None = None, applied: Sequence[str] = ()) -> Deletions:
+        """Takes in what `take_out` found beside the deletions. Beside a purge mark it goes for good, and so does old text."""
         lines = [
             self._taken(key, self.top(key), content, times or {}, applied, moved_at=now)
             for key, content in sorted(beside.items()) if self.status(key) == DELETED]
-        return left, self._emptied(self.unclean())._with(lines), beside
+        return self._emptied(self.unclean())._with(lines)
 
     def _emptied(self, keys: Collection[str], now: str | None = None) -> Deletions:
         """Each of `keys` with one line, a purge mark without text."""
@@ -377,7 +372,7 @@ class Deletions:
 
     def restore(self, rows: Rows, keys: Collection[str], now: str, pack: Pack, upgrade: Upgrade) -> Restored:
         """All of `keys` together or none (`RestoreError`). `rows` are the live ones, without what is deleted."""
-        back = _PutBack(self, rows, frozenset(keys), pack, upgrade)
+        back = _PutBack(self, rows, frozenset(keys), pack, upgrade, now)
         after = back.run()
         lines = [
             self._line(key, self.top(key) + 2 - self.top(key) % 2, restored_at=now) for key in sorted(keys)]
@@ -407,8 +402,8 @@ def _add_numbered(known: list[Row], rows: Iterable[Row], column: str) -> None:
 class _PutBack:
     """Brings the rows of some deletions back among the live ones, as far as they still fit."""
 
-    def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade) -> None:
-        self.deletions, self.live, self.keys, self.pack = deletions, live, keys, pack
+    def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade, now: str) -> None:
+        self.deletions, self.live, self.keys, self.pack, self.now = deletions, live, keys, pack, now
         self.there = {t: live.by_key(t) for t in ("source", "node", "edge", "chunk", "concept")}
         self.rows: dict[str, dict[Pk, Row]] = {}
         self.proof: dict[str, list[Row]] = {}
@@ -451,6 +446,12 @@ class _PutBack:
         self.times |= entry.content.times
         if entry.content.holds(entry.key):
             self.times[entry.key] = (entry.line["created_at"], entry.line["updated_at"])
+        before = Rows(entry.content.rows)
+        for table in self.rows:  # a step of the pack is a change
+            there = before.by_key(table)
+            for row in rows.table(table):
+                if row != there.get(row_pk_tuple(table, row)) and (key := row_key_for_row(table, row)) in self.times:
+                    self.times[key] = (self.times[key][0], self.now)
 
     # -- the fit
 

@@ -96,7 +96,8 @@ class KB:
         return self
 
     def write(self, now: str = "2026-05") -> KB:
-        self.rows, self.deleted, self.beside = self.deleted.move_in(self.rows, now)
+        self.rows, self.beside = take_out(self.rows, self.deleted.keys())
+        self.deleted = self.deleted.move_in(self.beside, now)
         return self
 
     def with_(self, other: KB, rows: Rows, moves: tuple[Move, ...] = ()) -> KB:
@@ -348,7 +349,8 @@ class RemovalTest(unittest.TestCase):
             rows.set_table("node", [{**r, "label": "new " + r["label"]} for r in rows.table("node")])
             return rows
 
-        kb = KB(rows_of()).delete("node:x", applied=["0001"]).restore("node:x", upgrade=upgrade)
+        kb = KB(rows_of()).delete("node:x", applied=["0001"], times={"node:x": ("2026-01", "2026-02")}).restore("node:x", upgrade=upgrade)
+        self.assertEqual(kb.times, {"node:x": ("2026-01", "2026-06")})  # that is a change
         self.assertEqual((asked, kb.rows.get("node", ("x",))["label"]), ([["0001"]], "new x"))
 
     def test_a_row_the_pack_no_longer_takes_is_refused(self) -> None:

@@ -1,0 +1,403 @@
+"""Deletions in the dumps: written, joined by git both ways, in a work tree and on a server, and restored."""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.clock import FixedClock  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.application.gateway import init_kb  # noqa: E402
+from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.removal import Deletions  # noqa: E402
+from kagkit.domain.row_time import times_of  # noqa: E402
+from scripts._wiring import make_codec  # noqa: E402
+from tests.test_removal import edge, ends, key_of, node, proof, rows_of  # noqa: E402
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+X = "node:x"
+
+
+class Clock:
+    """Each look is a minute later."""
+
+    def __init__(self) -> None:
+        self.at = START
+
+    def now(self) -> datetime:
+        self.at += timedelta(minutes=1)
+        return self.at
+
+
+class _KB(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.kb = self.tmp / "kb"
+        self.clock = Clock()
+        self.codec = make_codec("sqldump-3", clock=self.clock)
+        init_kb(
+            LocalFS(ROOT), TomlPackLoader(), self.codec, FixedClock(START), kb_dir=str(self.kb), pack_rel="packs/code-repo",
+            pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-3")
+        self.dumps = str(self.kb / "dumps")
+
+    def start(self, nodes: str = "a g m x z", edges: str = "", **more: list[dict[str, Any]]) -> None:
+        self.put(rows_of(nodes, edges, **more))
+
+    def put(self, wanted: Rows, by_hand: tuple = ()) -> None:
+        """Writes these rows as a tool does that read the KB before."""
+        rows = self.codec.read(self.dumps)
+        for table in ("source", "node", "edge", "evidence", "review"):
+            rows.set_table(table, wanted.table(table))
+        self.assertEqual(self.codec.write(self.dumps, rows, by_hand), ())
+
+    def draw(self, *nodes: dict[str, Any], edges: str = "", without: str = "") -> None:
+        rows = self.codec.read(self.dumps)
+        for one in nodes:
+            rows.upsert("node", one)
+        for one in edges.split():
+            rows.upsert("edge", edge(one))
+        if without:
+            rows.set_table("node", [n for n in rows.table("node") if n["id"] != without])
+        self.codec.write(self.dumps, rows)
+
+    def done(self, out: Removal) -> Removal:
+        self.assertTrue(out.ok, out.error)
+        return out
+
+    def delete(self, *keys: str, **more: Any) -> Removal:
+        return self.done(delete_rows(self.codec, self.dumps, PACK, self.clock, keys, reason="why", apply=True, **more))
+
+    def restore(self, *keys: str) -> Removal:
+        return self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, keys, apply=True))
+
+    def purge(self, *keys: str) -> Removal:
+        return self.done(purge_rows(self.codec, self.dumps, self.clock, keys, apply=True))
+
+    def nodes(self) -> str:
+        return " ".join(n["id"] for n in self.codec.read(self.dumps).table("node"))
+
+    def edges(self) -> str:
+        return ends(self.codec.read(self.dumps))
+
+    def files(self) -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in sorted(Path(self.dumps).iterdir()) if p.is_file()}
+
+
+class TestCommands(_KB):
+    def test_a_deletion_and_a_restore_give_the_rows_and_their_times_back(self) -> None:
+        self.start(edges="a>x x>m", evidence=[proof(X), proof(key_of("a>x"))])
+        self.draw(node("x", "changed"))
+        before = self.codec.load(self.dumps)
+        told = times_of(before.rows, before.times)
+        self.assertNotEqual(told[X]["created_at"], told[X]["updated_at"])
+        done = self.delete(X)
+        self.assertEqual(done.with_them, (key_of("a>x"), key_of("x>m")))
+        self.assertEqual((self.nodes(), self.edges()), ("a g m z", ""))
+        self.assertNotIn(b"changed", self.files()["node.sql"])
+        self.draw(node("a", "another write"))
+        self.assertEqual(self.restore(X).with_them, done.with_them)
+        after = self.codec.load(self.dumps)
+        now = times_of(after.rows, after.times)
+        for key in (X, *done.with_them):
+            self.assertEqual(now[key], told[key])
+        self.assertEqual(after.rows.get("node", ("x",))["summary"], "changed")
+        self.assertEqual(len(after.rows.table("evidence")), 2)
+
+    def test_a_preview_writes_nothing(self) -> None:
+        self.start()
+        before = self.files()
+        self.assertFalse(self.done(delete_rows(self.codec, self.dumps, PACK, self.clock, [X], reason="why")).applied)
+        self.assertEqual(self.files(), before)
+        self.delete(X)
+        before = self.files()
+        self.assertFalse(self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, [X])).applied)
+        self.assertFalse(self.done(purge_rows(self.codec, self.dumps, self.clock, [X])).applied)
+        self.assertEqual(self.files(), before)
+
+    def test_a_writer_that_knows_nothing_of_deletions_cannot_drop_one(self) -> None:
+        self.start()
+        self.delete(X)
+        lines = self.files()["deleted_row.sql"]
+        self.codec.write(self.dumps, Rows({"source": rows_of().table("source")}))
+        self.assertEqual((self.nodes(), self.files()["deleted_row.sql"]), ("", lines))
+        self.draw(node("a"), node("x"), edges="a>x")  # and none draws the row again
+        self.assertEqual((self.nodes(), self.edges(), self.files()["deleted_row.sql"]), ("a", "", lines))
+
+    def test_a_person_is_told_what_was_deleted(self) -> None:
+        self.start()
+        self.delete(X)
+        before = self.files()
+        for rows, by_hand in ((rows_of("a g m x z"), ("node", ("x",))), (rows_of("a g m x z", "a>x"), ("edge", ("a", "imports", "x")))):
+            with self.assertRaisesRegex(ValueError, r"node:x was deleted on 2026-01-02; .*scripts/restore.py 'node:x'"):
+                self.put(rows, (by_hand,))
+        self.assertEqual(self.files(), before)
+        self.purge(X)
+        with self.assertRaisesRegex(ValueError, "for good"):
+            self.put(rows_of("a g m x z"), (("node", ("x",)),))
+
+    def test_a_reason_may_not_hold_what_no_row_may_hold(self) -> None:
+        self.start()
+        before = self.files()
+        value = "abc" + "123" * 4
+        for reason, said in (("pass" + f"word = {value}", "--reason is refused"), (" ", "--reason must say why")):
+            out = delete_rows(self.codec, self.dumps, PACK, self.clock, [X], reason=reason, apply=True)
+            self.assertIn(said, out.error)
+            self.assertNotIn(value, out.error)
+        self.assertEqual(self.files(), before)
+
+    def test_a_purge_leaves_the_text_in_no_file(self) -> None:
+        self.start(edges="a>x")
+        self.delete(X)
+        self.assertIn(b"text of x", self.files()["deleted_row.sql"])
+        self.assertEqual(self.purge(X).with_them, (key_of("a>x"),))
+        self.assertFalse([name for name, data in self.files().items() if b"text of x" in data or b"'why'" in data])
+        self.assertIn("purged", restore_rows(self.codec, self.dumps, PACK, self.clock, [X], apply=True).error)
+
+    def test_a_decision_comes_back_into_force_only_with_a_word(self) -> None:
+        def valid(name: str) -> dict[str, Any]:
+            return node(name, kind="decision", state="valid", decided_on="2026-01-05", decided_by="product owner")
+
+        self.start("", node=[valid("new"), valid("old")], edge=[edge("new>old", "replaces")],
+                   evidence=[proof("node:new"), proof("node:old"), proof(key_of("new>old", "replaces"))])
+        before = self.files()
+        out = delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why", apply=True)
+        self.assertIn("brings old back into force; say so: --reinstates 'old'", out.error)
+        wrong = delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why", reinstates=["none"], apply=True)
+        self.assertEqual((wrong.ok, self.files()), (False, before))
+        seen = self.done(delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why"))
+        self.assertEqual(seen.decisions, ("new: valid -> not there", "old: replaced by new -> valid"))
+        self.delete("node:new", reinstates=["old"])
+        self.assertEqual(self.restore("node:new").decisions, ("new: not there -> valid", "old: valid -> replaced by new"))
+
+    def test_a_kb_of_an_older_format_says_what_to_do(self) -> None:
+        self.start()
+        old = make_codec("sqldump-2", clock=self.clock)
+        for name in ("row_time.sql", "deleted_row.sql"):
+            (Path(self.dumps) / name).unlink(missing_ok=True)
+        out = delete_rows(old, self.dumps, PACK, self.clock, [X], reason="why", apply=True)
+        self.assertRegex(out.error, "no table for deletions; nothing was written.*migrate.py")
+
+    def test_a_damaged_line_is_named_and_not_repeated(self) -> None:
+        self.start()
+        self.delete(X)
+        path = Path(self.dumps) / "deleted_row.sql"
+        good = path.read_text(encoding="utf-8")
+        for old, new in (("'node:x', 1,", "'node:x', 0,"), ('{"applied"', '["applied"'), ("text of x", "text of x\\q"),
+                         ('"node":', '"nodes":'), ("'node:x'", "'term:x'"), ("'[]'", "'{'")):
+            with self.subTest(new):
+                self.assertIn(old, good)
+                path.write_text(good.replace(old, new), encoding="utf-8", newline="\n")
+                with self.assertRaisesRegex(ValueError, r"deleted_row\.sql:1: ") as caught:
+                    self.codec.read(self.dumps)
+                self.assertNotIn("text of", str(caught.exception))
+
+
+class TestMerges(_KB):
+    """Two people work on clones of one KB. `both` joins the branches one and two in all four ways."""
+
+    LINES, ROWS, TIMES = "dumps/deleted_row.sql", "dumps/node.sql", "dumps/row_time.sql"
+    MINE = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false")
+
+    def git(self, *args: str, code: int | None = 0) -> str:
+        done = subprocess.run(["git", *self.MINE, *args], cwd=self.kb, capture_output=True, text=True, encoding="utf-8", check=False)
+        if code is not None:
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c", "--allow-empty")
+
+    def branch(self, name: str) -> None:
+        """What is there at the first call is where every branch starts."""
+        if not (self.kb / ".git").exists():
+            self.git("init", "-q", "-b", "base")
+            (self.kb / ".gitignore").write_text(".state/\n*.db*\n", encoding="utf-8")
+            self.commit()
+        else:
+            self.commit()
+            self.git("checkout", "-q", "base")
+        self.git("checkout", "-q", "-b", name)
+
+    def both(self, tree: str = "", server: str = "") -> Iterator[Deletions]:
+        """Merges both ways; `tree` and `server` name the files at which a merge stops in a work tree and in a
+        bare repository. Gives the deletions after each merge in the work tree that ended."""
+        self.commit()
+        for mine, theirs in (("one", "two"), ("two", "one")):
+            with self.subTest(f"{mine} <- {theirs}"):
+                self.git("checkout", "-q", "-f", "-B", f"{mine}-{theirs}", mine)
+                self.git("clean", "-qfd")
+                self.git("merge", "-q", "--no-edit", theirs, code=None)
+                stops = self.git("diff", "--name-only", "--diff-filter=U").split()
+                self.assertEqual(" ".join(sorted(stops)), tree)
+                state = None if stops else self.codec.load(self.dumps)
+                self.on_a_server(mine, theirs, server, state)
+                if stops:
+                    self.git("merge", "--abort")
+                else:
+                    self.assertEqual(self.git("status", "--porcelain"), "")
+                    yield state.deletions
+
+    def on_a_server(self, mine: str, theirs: str, stops: str, state: Any) -> None:
+        bare = self.tmp / f"{mine}-{theirs}.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.kb), str(bare)], check=True, capture_output=True)
+        done = subprocess.run(
+            ["git", *self.MINE, "-C", str(bare), "merge-tree", "--write-tree", "--name-only", "--no-messages", mine, theirs],
+            capture_output=True, text=True, check=False)
+        tree, *stopped = done.stdout.split()
+        self.assertEqual(" ".join(sorted(set(stopped))), stops, done.stderr)
+        if not stopped and state is not None:
+            out = self.tmp / f"{mine}-{theirs}.server"
+            data = subprocess.run(["git", "-C", str(bare), "archive", tree], capture_output=True, check=True).stdout
+            with tarfile.open(fileobj=io.BytesIO(data)) as packed:
+                packed.extractall(out, filter="data")
+            there = self.codec.load(str(out / "dumps"))
+            self.assertEqual((there.rows.to_dict(), there.deletions.lines()), (state.rows.to_dict(), state.deletions.lines()))
+
+    def two(self, edges: str = "") -> None:
+        self.start(edges=edges)
+        self.branch("one")
+
+    def test_a_tool_takes_the_deleted_row_away(self) -> None:  # r1
+        self.two()
+        self.delete(X)
+        self.branch("two")
+        self.draw(without="x")
+        for known in self.both():
+            self.assertEqual((known.status(X), self.nodes()), ("deleted", "a g m z"))
+            self.draw(node("x"))
+            self.assertEqual(self.nodes(), "a g m z")
+
+    def test_an_id_moved_on_the_other_branch(self) -> None:  # r2
+        self.two()
+        self.delete(X)
+        self.branch("two")
+        rows = self.codec.read(self.dumps)
+        rows.set_table("node", [{**n, "id": "c2"} if n["id"] == "x" else n for n in rows.table("node")])
+        (self.kb / "id-migration-1.json").write_text(json.dumps(
+            {"outcomes": [{"table": "node", "key": ["x"], "outcome": "mapped", "to": "node:c2"}], "held": {}}), encoding="utf-8")
+        self.codec.write(self.dumps, rows, moved={"node:c2": [X]})
+        for known in self.both():
+            self.assertEqual((self.nodes(), known.status("node:c2")), ("a g m z", "deleted"))
+            self.draw(node("m", "another write"))
+            self.assertNotIn(b"'c2'", self.files()["node.sql"])
+            self.restore("node:c2")
+            self.assertEqual(self.nodes(), "a c2 g m z")
+
+    def test_a_restored_row_that_was_confirmed_meets_a_deletion(self) -> None:
+        """It came back unconfirmed, and that is a change of its line: a person decides."""
+        self.two()
+        self.delete(X)
+        self.restore(X)
+        self.branch("two")
+        self.delete(X)
+        self.assertEqual(list(self.both(self.ROWS, f"{self.LINES} {self.ROWS}")), [])
+
+    def test_counts_that_disagree_lose_nothing(self) -> None:  # r3, T2
+        self.start()
+        self.draw({**node("x"), "confidence": "heuristic"})
+        self.branch("one")
+        for _ in range(2):
+            self.delete(X)
+            self.restore(X)
+        self.branch("two")
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            self.assertEqual((self.nodes(), known.lost(self.codec.read(self.dumps))), ("a g m z", [X]))
+            self.restore(X)
+            self.assertEqual(self.nodes(), "a g m x z")
+
+    def test_an_edit_the_deletion_has_not_seen_is_decided_by_a_person(self) -> None:  # r4, T4
+        self.two()
+        self.delete(X)
+        self.branch("two")
+        self.draw(node("x", "text of the other"))
+        self.assertEqual(list(self.both(self.ROWS, f"{self.ROWS} {self.TIMES}")), [])
+        self.git("checkout", "-q", "one")
+        self.git("merge", "-q", "--no-edit", "two", code=1)
+        self.git("checkout", "--theirs", self.ROWS)
+        self.commit()
+        self.assertEqual(self.nodes(), "a g m z")
+        self.draw(node("a", "another write"))
+        self.restore(X)
+        self.assertEqual(self.codec.read(self.dumps).get("node", ("x",))["summary"], "text of the other")
+
+    def test_a_restore_beside_the_deletion_of_another_row(self) -> None:  # r7
+        self.start()
+        self.delete(X)
+        self.branch("one")
+        self.restore(X)
+        self.branch("two")
+        self.delete("node:a")
+        for known in self.both():
+            self.assertEqual((self.nodes(), known.status(X)), ("g m x z", "live"))
+
+    def test_a_purge_against_a_restore_and_an_edit(self) -> None:  # r10, T7
+        self.start()
+        self.delete(X)
+        self.branch("one")
+        self.purge(X)
+        self.branch("two")
+        self.restore(X)
+        self.draw(node("x", "text of the other"))
+        for known in self.both(server=self.LINES):
+            self.assertEqual((self.nodes(), known.status(X), known.unclean()), ("a g m z", "purged", [X]))
+            self.draw(node("m", "another write"))
+            self.assertFalse([n for n, data in self.files().items() if b"text of x" in data or b"text of the other" in data])
+
+    def test_both_delete_the_row(self) -> None:  # r11
+        self.two()
+        self.delete(X)
+        self.branch("two")
+        self.draw(edges="a>x")
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            self.assertEqual((self.nodes(), known.top(X)), ("a g m z", 1))
+            self.restore(X)
+            self.assertEqual((self.nodes(), self.edges()), ("a g m x z", "a>x"))
+
+    def test_a_relation_was_added_to_the_deleted_row(self) -> None:  # T1
+        self.two()
+        self.delete(X)
+        self.branch("two")
+        self.draw(edges="a>x")
+        for _ in self.both():
+            self.assertEqual((self.edges(), list(self.codec.load(self.dumps).beside)), ("", [X]))
+            self.draw(node("m", "another write"))
+            self.assertEqual((self.edges(), self.codec.load(self.dumps).beside), ("", {}))
+            self.assertNotIn(b"INSERT", self.files()["edge.sql"])
+            self.restore(X)
+            self.assertEqual(self.edges(), "a>x")
+
+    def test_a_reverted_restore(self) -> None:  # T3
+        self.start()
+        self.delete(X)
+        self.branch("one")
+        self.restore(X)
+        self.commit()
+        self.delete("node:a")
+        self.commit()
+        self.git("revert", "--no-edit", "HEAD~1")
+        self.assertEqual((self.nodes(), self.codec.load(self.dumps).deletions.status(X)), ("g m z", "deleted"))
+        self.restore(X)
+        self.assertEqual(self.nodes(), "g m x z")
+
+
+if __name__ == "__main__":
+    unittest.main()

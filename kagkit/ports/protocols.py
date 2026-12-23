@@ -6,7 +6,6 @@ from datetime import date, datetime
 from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol
 
 from kagkit.domain.code_facts import FileFacts, SymbolFact
-from kagkit.domain.redaction import Refusal
 from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.model import (
     Anchor,
@@ -21,6 +20,8 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.removal import Deletions
 from kagkit.domain.source_date import SourceDate
 
 
@@ -49,12 +50,19 @@ class DumpCodec(Protocol):
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
         moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
+        deletions: Deletions | None = None,
     ) -> tuple[Refusal, ...]:
         """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
-        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before."""
+        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before.
+        `restored` and `deletions` come from `removal_uc` alone; without them the stored deletions stay."""
         ...
 
-    def screen(self, rows: Rows, stored: Rows) -> tuple[Rows, tuple[Refusal, ...]]:
+    def settled(self, state: DumpState) -> Deletions:
+        """The deletions of `state` with what a merge has brought beside them."""
+        ...
+
+    def screen(self, rows: Rows, stored: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
         """What `write` would keep of `rows`, and what it would refuse."""
         ...
 

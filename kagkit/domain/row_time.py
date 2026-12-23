@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
 
-from kagkit.domain.model import SIDE_SPECS, Rows
+from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.row_hash import content_key, row_key_for_row
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
@@ -41,7 +41,7 @@ def line_problem(table: str, row: dict[str, Any]) -> str:
     columns, key = SIDE_SPECS[table]
     if tuple(row) != columns:
         return f"the columns are not {', '.join(columns)}"
-    if not all(isinstance(row[c], str) and row[c] for c in key):
+    if not all(row[c] and isinstance(row[c], int if c in INT_COLUMNS else str) for c in key):
         return f"{' and '.join(key)} must not be empty"
     for column in columns:
         value = row[column]
@@ -109,16 +109,18 @@ def times_of(rows: Rows, times: Lines, keys: Collection[str] | None = None) -> d
 
 
 def stamp(
-    stored: Rows, new: Rows, times: Lines, now: datetime, moved: Mapping[str, Collection[str]] | None = None
+    stored: Rows, new: Rows, times: Lines, now: datetime, moved: Mapping[str, Collection[str]] | None = None,
+    restored: Mapping[str, tuple[str | None, str | None]] | None = None,
 ) -> dict[str, Line]:
     """The lines that belong beside `new`, which takes the place of `stored`: one for each row.
 
-    `moved`: the key of a row -> the keys it had before; its times go along. A row without a line has
+    `moved`: the key of a row -> the keys it had before; its times go along. `restored`: the key of a row
+    that comes back -> when it was created and last changed; None stays unknown. A row without a line has
     unknown times and stays so until it changes. A line whose row is gone goes too. The content is
     hashed only where it can matter, for most rows of a write are the stored ones.
     """
     at = as_text(now)
-    moved = moved or {}
+    moved, restored = moved or {}, restored or {}
     cited, cites = evidence_by_key(stored), evidence_by_key(new)
     before = {row_key_for_row(t, r): (t, r) for t in TIMED_TABLES for r in stored.table(t)}
 
@@ -142,6 +144,8 @@ def stamp(
                 known = [line for k in (*earlier, *([key] if old else [])) for line in carried(k)]
                 if known:
                     lines[key] = settle(key, [{**line, "said": said} for line in known], said)
+            elif old is None and key in restored:
+                lines[key] = _line(key, *restored[key], said)
             elif old is None:
                 lines[key] = _line(key, at, at, said)
             elif said_by(table, old[1], cited.get(key, ())) != said:

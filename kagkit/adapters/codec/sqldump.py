@@ -8,12 +8,13 @@ import re
 import shutil
 import threading
 import time
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.disclosure import Guard, RowKey
 from kagkit.domain.model import (
@@ -26,6 +27,7 @@ from kagkit.domain.model import (
     row_pk_tuple,
 )
 from kagkit.domain.redaction import Refusal, refuse_rows
+from kagkit.domain.removal import Deletions
 from kagkit.domain.row_time import by_key, line_problem, stamp
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock
@@ -284,7 +286,7 @@ def _parse_files(
                 if not line:
                     raise ValueError("blank line not allowed in dump")
                 row = _parse_time(line) if table == "row_time" else parse_line(line, table)
-                if table in SIDE_SPECS and (problem := line_problem(table, row)):
+                if table in SIDE_SPECS and (problem := line_problem(table, row) or table == deleted.TABLE and deleted.line_problem(row)):
                     raise ValueError(problem)
             except ValueError as exc:
                 if strict:
@@ -367,8 +369,9 @@ class SqlDumpCodec:
         with self.locked(dump_dir):
             files = _files(base)
         tables, errors = _parse_files(files, self.tables, strict=True)
-        times, notes = by_key(tables.pop("row_time", ())), tuple(tables.pop("note", ()))
-        return DumpState(Rows(tables), _fingerprint(files, self.tables), errors, times, notes)
+        times, notes, lines = by_key(tables.pop("row_time", ())), tuple(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
+        rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
+        return DumpState(rows, _fingerprint(files, self.tables), errors, times, notes, **hidden)
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -385,25 +388,38 @@ class SqlDumpCodec:
         return [parse_line(line, table) for line in _lines(text) if line]
 
     def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None
+        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
     ) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
         Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
         what this one may not say, are left out and returned. `by_hand` are rows that a person or
         a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before.
+        `deletions`: the lines as `removal_uc` alone changes them.
         """
+        def times(state: DumpState, kept: Rows) -> dict[str, dict[str, Any]]:
+            return stamp(state.rows, kept, state.times, self._clock.now(), moved, restored)
+
         with self.locked(dump_dir):
             state = self.load(dump_dir)
-            rows, refused = self.screen(rows, state.rows, by_hand)
-            self._write_locked(Path(dump_dir), rows, state, moved)
+            if deletions is None:
+                deletions = self.settled(state)
+            rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            self._write_locked(Path(dump_dir), rows, state, times, deletions)
         return refused
+
+    def settled(self, state: DumpState) -> Deletions:
+        """The deletions with what a merge has brought beside them, as the next write leaves them."""
+        return deleted.moved_in(state, self._clock)
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
         """What `write` would keep of `rows`, and what it would refuse."""
         return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
 
-    def _write_locked(self, base: Path, rows: Rows, state: DumpState, moved: Mapping[str, Collection[str]] | None) -> None:
+    def _write_locked(
+        self, base: Path, rows: Rows, state: DumpState, times: Callable[[DumpState, Rows], dict[str, dict[str, Any]]], deletions: Deletions
+    ) -> None:
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
@@ -429,11 +445,15 @@ class SqlDumpCodec:
             return not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
 
         changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
+        if deletions.lines() != state.deletions.lines():
+            if deleted.TABLE not in self.tables:
+                raise ValueError("the format of this KB has no table for deletions; nothing was written (scripts/migrate.py --times)")
+            changed[f"{deleted.TABLE}.sql"] = "".join(
+                f"{line}\n" for line in _encoded(deleted.TABLE, SIDE_SPECS[deleted.TABLE][0], deletions.lines())).encode("utf-8")
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
         if "row_time" in self.tables:
-            times = stamp(state.rows, rows, state.times, self._clock.now(), moved)
-            contents["row_time"] = _times_file(times)
+            contents["row_time"] = _times_file(times(state, rows))
             if differs("row_time"):
                 changed["row_time.sql"] = contents["row_time"]
         # All-or-nothing: stage every file, commit with one rename, then move them into place.
