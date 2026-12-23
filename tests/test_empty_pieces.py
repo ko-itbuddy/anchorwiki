@@ -61,7 +61,7 @@ class EmptyPiecesTest(unittest.TestCase):
             self.run_ok(ingest)
 
     def rows(self) -> Rows:
-        return SqlDumpCodec().read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
 
     def cite(self, name: str, section: str, paragraph: int) -> None:
         text = next(c.text for c in chunk_markdown_sections("docs", "crawler.md", GUIDE)
