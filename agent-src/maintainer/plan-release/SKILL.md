@@ -41,7 +41,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 
 ## The first day of a version
 
-A version must be made in the open: before the first issue is offered there are the milestone, a pinned issue with check boxes and the branch `release/X.Y.Z` from `main`. The rule and its commands stand in `docs/releasing.md`, 「반드시 보이는 곳에서 만들기」. Prepare the texts of milestone and issue for the owner's yes. Several versions can be open side by side.
+A version must be made in the open: before the first issue is offered there are the milestone, a pinned issue with check boxes and the branch `release/X.Y.Z` from `main`. The rule and its commands stand in `docs/releasing.md`, 「반드시 보이는 곳에서 만들기」. Prepare the texts of milestone and issue for the owner's yes. Several versions can be open side by side. One maintainer leads each, and the pinned issue names them: ask the owner who it is. Do not plan or merge for a version that somebody else leads without their word.
 
 ## While it is under way
 

@@ -57,6 +57,7 @@ CLONE_ONLY = {
         ("Use `scripts/record.py`, `review.py`, `promote.py`, `build.py`, `migrate.py`.", "Use `anc record`, `anc review`, `anc promote`, `anc build`, `anc migrate`."),
         ("7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).\n", ""),
         ("8. Stay in this folder. Never `cd` into another repository: the guard hook then no longer finds itself and every later tool call is blocked. Name a KB elsewhere with `--kb <dir>` and read its files by path.\n", ""),
+        ("9. Working on AnchorWiki itself: comment on the issue first, branch from the `release/X.Y.Z` of its milestone and open the pull request into it, never into `main` or `next`; see the skill `contribute`.\n", ""),
     ),
 }
 
