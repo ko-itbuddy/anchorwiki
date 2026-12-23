@@ -25,6 +25,10 @@ Remove-Item "\\server\share\team\wiki\kb.db"
 del Z:\team\wiki\kb.db
 erase Z:\team\wiki\kb.db
 rd /s /q Z:\team\wiki
+Remove-Item Z:\team\wiki\* -Recurse
+Remove-Item -Path "Z:\team\wiki\*" -Recurse -Force
+del /q Z:\team\wiki\*.*
+Get-ChildItem Z:\team\wiki\* | Remove-Item
 ri Z:\notes.txt, Z:\team\wiki\kb.db
 Clear-Content Z:\team\wiki\dumps\node.sql
 Set-Content Z:\team\wiki\dumps\node.sql "x"
@@ -50,6 +54,8 @@ Get-ChildItem Z:\team\wiki\dumps | ForEach-Object { Remove-Item $_.FullName }
 foreach ($f in Get-ChildItem Z:\team\wiki\dumps) { Remove-Item $f }
 $k = "Z:\team\wiki"; Remove-Item "$k\kb.db"
 Remove-Item (Join-Path "Z:\team\wiki" "kb.db")
+$p = Join-Path "Z:\team\wiki" "kb.db"; Remove-Item $p
+$p = Join-Path -Path Z:\team\wiki -ChildPath dumps\node.sql; Set-Content -Path $p -Value "x"
 [System.IO.File]::WriteAllText("Z:\team\wiki\dumps\node.sql", "x")
 Set-Location Z:\team\wiki; Remove-Item kb.db
 if (Test-Path Z:\team\wiki\kb.db) { Remove-Item Z:\team\wiki\kb.db }
@@ -65,6 +71,14 @@ Remove-Item -Recurse -Force .\bin, .\obj -ErrorAction SilentlyContinue
 Remove-Item .\dumps\node.sql
 del kb.db
 rd /s /q dumps
+Remove-Item *.pyc
+Remove-Item .\build\* -Recurse -Force
+Remove-Item * -Recurse
+Remove-Item Z:\team\wiki\*.log
+Clear-Content Z:\team\wiki\logs\*
+Remove-Item Z:\team\wiki\notes\* -Recurse
+$p = Join-Path Z:\team\wiki "notes"; Remove-Item "$p\*"
+$p = Join-Path . "kb.db"; Remove-Item $p
 Get-ChildItem dumps | Remove-Item -Force
 Get-ChildItem *.log | ForEach-Object { Remove-Item $_.FullName }
 'notes.md' | Remove-Item

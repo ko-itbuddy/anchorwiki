@@ -17,6 +17,7 @@ four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
@@ -158,6 +159,7 @@ def _push_is_checked(cwd: str) -> bool:
 
 _LITERAL = "\x01"  # a `$` that the shell does not look into
 _DEEPEST = 5
+_MOST_NAMES = 2000  # of one folder, for a star
 
 
 class _Unclear(Exception):
@@ -484,6 +486,23 @@ class _Shell:
                     found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", os.path.basename(one))] if re.search(r"\{.*,.*\}", os.path.basename(one)) else [one]
         return found
 
+    def _opened(self, paths: list[str]) -> list[str]:
+        """The paths, and for a star in the last part of one those of the names it takes along that are guarded."""
+        found = list(paths)
+        for path in paths:
+            folder, last = os.path.split(path)
+            if not re.search(r"[*?\[]", last):
+                continue
+            fits = re.compile(fnmatch.translate(last), re.IGNORECASE if self.windows else 0).match
+            try:
+                with os.scandir(_both_ways(folder or ".", self.cwd)[0]) as entries:
+                    names = [entry.name for entry in islice(entries, _MOST_NAMES)]
+            except OSError:
+                continue
+            found += [one for name in names if fits(name) and (self.windows or last[0] == "." or name[0] != ".")  # a star of sh leaves out `.state`
+                      for one in [os.path.join(folder, name)] if _by_hand(one, self.cwd, whole=True) or _is_push_hook(one, self.cwd)]
+        return found
+
     def judge(self, text: str, depth: int = 0) -> str | None:
         try:
             commands = (_commands_of_windows if self.windows else _commands)(text, depth)
@@ -529,11 +548,12 @@ class _Shell:
         elif said := self._ours(words):
             if why := _answers(*said):
                 return why
-        for path in self.files(gone):
+        gone = self._opened(self.files(gone))
+        for path in gone:
             if not name == "mv" or not _is_ours(_both_ways(path, self.cwd)[0]):  # a KB that is moved is whole
                 if why := _by_hand(path, self.cwd, whole=True):
                     return why
-        for path in self.files([*changed, *gone]):
+        for path in [*self._opened(self.files(changed)), *gone]:
             if why := _by_hand(path, self.cwd):
                 return why
             if _is_push_hook(path, self.cwd):
@@ -557,6 +577,8 @@ class _Shell:
             if words[1:2] == ["="]:
                 if len(words) == 3:
                     self.known[found[1].lower()] = [one for part in words[2].split(_LIST) for one in self.spelled(part)]
+                elif len(words) > 3 and _name(words[2]).lower() == "join-path":
+                    self.known[found[1].lower()] = self.spelled("/".join(word for word in words[3:] if not word.startswith("-")))
                 words = words[2:] if len(words) > 3 else []
             elif words[1:2] == ["in"]:  # foreach ($f in ...)
                 self.known[found[1].lower()] = self._listed(words[2:])
