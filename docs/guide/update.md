@@ -70,7 +70,28 @@ uv run scripts/check.py --kb ../team-wiki/kb
 git -C ../team-wiki push
 ```
 
-올리고 나면 병합 버튼이 다시 눌립니다. 셋째 명령이 `node.sql` 같은 다른 파일에서 멈추면 두 사람이 같은 줄이나 바로 옆 줄을 고친 것입니다. `git -C ../team-wiki merge --abort`로 되돌리고, 어느 쪽이 맞는지 그 사람과 먼저 정하세요.
+올리고 나면 병합 버튼이 다시 눌립니다.
+
+셋째 명령이 `CONFLICT`로 멈추면 두 사람이 같은 줄이나 바로 옆 줄을 고친 것입니다. 파일을 손으로 고치지 말고, 다른 사람의 상태에서 새 브랜치를 만들어 내 작업을 다시 하세요. 이전 브랜치는 그대로 남습니다. 내가 지운 것이 있었다면 이렇게 합니다.
+
+```bash
+git -C ../team-wiki merge --abort
+uv run scripts/delete.py --list --kb ../team-wiki/kb
+git -C ../team-wiki log --oneline origin/main..HEAD
+git -C ../team-wiki switch -c <새 브랜치> --no-track origin/main
+uv run scripts/delete.py 'node:<이름>' --reason "<같은 이유>" --kb ../team-wiki/kb --apply
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "겹친 삭제를 다시 적용"
+git -C ../team-wiki push -u origin <새 브랜치>
+```
+
+- 둘째 명령은 지운 것과 이유, 지운 사람을 보여 줍니다. 그중 내가 지운 것만 다시 지웁니다. 셋째 명령은 아직 `main`에 없는 내 커밋을 모두 보여 줍니다.
+- `main`에서 바로 작업했다면 넷째 명령 대신 `git -C ../team-wiki branch -m main <이전 작업>`과 `git -C ../team-wiki switch -c main origin/main`을 차례로 실행하고, 마지막은 `git -C ../team-wiki push origin main`으로 올립니다.
+- 삭제가 아닌 변경도 따라오지 않습니다. 새 브랜치에서 같은 명령으로 다시 하세요. 되살린 것이었다면 `delete.py` 대신 `restore.py 'node:<이름>' --apply`를 씁니다.
+- `is deleted already`가 나오면 다른 사람도 같은 것을 지운 것이니 더 할 일이 없습니다.
+- 두 사람이 같은 것을 서로 다르게 바꾸려 했다면 먼저 어느 쪽이 맞는지 정하세요.
+
+다 올린 뒤에는 이전 브랜치 대신 새 브랜치를 합칩니다.
 
 **웹 편집기에서 한쪽만 고르지 마세요.** 다른 사람이 지운 기록이 흔적 없이 사라져, 지운 내용을 되살릴 수도 없고 누가 왜 지웠는지도 알 수 없게 됩니다. 날짜도 함께 사라집니다.
 

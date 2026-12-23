@@ -70,7 +70,28 @@ uv run scripts/check.py --kb ../team-wiki/kb
 git -C ../team-wiki push
 ```
 
-After the push the merge button works again. If the third command stops at another file, such as `node.sql`, two people changed the same line or lines next to each other. Go back with `git -C ../team-wiki merge --abort` and first agree with that person which one is right.
+After the push the merge button works again.
+
+If the third command stops with `CONFLICT`, two people changed the same line or lines next to each other. Do not repair the files by hand. Make a new branch from the other person's state and do your own work again there. Your old branch stays as it is. If you had deleted something:
+
+```bash
+git -C ../team-wiki merge --abort
+uv run scripts/delete.py --list --kb ../team-wiki/kb
+git -C ../team-wiki log --oneline origin/main..HEAD
+git -C ../team-wiki switch -c <new branch> --no-track origin/main
+uv run scripts/delete.py 'node:<id>' --reason "<the same reason>" --kb ../team-wiki/kb --apply
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Delete again after a conflict"
+git -C ../team-wiki push -u origin <new branch>
+```
+
+- The second command shows what was deleted, why and by whom. Delete again only what you had deleted. The third one lists all your commits that `main` does not have yet.
+- If you worked on `main` itself, run `git -C ../team-wiki branch -m main <old work>` and then `git -C ../team-wiki switch -c main origin/main` in place of the fourth command, and push with `git -C ../team-wiki push origin main`.
+- Changes other than deletions do not come along either. Make them again on the new branch with the same commands. If you had brought something back, use `restore.py 'node:<id>' --apply` instead of `delete.py`.
+- `is deleted already` means that the other person deleted the same thing. Nothing is left to do for it.
+- If the two of you wanted opposite things for the same entry, first agree which one is right.
+
+After the push, merge the new branch instead of the old one.
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: it could no longer be brought back, and nobody could see who deleted it and why. The dates would be lost too.
 
