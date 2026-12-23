@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Add a repo, folder, document or web page. "이 저장소도 넣어줘", "이 문서도 추가", "add this repo".
+description: Add a repo, folder, document or page. "이 저장소도 넣어줘", "이 문서도 추가", "add this repo".
 ---
 
 # add-source
