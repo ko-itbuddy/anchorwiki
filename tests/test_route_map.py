@@ -17,6 +17,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
 
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402

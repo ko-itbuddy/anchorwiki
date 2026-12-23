@@ -6,6 +6,8 @@ import re
 import unittest
 from pathlib import Path
 
+import tests  # noqa: F401 - settings of its own
+
 ROOT = Path(__file__).resolve().parents[1]
 _WANTED = re.compile(r"(?m)^\s+persist-credentials: false\s*(?:#.*)?$")
 

@@ -18,6 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402

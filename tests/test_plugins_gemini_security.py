@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection.gemini_proj import GeminiProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import PluginProjection  # noqa: E402

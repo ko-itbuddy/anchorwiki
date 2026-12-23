@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 
+import tests  # noqa: E402, F401 - settings of its own
 from folders import remove_tree  # noqa: E402
 
 

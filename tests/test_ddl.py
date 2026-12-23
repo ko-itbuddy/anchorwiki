@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.adapters.ddl.mysql_lexer import split  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402

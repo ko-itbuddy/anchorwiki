@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, init
 
 ROOT = Path(__file__).resolve().parents[1]

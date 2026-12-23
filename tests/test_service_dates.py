@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402

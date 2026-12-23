@@ -20,6 +20,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import LINE, Case  # noqa: E402
 
