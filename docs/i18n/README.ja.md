@@ -117,7 +117,7 @@ Git リポジトリのコード、文書、法令・規程、論文、Web ペー
 以下の文書は韓国語です。
 
 - [詳しい設定と仕様](../reference.md): エージェントごとのファイルとモデル、同期の設定、テーブル構造、Figma・Confluence・Jira
-- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../diagrams/kag-schema-erd.html) · [外部資料の規約](../conventions.md)
+- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../reference.md#테이블-구조와-바꿔-쓰기) · [外部資料の規約](../conventions.md)
 - [変更履歴](../../CHANGELOG.md) · [コントリビューションガイド](../../CONTRIBUTING.md) · [セキュリティ問題の報告](../../SECURITY.md)
 
 今後の予定は、知識の地図を目で見るためのデスクトッププログラム（Rust）、コネクタの追加（Notion、Linear、GitLab）、翻訳の拡充です。

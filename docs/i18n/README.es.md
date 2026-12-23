@@ -117,7 +117,7 @@ Lee código, documentos, leyes y normas, artículos científicos y capturas de p
 Estos documentos están en coreano.
 
 - [Configuración y especificaciones detalladas](../reference.md): archivos y modelos de cada agente, ajustes de sincronización, estructura de las tablas, Figma·Confluence·Jira
-- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../diagrams/kag-schema-erd.html) · [Convenciones para material externo](../conventions.md)
+- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../reference.md#테이블-구조와-바꿔-쓰기) · [Convenciones para material externo](../conventions.md)
 - [Registro de cambios](../../CHANGELOG.md) · [Guía para contribuir](../../CONTRIBUTING.md) · [Informar de problemas de seguridad](../../SECURITY.md)
 
 Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimiento, más conectores (Notion, Linear, GitLab) y más traducciones.

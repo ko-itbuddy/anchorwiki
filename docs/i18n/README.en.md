@@ -108,6 +108,62 @@ There are also things it cannot read yet. Today the map reads TypeScript, JavaSc
 - **`map.py` stops saying there is no language server:** run the `anc install ...` in the message as `uv run scripts/anc.py install ...` instead. [Draw the map](../guide/en/connect-repositories.md) shows how.
 - **`build.py` stops:** someone edited `kb.db` directly. Check the copy named in the message. If its content can be thrown away, run `build.py --discard-db-changes`.
 
+## How It Is Stored
+
+<!-- tables: written by tests/draw_tables.py -->
+
+```mermaid
+erDiagram
+  direction LR
+  source ||--o{ chunk : "is cut into"
+  source ||--o{ evidence : "is where it stands"
+  node ||--o{ edge : "connects"
+  node ||..o{ evidence : "backs it up"
+  node ||..o{ review : "checks it"
+  node ||..o{ row_time : "says when"
+  source {
+    text name PK "name of the source"
+    text location "folder or address"
+  }
+  chunk {
+    text source FK "from which source"
+    text text "piece of the original"
+  }
+  node {
+    text id PK "unique name"
+    text label "name for people"
+    text summary "one line about it"
+    text confidence "is it confirmed"
+  }
+  edge {
+    text src PK, FK "from this fact"
+    text rel PK "how they relate"
+    text dst PK, FK "to that fact"
+  }
+  evidence {
+    text row_key PK "what it backs up"
+    text source FK "from which source"
+    text locator_json "file and line"
+    text anchor_json "commit or version, text hash"
+  }
+  review {
+    text row_key PK "what was checked"
+    text verdict "pass, refuted or open"
+    text reviewed_at "when it was checked"
+  }
+  row_time {
+    text row_key PK "whose times these are"
+    text created_at "first written"
+    text updated_at "last changed"
+  }
+```
+
+<!-- /tables -->
+
+One fact is one row of `node`, and a relation between two facts is one row of `edge`. Both have their `evidence`: the file, the line and the hash of the original text, so a change of the original is noticed. The picture shows only the lines of `node`. `review` holds what a check said, and `row_time` says when a row was written and changed.
+
+The original is SQL text that you keep in Git. The SQLite file used for searching is made from it. All tables and columns are in [Table structure](../reference.md#테이블-구조와-바꿔-쓰기) (Korean).
+
 ## What It Reads Out of the Box, and Connecting Other Tools
 
 It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
@@ -117,7 +173,7 @@ It reads code, documents, laws and regulations, papers and web page snapshots fr
 These documents are in Korean.
 
 - [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
-- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../diagrams/kag-schema-erd.html) · [Conventions for external material](../conventions.md)
+- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../reference.md#테이블-구조와-바꿔-쓰기) · [Conventions for external material](../conventions.md)
 - [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
 
 Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.
