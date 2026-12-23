@@ -31,9 +31,9 @@ from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
-from scripts import add_source, delete, extract, fetch, restore  # noqa: E402
+from scripts import add_source, build, delete, extract, fetch, init, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
-from scripts._wiring import load_kb_context, make_codec  # noqa: E402
+from scripts._wiring import load_kb_context, make_codec, make_vcs_by_kind  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 
@@ -160,6 +160,85 @@ class TestCommands(_KB):
         with self.assertRaisesRegex(ValueError, "for good"):
             self.put(rows_of("a g m x z"), (("node", ("x",)),))
 
+    def test_the_older_text_of_a_restored_row_is_purged_by_the_command(self) -> None:
+        self.start()
+        self.draw(node("x", "oldwords"))
+        kb = ("--kb", str(self.kb))
+        for command, *args in ((delete, X, "--reason", "why"), (restore, X)):
+            self.assertEqual(run(command.main, *args, "--apply", *kb)[0], 0)
+        self.draw(node("x", "corrected"))
+        self.assertIn("1 older text(s) of it are in earlier deletions", run(delete.main, X, "--reason", "why", *kb)[1])
+        code, out, err = run(delete.main, "--purge", X, "--apply", *kb)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("the row itself stays", out)
+        self.assertFalse([name for name, data in self.files().items() if b"oldwords" in data])
+        self.assertEqual((self.nodes(), self.codec.load(self.dumps).deletions.status(X)), ("a g m x z", "live"))
+
+    def test_a_tool_that_takes_a_restored_row_leaves_no_complaint(self) -> None:
+        def lost() -> list[str]:
+            state = self.codec.load(self.dumps)
+            return state.deletions.lost(state.rows)
+
+        self.start(edges="a>x")
+        self.delete(key_of("a>x"))
+        self.restore(key_of("a>x"))
+        rows = self.codec.read(self.dumps)
+        rows.set_table("edge", [])
+        self.codec.write(self.dumps, rows)
+        self.assertEqual(lost(), [])
+        before = self.files()
+        self.codec.write(self.dumps, rows)
+        self.assertEqual(self.files(), before)
+        self.draw(edges="a>x")  # the code is back
+        self.assertEqual((self.edges(), lost()), ("a>x", []))
+
+    def test_a_preview_that_apply_would_refuse_says_so(self) -> None:
+        old = self.tmp / "older" / "kb"
+        self.assertEqual(run(init.main, "--pack", "packs/code-repo", "--kb", str(old))[0], 0)
+        codec = make_codec("sqldump-2", clock=self.clock)
+        rows = codec.read(str(old / "dumps"))
+        rows.set_table("node", [node("x")])
+        codec.write(str(old / "dumps"), rows)
+        for more in ((), ("--apply",)):
+            code, out, err = run(delete.main, X, "--reason", "why", *more, "--kb", str(old))
+            self.assertEqual((code, "ok delete" in out), (1, False))
+            self.assertIn("scripts/migrate.py --times --apply", err)
+        told = [node(n, kind="decision", state="valid", decided_on="2026-01-05", decided_by="product owner") for n in ("new", "old")]
+        self.start("", node=told, edge=[edge("new>old", "replaces")],
+                   evidence=[proof("node:new"), proof("node:old"), proof(key_of("new>old", "replaces"))])
+        code, out, err = run(delete.main, "node:new", "--reason", "why", "--kb", str(self.kb))
+        self.assertEqual((code, "ok delete" in out, "would delete node:new" in out), (1, False, True))
+        self.assertIn("--apply would be refused: this brings old back into force; say so: --reinstates 'old'", err)
+        self.assertEqual(run(delete.main, "node:new", "--reason", "why", "--reinstates", "old", "--kb", str(self.kb))[0], 0)
+
+    def test_the_list_of_deletions(self) -> None:
+        self.start(edges="a>x")
+        kb = ("--kb", str(self.kb))
+        self.assertIn("ok delete 0 of 0", run(delete.main, "--list", *kb)[1])
+        self.delete(X)
+        self.delete("node:m")
+        self.purge("node:m")
+        for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "c")):
+            subprocess.run(["git", "-c", "user.name=Invented Name", "-c", "user.email=t@example.invalid", *args], cwd=self.kb, check=True, capture_output=True)
+        self.delete("node:z")
+        self.restore(self.delete("node:g").keys[0])
+        code, out, err = run(delete.main, "--list", *kb)
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual([line.split("  ")[1].split(" ")[0] for line in lines[:-1:2]], ["node:z", "node:m", "node:x"])
+        self.assertIn("restorable | by unknown or not committed yet | why", lines[1])
+        self.assertIn("purged | by Invented Name | no reason is kept", lines[3])
+        self.assertIn("restorable, 1 rows with it | by Invented Name | why", lines[5])
+        self.assertIn("1 of 3 deletions, the newest first; --limit 3 shows all", run(delete.main, "--list", "--limit", "1", *kb)[1])
+
+    def test_recording_what_was_deleted_ends_with_a_sentence(self) -> None:
+        self.start(edges="a>x a>m")
+        self.delete(X)
+        for table, row in (("node", node("x")), ("edge", edge("a>x"))):
+            code, out, err = run(record.main, table, "--json", json.dumps({**row, "confidence": "heuristic"}), "--kb", str(self.kb))
+            self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
+            self.assertIn("scripts/restore.py 'node:x'", err)
+
     def test_the_note_of_a_cited_text_goes_with_its_last_reader(self) -> None:
         """A note has no text and is worked out anew by the next refresh, so a deletion does not keep it."""
         self.start(evidence=[proof(X), proof("node:m")])
@@ -261,7 +340,7 @@ class TestCommands(_KB):
         self.assertEqual(run(restore.main, X, "--apply", *kb)[::2], (1, f"FAIL restore {X} is there already\n"))
         run(delete.main, X, "--reason", "why", "--apply", *kb)
         code, out, _ = run(delete.main, "--purge", X, "--apply", *kb)
-        self.assertEqual((code, "The text stays in the history of git" in out), (0, True))
+        self.assertEqual((code, "Not reached: the history of git" in out), (0, True))
         self.assertEqual(run(delete.main, "node:nobody", "--reason", "why", *kb)[::2], (1, "FAIL delete row not found: node:nobody\n"))
 
     def test_a_reason_may_not_hold_what_no_row_may_hold(self) -> None:
@@ -304,7 +383,7 @@ class TestCommands(_KB):
         for name in ("row_time.sql", "deleted_row.sql"):
             (Path(self.dumps) / name).unlink(missing_ok=True)
         out = delete_rows(old, self.dumps, PACK, self.clock, [X], reason="why", apply=True)
-        self.assertRegex(out.error, "no table for deletions; nothing was written.*migrate.py")
+        self.assertRegex(out.error, "older format without a place for deletions.*migrate.py --times")
 
     def test_a_damaged_line_is_named_and_not_repeated(self) -> None:
         self.start()
@@ -322,37 +401,123 @@ class TestCommands(_KB):
 
 
 class TestTools(_KB):
-    def test_a_deleted_row_is_not_drawn_again_and_nothing_else_changes(self) -> None:
-        code = self.tmp / "code"
-        code.mkdir()
-        (code / "a.py").write_text("def check(o):\n    return o\n\n\ndef refund(o):\n    return check(o)\n", encoding="utf-8")
-        for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"]):
-            subprocess.run(["git", *args], cwd=code, check=True, capture_output=True)
-        kb = ("--kb", str(self.kb))
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.code = self.tmp / "code"
+        self.code.mkdir()
+        self.git("init", "-q", "-b", "main")
+        (self.code / "a.py").write_text("def check(o):\n    return o\n\n\ndef refund(o):\n    return check(o)\n", encoding="utf-8")
+        self.commit()
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as settings:
             settings.write('\n[fallback_ok]\ns = "a test without a language server"\n')
+        self.ok(add_source, "s", str(self.code), "--kind", "code", "--branch", "main")
+        self.draw_all()
+        self.refund = "node:fn.s/a.py::refund"
 
-        def ok(command: Any, *args: str) -> None:
-            code, out, err = run(command.main, *args, *kb)
-            self.assertEqual(code, 0, out + err)
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=self.code, check=True, capture_output=True)
 
-        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")}):
-            ok(add_source, "s", str(code), "--kind", "code", "--branch", "main")
-            ok(fetch)
-            ok(map_script, "--servers", "off")
-            ok(extract)
-            refund = next(f"node:{i}" for i in self.nodes().split() if i.endswith("::refund"))
-            before = self.codec.read(self.dumps)
-            self.assertTrue([e for e in before.table("edge") if e["rel"] == "calls"])
-            ok(delete, refund, "--reason", "why", "--apply")
-            after = self.files()
-            ok(map_script, "--servers", "off")
-            ok(extract)
-            self.assertEqual(self.files(), after)
-            ok(restore, refund, "--apply")
-            now = self.codec.read(self.dumps)
-            for table in ("node", "edge", "evidence"):
-                self.assertEqual(*([{k: v for k, v in r.items() if k != "confidence"} for r in rows.table(table)] for rows in (now, before)))
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c")
+
+    def ok(self, command: Any, *args: str) -> str:
+        code, out, err = run(command.main, *args, "--kb", str(self.kb))
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def draw_all(self) -> str:
+        return self.ok(fetch) + self.ok(map_script, "--servers", "off") + self.ok(extract)
+
+    def c19(self) -> CheckResult:
+        ctx = load_kb_context(str(self.kb), sources="read")
+        results = run_checks(
+            fs=ctx.fs, codec=ctx.codec, store=None, pack=ctx.pack, kb_dir=str(self.kb), dump_dir=self.dumps, now=ctx.clock.now(),
+            code_vcs=make_vcs_by_kind()["code"])
+        return next(r for r in results if r.name.startswith("C19"))
+
+    def test_a_deleted_row_is_not_drawn_again_and_nothing_else_changes(self) -> None:
+        before = self.codec.read(self.dumps)
+        self.assertTrue([e for e in before.table("edge") if e["rel"] == "calls"])
+        self.ok(delete, self.refund, "--reason", "why", "--apply")
+        after = self.files()
+        self.assertNotIn("looks like", self.draw_all())
+        self.assertEqual(self.files(), after)
+        self.ok(restore, self.refund, "--apply")
+        now = self.codec.read(self.dumps)
+        for table in ("node", "edge", "evidence"):
+            self.assertEqual(*([{k: v for k, v in r.items() if k != "confidence"} for r in rows.table(table)] for rows in (now, before)))
+
+    def move(self) -> str:
+        """The file moves after the deletion; what the tools say of it."""
+        self.git("mv", "a.py", "b.py")
+        self.commit()
+        return self.draw_all()
+
+    def test_a_deletion_follows_the_file_that_a_person_says_moved(self) -> None:
+        self.ok(delete, self.refund, "--reason", "why", "--apply")
+        said = self.move()
+        new = "node:fn.s/b.py::refund"
+        self.assertIn(f"WARN extract {new} looks like {self.refund}, which was deleted, and a.py is gone. Did the file move?", said)
+        self.assertIn(f"WARN map {new} looks like", self.ok(map_script, "--servers", "off"))
+        found = self.c19()
+        self.assertEqual((found.ok, found.warning, new in found.detail), (True, True, True))
+        self.assertIn(new[5:], self.nodes())  # nothing is decided by itself
+        out = self.ok(migrate, "--ids", "--resolve-path", "s:a.py=b.py", "--apply")
+        self.assertIn(f"still deleted at its new place: {new}", out)
+        self.assertNotIn("refund", self.nodes())
+        self.assertNotIn("looks like", self.draw_all())
+        self.assertNotIn("refund", self.nodes())
+        self.assertIn(f"{self.refund} is {new} now", run(restore.main, self.refund, "--kb", str(self.kb))[2])
+        self.ok(restore, new, "--apply")
+        self.assertEqual(self.nodes().count("refund"), 1)
+        self.assertNotIn("looks like", self.c19().detail)
+
+    def test_a_purged_row_is_named_by_its_name_alone_and_moves_too(self) -> None:
+        self.ok(delete, self.refund, "--reason", "why", "--apply")
+        self.ok(delete, "--purge", self.refund, "--apply")
+        said = self.move()
+        self.assertIn(f"looks like {self.refund}", said)
+        self.assertNotIn("to keep it", said)
+        self.ok(migrate, "--ids", "--resolve-path", "s:a.py=b.py", "--apply")
+        self.draw_all()
+        self.assertNotIn("refund", self.nodes())
+
+    def test_a_deletion_goes_along_when_nothing_else_of_the_file_moves(self) -> None:
+        keys = [f"node:{i}" for i in self.nodes().split() if "/a.py" in i]
+        self.ok(delete, *keys, "--reason", "why", "--apply")
+        self.move()
+        self.ok(migrate, "--ids", "--resolve-path", "s:a.py=b.py", "--apply")
+        self.draw_all()
+        self.assertEqual([i for i in self.nodes().split() if ".py" in i], [])
+
+    def test_no_other_function_is_taken_for_the_deleted_one(self) -> None:
+        self.ok(delete, self.refund, "--reason", "why", "--apply")
+        (self.code / "c.py").write_text((self.code / "a.py").read_text(encoding="utf-8"), encoding="utf-8")
+        self.commit()
+        self.assertNotIn("looks like", self.draw_all() + self.c19().detail)  # a copy: the old file is still there
+        (self.code / "a.py").unlink()
+        (self.code / "c.py").write_text("def refund(o):\n    return 'another'\n", encoding="utf-8")
+        self.commit()
+        self.draw_all()
+        self.assertNotIn("looks like", self.ok(extract) + self.c19().detail)  # the old file is gone, the text is another
+
+    def test_a_purge_leaves_the_text_nowhere_on_this_computer(self) -> None:
+        word = "zebrawort"
+
+        def places() -> set[str]:
+            return {p.name for p in self.tmp.rglob("*") if p.is_file() and word.encode() in p.read_bytes()}
+
+        self.draw(node("x", word))
+        self.ok(build)
+        self.ok(query, word)
+        self.ok(delete, X, "--reason", "why", "--apply")
+        self.assertEqual(len(places()), 2, places())  # the deletion, and the kept answers
+        out = self.ok(delete, "--purge", X, "--apply")
+        self.assertEqual(places(), set())
+        self.assertIn("cleared on this computer", out)
+        self.assertIn("what other computers keep of this KB", out)
 
 
 class TestChecks(_KB):

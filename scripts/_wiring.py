@@ -39,6 +39,8 @@ from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
 from kagkit.adapters.vcs.trust import Question
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from kagkit.application.code_rows import resolve_source
+from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.disclosure import Guard
@@ -193,6 +195,13 @@ def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
+
+
+def drawn_again_now(ctx: KBContext) -> list[str]:
+    """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
+    state = ctx.codec.load(str(ctx.dump_dir))
+    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in state.rows.table("source")}
+    return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
 
 
 def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], Any], FolderViewCache | None]:

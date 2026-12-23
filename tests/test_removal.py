@@ -257,8 +257,66 @@ class RemovalTest(unittest.TestCase):
             kb = one.with_(other, a.rows)
             self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.held())), (PURGED, ["node:x"], []))
             self.assertEqual(kb.write().deleted.lines(), a.deleted.lines())
-        with self.assertRaisesRegex(ValueError, "only a deleted row is purged"):
+        with self.assertRaisesRegex(ValueError, "node:m: no deletion holds text of it"):
             a.deleted.purge(["node:m"], "2026-04")
+        with self.assertRaisesRegex(ValueError, "node:x is purged already"):
+            a.deleted.purge(["node:x"], "2026-04")
+
+    def test_the_older_text_of_a_live_row_is_purged_and_the_row_stays(self) -> None:
+        old = KB(rows_of()).delete("node:x", now="2026-02")
+        a = old.branch().restore("node:x")
+        a.rows = rows_of("a m z", node=[node("x", "the corrected words")])
+        self.assertIn("1 older text(s)", a.deleted.rounds("node:x", a.rows.get("node", ("x",)))[0])
+        a.deleted = a.deleted.purge(["node:x"], "2026-04")
+        self.assertEqual((a.deleted.status("node:x"), a.deleted.lost(a.rows), list(a.deleted.held()), a.deleted.unclean()), (LIVE, [], [], []))
+        self.assertNotIn("text of x", str(a.deleted.lines()))
+        for one, other in ((a, old), (old, a)):  # an older branch brings the text back
+            kb = one.with_(other, a.rows)
+            self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.held())), (LIVE, ["node:x"], []))
+            self.assertEqual((ids(kb.write().rows), kb.deleted.lines()), ("a m x z", a.deleted.lines()))
+        self.assertEqual(ids(a.delete("node:x", now="2026-05").rows), "a m z")
+        self.assertEqual(a.restore("node:x").rows.get("node", ("x",))["summary"], "the corrected words")
+
+    def test_a_purge_for_good_beats_one_of_the_older_text(self) -> None:
+        old = KB(rows_of()).delete("node:x")
+        good = KB(old.rows, old.deleted.purge(["node:x"], "2026-04"))
+        a = old.branch().restore("node:x")
+        a.deleted = a.deleted.purge(["node:x"], "2026-05")
+        for one, other in ((a, good), (good, a)):
+            kb = one.with_(other, rows_of())
+            self.assertEqual((kb.deleted.status("node:x"), ids(kb.write().rows), kb.deleted.status("node:x")), (PURGED, "a m z", PURGED))
+
+    def test_what_goes_in_ordinary_use_is_no_loss(self) -> None:
+        key = key_of("a>x")
+        for branches in (False, True):  # the relation came back; then its node is deleted, here or on another branch
+            kb = KB(rows_of(edges="a>x")).delete(key).restore(key)
+            if branches:
+                kb = kb.with_(KB(rows_of(edges="a>x")).delete("node:x"), rows_of("a m z"))
+            else:
+                kb.delete("node:x")
+            self.assertEqual(kb.deleted.lost(kb.rows), [])
+            kb.restore("node:x")
+            self.assertEqual((ends(kb.rows), kb.deleted.lost(kb.rows)), ("a>x", []))
+        kb = KB(rows_of()).delete("node:x").restore("node:x")
+        without = rows_of("a m z")
+        kb.deleted = kb.deleted.gone_with(kb.rows, without, "2026-06")
+        self.assertEqual((kb.deleted.lost(without), kb.deleted.status("node:x")), ([], LIVE))  # it may be drawn again
+        one = KB(rows_of()).delete("node:x").restore("node:x")
+        both = KB(without, kb.deleted).with_(one.delete("node:x").restore("node:x"), without)
+        self.assertEqual(both.deleted.lost(without), ["node:x"])  # taken by a tool here, restored there
+
+    def test_other_rounds_and_texts_are_said(self) -> None:
+        base = KB(rows_of()).delete("node:x", now="2026-02")
+        a = base.branch().restore("node:x", now="2026-03").delete("node:x", now="2026-04")
+        b = base.branch().restore("node:x", now="2026-03-02")
+        b.rows = rows_of("a m z", node=[node("x", "of b")])
+        b.delete("node:x", now="2026-05")
+        both = a.with_(b, rows_of("a m z"))
+        said = " / ".join(both.deleted.rounds("node:x"))
+        self.assertIn("the lines hold 2 texts of it; the last one is taken, of 2026-05", said)
+        self.assertIn("two branches restored it independently of each other (round 2)", said)
+        self.assertIn("two branches deleted it independently of each other (round 3)", said)
+        self.assertEqual(base.deleted.rounds("node:x"), [])
 
     def test_a_purge_holds_against_a_restore_and_an_edit(self) -> None:  # T7
         deleted = KB(rows_of()).delete("node:x")
@@ -268,6 +326,12 @@ class RemovalTest(unittest.TestCase):
         self.assertEqual((kb.deleted.status("node:x"), ids(kb.shown()), kb.deleted.lost(kb.rows)), (PURGED, "a m y z", []))
         self.assertEqual((ids(kb.write().rows), list(kb.beside), len(kb.deleted.lines())), ("a m y z", ["node:x"], 1))
         self.assertNotIn("text of x", str(kb.deleted.lines()))
+        self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean()), (PURGED, []))  # also once the lines are settled
+        b.rows = rows_of("a m z", node=[node("x", "newer words")])
+        kb = a.with_(b.delete("node:x"), rows_of("a m z"))  # deleted anew over there, with a higher count
+        self.assertEqual((list(kb.deleted.held()), kb.deleted.unclean()), ([], ["node:x"]))
+        self.refused(kb, "was purged", "node:x")
+        self.assertNotIn("newer words", str(kb.write().deleted.lines()))
 
     def test_both_delete_and_what_either_held_comes_back(self) -> None:  # r11
         a = KB(rows_of()).delete("node:x", now="2026-03")

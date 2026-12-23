@@ -1,7 +1,9 @@
 """CLI: uv run scripts/delete.py ROW_KEY... --reason TEXT [--reinstates ID|none]... [--apply] [--kb DIR]
      uv run scripts/delete.py --purge ROW_KEY... [--apply] [--kb DIR]
+     uv run scripts/delete.py --list [--limit N] [--kb DIR]
 
-Shows what would go; --apply does it. `restore.py` brings a deleted row back, a purged one never."""
+Shows what would go; --apply does it. `restore.py` brings a deleted row back, a purged one never.
+--purge on a row that was restored takes only the text of its earlier deletions; the row stays."""
 
 from __future__ import annotations
 
@@ -13,14 +15,31 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.removal_uc import Removal, delete_rows, purge_rows  # noqa: E402
-from scripts._wiring import KBContext, closes_snapshots, load_kb_context  # noqa: E402
+from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
+from scripts._wiring import KBContext, closes_snapshots, load_kb_context, make_records  # noqa: E402
 
-IN_HISTORY = (
-    "The text stays in the history of git and in every clone. Only rewriting the history of every copy removes it, "
-    "and AnchorWiki does not do that."
+OUT_OF_REACH = (
+    "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and AnchorWiki "
+    "does not do that), what other computers keep of this KB until their next question, and copies of the folder."
 )
+
+
+def forget_copies(ctx: KBContext, built: bool) -> int:
+    """Clears what this computer keeps of the KB beside its dumps; the store was built anew just before."""
+    left = []
+    if not FolderViewCache(default_cache_dir() / "views", ctx.kb_dir, ctx.kb_dir).forget():
+        left.append("the kept answers in the cache folder of this user")
+    if not built:
+        left.append("the search database of this KB: run build.py")
+    if left:
+        print(f"FAIL delete the text may still be in {' and '.join(left)}", file=sys.stderr)
+        return 1
+    print("cleared on this computer: the dumps, the search database and the kept answers")
+    return 0
 
 
 def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) -> int:
@@ -34,8 +53,13 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
         print(f"  {words[2]} {key}")
     for key, why in done.behind.items():
         print(f"  stays deleted: {key} ({why})")
+    for line in done.notes:
+        print(f"  note {line}")
     for line in done.decisions:
         print(f"  decision {line}")
+    if done.refused:
+        print(f"FAIL {name} preview: nothing was written, and --apply would be refused: {done.refused}", file=sys.stderr)
+        return 1
     if not done.applied:
         print(f"ok {name} preview: nothing was written; the same command with --apply does it")
         return 0
@@ -47,22 +71,44 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
     return 0
 
 
+def show_list(ctx: KBContext, limit: int) -> int:
+    gone = list_deletions(ctx.codec, str(ctx.dump_dir), make_records(ctx.dump_dir))
+    for one in gone[:limit]:
+        label = f' "{mask_values(one.label)}"' if one.label else ""
+        hung = f", {one.hung} rows with it" if one.hung else ""
+        print(f"{one.at[:16].replace('T', ' ') or 'unknown day'}  {mask_values(one.key)}{label}")
+        print(f"    {one.state}{hung} | by {one.who or 'unknown or not committed yet'} | {mask_values(one.reason) or 'no reason is kept'}")
+    more = f"; --limit {len(gone)} shows all" if len(gone) > limit else ""
+    print(f"ok delete {min(limit, len(gone))} of {len(gone)} deletions, the newest first{more}")
+    return 0
+
+
 @closes_snapshots("delete")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Delete rows with all that hangs on them; they can be restored.")
-    parser.add_argument("row_key", nargs="+", metavar="ROW_KEY", help="`node:<id>` or `edge:<src>|<rel>|<dst>`")
+    parser.add_argument("row_key", nargs="*", metavar="ROW_KEY", help="`node:<id>` or `edge:<src>|<rel>|<dst>`")
     parser.add_argument("--reason", default="", help="Why; it is kept with the deletion")
     parser.add_argument(
         "--reinstates", action="append", metavar="ID", help="A decision that is in force again by this, or `none`; the preview names them")
-    parser.add_argument("--purge", action="store_true", help="Take the text of deleted rows out of the dumps for good")
+    parser.add_argument("--purge", action="store_true", help="Take the text that deletions hold out of the KB for good")
     parser.add_argument("--apply", action="store_true", help="Do it; without this only a preview")
+    parser.add_argument("--list", action="store_true", help="Show what is deleted, when, by whom and why")
+    parser.add_argument("--limit", type=int, default=20, metavar="N", help="With --list: at most N deletions (20)")
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
+    if args.list and (args.row_key or args.reason or args.reinstates or args.purge or args.apply):
+        parser.error("--list takes only --limit and --kb")
+    if args.limit < 1:
+        parser.error("--limit is at least 1")
+    if not args.list and not args.row_key:
+        parser.error("name the rows to delete, or --list")
     if args.purge and (args.reason or args.reinstates):
         parser.error("--purge takes neither --reason nor --reinstates")
 
     try:
         ctx = load_kb_context(args.kb, sources="skip")
+        if args.list:
+            return show_list(ctx, args.limit)
         if args.purge:
             done = purge_rows(ctx.codec, str(ctx.dump_dir), ctx.clock, args.row_key, apply=args.apply)
         else:
@@ -73,8 +119,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.purge:
         code = tell(ctx, done, "delete", ("would purge", "purged", "held with it:"))
+        if done.applied:
+            code = max(code, forget_copies(ctx, built=code == 0))
         if done.ok:
-            print(IN_HISTORY)
+            print(OUT_OF_REACH)
         return code
     return tell(ctx, done, "delete", ("would delete", "deleted", "with it:"))
 

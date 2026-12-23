@@ -56,6 +56,10 @@ class Content:
         table, pk = parse_row_key(key)
         return any(_pk(table, row) == pk for row in self.rows.get(table, ()))
 
+    def own(self, key: str) -> list[Row]:
+        table, pk = parse_row_key(key)
+        return [row for row in self.rows.get(table, ()) if _pk(table, row) == pk]
+
     def keys(self) -> list[str]:
         return [row_key_for_row(t, r) for t in TABLE_ORDER if t in REVIEWABLE_TABLES for r in self.rows.get(t, ())]
 
@@ -255,6 +259,15 @@ class Entry:
         line = self.line
         return self.n, line["moved_at"] is not None, str(line["moved_at"] or line["deleted_at"] or ""), canonical_json(line)
 
+    @property
+    def went(self) -> bool:
+        """A tool took the row, or it went with another one: it is not there, and that is no loss."""
+        return not self.n % 2 and self.line["moved_at"] is not None
+
+    @property
+    def text(self) -> bool:
+        return bool(self.line["content"] or self.line["reason"])
+
 
 class Deletions:
     """All lines of `deleted_row`, read through the ids that moved since each was written."""
@@ -276,9 +289,18 @@ class Deletions:
         return max((e.n for e in self.entries.get(key, ())), default=0)
 
     def status(self, key: str) -> str:
-        if any(e.line["purged_at"] for e in self.entries.get(key, ())):
+        """A purge mark beside a deletion (odd) is for good, one beside a live row (even) only took the older text."""
+        if any(e.line["purged_at"] and e.n % 2 for e in self.entries.get(key, ())):
             return PURGED
         return DELETED if self.top(key) % 2 else LIVE
+
+    def _kept(self, key: str) -> list[Entry]:
+        """The lines whose text is still somebody's: not those up to a purge mark."""
+        entries = self.entries.get(key, [])
+        if self.status(key) == PURGED:
+            return []
+        cleared = max((e.n for e in entries if e.line["purged_at"]), default=0)
+        return [e for e in entries if e.n > cleared]
 
     def state_of(self, key: str) -> tuple[str, str | None]:
         """(LIVE, DELETED or PURGED, since when) of a key that is in no live table, also of a row that went with another.
@@ -300,24 +322,48 @@ class Deletions:
 
     def holding(self, key: str) -> list[Entry]:
         """What a restore of the key reads: the newest count whose lines hold the row itself, and what came in after."""
-        if self.status(key) == PURGED:
-            return []
-        entries = self.entries.get(key, [])
+        entries = self._kept(key)
         top = max((e.n for e in entries if e.content.holds(key)), default=0)
         return [e for e in entries if top and e.n >= top and e.content]
 
     def lost(self, rows: Rows) -> list[str]:
-        """Keys that count as live and are in no live table while a line holds them: two branches disagreed."""
+        """Keys that count as live and are in no live table while a line holds them: two branches disagreed.
+
+        It is none when the row went in ordinary use: a tool took it, or an end of the relation is deleted."""
         there = {t: rows.by_key(t) for t in ("node", "edge")}
+        away = self.keys()
+
+        def went(key: str, table: str, pk: Pk) -> bool:
+            last = [e for e in self.entries[key] if e.n == self.top(key)]
+            return all(e.went for e in last) or table == "edge" and any(format_row_key("node", (end,)) in away for end in (pk[0], pk[2]))
+
         return sorted(
             key for key in self.entries for table, pk in [parse_row_key(key)]
-            if self.status(key) == LIVE and pk not in there[table] and self.holding(key))
+            if self.status(key) == LIVE and pk not in there[table] and self.holding(key) and not went(key, table, pk))
 
     def unclean(self) -> list[str]:
-        """Purged keys with text beside the mark, which an older branch brought back."""
+        """Keys with text that a purge had taken, which an older branch brought back."""
         return sorted(
             key for key, entries in self.entries.items()
-            if self.status(key) == PURGED and any(e.line["content"] or e.line["reason"] for e in entries))
+            if any(e.line["purged_at"] for e in entries) and any(e.text and e not in self._kept(key) for e in entries))
+
+    def rounds(self, key: str, live: Row | None = None) -> list[str]:
+        """What a person should know who deletes or restores the key: other texts, and rounds of two branches."""
+        kept, told = self._kept(key), []
+        texts = {canonical_json({k: v for k, v in r.items() if k != "confidence"}) for e in kept for r in e.content.own(key)}
+        if live is not None:
+            older = texts - {canonical_json({k: v for k, v in live.items() if k != "confidence"})}
+            if older:
+                told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge '{key}' takes them out")
+        elif len(texts) > 1:
+            last = next(e for e in reversed(self.holding(key)) if e.content.holds(key))
+            when = str(last.line["moved_at"] or last.line["deleted_at"] or "")[:10]
+            told.append(f"the lines hold {len(texts)} texts of it; the last one is taken, of {when or 'an unknown day'}")
+        for n in sorted({e.n for e in kept}):
+            same = [e for e in kept if e.n == n and (n % 2 == 0 or e.line["moved_at"] is None) and not e.went]
+            if len(same) > 1:
+                told.append(f"two branches {'deleted' if n % 2 else 'restored'} it independently of each other (round {n})")
+        return told
 
     def held(self) -> Iterator[Held]:
         """Every text in the lines, as rows, line by line: what is deleted is still private and still in the file.
@@ -325,8 +371,8 @@ class Deletions:
         Whoever looks for what may not be said looks here too. A reason is given as a row that a person wrote.
         What stands beside a purge mark is left out: it is nobody's any more, and the next write destroys it.
         """
-        for key, entries in self.entries.items():
-            for entry in entries if self.status(key) != PURGED else ():
+        for key in self.entries:
+            for entry in self._kept(key):
                 rows = {t: list(items) for t, items in entry.content.rows.items()}
                 if entry.line["reason"]:
                     rows.setdefault("node", []).append({**_REASON, "summary": entry.line["reason"]})
@@ -379,20 +425,42 @@ class Deletions:
         return self._emptied(self.unclean())._with(lines)
 
     def _emptied(self, keys: Collection[str], now: str | None = None) -> Deletions:
-        """Each of `keys` with one line, a purge mark without text."""
-        def mark(key: str) -> Line:
-            marks = [str(e.line["purged_at"]) for e in self.entries[key] if e.line["purged_at"]]
-            return self._line(key, self.top(key), purged_at=min(marks, default=now))
+        """Each of `keys` without the text that a purge took. `now`: this is the purge, and takes all there is."""
+        def left(key: str) -> list[Line]:
+            marks, top = [str(e.line["purged_at"]) for e in self.entries[key] if e.line["purged_at"] and e.n % 2], self.top(key)
+            if self.status(key) == PURGED or now:
+                n = top + 1 if marks and not top % 2 else top
+                return [self._line(key, n, purged_at=min(marks, default=now))]
+            kept = self._kept(key)
+            return [e.line for e in self.entries[key] if e in kept or not e.text]
 
-        return Deletions(
-            [line for key, entries in self.entries.items() for line in ([mark(key)] if key in keys else [e.line for e in entries])], self.moves)
+        return Deletions([line for key, entries in self.entries.items() for line in (left(key) if key in keys else [e.line for e in entries])], self.moves)
 
     def purge(self, keys: Collection[str], now: str) -> Deletions:
-        """The keys stay, their text goes: they are never shown, drawn or restored again."""
+        """The text goes, the key stays. A deleted row is never shown, drawn or restored again; a live one stays as it is."""
         for key in sorted(keys):
-            if self.status(key) != DELETED:
-                raise ValueError(f"{key} is {self.status(key)}; only a deleted row is purged")
+            if self.status(key) == PURGED:
+                raise ValueError(f"{key} is purged already")
+            if not any(e.text for e in self._kept(key)):
+                raise ValueError(f"{key}: no deletion holds text of it; a live row is deleted first")
         return self._emptied(keys, now)
+
+    def gone_with(self, stored: Rows, rows: Rows, now: str) -> Deletions:
+        """A restored row that this write takes away without a deletion of its own gets a line that says so."""
+        before, after = ({t: r.by_key(t) for t in ("node", "edge")} for r in (stored, rows))
+        went = [
+            key for key in sorted(self.entries) for table, pk in [parse_row_key(key)]
+            if self.status(key) == LIVE and pk in before[table] and pk not in after[table] and self.holding(key)]
+        return self._with(self._line(key, self.top(key) + 2, moved_at=now) for key in went)
+
+    def node_ids(self) -> set[str]:
+        """Every node that a line names, in its key or in what it holds."""
+        named = {pk for key, entries in self.entries.items() for k in (key, *(k for e in entries for k in e.content.keys())) for pk in [parse_row_key(k)]}
+        return {str(part) for table, pk in named for part, what in zip(pk, _NAMED.get(table, "")) if what == "n"}
+
+    def after_move(self, nodes: Mapping[str, str]) -> Deletions:
+        """As the lines are read once a table of moved ids with `nodes` stands beside them."""
+        return Deletions(self.lines(), [*self.moves, Move("the move of now", dict(nodes), frozenset(m.name for m in self.moves))])
 
     def restore(self, rows: Rows, keys: Collection[str], now: str, pack: Pack, upgrade: Upgrade) -> Restored:
         """All of `keys` together or none (`RestoreError`). `rows` are the live ones, without what is deleted."""

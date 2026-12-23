@@ -87,6 +87,8 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
             print(f"{label}: {item}")
     for old, new in sorted(res.moved.items()):
         print(f"moved: {old} -> {new}")
+    for key in res.still_deleted:
+        print(f"still deleted at its new place: {key}")
     names = ("mapped", "merged", "regenerated", "deleted")
     # `held` counts the lines above, as C2 of check.py does; the others count evidence and reviews too.
     counts = " ".join([*(f"{name}={res.outcomes.get(name, 0)}" for name in names), f"held={len(res.held)}"])

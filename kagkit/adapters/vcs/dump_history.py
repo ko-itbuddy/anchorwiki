@@ -74,6 +74,25 @@ class GitDumpHistory:
                 if raw.strip():
                     yield DumpLine(path.stem, _plain(raw).decode("utf-8", "replace"))
 
+    def authors(self, table: str) -> dict[str, str]:
+        """See `RecordHistory`."""
+        found, commit, names = {}, "", {}
+        try:
+            with stream_git(self.dump_dir, ["blame", "--", f"{table}.sql"]) as answer:
+                for raw in answer.out:  # what is known of a commit stands only where it is named first
+                    text = raw.decode("utf-8", "replace").rstrip("\n")
+                    if text.startswith("\t"):
+                        if commit.strip("0"):  # else the line is not committed yet
+                            found[text[1:].rstrip("\r")] = names.get(commit, "")
+                        commit = ""
+                    elif not commit:
+                        commit = text.split(" ", 1)[0]
+                    elif text.startswith("author "):
+                        names[commit] = text[len("author "):]
+                return {} if answer.failed else found
+        except (RuntimeError, OSError):
+            return {}
+
     def changes(self) -> Iterator[DumpChange]:
         """See `RecordHistory`."""
         commits = self._commits()

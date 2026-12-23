@@ -173,12 +173,17 @@ KB끼리 잇는 기능은 아직 없습니다.
 uv run scripts/delete.py 'node:<id>' --reason "더는 쓰지 않는 기능"
 # 실제로 지웁니다.
 uv run scripts/delete.py 'node:<id>' --reason "더는 쓰지 않는 기능" --apply
+# 지운 행을 최근 것부터 봅니다. 언제, 누가, 왜 지웠고 되살릴 수 있는지 나옵니다.
+uv run scripts/delete.py --list
 # 되살립니다. --apply를 빼면 미리 보기입니다.
 uv run scripts/restore.py 'node:<id>' --apply
 ```
 
 - 관계의 이름은 `edge:<출발>|<관계>|<도착>`입니다. 여러 개를 한 번에 적을 수 있습니다.
 - 지운 행은 답과 검색에 나오지 않습니다. 지도를 다시 그려도 생기지 않습니다.
+- 지운 함수가 있던 파일을 옮기면 새 자리에 다시 그려질 수 있습니다. 도구는 파일이 옮겨졌는지 알 수 없으므로 `looks like ..., which was deleted`라고 알려 주기만 합니다. 옮긴 것이 맞으면 `uv run scripts/migrate.py --ids --resolve-path '<소스>:<옛 경로>=<새 경로>' --apply`를 실행하세요. 삭제가 새 자리로 따라갑니다.
+- 미리 보기가 `--apply would be refused`로 끝나면 그 뒤에 나온 옵션이나 명령을 먼저 따르세요.
+- 두 사람이 같은 행을 따로 지우거나 되살렸다면 지우고 되살린 횟수가 많은 쪽이 남습니다. 미리 보기의 `note` 줄이 그 사실을 알려 줍니다.
 - 되살린 행은 미확인(`heuristic`) 상태입니다. 예전에 통과한 검토는 세지 않고, 반박한 검토는 그대로 붙어 있습니다.
 - 그사이 상대 행이나 소스가 없어져서 맞지 않는 관계는 되살아나지 않고, 이름과 이유가 나옵니다. 함께 되살려야 하는 행이 있으면 `add to the command:` 뒤에 알려 줍니다.
 - 새 결정을 지워서 옛 결정이 다시 유효해지면 `--reinstates <옛 결정>`으로 확인해야 지워집니다.
@@ -186,7 +191,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 - GitHub 같은 서버의 합치기 단추가 `row_time.sql`, `deleted_row.sql`, `note.sql`에서 멈추면 내 컴퓨터에서 `git merge`로 합치세요. 웹 편집기에서 한쪽만 고르면 안 됩니다.
 - 지운 것을 되돌릴 때는 `git revert`가 아니라 `restore.py`를 씁니다.
 
-내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
+내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
 
 ## 테이블 구조와 바꿔 쓰기
 

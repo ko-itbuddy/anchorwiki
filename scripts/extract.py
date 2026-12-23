@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     closes_snapshots,
+    drawn_again_now,
     load_kb_context,
     make_code_analyzers,
     make_evidence_adapters,
@@ -63,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{label}: {item}")
     if res.stranded:
         print("hint: the file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
+    for line in drawn_again_now(ctx):
+        print(f"WARN extract {line}")
     return report_refused(res.refused)
 
 
