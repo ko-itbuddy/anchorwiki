@@ -449,6 +449,18 @@ class TestHookFile(PushCase):
         self.git("push", "-q", "--no-verify", f"ext::git %s {bare.as_posix()}", "main")
         self.assertNotEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
 
+    def test_a_uv_in_the_pushed_repository_is_not_started(self) -> None:
+        self.fake_uv()
+        self.new_kb()
+        marker = self.tmp / "marker"
+        (self.repo / "uv").write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        (self.repo / "uv").chmod(0o755)
+        self.commit()
+        os.environ["PATH"] = f"{os.pathsep}.{os.pathsep}{os.environ['PATH']}"
+        stopped = self.git("push", f"ext::git %s {self.bare().as_posix()}", "main", ok=False)
+        self.assertIn("AnchorWiki stopped this push", stopped.stderr)
+        self.assertFalse(marker.exists())
+
     def test_a_push_from_another_folder_is_seen_too(self) -> None:
         self.fake_uv()
         self.new_kb()

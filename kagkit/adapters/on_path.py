@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import os
 
+# The same for a script that sh starts, before it names a program. These lines stand in scripts/anc too.
+FULL_FOLDERS = """folders=; rest=$PATH:
+while [ "$rest" ]; do case $rest in (/*) folders=$folders:${rest%%:*};; esac; rest=${rest#*:}; done
+PATH=${folders#:}; [ "$PATH" ] || PATH=/usr/bin:/bin
+"""
 _ENDINGS = ".COM;.EXE;.BAT;.CMD"  # when PATHEXT is not set
 
 
@@ -18,7 +23,7 @@ def on_path(name: str) -> str | None:
     if os.path.dirname(name) or os.path.splitdrive(name)[0]:
         folders, name = [os.path.dirname(name)], os.path.basename(name)
     else:
-        folders = os.get_exec_path()
+        folders = _entries(os.environ.get("PATH", os.defpath))
     names = _with_endings(name) if os.name == "nt" else [name]
     for folder in filter(_is_full, folders):
         for each in names:
@@ -31,8 +36,14 @@ def leave_out_the_open_folder() -> None:
     """For this process and all that it starts."""
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # read by cmd.exe
     if (path := os.environ.get("PATH")) is not None:
-        # An empty PATH would mean the open folder again.
-        os.environ["PATH"] = os.pathsep.join(filter(_is_full, path.split(os.pathsep))) or os.defpath
+        # An empty PATH would mean the open folder again, and `os.defpath` of Windows names it.
+        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if os.name == "nt" else os.defpath
+        os.environ["PATH"] = os.pathsep.join(filter(_is_full, _entries(path))) or system
+
+
+def _entries(path: str) -> list[str]:
+    # cmd.exe takes an entry in quotes as well.
+    return [entry.strip('"') if os.name == "nt" else entry for entry in path.split(os.pathsep)]
 
 
 def _is_full(folder: str) -> bool:

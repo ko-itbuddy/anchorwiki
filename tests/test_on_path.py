@@ -6,12 +6,14 @@ The programs planted here only write a marker file. A control shows that the tra
 from __future__ import annotations
 
 import ast
+import ntpath
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +21,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.on_path import leave_out_the_open_folder, on_path  # noqa: E402
+from kagkit.adapters import on_path as module  # noqa: E402
+from kagkit.adapters.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
 from kagkit.adapters.program import shim_is_safe  # noqa: E402
 from scripts import anc  # noqa: E402
 
@@ -87,6 +90,23 @@ class OpenFolderTest(unittest.TestCase):
             self.assertEqual(os.environ["PATH"], str(real))
         os.chdir(self.top)  # Windows removes no folder that is open
 
+    def test_the_path_that_programs_on_windows_get(self) -> None:
+        """Read with the rules of Windows on every system."""
+        for given, left in ((r'"C:\Program Files\nodejs";;.;bin;\tools;D:here;C:\real', r"C:\Program Files\nodejs;C:\real"), (".;bin", r"C:\Windows\System32"), ("", r"C:\Windows\System32")):
+            with self.subTest(given=given):
+                windows = SimpleNamespace(name="nt", path=ntpath, pathsep=";", defpath=ntpath.defpath, environ={"PATH": given, "SystemRoot": r"C:\Windows"})
+                with mock.patch.object(module, "os", windows):
+                    leave_out_the_open_folder()
+                self.assertEqual(windows.environ["PATH"], left)
+
+    @unittest.skipIf(WINDOWS, "Windows has its own starter")
+    def test_every_shell_leaves_the_same_folders(self) -> None:
+        for shell in filter(None, map(on_path, ("sh", "bash", "dash", "zsh", "ksh"))):
+            for given, left in ((":.:bin:..:*:/a b:/usr/bin:", "/a b:/usr/bin"), (".", "/usr/bin:/bin"), ("", "/usr/bin:/bin"), ("/usr/bin", "/usr/bin"), ("/*:./x", "/*")):
+                with self.subTest(shell=shell, given=given):
+                    done = subprocess.run([shell, *(["-f"] if shell.endswith("zsh") else []), "-c", f'{FULL_FOLDERS}echo "$PATH"'], cwd=self.trap, env={"PATH": given}, capture_output=True, text=True, timeout=20)
+                    self.assertEqual((done.stdout, done.stderr), (left + "\n", ""))
+
     @unittest.skipIf(WINDOWS, "Windows knows no such mark")
     def test_a_file_that_cannot_be_started_is_no_program(self) -> None:
         (self.top / "npm").write_text("", encoding="utf-8")
@@ -128,7 +148,7 @@ class RuleTest(unittest.TestCase):
             self.assertEqual(self.broken(text), [], text)
 
     def test_both_starters_for_sh_take_the_same_folders(self) -> None:
-        self.assertIn(anc._FULL_FOLDERS, (ROOT / "scripts" / "anc").read_text(encoding="utf-8"))
+        self.assertIn(FULL_FOLDERS, (ROOT / "scripts" / "anc").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
