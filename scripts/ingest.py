@@ -1,8 +1,8 @@
 """CLI: uv run scripts/ingest.py [--source NAME] [--kb DIR]
 
-A new source without any text is named and is no error. One that gave pieces before and gives none now is a FAIL with
-exit code 1: its pieces stay, and the other sources are stored. The same holds for a folder inside a source that this
-user may not open."""
+A new source without any text is named and is no error.
+Exit codes: 0 = done, 1 = something was refused or could not be read, or the command failed; what is printed says which,
+5 = a source that gave pieces before gives none now, whatever else failed. Its pieces stay, the other sources are stored."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    GIVES_NONE_NOW,
 )
 
 
@@ -58,12 +59,13 @@ def main(argv: list[str] | None = None) -> int:
     for name in res.without_text:
         print(f"source {name!r}: no text was found in it. If there should be some, look at its folder and at the kind it was added with")
     for name, had in res.lost.items():
-        print(f"FAIL ingest source {name!r} gave {had} piece(s) before and gives none now; they stay as they were. Look at its folder", file=sys.stderr)
+        print(f"FAIL ingest source {name!r} gave {had} piece(s) before and gives none now; they stay as they were. Look at its folder. If its text was deleted for good, update.py takes them out", file=sys.stderr)
     for (name, place), why in res.unread.items():
         print(f"FAIL ingest source {name!r}: {one_line(place)} cannot be read: {why}. What was read from it before stays", file=sys.stderr)
     tell_cleared(ctx, "ingest", res.gone, res.held)
     print(f"{'FAIL' if res.refused or res.lost or res.unread else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
-    return report_refused(res.refused) or int(bool(res.lost or res.unread))
+    refused = report_refused(res.refused)
+    return GIVES_NONE_NOW if res.lost else refused or int(bool(res.unread))
 
 
 if __name__ == "__main__":

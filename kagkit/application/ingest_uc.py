@@ -25,7 +25,8 @@ from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
+from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 
@@ -39,7 +40,7 @@ class IngestOutcome:
     gone: int = 0  # texts that stood in the rows before and do not any more
     held: tuple[str, ...] = ()  # reviewed passages that no original has any more, and that stay
     without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
-    lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay
+    lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay, with `go_on` as many went
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -70,6 +71,13 @@ def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[
         if entry not in refused:
             refused.append(entry)
     return kept
+
+
+def _had_text(rows: Rows, source: str, names_file: str, file: str) -> bool:
+    """Whether the real text of this file was read before. A pointer that was always one is stored as it is."""
+    return any(
+        c["source"] == source and not is_lfs_pointer(str(c["text"])) and json.loads(str(c["locator_json"])).get(names_file) == file
+        for c in rows.table("chunk"))
 
 
 def _sha256_text(text: str) -> str:
@@ -208,7 +216,11 @@ def chunk_rows(
                 unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
             else:
                 errors.append(f"source {src.name!r}: {folder}/: {FOLDER_CLOSED}")
-        chunked = [(rel, rule) for rel in rel_files if (rule := next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None))]
+        def rule_for(rel: str, rules: list[ChunkerRule] = rules) -> ChunkerRule | None:
+            return next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None)
+
+        chunked = [(rel, rule) for rel in rel_files if (rule := rule_for(rel))]
+        not_here = {real: IN_THE_CLOUD for rel in rel_files if (real := in_the_cloud(rel)) and real not in rel_files and rule_for(real)}
         vcs.prefetch(src, sha, [rel for rel, _ in chunked])
         for rel, matched_rule in chunked:
             try:
@@ -220,6 +232,9 @@ def chunk_rows(
                     unread[(src.name, rel)] = str(exc)
                 else:
                     errors.append(f"source {src.name!r}: {rel}: {exc}")
+                continue
+            if is_lfs_pointer(text) and _had_text(rows, src.name, _NAMES_FILE.get(adapter_name, ""), rel):
+                not_here[rel] = LFS_POINTER
                 continue
             raw_chunks = []
             if matched_rule.strategy == "markdown_sections":
@@ -292,6 +307,12 @@ def chunk_rows(
                     }
                 )
 
+        for rel, why in not_here.items():
+            if adapter_name in _NAMES_FILE:
+                unread[(src.name, rel)] = why
+            else:
+                errors.append(f"source {src.name!r}: {rel}: {why}")
+
     if unread:
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         for old_chunk in rows.table("chunk"):
@@ -301,12 +322,19 @@ def chunk_rows(
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
     without_text, lost = [], {}
-    if not only_if_changed and not go_on:
+    if not only_if_changed:
         gave = {str(c["source"]) for c in new_chunks} | refused_sources
+        half_read = {source for source, _ in unread}
         for name in (str(s["name"]) for s in sources if s["name"] not in gave):
-            if had := sum(c["source"] == name for c in rows.table("chunk")):
-                lost[name] = had
-            elif name in of_text:
+            had = [c for c in rows.table("chunk") if c["source"] == name]
+            if had and name in half_read:  # what could not be read may hold it: nobody emptied this source
+                new_chunks += [dict(c) for c in had] if go_on else []
+            elif had and go_on:
+                if name in of_text and (out := {str(c["chunk_id"]) for c in had} - _reviewed_chunk_ids(rows)):
+                    lost[name] = len(out)
+            elif had:
+                lost[name] = len(had)
+            elif name in of_text and not go_on:
                 without_text.append(name)
 
     # Identical blocks under identical headings would share an id: number the repeats.

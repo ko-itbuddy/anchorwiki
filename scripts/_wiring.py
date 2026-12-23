@@ -158,6 +158,9 @@ def close_snapshots() -> None:
 atexit.register(close_snapshots)
 
 
+GIVES_NONE_NOW = 5  # the exit code of ingest.py and update.py when a source that gave text gives none any more
+
+
 def report_refused(refused: Iterable[Any]) -> int:
     """Print every refused item on stdout; the exit code is 1 when there is any."""
     code = 0

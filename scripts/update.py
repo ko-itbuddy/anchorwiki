@@ -26,7 +26,8 @@ A new KB has no confirmed row and no relation between concepts yet: these two ch
 NOT YET with the next step, not as passed. check.py does the same.
 It also puts in the check that stops a push of this KB to a public repository, where it is missing
 (scripts/push_check.py), and warns when the KB's own repository can be read by anyone already.
-Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched.
+Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched,
+5 = a source that gave text gives none any more, and its passages were taken out. 5 goes before 4 and 1: it is said once.
 """
 
 from __future__ import annotations
@@ -73,6 +74,7 @@ from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    GIVES_NONE_NOW,
     KBContext,
     add_kb_option,
     close_snapshots,
@@ -150,6 +152,7 @@ class Update:
         self.stale = 0
         self.unreached = unreached
         self.failures: list[Failure] = []
+        self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
 
     def fail(self, step: str, source: str, why: str, out: bool = False) -> None:
@@ -259,6 +262,9 @@ class Update:
             for (source, file), why in res.unread.items():
                 self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)
+            for source, out in res.lost.items():
+                self.emptied = True
+                print(f"FAIL ingest source {source!r} gives no text any more, all its files were read: {out} piece(s) were taken out. Look at its folder", file=sys.stderr)
         tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True)
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 
@@ -437,6 +443,8 @@ def run_steps(update: Update) -> int:
     print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
     for line in update.left():
         print(line)
+    if update.emptied:
+        return GIVES_NONE_NOW
     if update.failures:
         return 4 if update.failures[0].step == "fetch" else 1
     return code
