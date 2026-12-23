@@ -269,6 +269,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - 같은 주제로 이은(`same_subject`) 유효한 결정 둘이 어긋나면 둘 다 보여 주고 경고합니다. 팩이 정한 근거 순위(`authority`: 회의록, 문서·티켓, 메모 순)가 높은 쪽을 먼저 보여 줍니다.
 - `check.py`에 C17을 더했습니다. 빠진 항목이 있는 결정과 서로 돌아가며 대체하는 결정은 실패, 상태가 없는 예전 `decision` 행과 이메일 주소로 보이는 담당자는 경고입니다. 팩이 바뀌었으므로 KB마다 `build.py`를 한 번 실행해야 합니다.
 - 새 KB에서 `anc update`가 늘 종료코드 1로 끝나던 문제를 고쳤습니다. 아직 확정한 행이나 개념 관계를 한 번도 적지 않은 KB라면 해당 검사를 `NOT YET`과 다음 할 일로 보여 주고 0으로 끝납니다. 있던 것이 없어졌거나 다른 실패가 있으면 전처럼 실패합니다. `check.py`는 그대로입니다.
+- AnchorWiki의 함수를 불러 쓰는 다른 스크립트가 끝날 때 `RuntimeError: cannot schedule new futures after interpreter shutdown`이 나오고 임시 작업 폴더와 git worktree가 남던 문제를 고쳤습니다. AnchorWiki의 명령에는 없던 문제입니다.
 
 ## 0.1.0
 

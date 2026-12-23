@@ -358,7 +358,15 @@ class GitWorktreeSnapshotter:
 
         if mine:
             with ThreadPoolExecutor(max_workers=min(_AT_ONCE, len(mine))) as pool:
-                list(pool.map(remove, mine))
+                try:
+                    jobs = [pool.submit(remove, repo) for repo in mine]
+                except RuntimeError:  # the interpreter is ending (atexit), and no pool takes work any more
+                    jobs = []
+                for job in jobs:
+                    job.result()
+            if not jobs:
+                for repo in mine:
+                    remove(repo)
         for tree in (t for trees in mine.values() for t in trees):
             if tree.exists() and tree.parent == temp_root:
                 shutil.rmtree(tree, ignore_errors=True)
