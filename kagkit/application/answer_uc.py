@@ -13,7 +13,7 @@ from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
@@ -61,7 +61,7 @@ def _filter_lines(done: Filtered) -> list[str]:
     lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
-    return lines + ([f"다음 쪽: --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
+    return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
 def produce_answer(

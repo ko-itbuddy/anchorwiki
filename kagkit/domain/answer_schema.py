@@ -22,6 +22,7 @@ from kagkit.domain.told import address, plain, span
 
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
+NEXT_PAGE = "다음 쪽:"  # begins the line of `about` that holds a command
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,11 @@ class AnswerPacket:
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
 
+    def _about_in_json(self) -> list[str]:
+        """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
+        odd = any(set("'\"\\") & set(str(one.get("next") or "")) for one in self.filter)
+        return [f"{NEXT_PAGE} filter 의 next 값 다음부터" if odd and line.startswith(NEXT_PAGE) else line for line in self.about]
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": 3,
@@ -149,7 +155,7 @@ class AnswerPacket:
             "stale": [dict(s) for s in self.stale],
             "gone": self.gone,
             "warnings": list(self.warnings),
-            "about": list(self.about),
+            "about": self._about_in_json(),
             "result": self.result,
             "missing": list(self.missing),
             "near": list(self.near),

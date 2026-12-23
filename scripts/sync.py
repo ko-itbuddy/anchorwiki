@@ -17,6 +17,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
+from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -99,6 +100,12 @@ def _run_once(args: argparse.Namespace) -> int:
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code
+
+
+def _can_be_copied(folder: str) -> bool:
+    """The commands stand in JSON, which writes a quote and a backslash in another way than a shell reads them.
+    On Windows a backslash stands in every path, and a doubled one names the same folder."""
+    return folder.isprintable() and not set(folder) & set("'\"" if shell_words.on_windows else "'\"\\")
 
 
 def _for_systemd(text: str) -> str:
@@ -199,8 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "schedule":
         kb_abs = str(Path(args.kb).resolve())
         sec = max(60, args.every_minutes * 60)
-        if not f"{ROOT}{kb_abs}".isprintable():
-            print("FAIL sync schedule a folder name has characters that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
+        if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
+            print("FAIL sync schedule a folder name has a quote, a backslash or a character that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
             return 1
         root, kb = quoted(str(ROOT)), quoted(kb_abs)
         cron_root, cron_kb = (text.replace("%", "\\%") for text in (root, kb))  # cron ends the command at a bare %
