@@ -18,6 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.cache.reading_cache import FolderReadings  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -67,6 +68,7 @@ class RecordDatesTest(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", day, "--allow-empty", *args, at=f"{day}T12:00:00+09:00")
 
+    @command_scope()  # as every command runs
     def date(self, name: str = "a", kb: Path | None = None, kept: FolderReadings | None = None) -> str:
         kb = kb or self.kb
         found = date_records([key(name)], self.codec, GitDumpHistory(kb / "dumps"), datetime.now(timezone.utc), kept)[key(name)]

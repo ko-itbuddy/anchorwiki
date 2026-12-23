@@ -1,4 +1,8 @@
-"""CLI: uv run scripts/migrate.py [--kb DIR] [--ids [--apply] [--resolve ...]]"""
+"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--ids [--apply] [--resolve ...]]
+
+`--extra map` brings the parsers that find the new ids of hand-written rows about Java, PHP and
+TypeScript code; without it those rows are held and the output says so.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
     make_code_analyzers,
+    make_definition_reader,
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
@@ -61,6 +66,7 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
         resolve=_parse_resolve(args.resolve),
         resolve_paths=_parse_paths(args.resolve_path),
         hold_unreadable=frozenset(args.hold_unreadable),
+        definitions=make_definition_reader(),
     )
     if res.refused:
         print(f"FAIL migrate --ids refused={len(res.refused)} (nothing written; fix the source and rerun)")
@@ -71,13 +77,16 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
         return res.exit_code
     for key, reason in sorted(res.held.items()):
         print(f"held: {key} ({reason})")
+    if res.held:
+        print("to choose, add --resolve '<row>=<new id>'; the relations of a function follow the choice made for it")
     for label, items in (("lowered", res.lowered), ("deleted", res.deleted), ("replaced", res.replaced)):
         for item in items:
             print(f"{label}: {item}")
     for old, new in sorted(res.moved.items()):
         print(f"moved: {old} -> {new}")
-    names = ("mapped", "merged", "regenerated", "deleted", "held")
-    counts = " ".join(f"{name}={res.outcomes.get(name, 0)}" for name in names)
+    names = ("mapped", "merged", "regenerated", "deleted")
+    # `held` counts the lines above, as C2 of check.py does; the others count evidence and reviews too.
+    counts = " ".join([*(f"{name}={res.outcomes.get(name, 0)}" for name in names), f"held={len(res.held)}"])
     head = "ok migrate --ids applied" if args.apply else "preview migrate --ids changes"
     print(f"{head}={res.applied} {counts}")
     if res.table_path:

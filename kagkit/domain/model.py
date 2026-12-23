@@ -491,6 +491,13 @@ class Rows:
                 return dict(cur)
         return None
 
+    def by_key(self, table: str) -> dict[tuple[Any, ...], dict[str, Any]]:
+        """Every row by its key, for many lookups: `get` walks the table each time. Of two rows with one key the first, as `get`."""
+        found: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for row in self.table(table):
+            found.setdefault(row_pk_tuple(table, row), row)
+        return found
+
     def delete(self, table: str, pk: tuple[Any, ...]) -> bool:
         existing = self._tables[table]
         for idx, cur in enumerate(existing):

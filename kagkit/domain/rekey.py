@@ -23,6 +23,7 @@ from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, forma
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 
 Row = dict[str, Any]
+_ENDS = {"src": "its start", "dst": "its end", "node_id": "its code"}  # how a reason names a column
 UNPARSED = "file cannot be parsed by this Python; left as it was"
 
 
@@ -44,6 +45,8 @@ class History:
     unchanged: Callable[[Row], bool]  # is the file as it was when the evidence was recorded
     missing_sources: Callable[[], list[str]]  # sources the KB once had whose history cannot be read
     unparsed: Callable[[Row], bool] = lambda _: False  # can the evidence's file not be parsed
+    # (node, evidence) -> why `definition_at` found nothing, with the ids to choose from
+    not_found: Callable[[Row, Row], str] = lambda _node, _evidence: "definition-not-found"
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class _Contributor:
     old_key: str
     protected: bool
     chosen: bool = False  # moved by a person's `--resolve`: reviews stay as history
+    asked: bool = False  # the choice named this very row; a relation may also follow its functions
 
 
 class Rekey:
@@ -73,7 +77,9 @@ class Rekey:
         *,
         unreadable: frozenset[str] = frozenset(),
         resolve: dict[str, list[str]] | None = None,
+        copies: dict[str, tuple[str, frozenset[str]]] | None = None,
     ) -> None:
+        """`copies`: old node id -> (where the node went, hashes of the copy an earlier run left)."""
         self.rows, self.pack, self.history = rows, pack, history
         self.resolve = {k: list(v) for k, v in (resolve or {}).items()}
         self.evidence = evidence_by_key(rows)
@@ -98,6 +104,20 @@ class Rekey:
         self._machine: list[tuple[str, Row, str]] = []
         self._chosen: list[tuple[str, str]] = []  # (old node id, chosen id)
         self._out: dict[str, dict[tuple[Any, ...], Row]] = {t: {} for t in TABLE_ORDER}
+        self.copies = {
+            old: to
+            for old, (to, hashes) in (copies or {}).items()
+            if old in self.old and to in self.nodes and self._copy_hash(old) in hashes and not self._judged(old)
+        }
+        self.placed = dict(self.copies)  # old node id -> its new id, decided now or by an earlier run
+        self.left: dict[str, dict[str, str]] = {}  # copies this run leaves behind
+
+    def _copy_hash(self, node_id: str) -> str:
+        return compute_row_sha256("node", self.nodes[node_id], self.evidence.get(format_row_key("node", (node_id,)), []))
+
+    def _judged(self, node_id: str) -> bool:
+        """Did anyone review or confirm the row under its old id?"""
+        return bool(self.reviews.get(format_row_key("node", (node_id,)))) or self.nodes[node_id]["confidence"] == "confirmed"
 
     # --- where an old id can go ------------------------------------------------------------
     def _locate(self) -> None:
@@ -105,7 +125,9 @@ class Rekey:
             node, evidence = self.nodes[node_id], self.first[node_id]
             path = str(json.loads(evidence["locator_json"])["path"])
             source = str(evidence["source"])
-            if node_id in self.unreadable:
+            if node_id in self.copies:
+                self.target[node_id] = self.copies[node_id]
+            elif node_id in self.unreadable:
                 self._why[node_id] = "commit-unreadable"
             elif self.history.unparsed(evidence):
                 self.frozen.add(node_id)
@@ -115,7 +137,7 @@ class Rekey:
             else:
                 qualname = self.history.definition_at(node, evidence)
                 if qualname is None:
-                    self._why[node_id] = "definition-not-found"
+                    self._why[node_id] = self.history.not_found(node, evidence)
                 else:
                     self.target[node_id] = new_id(str(node["type"]), source, path, qualname)
                     self._qualname[node_id] = qualname
@@ -127,7 +149,7 @@ class Rekey:
 
     def _blocked(self, node_id: str) -> str:
         """Why a protected row may not follow `node_id` automatically ("" = it may)."""
-        if node_id not in self.old:
+        if node_id not in self.old or node_id in self.placed:
             return ""
         if node_id in self._why:
             return self._why[node_id]
@@ -156,6 +178,17 @@ class Rekey:
         locator = json.loads(evidence[0]["locator_json"])
         stem = str(locator.get("path", "")).rsplit("/", 1)[-1].rsplit(".", 1)[0]
         return not (locator.get("line") == 1 and locator.get("symbol") == stem)
+
+    def _waits(self, columns: tuple[str, ...], row: Row, choice: dict[str, str]) -> str:
+        """Why a row that points at old nodes has to wait, for each end that is open ("" = it moves)."""
+        parts = []
+        for column in columns:
+            end = str(row[column])
+            reason = "" if end in choice else self._blocked(end)
+            if reason:
+                own = format_row_key("node", (end,)) in self.held
+                parts.append(f"{_ENDS[column]} {end}: {'held itself, choose there' if own else reason}")
+        return "; ".join(parts)
 
     # --- carry -----------------------------------------------------------------------------
     def _keep(self, table: str, row: Row, reason: str) -> None:
@@ -239,9 +272,17 @@ class Rekey:
             protected = self._is_protected("node", node)
             choice = self._choices(key, [node_id]) if key in self.resolve else {}
             if choice:
+                self.placed.update(choice)
                 new_key = format_row_key("node", (choice[node_id],))
-                row = dict(node, id=choice[node_id], confidence="heuristic")
-                add(new_key, _Contributor("node", row, self._renamed_evidence(key, new_key), key, True, True))
+                row = dict(node, id=choice[node_id])
+                add(new_key, _Contributor("node", row, self._renamed_evidence(key, new_key), key, True, True, True))
+                continue
+            if node_id in self.copies:
+                # The node itself moved in an earlier run; its copy goes once nothing points at it.
+                new_key = format_row_key("node", (self.copies[node_id],))
+                self.fate[("node", (node_id,))] = ("merged", new_key)
+                for item in self.evidence.get(key, []):
+                    self.fate[("evidence", row_pk_tuple("evidence", item))] = ("merged", (new_key, int(item["seq"])))
                 continue
             reason = self._blocked(node_id) if protected or node_id in self._why else ""
             if reason:
@@ -268,18 +309,17 @@ class Rekey:
                     self._machine.append((table, row, key))
                     continue
                 choice = self._choices(key, ends) if key in self.resolve else {}
-                reason = next((r for e in ends if e not in choice and (r := self._blocked(e))), "")
+                reason = self._waits(columns, row, choice)
                 if reason:
                     self._keep(table, row, reason)
                     stubs.update(e for e in ends if e in self.old)
                     continue
-                names = {e: choice.get(e) or self.target.get(e, e) for e in ends}
+                names = {e: choice.get(e) or self._new(e) for e in ends}
                 renamed = dict(row, **{c: names[str(row[c])] for c in columns})
-                if choice:
-                    renamed["confidence"] = "heuristic"
+                follows = bool(choice) or any(e in self.placed for e in ends)
                 new_key = row_key_for_row(table, renamed)
                 evidence = self._renamed_evidence(key, new_key)
-                add(new_key, _Contributor(table, renamed, evidence, key, True, bool(choice)))
+                add(new_key, _Contributor(table, renamed, evidence, key, True, follows, bool(choice)))
         for table in ("source", "chunk", "schema_migration"):
             for row in self.rows.table(table):
                 pk = row_pk_tuple(table, row)
@@ -316,6 +356,12 @@ class Rekey:
         self._out["node"][(node_id,)] = dict(self.nodes[node_id], confidence="heuristic")
         for evidence in self.evidence.get(key, []):
             self._out["evidence"].setdefault(row_pk_tuple("evidence", evidence), evidence)
+        outcome, to = self.fate.get(("node", (node_id,)), ("", ""))
+        if outcome in ("mapped", "merged") and not self._blocked(node_id) and not self._judged(node_id):
+            self.left[node_id] = {"to": str(to).removeprefix("node:"), "sha256": self._copy_hash(node_id)}
+
+    def _new(self, node_id: str) -> str:
+        return self.placed.get(node_id) or self.target.get(node_id, node_id)
 
     def _stands(self, item: _Contributor) -> bool:
         """A row a person or a reviewer is behind."""
@@ -358,7 +404,7 @@ class Rekey:
         for key, group in list(contributors.items()):
             if key.startswith("node:") != nodes:
                 continue
-            movable = [c for c in group if c.old_key != key and not c.chosen]
+            movable = [c for c in group if c.old_key != key and not c.asked]
             passed = [c for c in group if self._passed(c)]
             if len({self._wording(c) for c in passed}) > 1:
                 losers, reason = [c for c in movable if c in passed], "two reviewed rows differ"
@@ -478,7 +524,10 @@ class Rekey:
                 last = reviews[-1][2] if reviews else None
                 good = bool(was and last and last["verdict"] == "pass" and last["row_sha256"] == final)
                 if any(c.chosen for c in group):
-                    good = False
+                    # Only a row that was here and stays word for word keeps its standing.
+                    kept = best.old_key == key and best.row["confidence"] == "confirmed"
+                    stays = kept and compute_row_sha256(table, best.row, best.evidence) == final
+                    good = stays and (last is None or good)
                 row["confidence"] = "confirmed" if good else "heuristic"
                 if was and not good:
                     self.lowered.append(key)
@@ -493,7 +542,8 @@ class Rekey:
         if node_id not in self.old:
             return {node_id}
         node_type = str(self.nodes[node_id]["type"])
-        return {new_id(node_type, *p) for p in self._producers_of(node_id)}
+        found = {new_id(node_type, *p) for p in self._producers_of(node_id)}
+        return found | {self.placed[node_id]} if node_id in self.placed else found
 
     def settle(self, extracted: Rows, made: set[str]) -> Rows:
         """Account for the machine-made connections, given what extraction produced (`made`)."""
@@ -526,7 +576,7 @@ class Rekey:
                     continue
                 else:
                     columns = NODE_REFERENCES[table]
-                    renamed = dict(row, **{c: self.target.get(str(row[c]), row[c]) for c in columns})
+                    renamed = dict(row, **{c: self._new(str(row[c])) for c in columns})
                     new_key = row_key_for_row(table, renamed)
                     self._out[table].setdefault(row_pk_tuple(table, renamed), renamed)
                     if table == "edge":

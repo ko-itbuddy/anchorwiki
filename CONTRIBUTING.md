@@ -16,7 +16,7 @@
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 짧은 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
 - `main`으로 PR을 열고, CI가 통과해야 합칩니다.
 - `main` 푸시의 CI는 Ubuntu와 Windows만 돌립니다. macOS는 GitHub 러너를 배정받지 못해 실패하는 일이 잦아, `main`에 푸시하기 전에 macOS 컴퓨터에서 전체 검사를 돌립니다. GitHub의 macOS 검사(`macos.yml`)는 PR, `v*` 태그, 수동 실행 때 돕니다.
-- Windows 테스트는 `tests/shard.py`가 테스트 파일을 넷으로 나눠 함께 돌립니다. 새 `tests/test_*.py`는 자동으로 들어갑니다.
+- Windows 테스트는 `tests/shard.py`가 테스트 파일을 잰 시간(`tests/shard_seconds.json`)이 비슷하게 넷으로 나눠 함께 돌립니다. 새 `tests/test_*.py`는 자동으로 들어갑니다.
 - 관리자는 `uv run scripts/security_audit.py --include-git-history`가 통과하면 `main`에 바로 푸시할 수 있습니다.
 - `main`에는 강제 푸시(force push)를 하지 않습니다.
 - 커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 `!`를 붙입니다.

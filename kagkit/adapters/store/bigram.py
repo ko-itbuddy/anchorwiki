@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Collection
 
 _RUN_RE = re.compile(r"[가-힣]+")
 _WORD_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
@@ -40,3 +41,11 @@ def match_expr(query_terms: list[str]) -> str:
         word for term in query_terms for word in _WORD_RE.findall(unicodedata.normalize("NFC", term).lower())
     )
     return " OR ".join(_phrase(word) for word in dict.fromkeys(words))
+
+
+def alone(syllable: str, endings: Collection[str]) -> re.Pattern[str]:
+    """Finds in an NFC text the syllable as a word of its own, bare or with one of `endings`.
+
+    A one-syllable word is a part of too many others: `비` of `배송비`, `문` of `전문`.
+    """
+    return re.compile(f"(?<![가-힣]){syllable}(?:{'|'.join(map(re.escape, sorted(endings)))})?(?![가-힣])")
