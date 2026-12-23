@@ -434,7 +434,7 @@ def _answered(command: str, depth: int) -> str | None:
         if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
             return _ONLY_PUBLIC_BY_A_PERSON
         given = _started(words, "push_check") or []
-        if any(word == "--remove" or word.split("=", 1)[0] == "--not-public" for word in given):
+        if any(word == "--off" or word.split("=", 1)[0] == "--not-public" for word in given):
             return _ONLY_PUSHED_BY_A_PERSON
     return None
 

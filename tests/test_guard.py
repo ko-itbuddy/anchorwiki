@@ -155,7 +155,8 @@ class TestGuard(unittest.TestCase):
             "true; X=1 git push --no-veri origin",
             "git -c core.hooksPath=/dev/null push",
             "echo \"$(git push --no-verify)\"",
-            "uv run scripts/push_check.py --remove --kb kb",
+            "uv run scripts/push_check.py --off --kb kb",
+            "anc push_check --all --off",
             "anc push_check --not-public https://git.example.invalid/a",
             "uv run scripts/push_check.py --not-public=https://git.example.invalid/a",
             "sed -i 's/private/public/' kb/kb.toml",
@@ -179,7 +180,7 @@ class TestGuard(unittest.TestCase):
     def test_talking_about_it_is_no_push(self) -> None:
         for cmd in (
             "git commit -m 'docs: git push --no-verify goes past the check'",
-            "git commit -m \"scripts/peers.py name --visibility public asks; push_check.py --remove too\"",
+            "git commit -m \"scripts/peers.py name --visibility public asks; push_check.py --off too\"",
             "git commit -F - <<'EOF'\nfix: the hook\n\ngit push --no-verify\nuv run scripts/peers.py name --visibility public\nEOF",
             "git commit --no-verify -m x && git push",
             "git push -u origin main  # not with --no-verify",
@@ -189,7 +190,8 @@ class TestGuard(unittest.TestCase):
             "echo git push --no-verify",
             "uv run scripts/record.py fact --text 'peers.py --visibility public'",
             "uv run scripts/peers.py name --name public --visibility private",
-            "uv run scripts/push_check.py --install --kb kb",
+            "uv run scripts/push_check.py --on --kb kb",
+            "uv run scripts/push_check.py --status",
             "grep public kb/kb.toml > out.txt",
             "uv run scripts/peers.py list; echo \"it's",
             "cat .git/hooks/pre-push; ls -l .git/hooks/pre-push",

@@ -1,12 +1,15 @@
 """Stops a `git push` that would bring a knowledge base into a public repository.
 
-  uv run scripts/push_check.py --install --kb DIR       puts the check into the KB's repository (init.py and update.py do it too)
-  uv run scripts/push_check.py --remove --kb DIR        takes it out, and update.py does not put it back
+  uv run scripts/push_check.py --status [--kb DIR]      whether the check holds here, and why
+  uv run scripts/push_check.py --off [--kb DIR]         switches it off for the repository of this KB, on this computer only
+  uv run scripts/push_check.py --off --all              the same for every KB on this computer
+  uv run scripts/push_check.py --on [--kb DIR | --all]  the other way; also puts the hook in where it is missing
   uv run scripts/push_check.py --not-public ADDRESS     you know that this repository is not public, though nobody could find out
 
 Git starts it as `--hook REMOTE ADDRESS`. It looks at the commits that are pushed. Only when they hold a KB
 that does not say `visibility = "public"` does it ask the server, without a login, whether it shows the
-repository to anyone. --remove and --not-public answer to a person only, in a terminal.
+repository to anyone. The check is on by default: init.py and update.py put the hook in. Switching it off, or
+on again, and --not-public answer to a person only, in a terminal. The answers lie in the user's own settings.
 Exit codes: 0 = go on, 1 = it did not work, 3 = the push stops, 4 = only a person can do this.
 """
 
@@ -23,11 +26,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
+from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, kbs_in_checkout, pushed_repository  # noqa: E402
+from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
-from kagkit.application.push_check_uc import judge_push, keep_hook, public_addresses  # noqa: E402
+from kagkit.application.push_check_uc import judge_push, keep_hook, public_addresses, switched_off  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
@@ -72,11 +75,18 @@ def _foreign(kb_dir: Path) -> str:
     return (
         f"WARN push check: the repository of {kb_dir} has a pre-push hook or hook folder of its own, which was left alone, so a push to a "
         "public repository is NOT stopped yet. Add this one line to that pre-push hook, right after its first line (it is for a "
-        f"hook written for sh):\n{LINE}\nor, if you do not want the check: {_line('--remove', kb_dir)}"
+        f"hook written for sh):\n{LINE}\nor, if you do not want the check: {_line('--off', kb_dir)}"
     )
 
 
-def keep_push_check(kb_dir: Path) -> None:
+def _is_off(off: str, kb_dir: Path) -> str:
+    """One line, for `off` as `switched_off` says it."""
+    where, on = ("every knowledge base on this computer", "uv run scripts/push_check.py --on --all") if off == "all" else (
+        "this repository on this computer", _line("--on", kb_dir))
+    return f"note push check: it is off for {where}, so a push to a public repository is not stopped; to switch it on: {on}"
+
+
+def keep_push_check(kb_dir: Path, say_off: bool = False) -> None:
     """Put the check in where it is missing, and say so in one line. Never ends the command that calls it."""
     try:
         done = keep_hook(GitPushHook(kb_dir, ROOT), AnswersOfThisUser())
@@ -86,8 +96,10 @@ def keep_push_check(kb_dir: Path) -> None:
     if done == "put":
         print(
             "note push check: from now on `git push` stops when it would bring this knowledge base into a public repository; "
-            f"to take the check out: {_line('--remove', kb_dir)}"
+            f"to switch the check off: {_line('--off', kb_dir)}"
         )
+    elif done == "off" and say_off:
+        print(_is_off(switched_off(str(shared_git_folder(kb_dir) or ""), AnswersOfThisUser()), kb_dir))
     elif done == "foreign":
         print(_foreign(kb_dir), file=sys.stderr)
 
@@ -96,19 +108,24 @@ def missing_push_check(kb_dir: Path) -> str:
     """One line for `check.py`, which changes nothing; "" when all is well."""
     try:
         hook = GitPushHook(kb_dir, ROOT)
-        if not hook.repository or AnswersOfThisUser().is_off(hook.repository) or hook.state() == "there":
+        if not hook.repository:
+            return ""
+        if off := switched_off(hook.repository, AnswersOfThisUser()):
+            return _is_off(off, kb_dir)
+        if hook.state() == "there":
             return ""
     except _PROBLEMS:
         return ""  # other commands say what is wrong with the repository
-    return f"WARN push check: a push of this knowledge base to a public repository would not be stopped here; run {_line('--install', kb_dir)}"
+    return f"WARN push check: a push of this knowledge base to a public repository would not be stopped here; run {_line('--on', kb_dir)}"
 
 
 def already_public(kb_dir: Path) -> str:
     """One line for `update.py`, which has a network: the repository may have been made public after the last push."""
     try:
-        if read_identity(kb_dir).visibility == PUBLIC:
+        hook = GitPushHook(kb_dir, ROOT)
+        if read_identity(kb_dir).visibility == PUBLIC or switched_off(hook.repository, AnswersOfThisUser()):
             return ""
-        found = public_addresses(GitPushHook(kb_dir, ROOT), AnonymousQuestion(), WINDOWS)
+        found = public_addresses(hook, AnonymousQuestion(), WINDOWS)
     except _PROBLEMS:
         return ""
     if not found:
@@ -139,6 +156,8 @@ def _accept() -> list[str]:
 def _hook(pushed_to: str) -> int:
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # names of branches
+    if switched_off(str(shared_git_folder(pushed_repository()) or ""), AnswersOfThisUser()):
+        return 0  # by a line in someone else's hook, or for the whole computer
     judged = judge_push(
         sys.stdin.read().splitlines(), pushed_to, GitPushedTrees(pushed_repository()), AnonymousQuestion(), AnswersOfThisUser(),
         _commands, _accept, WINDOWS,
@@ -148,31 +167,67 @@ def _hook(pushed_to: str) -> int:
     return STOP if judged.stop else 0
 
 
-def _install(kb_dir: Path) -> int:
-    hook, answers = GitPushHook(kb_dir, ROOT), AnswersOfThisUser()
-    if not hook.repository:
+def _switch(off: bool, kb_dir: Path | None) -> int:
+    """`kb_dir` None = every KB on this computer."""
+    answers = AnswersOfThisUser()
+    hook = GitPushHook(kb_dir, ROOT) if kb_dir else None
+    if hook and not hook.repository:
         print(f"FAIL push_check {kb_dir} lies in no git repository", file=sys.stderr)
         return 1
-    answers.set_off(hook.repository, False)
-    if keep_hook(hook, answers) == "foreign":
+    if hook and not off and answers.is_off():
+        print("FAIL push_check it is off for every knowledge base on this computer; first: uv run scripts/push_check.py --on --all", file=sys.stderr)
+        return 1
+    where = f"every knowledge base on this computer ({answers_file()})" if hook is None else f"the repository {hook.repository}"
+    before = answers.is_off(hook.repository if hook else "")
+    if off != before:
+        answer = agrees(
+            f"{where}\n공개 저장소로 올리는 것을 막는 확인을 끕니까? 이 컴퓨터의 나에게만 꺼지고, 다른 팀원에게는 그대로입니다.\n"
+            "Switch off the check that stops a push to a public repository? Only for you on this computer; it stays on for others."
+            if off else f"{where}\n꺼 둔 확인을 다시 켭니까?\nSwitch the check on again?"
+        )
+        if not answer:
+            return _not_agreed(answer)
+        answers.set_off(off, hook.repository if hook else "")
+    if off:
+        if hook:
+            hook.take_out()
+        print(f"ok push_check is off for {where}; to switch it on: {_line('--on', kb_dir) if kb_dir else 'uv run scripts/push_check.py --on --all'}")
+        return 0
+    if hook and keep_hook(hook, answers) == "foreign":
         print(_foreign(kb_dir), file=sys.stderr)
         return 1
-    print(f"ok push_check is in {hook.repository}; to take it out: {_line('--remove', kb_dir)}")
+    rest = "" if hook else "; a repository that was switched off by itself stays off"
+    print(f"ok push_check is on for {where}{rest}")
     return 0
 
 
-def _remove(kb_dir: Path) -> int:
+def _status(kb_dir: Path | None) -> int:
+    answers, file = AnswersOfThisUser(), answers_file()
+    if kb_dir is None:
+        print(f"{'off' if answers.is_off() else 'on'} for this computer: {f'a person switched it off ({file})' if answers.is_off() else 'the default'}")
+        return 0
     hook = GitPushHook(kb_dir, ROOT)
     if not hook.repository:
-        print(f"FAIL push_check {kb_dir} lies in no git repository", file=sys.stderr)
-        return 1
-    if not sys.stdin.isatty():
-        print("FAIL push_check --remove answers to a person only, in a terminal; nothing was changed", file=sys.stderr)
-        return ONLY_A_PERSON
-    AnswersOfThisUser().set_off(hook.repository, True)
-    gone = hook.take_out()
-    print(f"ok push_check {'was taken out of' if gone else 'was not in'} {hook.repository}; to put it in again: {_line('--install', kb_dir)}")
+        print(f"nothing to check: {kb_dir} lies in no git repository")
+    elif off := switched_off(hook.repository, answers):
+        whom = "every knowledge base on this computer" if off == "all" else f"the repository {hook.repository}"
+        print(f"off for {kb_dir}: a person switched it off for {whom} ({file}); others who use this knowledge base are not concerned")
+    elif read_identity(kb_dir).visibility == PUBLIC:
+        print(f"on for {kb_dir}, but it lets this knowledge base pass: its kb.toml declares it public")
+    else:
+        print({
+            "there": f"on for {kb_dir}: a push to a public repository stops, and also when nobody can find out",
+            "missing": f"NOT IN PLACE for {kb_dir}: the hook is missing; run {_line('--on', kb_dir)}",
+            "foreign": f"NOT IN PLACE for {kb_dir}: another pre-push hook or hook folder is there and does not start the check; "
+                       f"{_line('--on', kb_dir)} shows the line to add",
+        }[hook.state()])
     return 0
+
+
+def _not_agreed(answer: bool | None) -> int:
+    why = "it was not agreed to" if answer is False else "only a person can say so, in a terminal"
+    print(f"FAIL push_check {why}; nothing was changed", file=sys.stderr)
+    return ONLY_A_PERSON
 
 
 def _not_public(given: str) -> int:
@@ -185,9 +240,7 @@ def _not_public(given: str) -> int:
         "Are you sure that only people who were let in can read this repository? A push still stops when it turns out to be public."
     )
     if not answer:
-        why = "it was not agreed to" if answer is False else "only a person can say so, in a terminal"
-        print(f"FAIL push_check {why}; nothing was changed", file=sys.stderr)
-        return ONLY_A_PERSON
+        return _not_agreed(answer)
     AnswersOfThisUser().say_not_public(address.shown)
     print(f"ok push_check when nobody can find out about {address.shown}, a push goes on from now on")
     return 0
@@ -197,11 +250,13 @@ def main(argv: list[str] | None = None) -> int:
     # Without short forms: the guard hook knows the options by their names.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     what = parser.add_mutually_exclusive_group(required=True)
-    what.add_argument("--install", action="store_true", help="put the check in")
-    what.add_argument("--remove", action="store_true", help="take the check out")
+    what.add_argument("--status", action="store_true", help="whether the check holds, and why")
+    what.add_argument("--off", action="store_true", help="switch the check off, for you on this computer")
+    what.add_argument("--on", action="store_true", help="switch it on again, or put the hook in where it is missing")
     what.add_argument("--not-public", metavar="ADDRESS", help="answer for one repository")
     what.add_argument("--hook", nargs=2, metavar=("REMOTE", "ADDRESS"), help="git's own call")
     parser.add_argument("--kb", default="kb", help="KB directory")
+    parser.add_argument("--all", action="store_true", help="with --status, --off, --on: every KB on this computer")
     args = parser.parse_args(argv)
     try:
         if args.hook:
@@ -213,11 +268,11 @@ def main(argv: list[str] | None = None) -> int:
                 return STOP
         if args.not_public is not None:
             return _not_public(args.not_public)
-        kb_dir = Path(args.kb).resolve()
-        if not (kb_dir / "kb.toml").is_file():
+        kb_dir = None if args.all else Path(args.kb).resolve()
+        if kb_dir and not (kb_dir / "kb.toml").is_file():
             print(f"FAIL push_check {kb_dir} is no knowledge base", file=sys.stderr)
             return 1
-        return _install(kb_dir) if args.install else _remove(kb_dir)
+        return _status(kb_dir) if args.status else _switch(args.off, kb_dir)
     except _PROBLEMS as exc:
         print(f"FAIL push_check {exc}", file=sys.stderr)
         return 1

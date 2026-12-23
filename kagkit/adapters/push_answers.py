@@ -7,7 +7,7 @@ from pathlib import Path
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.vcs.trust import only_mine, settings_dir
 
-_NOT_PUBLIC, _OFF = "not-public ", "off "
+_NOT_PUBLIC, _OFF, _ALL = "not-public ", "off ", "for every knowledge base"
 
 
 def answers_file() -> Path:
@@ -41,9 +41,9 @@ class AnswersOfThisUser:
     def say_not_public(self, address: str) -> None:
         self._set(_NOT_PUBLIC + address, True)
 
-    def is_off(self, repository: str) -> bool:
-        return self._has(_OFF + repository)
+    def is_off(self, repository: str = "") -> bool:
+        return self._has(_OFF + (repository or _ALL))
 
-    def set_off(self, repository: str, off: bool) -> None:
+    def set_off(self, off: bool, repository: str = "") -> None:
         if off != self.is_off(repository):
-            self._set(_OFF + repository, off)
+            self._set(_OFF + (repository or _ALL), off)

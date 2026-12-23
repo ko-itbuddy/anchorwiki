@@ -425,7 +425,7 @@ class TestHookFile(PushCase):
         self.fake_uv()
         out = self.new_kb()
         self.assertEqual(out.count("push check"), 1, out)
-        self.assertIn("--remove", out)
+        self.assertIn("--off", out)
         self.assertEqual(self.hook.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
         sha, bare = self.commit(), self.bare()
         self.git("push", "-q", str(bare), "main")  # a folder
@@ -482,12 +482,12 @@ class TestHookFile(PushCase):
         out = self.new_kb()
         self.assertIn("NOT stopped yet", out)
         self.assertIn(LINE, out)
-        code, out = self.run_(push_check, "--install", "--kb", str(self.kb))
+        code, out = self.run_(push_check, "--on", "--kb", str(self.kb))
         self.assertEqual((code, self.hook.read_bytes()), (1, theirs), out)
         self.commit()
         # The line, as a person adds it. Theirs still gets git's input.
         self.hook.write_bytes(theirs.replace(b"\n", b"\n" + LINE.encode() + b"\n", 1))
-        self.assertEqual(self.run_(push_check, "--install", "--kb", str(self.kb))[0], 0)
+        self.assertEqual(self.run_(push_check, "--on", "--kb", str(self.kb))[0], 0)
         bare = self.bare()
         self.git("push", "-q", str(bare), "main")
         self.assertIn("refs/heads/main", (self.repo / "seen-by-theirs").read_text(encoding="utf-8"))
@@ -508,31 +508,87 @@ class TestHookFile(PushCase):
         (self.repo / ".husky" / "pre-push").write_text(LINE + "\n", encoding="utf-8")
         self.assertNotIn("push check", self.run_(check, "--kb", str(self.kb))[1])
 
-    def test_only_a_person_takes_it_out_and_that_is_remembered(self) -> None:
-        self.new_kb()
-        self.assertEqual(self.run_(push_check, "--remove", "--kb", str(self.kb))[0], 4)
-        self.assertTrue(self.hook.exists())
-        self.assertEqual(self.run_(push_check, "--remove", "--kb", str(self.kb), answer="")[0], 0)
-        self.assertFalse(self.hook.exists())
+    def switch(self, *args: str, answer: str | None = None) -> tuple[int, str]:
+        return self.run_(push_check, *args, *(() if "--all" in args else ("--kb", str(self.kb))), answer=answer)
+
+    def kept(self, say_off: bool = False) -> str:
+        """What update.py and init.py do."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            push_check.keep_push_check(self.kb)  # what update.py does
-        self.assertEqual((out.getvalue(), self.hook.exists()), ("", False))
-        self.assertNotIn("push check", self.run_(check, "--kb", str(self.kb))[1])
-        self.assertEqual(self.run_(push_check, "--install", "--kb", str(self.kb))[0], 0)
-        self.assertTrue(self.hook.exists())
-        self.assertFalse(AnswersOfThisUser().is_off(str((self.repo / ".git").resolve())))
+            push_check.keep_push_check(self.kb, say_off)
+        return out.getvalue()
 
-    def test_remove_leaves_what_is_not_ours(self) -> None:
+    def test_only_a_person_switches_it_off_and_off_stays_off(self) -> None:
+        self.new_kb()
+        toml, sha = (self.kb / "kb.toml").read_bytes(), self.commit()
+        self.assertTrue(self.switch("--status")[1].startswith("on "))
+        for answer in (None, "", "n"):
+            self.assertEqual(self.switch("--off", answer=answer)[0], 4)
+        self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        self.assertFalse(self.hook.exists())
+        self.assertEqual((self.kept(), self.hook.exists()), ("", False))  # update.py says nothing
+        self.assertIn("it is off for this repository", self.kept(say_off=True))
+        self.assertIn("it is off for this repository", self.run_(check, "--kb", str(self.kb))[1])
+        self.assertIn("off for", self.switch("--status")[1])
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))  # started by a line in another hook
+        self.assertEqual((self.kb / "kb.toml").read_bytes(), toml)
+        other = self.tmp / "other"
+        self.git("init", "-q", str(other))
+        self.assertIn("from now on", self.new_kb(other / "kb"))  # only this repository
+        self.assertEqual(self.switch("--on")[0], 4)
+        self.assertFalse(self.hook.exists())
+        self.assertEqual(self.switch("--on", answer="y")[0], 0)
+        self.assertTrue(self.hook.exists())
+        self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)
+        self.hook.unlink()
+        self.assertIn("NOT IN PLACE", self.switch("--status")[1])
+        self.assertEqual(self.switch("--on")[0], 0)  # it was not off: nothing to ask
+        self.assertTrue(self.hook.exists())
+
+    def test_off_for_every_kb_on_this_computer(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        self.assertEqual(self.switch("--off", "--all")[0], 4)
+        self.assertEqual(self.switch("--off", "--all", answer="y")[0], 0)
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))  # its hook is still there
+        other = self.tmp / "other"
+        self.git("init", "-q", str(other))
+        self.assertIn("it is off for every knowledge base on this computer", self.new_kb(other / "kb"))
+        self.assertFalse((other / ".git" / "hooks" / "pre-push").exists())
+        self.assertIn("every knowledge base", self.switch("--status")[1])
+        self.assertTrue(self.switch("--status", "--all")[1].startswith("off "))
+        self.assertEqual(self.switch("--on", answer="y")[0], 1)  # one alone cannot be on then
+        self.assertEqual(self.switch("--on", "--all", answer="y")[0], 0)
+        self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)
+
+    def test_a_kb_cannot_switch_it_off_itself(self) -> None:
+        self.new_kb()
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as out:
+            out.write("\n[push_check]\noff = true\n")
+        (self.kb / "push-check.txt").write_text("off for every knowledge base\n", encoding="utf-8")
+        (self.repo / "push-check.txt").write_text("off for every knowledge base\n", encoding="utf-8")
+        self.assertEqual(self.push(f"{self.url}/open", self.commit())[0], 3)
+
+    def test_a_person_can_switch_it_off_where_git_is_not_accepted_yet(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        self.git("worktree", "add", "-q", str(self.tmp / "second"), "-b", "second")
+        self.git("config", "core.editor", "mine")
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
+        self.assertIn("off for", self.run_(push_check, "--status", "--kb", str(self.tmp / "second" / "kb"))[1])
+
+    def test_switching_off_leaves_what_is_not_ours(self) -> None:
         self.new_kb()
         self.hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        self.assertEqual(self.run_(push_check, "--remove", "--kb", str(self.kb), answer="")[0], 0)
+        self.assertEqual(self.run_(push_check, "--off", "--kb", str(self.kb), answer="y")[0], 0)
         self.assertTrue(self.hook.exists())
 
     def test_update_puts_it_in_for_a_colleague_and_renews_it(self) -> None:
         self.new_kb()
         self.hook.unlink()
-        self.assertIn("--install", self.run_(check, "--kb", str(self.kb))[1])
+        self.assertIn("--on", self.run_(check, "--kb", str(self.kb))[1])
         self.assertFalse(self.hook.exists())  # check.py changes nothing
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -554,7 +610,7 @@ class TestHookFile(PushCase):
     def test_a_kb_in_no_repository_has_no_hook(self) -> None:
         folder = self.tmp / "alone"
         self.assertNotIn("push check", self.new_kb(folder))
-        self.assertEqual(self.run_(push_check, "--install", "--kb", str(folder))[0], 1)
+        self.assertEqual(self.run_(push_check, "--on", "--kb", str(folder))[0], 1)
 
     def test_update_warns_of_a_repository_that_is_public_already(self) -> None:
         self.new_kb()

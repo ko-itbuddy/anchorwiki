@@ -28,7 +28,7 @@ LINE = (
 _TEXT = """#!/bin/sh
 {mark}
 # Stops a push that would bring a knowledge base into a public repository.
-# To take it out, in the folder of AnchorWiki: uv run scripts/push_check.py --remove --kb <dir>
+# To switch it off, in the folder of AnchorWiki: uv run scripts/push_check.py --off --kb <dir>
 root={root}
 why='uv or AnchorWiki was not found'
 if [ -f "$root/scripts/push_check.py" ] && command -v uv >/dev/null 2>&1; then
@@ -56,6 +56,20 @@ def _read(path: Path) -> str:
         return ""
 
 
+def shared_git_folder(folder: Path) -> Path | None:
+    """The git folder that all worktrees of the repository around `folder` share. Read without git, so that a
+    person can switch the check off, and it stays off, also where git may not be started yet."""
+    folder = folder.resolve()
+    for top in (folder, *folder.parents):
+        entry = top / ".git"
+        if entry.is_dir():
+            return entry.resolve()
+        if (said := _read(entry)).startswith("gitdir: "):
+            git_dir = (top / said.removeprefix("gitdir: ").rstrip("\r\n")).resolve()
+            return (git_dir / _read(git_dir / "commondir").strip()).resolve()
+    return None
+
+
 def _starts_ours(path: Path) -> bool:
     return any(BESIDE in line and not line.lstrip().startswith("#") for line in _read(path).splitlines())
 
@@ -65,8 +79,7 @@ class GitPushHook:
 
     def __init__(self, kb_dir: Path, root: Path) -> None:
         self.kb_dir, self.root = kb_dir, root.as_posix()
-        said = self._lines("rev-parse", "--git-common-dir")
-        self.common = (kb_dir / said[0]).resolve() if said else None
+        self.common = shared_git_folder(kb_dir)
         self.repository = str(self.common or "")
 
     def _lines(self, *args: str) -> list[str]:

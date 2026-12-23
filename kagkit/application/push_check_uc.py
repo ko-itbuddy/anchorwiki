@@ -59,10 +59,19 @@ def judge_push(
     ))
 
 
+def switched_off(repository: str, answers: PushAnswers) -> str:
+    """`all`, `this`, or "" when the check holds."""
+    if answers.is_off():
+        return "all"
+    return "this" if repository and answers.is_off(repository) else ""
+
+
 def keep_hook(hook: PushHook, answers: PushAnswers) -> str:
-    """Put the hook in where it is missing. What was done: "" (nothing to say), `put` or `foreign`."""
-    if not hook.repository or answers.is_off(hook.repository):
+    """Put the hook in where it is missing. What was done: "" (nothing to say), `put`, `foreign` or `off`."""
+    if not hook.repository:
         return ""
+    if switched_off(hook.repository, answers):
+        return "off"
     state = hook.state()
     hook.put()  # also when it is there: this program may have moved
     return {"missing": "put", "foreign": "foreign"}.get(state, "")

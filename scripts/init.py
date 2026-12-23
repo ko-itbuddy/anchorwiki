@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             "To change them and keep the id, use scripts/peers.py name"
         )
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
-    keep_push_check(kb_dir)
+    keep_push_check(kb_dir, say_off=True)
     return 0
 
 
