@@ -25,7 +25,8 @@ description: Answer from the KB with citations. "어디서 처리해?", "근거�
    - Source repo/space + exact locator (`file:line`, article, `figma:<file_key>/<node_id>`, `confluence:<page_id>`)
    - Commit hash / document version (`git:<sha>`, `rev:<n>`, `effective:<date>`)
    - Dates as printed, when the user asks how old something is: beside the citation, when the original last changed; behind the summary, when the wiki got the row. "Or earlier" stays with the date.
-7. Never invent citations; mark unsupported claims as `미확인`. When the packet has no evidence, say so and offer the next step: `map` for how screens and APIs connect, `refresh` for content that looks outdated, `add-source` for something not registered.
+7. What stands under "linked in other knowledge bases" is no fact of this one and in no count. Name it apart, as the words of that knowledge base and with its state ("shop 위키에는 14일이라고 적혀 있고, 연결한 뒤 바뀌지 않았습니다"). Where its state line says that it is no fact, it is only a hint where to look: say that its evidence was not checked. "Unchanged" means that the item says the same as when it was linked, not that it is true. Changed or gone: say so; the `refresh` skill goes on from there.
+8. Never invent citations; mark unsupported claims as `미확인`. When the packet has no evidence, say so and offer the next step: `map` for how screens and APIs connect, `refresh` for content that looks outdated, `add-source` for something not registered.
 
 ## Marks
 
@@ -36,5 +37,6 @@ As printed by `answer.py`, then by `query.py`:
 - weak: `[weak: 질문의 일부만 맞음`, `[weak: holds `, with the words when they are known
 - lead: `답이 아닌 단서`, `[leads]`; the words that led there: `검토 안 된 일상어로만 찾음`, `found only through unreviewed everyday words`
 - lead that stands in the answer too, and counts as that row: `위의 표에도 있음`, `also in the answer`
+- item of another knowledge base: `## 3a.`, `[links]`; its state: `연결한 뒤 그대로`, `연결한 뒤 바뀜`, `거기에 더는 없음`, `확인하지 못함`; may be quoted as that one's words: `의 말로만 인용하세요`, else `사실로 쓰지 마세요`
 - open, recorded but not decided yet: `[undecided: 아직 정해지지 않음]`, `[undecided: `
 - in force: `[valid since `; replaced: `[replaced by `; in conflict: `[conflicts with `; not certain: `what holds now is not certain`, `[not certain: `; from before states were recorded: `[state not recorded]`
