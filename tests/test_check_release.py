@@ -15,7 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from scripts import check_release as script
 
 COMMIT, OTHER = "a" * 40, "b" * 40
-PARTS = [f"tests (windows-latest, {n}/4)" for n in range(1, 5)] + ["checks (windows-latest)"]
+PARTS = [f"tests (windows-latest, {n}/4)" for n in range(1, 5)] + ["every test once (windows-latest)", "checks (windows-latest)"]
 
 
 class TestCheckRelease(unittest.TestCase):

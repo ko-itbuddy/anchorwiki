@@ -150,8 +150,8 @@ def _windows(commit: str) -> Iterator[str]:
     # A job that was skipped does not turn a run red.
     parts = {(int(m[1]), int(m[2])) for name in passed if (m := re.fullmatch(r"tests \(windows-latest, (\d+)/(\d+)\)", name))}
     total = max((of for _, of in parts), default=0)
-    if not total or parts != {(n, total) for n in range(1, total + 1)} or "checks (windows-latest)" not in passed:
-        yield "Windows: all parts of the tests and the checks; some were left out of the run"
+    if not total or parts != {(n, total) for n in range(1, total + 1)} or not {"checks (windows-latest)", "every test once (windows-latest)"} <= passed:
+        yield "Windows: all parts of the tests, the job that adds them up, and the checks; some were left out of the run"
 
 
 def _git(version: str, commit: str) -> Iterator[str]:
