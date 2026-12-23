@@ -13,10 +13,12 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import shown
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
@@ -390,7 +392,7 @@ class Deletions:
         if live is not None:
             older = texts - {canonical_json({k: v for k, v in live.items() if k != "confidence"})}
             if older:
-                told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge '{key}' takes them out")
+                told.append(f"{len(older)} older text(s) of it are in earlier deletions; delete.py --purge {quoted(key)} takes them out{in_powershell(key)}")
         elif len(texts) > 1:
             last = next(e for e in reversed(self.holding(key)) if e.content.holds(key))
             when = str(last.line["moved_at"] or last.line["deleted_at"] or "")
@@ -400,6 +402,10 @@ class Deletions:
             if len(same) > 1:
                 told.append(f"two branches {'deleted' if n % 2 else 'restored'} it independently of each other (round {n})")
         return told
+
+    def purged_keys(self) -> list[str]:
+        """Keys as they stand in the lines of a purge. They are all that such a line says, and it says that for good."""
+        return sorted({str(e.line["row_key"]) for entries in self.entries.values() for e in entries if e.line["purged_at"]})
 
     def held(self) -> Iterator[Held]:
         """Every text in the lines, as rows, line by line: what is deleted is still private and still in the file.
@@ -616,6 +622,8 @@ class _PutBack:
     def _why_not(self, table: str, pk: Pk, key: str) -> str:
         if key not in self.keys and self.deletions.status(key) != LIVE:
             return f"it is {self.deletions.status(key)} itself"
+        if is_calculated(self.pack, table, self.rows[table][pk]):
+            return "groups are calculated: scripts/group.py puts it back if it still belongs there"
         if why := self._ends(table, pk):
             return why
         proof = self.proof.get(key, [])

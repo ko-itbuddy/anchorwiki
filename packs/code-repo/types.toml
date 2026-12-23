@@ -79,7 +79,13 @@ writer = "tool"
 [types.cluster]
 label_ko = "묶음"
 fields = { grouper = "text", key = "text" }
-writer = "tool"
+writer = "tool-only"
+
+# What the stored groups of one algorithm were made from: hashes of its input and of its result.
+[types.grouping]
+label_ko = "묶음 계산"
+fields = { grouper = "text", version = "text", input = "text", result = "text", groups = "int", members = "int" }
+writer = "tool-only"
 
 [rels.contains]
 label_ko = "포함"
@@ -157,7 +163,7 @@ writer = "tool"
 label_ko = "묶음에 넣음"
 src = ["cluster"]
 dst = ["function", "class", "module", "route", "queue", "table", "policy_rule"]
-writer = "tool"
+writer = "tool-only"
 
 [rels.implements]
 label_ko = "구현"

@@ -280,13 +280,19 @@ class TestCommands(_Settings):
         self.assertTrue(program_line(ROOT).startswith(f"AnchorWiki {__version__} ("))
         for place, kind in (
             (".claude/plugins/cache/x/anchorwiki/0.3.0", "plugin"), (".codex/plugins/anchorwiki", "plugin"),
-            (".gemini/extensions/anchorwiki", "plugin"), ("work/anchorwiki", "clone"), ("Downloads/anchorwiki", "copy at"),
+            (".gemini/extensions/anchorwiki", "plugin"), (".gemini/config/plugins/anchorwiki", "plugin"), ("work/anchorwiki", "clone"), ("Downloads/anchorwiki", "copy at"),
         ):
             folder = self.top / "home" / place
             folder.mkdir(parents=True)
             if kind == "clone":
                 (folder / ".git").mkdir()
             self.assertIn(f"({kind}", program_line(folder))
+        for name, place in (("CLAUDE_CONFIG_DIR", "plugins/x"), ("CODEX_HOME", "plugins/x"), ("GEMINI_CLI_HOME", ".gemini/extensions/x")):
+            folder = self.top / "moved" / name / place
+            (folder / ".git").mkdir(parents=True)  # Codex and Gemini CLI copy it too
+            self.assertIn("(clone", program_line(folder))
+            with mock.patch.dict(os.environ, {name: str(self.top / "moved" / name)}):
+                self.assertIn("(plugin", program_line(folder))
 
 
 class TestEveryScript(unittest.TestCase):

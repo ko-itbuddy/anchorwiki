@@ -39,6 +39,7 @@ from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of
 from kagkit.domain.redaction import Refusal, describe
 from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.repository import not_known_public, repository_in
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
 
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
@@ -196,8 +197,8 @@ class PeersOfThisMachine:
             problems += [f"the deletion of {shown(key)}: {what} (delete.py --purge)" for k, what in sorted(wrong.items(), key=repr) if k[0] != "source"]
         return problems
 
-    def check(self, rows: Rows, held: Collection[Held] = ()) -> tuple[list[str], str, bool]:
-        """What breaks the rules in all rows, in deletions (`held`) and in the history, what was looked at, and whether a part was not."""
+    def check(self, rows: Rows, held: Collection[Held] = (), purged: Collection[str] = ()) -> tuple[list[str], str, bool]:
+        """What breaks the rules in all rows, in deletions (`held`), in the keys that a purge left and in the history, what was looked at, and whether a part was not."""
         problems = list(self._problems)
         if self._me.visibility == PRIVATE:
             return problems, "private, so it may name other knowledge bases", False
@@ -205,7 +206,7 @@ class PeersOfThisMachine:
         problems += [f"{_shown_key(key)} names the knowledge base {name}, and {why}" for key, (name, why) in closed.items()]
         problems += [
             f"source:{shown(name)} keeps the address of a repository that is not known to be public; this looks again, and takes it out if it is not: "
-            f"uv run scripts/add_source.py {shown(name)} --address" for name in not_known_public(rows.table("source"))
+            f"uv run scripts/add_source.py {quoted(name)} --address{in_powershell(name)}" for name in not_known_public(rows.table("source"))
         ]
         hand, looked_at = written_by_hand(rows), written_by_hand(rows, graded=True)
         if blind := self.blind():
@@ -213,6 +214,8 @@ class PeersOfThisMachine:
         else:
             problems += [f"{_shown_key(key)} {said}" for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in looked_at.items()}).items()]
         problems += self._in_deletions(rows, held)
+        claimed = claims(rows.table("source"))
+        left = [(key, name) for key in purged for name in sorted(peers_named("review", {"row_key": key}))]
         if self._closed and not blind:
             said = f"{len(hand)} hand-written row(s) compared with {', '.join(p.name for p in self._closed)}"
             if unchecked := len(looked_at) - len(hand):
@@ -223,18 +226,24 @@ class PeersOfThisMachine:
         cut = False
         named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table)) or any(
             peers_named(table, row, others) for _, tables in held for table, items in tables.items() for row in items)
-        if self._closed or named or self._me.visibility == PUBLIC:
+        if self._closed or named or left or self._me.visibility == PUBLIC:
             public = {str(r["address"]) for s in rows.table("source") if (r := repository_in(s)).get("public") is True}
-            found, looked, cut = self._in_history(claims(rows.table("source")), public)
+            found, looked, cut, once = self._in_history(claimed, public)
             problems += found
+            # The purge took the row that states what the other one is: then an earlier commit or the list of this machine says it.
+            stated = {p.name: (p.id, p.visibility) for p in self.known.peers} | once | claimed
+            problems += [
+                f"the purged deletion of {shown(key)} still names the knowledge base {name}, and {why}. No command takes that out: "
+                "keep this one private, or begin a new one" for key, name in left if (why := why_closed(name, stated, self.known))
+            ]
             said += f"; {looked}"
         return problems, said, cut
 
-    def _in_history(self, claimed: dict[str, tuple[str, str]], public: Collection[str]) -> tuple[list[str], str, bool]:
+    def _in_history(self, claimed: dict[str, tuple[str, str]], public: Collection[str]) -> tuple[list[str], str, bool, dict[str, tuple[str, str]]]:
         """Names, and addresses not known to be public, that once stood in the dumps: with the repository they reach everyone who can clone it."""
         shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
         if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
-            return [], "no git history to look at", False
+            return [], "no git history to look at", False, {}
         ids = {p.id.encode(): p.name for p in self._closed}
         seen: dict[str, str] = {}  # name -> the latest commit that brought it
         tells: dict[str, str] = {}
@@ -263,7 +272,7 @@ class PeersOfThisMachine:
                             for name, claim in claims([row]).items():
                                 earlier.setdefault(name, set()).add(claim)
             if log.failed:
-                return ["the git history of the dumps could not be read to its end"], "history not read", False
+                return ["the git history of the dumps could not be read to its end"], "history not read", False, {}
         # A public KB that is no longer linked was named rightly at the time.
         once = {name: next(iter(said)) for name, said in earlier.items() if len(said) == 1}
         problems = [
@@ -273,8 +282,8 @@ class PeersOfThisMachine:
         problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
         problems += [f"commit {at} in the git history keeps the address of the repository of source {shown(name)}, which is not known to be public" for name, at in kept.items()]
         if shallow.stdout.strip() != "false":
-            return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True
-        return problems, "git history looked through for names", False
+            return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True, once
+        return problems, "git history looked through for names", False, once
 
     @cached_property
     def _closed(self) -> tuple[Peer, ...]:
@@ -328,6 +337,7 @@ def _old_rows(statement: bytes, table: str) -> list[tuple[str, dict[str, Any]]]:
         rows = [(table, row)]
         if table == DELETIONS:
             rows = [(t, r) for _, tables in Deletions([row]).held() for t, items in tables.items() for r in items]
+            rows.append(("review", {"row_key": row["row_key"]}))  # the key names a KB also when a purge took the rest
         for one in rows:
             peers_named(*one)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):

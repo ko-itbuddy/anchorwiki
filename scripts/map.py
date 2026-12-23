@@ -276,7 +276,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
             f"  [{g['reason']}] {g['at']} {request} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
             + (f" candidates: {candidates}" if candidates else "")
         )
-        print(f"    --gap '{g['id']}'")
+        print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
     return 0
 
 

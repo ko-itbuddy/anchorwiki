@@ -1,0 +1,269 @@
+"""A command that we print is pasted by people and agents, and an id in it may be a stranger's: nothing in it may end its quotes."""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import shlex
+import unittest
+from collections.abc import Iterator
+from pathlib import Path
+from unittest import mock
+
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.application.drawn_again_uc import drawn_again
+from kagkit.domain import shell_words
+from kagkit.domain.model import Rows
+from kagkit.domain.removal import Deletions
+from kagkit.domain.shell_words import in_powershell, quoted
+from scripts import answer, build, check, delete, query, record, restore, sync, update
+from scripts import map as map_script
+from scripts.ddl import _as_path_text
+from tests.test_peers import PeersCase, a_node, run
+
+ROOT = Path(__file__).resolve().parents[1]
+BAD = "rule.x'; touch PWNED; '"
+KEY = f"node:{BAD}"
+
+# A command has begun and its sentence has not ended: a value here is an argument.
+_IN_COMMAND = re.compile(r"(?:\w+\.py|\banc [a-z]+|(?<![\w-])--[a-z][a-z-]*)(?:[ =](?:[^;:,()\n]|:(?!\s))*)?$")
+# Values that no knowledge base gives, each looked at: (file, value).
+_OURS = {
+    ("kagkit/adapters/lsp/catalog.py", "server.name"), ("kagkit/adapters/lsp/installer.py", "server.name"),
+    ("kagkit/application/map_uc.py", "use.server"), ("scripts/lsp.py", "parser['extra']"),  # names in this program
+    ("kagkit/adapters/peers.py", "peer.name"), ("scripts/peers.py", "twin"),  # letters, digits and "-" only
+    ("scripts/add_source.py", "args.kind"),  # a kind of the pack that has just been found there
+    ("scripts/sync.py", "sec"), ("scripts/sync.py", "cron_kb"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
+    ("kagkit/adapters/lsp/installer.py", "_REGISTRY"), ("kagkit/application/skill_budget_uc.py", "profile"),
+    # files that the installer writes with the folder of the program itself, quoted there in their own way
+    *(("scripts/anc.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
+    *(("kagkit/adapters/projection/_hook_command.py", name) for name in ("root", "path", "agent")),
+    # the name of an option or of a command in a message, and no command to paste
+    ("kagkit/adapters/vcs/git_env.py", "how_to_trust(question.folder, question.facts)"),
+    ("kagkit/application/deleted_list_uc.py", "most"), ("kagkit/application/deleted_list_uc.py", "way"), ("kagkit/application/deleted_list_uc.py", "after"),
+    ("kagkit/application/query_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
+    ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
+    ("kagkit/application/update_uc.py", "value"),  # looked for in SQL
+}
+_SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}
+
+
+def _pieces(node: ast.JoinedStr) -> Iterator[tuple[str, ast.expr | None]]:
+    """(the text before it, the value) for each value, with every earlier value as one letter."""
+    before = ""
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            before += str(part.value)
+        elif isinstance(part, ast.FormattedValue):
+            yield before, part.value
+            before += "x"
+
+
+def unquoted(text: str, name: str) -> list[str]:
+    found = []
+    tree = ast.parse(text)
+    safe = {  # a name that is given a quoted value and nothing else
+        target.id for one in ast.walk(tree) if isinstance(one, ast.Assign) for target in ast.walk(one.targets[0])
+        if isinstance(target, ast.Name) and "quoted(" in ast.unparse(one.value)}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        whole = [p.value if isinstance(p, ast.Constant) else "" for p in node.values]
+        for before, value in _pieces(node):
+            alone = whole == ["'", "", "'"]  # made to be joined into a command
+            said = ast.unparse(value)
+            call = value.func.id if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) else ""
+            if (alone or _IN_COMMAND.search(before)) and call not in _SAFE_CALLS and said not in safe and (name, said) not in _OURS:
+                found.append(f"{name}:{node.lineno} {before[-40:]!r} {{{said}}}")
+    return found
+
+
+class TestEveryPrintedCommand(unittest.TestCase):
+    def test_the_search_sees_what_it_is_for(self) -> None:
+        for text in (
+            """f"uv run scripts/restore.py '{key}' brings it back\"""", 'f"next: --after {one.next}"', """f"  --gap '{g.id}'\"""",
+            """" ".join(f"'{key}'" for key in keys)""", 'f"delete.py --purge node:{i} --apply"', 'f"--source={name}"',
+            'f"scripts/map.py --kb {quoted(kb)} --source {name}"',
+        ):
+            self.assertEqual(len(unquoted(text, "x.py")), 1, text)
+        for text in ('f"restore.py {quoted(key)} brings it back"', 'f"delete.py is refused: {why}"', 'f"{key} was deleted"', 'f"{name!r} is no kind"'):
+            self.assertEqual(unquoted(text, "x.py"), [], text)
+
+    def test_no_value_stands_in_a_command_without_the_helper(self) -> None:
+        found = []
+        for folder in ("kagkit", "scripts"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                found += unquoted(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
+        self.assertEqual(found, [], "use quoted() of kagkit/domain/shell_words.py, and in_powershell() beside the command")
+
+
+class TestQuoted(unittest.TestCase):
+    def test_a_posix_shell_reads_one_word(self) -> None:
+        for text in (BAD, "a b", "$(x)", "`x`", "a;b", 'a"b', "a\\b", "", "-", "a\nb", "a|b", "‘a’", "환불", "node:rule.x", "a\n"):
+            self.assertEqual(shlex.split(quoted(text, windows=False)), [text])
+            self.assertEqual(quoted(text, windows=False), shlex.quote(text))
+
+    def test_powershell(self) -> None:
+        self.assertEqual(quoted(BAD, windows=True), "'rule.x''; touch PWNED; '''")
+        self.assertEqual(quoted("a\u2019b", windows=True), "'a\u2019\u2019b'")
+        self.assertEqual((in_powershell(BAD, windows=True), in_powershell("node:rule.x", windows=True), in_powershell(BAD, windows=False)), (" (in PowerShell)", "", ""))
+        with mock.patch.object(shell_words, "on_windows", True):
+            self.assertEqual((quoted("a b'c"), in_powershell("a b")), ("'a b''c'", " (in PowerShell)"))
+
+
+class TestAStrangersId(PeersCase):
+    """Each place, through the command that prints it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.object(shell_words, "on_windows", False))
+        self.kb = self.new_kb("kb", "--name", "kb", "--visibility", "private", "--codec", "sqldump-3")
+        self.dumps = self.kb / "dumps"
+
+    def forge(self, *nodes: dict, edges: tuple[dict, ...] = (), source: str = "") -> None:
+        codec = SqlDumpCodec("sqldump-3")
+        rows = codec.read(str(self.dumps))
+        for table, given in (("node", nodes), ("edge", edges)):
+            for row in given:
+                rows.upsert(table, row)
+        if source:
+            rows.upsert("source", {"name": source, "kind": "doc", "location": "docs", "main_branch": None, "settings_json": "{}"})
+        self.assertEqual(list(codec.write(str(self.dumps), rows) or ()), [])
+
+    def rule(self, node_id: str, **more: str) -> dict:
+        return a_node(node_id, attrs_json='{"doc_id": "x"}', **more)
+
+    def text(self, table: str) -> str:
+        return (self.dumps / f"{table}.sql").read_text(encoding="utf-8")
+
+    def put(self, table: str, text: str) -> None:
+        (self.dumps / f"{table}.sql").write_text(text, encoding="utf-8", newline="\n")
+
+    def said(self, command, *args: str) -> str:  # noqa: ANN001
+        return run(command, *args, "--kb", str(self.kb))[1]
+
+    def holds(self, out: str, command: str, value: str = KEY) -> None:
+        self.assertIn(f"{command} {quoted(value, windows=False)}", out)
+        self.assertNotIn(f"{command} '{value}'", out)
+        self.assertNotIn(f"{command} {value}", out)
+
+    def gone(self) -> None:
+        self.ok(delete, KEY, "--reason", "x", "--apply", "--kb", str(self.kb))
+
+    def test_a_row_beside_its_deletion(self) -> None:
+        self.forge(self.rule(BAD))
+        live = self.text("node")
+        self.gone()
+        self.put("node", live)
+        self.holds(self.said(check), "restore.py")
+
+    def test_a_row_that_two_branches_lost(self) -> None:
+        self.forge(self.rule(BAD), self.rule("rule.y"))
+        self.gone()
+        self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
+        self.put("node", "".join(line for line in self.text("node").splitlines(True) if "PWNED" not in line))
+        out = self.said(check)
+        self.holds(out, "restore.py")
+        self.holds(out, "delete.py")
+
+    def test_a_purged_text_that_a_branch_brought_back(self) -> None:
+        self.forge(self.rule(BAD))
+        self.gone()
+        node, first = self.text("node"), self.text("deleted_row")
+        self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
+        there = self.text("deleted_row")
+        self.ok(delete, "--purge", KEY, "--apply", "--kb", str(self.kb))
+        cleared, live = self.text("deleted_row"), self.text("node")
+        self.put("node", node)
+        self.put("deleted_row", first)
+        self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
+        self.ok(delete, KEY, "--reason", "y", "--apply", "--kb", str(self.kb))
+        again = self.text("deleted_row")
+        found = []
+        for lines, rows in ((cleared + there, live), (cleared + again, live), (cleared + again, node)):
+            self.put("deleted_row", "".join(sorted(set(lines.splitlines(True)))))
+            self.put("node", rows)
+            found.append(self.said(check))
+        self.holds("\n".join(found), "--purge")
+        self.assertNotIn(f"'{KEY}'", "\n".join(found))
+
+    def test_writing_what_is_deleted_or_leads_to_it(self) -> None:
+        self.forge(self.rule(BAD), self.rule("rule.y"))
+        self.gone()
+        self.holds(self.said(record, "node", "--json", json.dumps(self.rule(BAD))), "restore.py")
+        edge = {"src": "rule.y", "rel": "implements", "dst": BAD, "origin": "agent", "confidence": "heuristic"}
+        self.holds(self.said(record, "edge", "--json", json.dumps(edge)), "restore.py")
+
+    def test_older_texts(self) -> None:
+        self.forge(self.rule(BAD))
+        self.gone()
+        self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
+        self.forge(self.rule(BAD, label="another text"))
+        self.holds(self.said(delete, KEY, "--reason", "x"), "--purge")
+
+    def test_a_decision_that_comes_back(self) -> None:
+        told = json.dumps({"state": "valid", "decided_on": "2026-01-05", "decided_by": "owner"})
+        old, new = (a_node(i, type="decision", attrs_json=told) for i in (BAD, "dec.new"))
+        self.forge(old, new, edges=({"src": "dec.new", "rel": "replaces", "dst": BAD, "origin": "agent", "confidence": "heuristic"},))
+        self.holds(self.said(delete, "node:dec.new", "--reason", "x"), "--reinstates", BAD)
+
+    def test_the_next_page(self) -> None:
+        self.forge(*(self.rule(i) for i in ("rule.a", BAD, "rule.z")))
+        self.ok(build, "--kb", str(self.kb))
+        for command in (query, answer):
+            self.holds(self.said(command, "--created-since", "7d", "--limit", "2"), "--after", BAD)
+        for i in ("rule.a", BAD, "rule.z"):
+            self.ok(delete, f"node:{i}", "--reason", "x", "--apply", "--kb", str(self.kb))
+        for command in (query, answer):
+            self.holds(self.said(command, "--deleted", "--limit", "2"), "--after")
+
+    def test_a_gap(self) -> None:
+        reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]
+        attrs = {"reason": reason, "rel": "calls", "state": "open", "raw": "x", "waits": 1}
+        self.forge(a_node(BAD, type="gap", origin="extract", attrs_json=json.dumps(attrs)))
+        self.holds(self.said(map_script, "--gaps"), "--gap", BAD)
+        gap = mock.Mock(reason="r", what="w", at="a", id=BAD)
+        self.holds(_as_path_text(mock.Mock(touches=[], gaps=[gap])), "--gap", BAD)
+
+    def test_the_name_of_a_source(self) -> None:
+        name = "docs'; touch PWNED; '"
+        self.forge(source=name)
+        (self.kb / "docs").mkdir()
+        (self.kb / "docs" / "a.md").write_bytes(b"# a\n\n\xff\xfe b\n")
+        self.holds(self.said(update), "--source", name)
+
+    def test_a_file_that_moved(self) -> None:
+        old, new = "node:fn.s/a'; touch PWNED; '.py::f", "fn.s/b'; touch PWNED; '.py::f"
+        rows = Rows.empty()
+        node = a_node(old[5:], type="function", origin="extract")
+        rows.upsert("node", node)
+        rows, gone = Deletions([]).delete(rows, [old], "2026-01-01T00:00:00Z", "x")
+        rows.upsert("node", {**node, "id": new})
+        with mock.patch("kagkit.application.drawn_again_uc._texts", return_value={"same"}):
+            said, = drawn_again(mock.Mock(rows=rows, deletions=gone), lambda _: frozenset())
+        self.holds(said, "restore.py", old)
+        self.holds(said, "delete.py", f"node:{new}")
+        self.holds(said, "--resolve-path", "s:a'; touch PWNED; '.py=b'; touch PWNED; '.py")
+
+    def test_the_schedules(self) -> None:
+        strange = self.tmp / "a'b $(touch PWNED) %h \"c"
+        made = json.loads(self.ok(sync, "schedule", "--kb", str(strange)))
+        self.assertIn(str(strange), shlex.split(made["herdr_core"]))
+        self.assertNotRegex(made["cron"], r"(?<!\\)%")
+        self.assertIn(str(strange), shlex.split(made["cron"].replace("\\%", "%")))
+        self.assertIn('$$(touch PWNED) %%h \\"c"', made["linux_systemd_user_exec"])
+        self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / "a\nb")))
+
+    def test_a_line_break_in_an_id_is_named_in_one_line(self) -> None:
+        self.forge(self.rule("rule.PLACE"))
+        self.put("node", self.text("node").replace("rule.PLACE", "rule.x\ntouch PWNED"))
+        for command, args in ((check, ()), (query, ("rule",)), (answer, ("rule",)), (build, ())):
+            code, out = run(command, *args, "--kb", str(self.kb))
+            self.assertEqual((code, out.count("\n")), (1, 1), out)
+            self.assertIn("node.sql:1: line is not canonical", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

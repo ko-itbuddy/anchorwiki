@@ -51,7 +51,7 @@ from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import Clock
 
@@ -69,7 +69,6 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
-    grouper: Any = None
     peers: PeersOfThisMachine | None = None
     folders: PeerFolders = field(default_factory=PeerFolders)  # the other KBs, read once in one command
     snapshotted: frozenset[str] = frozenset()
@@ -183,6 +182,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
                 return 4
+            except DumpFormatError as exc:
+                print(f"FAIL {command} {exc}", file=sys.stderr)
+                return 1
             finally:
                 close_snapshots()
                 if previous is not None:
@@ -298,7 +300,11 @@ def make_grouper(name: str) -> Any:
         from kagkit.adapters.grouper.none import NoGrouper
 
         return NoGrouper()
-    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none'; see docs/grouper.md)")
+    if name == "by-table":
+        from kagkit.adapters.grouper.by_table import ByTable
+
+        return ByTable()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -488,7 +494,6 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
-    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
@@ -524,6 +529,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         clock=clock,
         codec=codec,
         store=store,
-        grouper=grouper,
         peers=peers,
     )

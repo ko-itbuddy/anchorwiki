@@ -2,7 +2,7 @@
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
 line of context naming at most one skill. It never blocks: any failure ends in exit 0 and no output.
-`scripts/project.py` registers it for each of them.
+`scripts/project.py` registers it for each of them, in the clone and in the plugin (`--plugin`).
 """
 
 from __future__ import annotations
@@ -55,8 +55,15 @@ def pick_skill(prompt: str, table: dict[str, dict[str, list[str]]], disabled: li
     return best
 
 
-def render(agent: str, skill: str) -> str:
-    hint = f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill."
+def in_a_clone(folder: str) -> bool:
+    """There the hook of the clone names the skill already."""
+    here = Path(folder) if folder else Path.cwd()
+    return any((place / "agent-src" / "hooks" / "skill_hint.py").is_file() for place in (here, *here.parents))
+
+
+def render(agent: str, skill: str, plugin: bool = False) -> str:
+    whose = " of the plugin anchorwiki" if plugin else ""
+    hint = f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."
     output = {"hookEventName": EVENTS[agent], "additionalContext": hint}
     return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
 
@@ -64,12 +71,15 @@ def render(agent: str, skill: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Name the skill that fits a prompt.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
+    parser.add_argument("--plugin", action="store_true", help="started by the plugin, in any folder")
     args = parser.parse_args(argv)
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        if args.plugin and in_a_clone(str(data.get("cwd") or "")):
+            return 0
         skill = pick_skill(str(data.get("prompt", "")), load_table(), disabled_skills())
         if skill:
-            sys.stdout.buffer.write((render(args.agent, skill) + "\n").encode("utf-8"))
+            sys.stdout.buffer.write((render(args.agent, skill, args.plugin) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
         return 0
     return 0

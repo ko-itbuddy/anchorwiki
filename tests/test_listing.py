@@ -12,6 +12,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import json  # noqa: E402
+import shlex  # noqa: E402
 
 import test_leads  # noqa: E402
 import test_search_filters as shared  # noqa: E402
@@ -131,7 +132,7 @@ class ListingCommandsTest(shared.FilterCommandsTest):
     def test_both_commands_list_without_a_question_and_page(self) -> None:
         code, out, err = self.run_command(query, "--type", "article", "--limit", "1")
         self.assertEqual(code, 0, err)
-        following = next(line.split("--after ")[1] for line in out.splitlines() if "next: --after" in line)
+        following = next(shlex.split(line.split("--after ")[1])[0] for line in out.splitlines() if "next: --after" in line)
         code, out, err = self.run_command(answer, "--type", "article", "--limit", "1", "--after", following, "--format", "json")
         self.assertEqual(code, 0, err)
         packet = json.loads(out)

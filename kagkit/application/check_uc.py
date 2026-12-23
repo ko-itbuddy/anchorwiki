@@ -1,4 +1,4 @@
-"""Verification checks C1-C20. Every check fails on empty input; C15 to C20 may have nothing to check."""
+"""Verification checks C1-C21. Every check fails on empty input; C15 to C21 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from kagkit.application.times_check_uc import times_and_deletions
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
+from kagkit.domain.grouping import NO_GROUPER, look
 from kagkit.domain.links import without_links
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
@@ -29,12 +30,14 @@ from kagkit.domain.model import (
     Drift,
     DriftStatus,
     Locator,
+    Rows,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, parse_row_key
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
@@ -145,6 +148,7 @@ def run_checks(
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
     peers: PeerGuard | None = None,
     now: datetime | None = None,
+    grouper: str = NO_GROUPER,  # the name in kb.toml; no check loads the algorithm
     folders: PeerKB | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
@@ -518,7 +522,7 @@ def run_checks(
 
     # C18: nothing here tells of another KB what this one may not say
     if peers is not None:
-        broken, looked, cut = peers.check(rows, in_deletions)
+        broken, looked, cut = peers.check(rows, in_deletions, deletions.purged_keys())
         more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
@@ -532,7 +536,7 @@ def run_checks(
     mixed = [f"{x.link.row_key}: {x.why}" for x in links if x.link.mixed_up]
     lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone") and not x.link.waits]
     unseen = [f"{x.link.row_key}: not looked at ({x.why})" for x in links if x.status == "unchecked" and not x.link.mixed_up]
-    unseen += [f"{x.link.row_key}: found by a scan, not reviewed, and {x.status} there since; link.py scan {x.link.kb} --apply brings it up to date"
+    unseen += [f"{x.link.row_key}: found by a scan, not reviewed, and {x.status} there since; link.py scan {quoted(x.link.kb)} --apply brings it up to date"
                for x in links if x.link.waits and x.status in ("changed", "gone")]
     detail = "; ".join([*mixed[:5], *lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
     if lost:
@@ -543,4 +547,17 @@ def run_checks(
             "link.py add <node> <its name on your list> <item> --as <a new name here>, then link.py remove <node> <the old name> <item> --reason <why>")
     results.append(CheckResult("C20_links", not (lost or mixed), detail, warning=bool(unseen)))
 
+    # C21: the stored groups are the result of one run, from the rows there are now
+    results.append(_groups(rows, pack, grouper, merge_gate))
     return results
+
+
+def _groups(rows: Rows, pack: Pack, named: str, merge_gate: bool) -> CheckResult:
+    found = look(rows, pack, named)
+    again = "uv run scripts/group.py calculates them anew, --clear removes them"
+    if not found.stored:
+        waits = named != NO_GROUPER
+        return CheckResult("C21_groups", True, f"kb.toml names {named!r}, and it has not run: uv run scripts/group.py" if waits else "no groups", warning=waits)
+    if why := [*found.broken, *found.old]:
+        return CheckResult("C21_groups", not (found.broken or merge_gate), f"{'; '.join(why)}. {again}", warning=True)
+    return CheckResult("C21_groups", True, f"{found.name}@{found.version}: {found.groups} group(s), {found.members} member(s)")

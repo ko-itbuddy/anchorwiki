@@ -8,7 +8,7 @@
 |---|---|
 | Claude Code | clone: `CLAUDE.md` · `.claude/` · 플러그인 `.claude-plugin/marketplace.json` |
 | Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 플러그인 `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `plugins/anchorwiki/` |
+| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
 **0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.** 플러그인에는 스킬과 에이전트 설명만 있고, 스킬이 실행하는 `scripts/`와 `kagkit/`, 원본 파일을 지키는 훅은 없습니다. Gemini CLI 확장은 저장소를 통째로 받지만 스킬이 잡히지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요. 그 폴더에서는 플러그인 없이도 스킬이 모두 보입니다.
@@ -54,7 +54,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
@@ -280,6 +280,23 @@ uv run scripts/answer.py --deleted-since this-month
 - 하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 `--tz Asia/Seoul`이나 `--tz +09:00`을 주거나 `kb.toml`의 `[kb]` 아래에 `timezone`을 적습니다. Windows에서는 `+09:00`처럼 시차로 쓰세요. UTC보다 늦은 곳은 `--tz=-10:00`처럼 `=`를 붙입니다.
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
 - 0.2.0 전에 만든 KB에는 날짜가 없습니다. 종료코드 2로 끝나면서 먼저 실행할 명령을 알려 줍니다.
+
+## 함께 묶인 것 보기
+
+`kb.toml`에서 묶음 알고리즘을 고르고 `group.py`나 `update.py`를 실행한 KB에서 됩니다. 고르는 방법은 [묶음 알고리즘 끼우기](grouper.md)에 있습니다. `answer.py`와 `query.py`가 같은 옵션을 받습니다.
+
+```bash
+# 이 항목과 함께 묶인 것 전체
+uv run scripts/answer.py --group-of "fn.app/src/orders.py::read"
+# 한 묶음에 든 행만, 근거와 함께. 질문이나 다른 조건과 같이 쓸 수 있습니다.
+uv run scripts/answer.py --group orders "환불"
+```
+
+- 답에 나온 항목이 묶음에 들어 있으면 답 아래에 묶음을 셋까지 보여 줍니다. 묶음마다 아직 답에 나오지 않은 구성원을 다섯까지 적습니다.
+- 묶음은 계산 결과이고 근거가 아닙니다. 묶음으로만 알게 된 항목을 인용하려면 그 항목을 다시 물어서 근거를 받으세요. `answer.py --validate-file --against`는 묶음이나 묶음으로만 나온 항목을 인용한 답을 거절합니다.
+- 계산한 뒤에 내용이 바뀌었으면 묶음을 빼고 그 사실을 한 줄로 알려 줍니다. `uv run scripts/group.py`로 다시 계산하거나, `--include-stale`을 붙여 오래됐다는 표시와 함께 봅니다.
+- `--group`에는 묶음의 `key`나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.
+- `--group-of`와 함께 쓸 수 있는 옵션은 `--limit`, `--after`, `--include-stale`뿐입니다.
 
 ## 행을 지우고 되살리기
 

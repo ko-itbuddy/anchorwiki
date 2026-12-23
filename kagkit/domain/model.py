@@ -150,6 +150,10 @@ class StoreDivergedError(Exception):
     """The derived database holds content that its build did not put there."""
 
 
+class DumpFormatError(ValueError):
+    """A line in the dumps that this program does not write."""
+
+
 class SourceUnreachableError(BaseException):
     """A git source with an origin remote could not be read at its latest remote state.
 

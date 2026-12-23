@@ -160,12 +160,13 @@ class Where:
     include_unknown: bool = False  # also rows whose type declares the field of a condition and that have no value
     ids: tuple[frozenset[str], ...] = ()  # the parts that a store cannot work out, as the rows they leave
     calendar: Calendar | None = None  # for the dates of this search, also those in a plan
+    group: str = ""  # the calculated group that the rows are in, as it was asked for; its members become `ids`
 
     def __bool__(self) -> bool:
-        return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids))
+        return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids, self.group))
 
     def said(self) -> str:
-        parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states)]
+        parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states), ("group", (self.group,) if self.group else ())]
         now = [as_of(self.calendar)] if self.calendar and any(c.asked for c in self.conditions) else []
         return "; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
             c.said() for c in self.conditions] + now)
@@ -300,12 +301,14 @@ def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
 def read_where(
     pack: Pack, *, types: str | None = None, sources: str | None = None, confidence: str | None = None,
     reviewed: str | None = None, state: str | None = None, in_force: bool = False, conditions: Collection[str] = (),
-    include_unknown: bool = False, calendar: Calendar | None = None, times: Mapping[str, str | None] = {},
+    include_unknown: bool = False, calendar: Calendar | None = None, times: Mapping[str, str | None] = {}, group: str | None = None,
 ) -> Where:
     """The options of a command, checked against the pack; which sources there are is checked with the rows."""
     kinds = _listed("type", types, sorted(_types(pack))) if types is not None else ()
     if (state is not None or in_force) and not any(pack.node_types[t].role == DECISION for t in kinds or pack.node_types):
         raise FilterError("a state belongs to decisions, and " + ("the types asked for are none" if kinds else "this pack has none"))
+    if group is not None and not group.strip():
+        raise FilterError("--group needs the key of a group")
     return Where(
         kinds,
         _listed("source", sources, ()) if sources is not None else (),
@@ -317,6 +320,7 @@ def read_where(
          *(read_times(calendar, kinds or sorted(_types(pack)), times) if calendar else ())),
         include_unknown,
         calendar=calendar,
+        group=(group or "").strip(),
     )
 
 

@@ -16,6 +16,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.application.group_uc import run_grouping  # noqa: E402
+from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
@@ -192,6 +194,17 @@ class TestTablesInKb(unittest.TestCase):
         commit(self.root / "db", {"V2__drop.sql": "DROP TABLE order_item;\n"})
         self.ddl()
         self.assertFalse([a for a in self.gaps().values() if a["kind"] == "ddl"])
+
+    def test_a_group_keeps_no_table_that_is_gone(self) -> None:
+        self.ddl()
+        codec, pack = SqlDumpCodec("sqldump-3"), map_cli.load_kb_context(str(self.kb)).pack
+        done = run_grouping(codec, str(self.kb / "dumps"), pack, "one", lambda nodes, edges, seed=0: ("one", "1", [Group("all", "all", tuple(n.id for n in nodes))]))
+        self.assertTrue(done.ok, done.error)
+        self.assertIn("table.db/shop/order_item", {dst for _, _, dst in self.edges("groups")})
+        commit(self.root / "db", {"V2__drop.sql": "DROP TABLE order_item;\n"})
+        self.ddl()
+        self.assertNotIn("table.db/shop/order_item", {n["id"] for n in self.rows().table("node")})
+        self.assertNotIn("table.db/shop/order_item", {dst for _, _, dst in self.edges("groups")})
 
     def test_no_link_without_a_binding(self) -> None:
         self.ddl()

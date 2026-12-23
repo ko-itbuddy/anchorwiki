@@ -6,6 +6,7 @@ link that a review names, is not touched. Such a link counts only after a review
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.removal_uc import reason_problem
 from kagkit.domain.disclosure import PEER_ITEM, REFERS_TO, SAME_AS, STAND_IN
 from kagkit.domain.link_scan import OTHER_SITE, Gap, Keyed, key_of, matched
-from kagkit.domain.links import OTHER_SYSTEMS, Link, link_rows, links_of, stand_in, two_systems, without_unused
+from kagkit.domain.links import OTHER_SYSTEMS, Link, link_rows, links_of, older_copy, stand_in, two_systems, unfit, without_unused
 from kagkit.domain.model import Change, DumpState, Rows, canonical_json, row_pk_tuple, way_to_times
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
@@ -28,7 +29,7 @@ from kagkit.domain.row_time import as_text, times_of
 from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
 
 GAPS_REL = ".state/link-gaps.json"
-_FORMAT = 1
+_FORMAT = 2
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Scan:
     updated: tuple[tuple[Keyed, Keyed], ...] = ()
     removed: tuple[Link, ...] = ()
     gaps: tuple[Gap, ...] = ()
+    unfit: int = 0  # items there that hold a key and have an id that cannot be linked
     older: int = 0  # own links left alone, since the copy here is older than the one they were made from
     applied: bool = False
 
@@ -97,15 +99,16 @@ def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bo
         return gap.keys == 1 and (any((m.id, t.id) in said_same for m, t in pairs) or all(closed(m, t) for m, t in pairs))
 
     theirs = [k for i in reading.items.values() if not i.refuted and (k := key_of(i.id, i.type, i.attrs_json))]
-    found = matched(_my_keys(rows, refuted), theirs)
+    found = matched(_my_keys(rows, refuted), [k for k in theirs if not unfit(k.id)])
     pairs = {(m.id, t.id): (m, t) for m, t in found.pairs if not closed(m, t)}
-    newer_here = {pair for pair, link in own.items() if reading.newest < link.newest}
+    newer_here = {pair for pair, link in own.items() if older_copy(link, reading)}
     return Scan(
         added=tuple(both for pair, both in pairs.items() if pair not in own),
         updated=tuple(both for pair, both in pairs.items()
                       if pair in own and pair not in newer_here and own[pair].sha256 != reading.items[pair[1]].sha256),
         removed=tuple(link for pair, link in own.items() if pair not in pairs and pair not in newer_here),
         gaps=tuple(gap for gap in found.gaps if not answered(gap)),
+        unfit=sum(1 for k in theirs if unfit(k.id)),
         older=len(newer_here),
     )
 
@@ -139,7 +142,11 @@ def scan_links(
         if refused:
             return Scan("; ".join(r.format() for r in refused))
     _keep_gaps(fs, kb_dir, reading, plan.gaps)
-    return Scan(added=plan.added, updated=plan.updated, removed=plan.removed, gaps=plan.gaps, older=plan.older, applied=True)
+    return Scan(added=plan.added, updated=plan.updated, removed=plan.removed, gaps=plan.gaps, unfit=plan.unfit, older=plan.older, applied=True)
+
+
+def _seal(kb_id: str) -> str:
+    return hashlib.sha256(f"gaps of {kb_id}".encode()).hexdigest()
 
 
 def _rows_of(
@@ -230,22 +237,22 @@ def answer_none(
 
 
 def _keep_gaps(fs: WorkspaceFS, kb_dir: str, reading: PeerReading, gaps: Collection[Gap]) -> None:
-    """On this machine only: a row would name an item of the other KB before anybody chose it."""
-    kbs = _kept_gaps(fs, kb_dir) | {reading.peer.id: [
-        {"why": g.why, "kind": g.kind, "value": g.value, "keys": g.keys, "mine": [k.id for k in g.mine], "theirs": [k.id for k in g.theirs]} for g in gaps]}
+    """How many there are, on this machine only. No word of the other KB: this one may become public, and its folder be copied."""
+    kbs = _kept_gaps(fs, kb_dir) | {_seal(reading.peer.id): len(gaps)}
     fs.mkdir(fs.join_path(kb_dir, ".state"))
     fs.replace_text(fs.join_path(kb_dir, GAPS_REL), canonical_json({"format": _FORMAT, "kbs": kbs}) + "\n")
 
 
-def _kept_gaps(fs: WorkspaceFS, kb_dir: str) -> dict[str, list[object]]:
+def _kept_gaps(fs: WorkspaceFS, kb_dir: str) -> dict[str, int]:
     """Nothing when the file is missing, broken or of another format: the next scan makes it again."""
     try:
         data = json.loads(fs.read_text(fs.join_path(kb_dir, GAPS_REL)))
-        return {str(kb): list(gaps) for kb, gaps in data["kbs"].items()} if data["format"] == _FORMAT else {}
+        return {str(kb): int(number) for kb, number in data["kbs"].items()} if data["format"] == _FORMAT else {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 
 
-def open_gaps(fs: WorkspaceFS, kb_dir: str) -> dict[str, int]:
-    """How many questions the last scan of each KB left: its id -> their number."""
-    return {kb: len(gaps) for kb, gaps in _kept_gaps(fs, kb_dir).items() if gaps}
+def open_gaps(fs: WorkspaceFS, kb_dir: str, kb_ids: Collection[str]) -> dict[str, int]:
+    """How many questions the last scan of each of these KBs left: its id -> their number."""
+    kept = _kept_gaps(fs, kb_dir)
+    return {kb_id: number for kb_id in kb_ids if (number := kept.get(_seal(kb_id), 0))}

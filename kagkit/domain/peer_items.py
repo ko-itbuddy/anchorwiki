@@ -39,7 +39,8 @@ class PeerReading:
     peer: Peer
     items: Mapping[str, PeerItem] = field(default_factory=dict)
     sources: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # as that KB registered them
-    newest: str = ""  # the latest time it wrote down for a row, by its clock
+    newest: str = ""  # the latest time it wrote down for a row, by its clock, and never after `read_at`
+    read_at: str = ""  # by the clock of this machine
     whole: bool = True  # every node that its evidence and reviews name is there
     deletions: Deletions = field(default_factory=lambda: Deletions([]))
     # The id an item has there now, by the tables of `migrate.py --ids`; ValueError says why they cannot be used.

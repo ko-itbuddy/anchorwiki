@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection.gemini_proj import GeminiProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
 from kagkit.adapters.reader.cli_reader import GeminiCliReaderAdapter  # noqa: E402
+from kagkit.application.project_uc import project_agents  # noqa: E402
 
 
 class TestPluginsGeminiSecurity(unittest.TestCase):
@@ -45,9 +48,25 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         rendered = PluginProjection().render(agent_src)
         self.assertIn(".claude-plugin/plugin.json", rendered)
         self.assertIn(".claude-plugin/marketplace.json", rendered)
-        self.assertIn("plugins/anchorwiki/plugin.json", rendered)
-        self.assertIn("plugins/anchorwiki/rules/AGENTS.md", rendered)
-        self.assertIn("plugins/anchorwiki/skills/ask/SKILL.md", rendered)
+        self.assertIn(".antigravity-plugin/plugin.json", rendered)
+        self.assertNotIn("plugin.json", rendered)  # Codex would take it before .claude-plugin/plugin.json
+        self.assertIn("rules/AGENTS.md", rendered)
+        self.assertIn("agents/kb-reader.md", rendered)
+        self.assertIn("skills/ask/SKILL.md", rendered)
+        (plugin,) = json.loads(rendered[".claude-plugin/marketplace.json"])["plugins"]
+        self.assertEqual(plugin["source"], "./")
+        for needed in ("scripts/anc", "scripts/anc.py", "kagkit/__init__.py", "agent-src/hooks/guard.py", "agent-src/triggers.toml"):
+            self.assertTrue((ROOT / plugin["source"] / needed).is_file(), needed)
+
+    def test_a_skill_that_nobody_projects_is_found_at_the_top_too(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("agent-src", "skills"):
+                shutil.copytree(ROOT / name, Path(folder) / name, ignore=shutil.ignore_patterns("__pycache__"))
+            stray = Path(folder) / "skills" / "stray" / "SKILL.md"
+            stray.parent.mkdir()
+            stray.write_text("x", encoding="utf-8")
+            done = project_agents(LocalFS(Path(folder)), [PluginProjection()], check_only=True)
+        self.assertIn("extra: skills/stray/SKILL.md", done.diffs)
 
     def test_security_audit_passes_clean(self) -> None:
         cp = subprocess.run(

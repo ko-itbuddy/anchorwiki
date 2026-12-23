@@ -8,12 +8,15 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
+from kagkit.application.view_uc import CheckedView
 from kagkit.application.removal_uc import TABLE as DELETIONS, list_deletions
 from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
+from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.shown_groups import GroupList, list_of
 from scripts._wiring import KBContext, make_records
 
 
@@ -24,6 +27,7 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--confidence", metavar="GRADE", default=None, help=" | ".join(CONFIDENCE_VALUES))
     group.add_argument("--reviewed", metavar="HOW", default=None, help=f"The latest review that counts: {' | '.join(REVIEWED)}")
     group.add_argument("--state", metavar="STATE", default=None, help=f"Decisions, as they stand now: {' | '.join(STATES)}")
+    group.add_argument("--group", metavar="KEY", default=None, help="Rows of one calculated group (scripts/group.py): its key, its id, or its label")
     group.add_argument("--in-force", action="store_true", help="Decisions that are valid and whose evidence still says so")
     group.add_argument(
         "--where", metavar='"FIELD OP VALUE"', action="append", default=[],
@@ -35,6 +39,7 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--deleted", action="store_true", help="List what was deleted, when and why, instead of rows; goes with --tz, --limit and --after only")
     for way, side in (("since", "from D on"), ("until", "up to the end of D")):
         group.add_argument(f"--deleted-{way}", metavar="D", default=None, help=f"The same, only what was deleted {side}")
+    group.add_argument("--group-of", metavar="ID", default=None, help="List what is grouped together with this row, or all of this group; calculated and no evidence; goes with --limit, --after and --include-stale only")
     group.add_argument("--tz", metavar="ZONE", default=None, help="Whose days are meant, such as Asia/Seoul, +09:00 or, with =, --tz=-10:00 (default: timezone under [kb] in kb.toml, else this computer's)")
     group.add_argument("--include-unknown", action="store_true", help="List rows without a value for a field or date that is asked for too, marked")
     group.add_argument("--sort", metavar="FIELD", default=None, help="rank (for a question), created, updated or an attribute of the pack; rows without a value come last. Without a question: updated")
@@ -49,11 +54,36 @@ def wants_deleted(args: argparse.Namespace) -> bool:
     return args.deleted or args.deleted_since is not None or args.deleted_until is not None
 
 
+_CHOOSE = ("question", "plan", "type", "source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
+           "updated_since", "updated_until", "include_unknown", "include_refuted", "sort", "desc", "asc", "group")
+
+
+def _given(args: argparse.Namespace, *names: str) -> list[str]:
+    return [name if name == "question" else f"--{name.replace('_', '-')}" for name in names if getattr(args, name)]
+
+
+def groups_of(args: argparse.Namespace, ctx: KBContext, view: CheckedView) -> GroupList:
+    """What `--group-of` lists."""
+    if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
+    nodes = {str(n["id"]): n for n in view.full.load_all(without=("evidence",)).table("node")}
+    status = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
+    return list_of(
+        view.groups, ctx.cfg.grouper, args.group_of, nodes, status,
+        include_stale=args.include_stale, limit=args.limit or min(20, ctx.pack.max_rows), after=args.after or "")
+
+
+def wants_groups(args: argparse.Namespace) -> bool:
+    if args.group_of is None:
+        return False
+    if given := _given(args, *_CHOOSE, "tz"):
+        raise FilterError(f"--group-of lists a calculated group; it takes --limit, --after and --include-stale, and not {', '.join(given)}")
+    return True
+
+
 def deleted_of(args: argparse.Namespace, ctx: KBContext) -> DeletedList:
     """What was deleted. Nothing that chooses live rows goes with it."""
-    others = ("question", "plan", "type", "source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
-              "updated_since", "updated_until", "include_unknown", "include_stale", "include_refuted", "sort", "desc", "asc")
-    if given := [name if name == "question" else f"--{name.replace('_', '-')}" for name in others if getattr(args, name)]:
+    if given := _given(args, *_CHOOSE, "group_of", "include_stale"):
         raise FilterError(f"--deleted lists deletions, not rows; it takes --deleted-since, --deleted-until, --tz, --limit and --after, and not {', '.join(given)}")
     if DELETIONS not in ctx.codec.tables:
         raise FilterError("this KB has an older format without a place for deletions; `uv run scripts/migrate.py --times --apply` adds it")
@@ -76,7 +106,7 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
-        lines.append(f"next page: --after '{found.next}'")
+        lines.append(f"next page: --after {quoted(found.next)}{in_powershell(found.next)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
 
 
@@ -97,7 +127,7 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: `--after '{found.next}'`"]
+        lines += ["", f"다음 쪽: `--after {quoted(found.next)}`{in_powershell(found.next)}"]
     return "\n".join(lines)
 
 
@@ -132,4 +162,5 @@ def where_of(args: argparse.Namespace, pack: Pack, configured: str, now: datetim
         state=args.state, in_force=args.in_force, conditions=args.where, include_unknown=args.include_unknown,
         calendar=calendar_of(args.tz, configured, now),
         times={name: getattr(args, name) for name in ("created_since", "created_until", "updated_since", "updated_until")},
+        group=args.group,
     )

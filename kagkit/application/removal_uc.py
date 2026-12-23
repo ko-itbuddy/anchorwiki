@@ -8,12 +8,14 @@ from dataclasses import dataclass, field
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import upgraded_rows
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.links import without_unused
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import Clock, DumpCodec
 from kagkit.ports.record_history import RecordHistory
 
@@ -97,12 +99,15 @@ def delete_rows(
         named = _known(keys)
         if problem := reason_problem(codec, state, reason):
             return Removal(False, problem, named)
+        for key in named:
+            if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
+                raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
         back = back_in_force(state.rows, pack, named)
         given, blocked = sorted(set(reinstates or ()) - {NO_ID}), _format_problem(codec)
         if blocked and apply:
             return Removal(False, blocked, named)
         if back != given:
-            wanted = " ".join(f"--reinstates '{i}'" for i in back or [NO_ID])
+            wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
             problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
             if apply or reinstates:
                 return Removal(False, problem, named)
