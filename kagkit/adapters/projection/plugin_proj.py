@@ -15,6 +15,20 @@ from kagkit.adapters.projection._frontmatter import (
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
 
+# A plugin brings the skills but not the programs they call. Only the copies in the plugin say so:
+# whoever works in a clone has the programs.
+NEEDS_CLONE = (
+    "**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. "
+    "Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of "
+    f"{REPO_URL}, and the agent has to be started in that folder. "
+    "Do not search other folders for the scripts and do not clone it yourself.\n\n"
+)
+
+
+def _with_notice(skill: str) -> str:
+    head, sep, body = skill.partition("\n---\n")
+    return f"{head}{sep}\n{NEEDS_CLONE}{body.lstrip()}" if sep else NEEDS_CLONE + skill
+
 
 class PluginProjection:
     agent = "plugins"
@@ -71,7 +85,7 @@ class PluginProjection:
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f"plugins/anchorwiki/{rel}"] = normalize_skill_frontmatter(content)
+                out[f"plugins/anchorwiki/{rel}"] = _with_notice(normalize_skill_frontmatter(content))
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])

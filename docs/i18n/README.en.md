@@ -31,6 +31,8 @@ The example knowledge base is in Korean; the question in the last command means 
 
 `install.py --verify` only checks the runtime environment and the examples. It installs nothing and does not change any agent settings.
 
+Open your AI agent in this `anchorwiki` folder too. In 0.2.0 the plugin does not work on its own.
+
 `examples/shop` is a made-up online shop. The last command shows a table and original text like the following. Other related rows appear too; only the top two rows are copied here, with fewer columns.
 
 | 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |

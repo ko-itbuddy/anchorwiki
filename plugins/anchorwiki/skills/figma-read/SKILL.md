@@ -3,6 +3,8 @@ name: figma-read
 description: Save Figma screens. "피그마 읽어", "시안 가져와", "read this figma".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # figma-read
 
 Accuracy first. Save tokens by not reading what is not needed, never by cutting, merging or paraphrasing what is needed.

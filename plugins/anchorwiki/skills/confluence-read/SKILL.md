@@ -3,6 +3,8 @@ name: confluence-read
 description: Sync Confluence pages. "컨플루언스 가져와", "confluence page".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # confluence-read
 
 1. Parse page or space target:

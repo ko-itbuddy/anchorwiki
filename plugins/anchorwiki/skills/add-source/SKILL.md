@@ -3,6 +3,8 @@ name: add-source
 description: Add a repo, folder, document or page. "이 저장소도 넣어줘", "이 문서도 추가", "add this repo".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # add-source
 
 1. Register the source: `uv run scripts/add_source.py <name> <location> --kind <kind> [--branch main] --kb <dir>`.

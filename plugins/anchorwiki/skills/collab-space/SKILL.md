@@ -3,6 +3,8 @@ name: collab-space
 description: Hand a task to another space. "다른 탭에 맡겨", "in another space".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # collab-space
 
 Separate spaces/tabs keep each context window small.

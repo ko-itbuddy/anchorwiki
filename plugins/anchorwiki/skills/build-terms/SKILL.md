@@ -3,6 +3,8 @@ name: build-terms
 description: Add everyday words and links. "검색에 안 나와", "같은 말로 묶어", "search misses this".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # build-terms
 
 Words only help a search to find a row. They are never evidence and never cited.

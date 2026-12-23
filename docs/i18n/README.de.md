@@ -31,6 +31,8 @@ Die Beispiel-Wissensbasis ist auf Koreanisch; die Frage im letzten Befehl bedeut
 
 `install.py --verify` prüft nur die Laufzeitumgebung und die Beispiele. Es installiert nichts und ändert keine Agenteneinstellungen.
 
+Öffne auch deinen KI-Agenten in diesem Ordner `anchorwiki`. In 0.2.0 funktioniert das Plugin nicht für sich allein.
+
 `examples/shop` ist ein erfundener Onlineshop. Der letzte Befehl zeigt eine Tabelle und Originaltext wie im Folgenden. Es erscheinen auch weitere zugehörige Zeilen; hier sind nur die obersten zwei wiedergegeben, mit weniger Spalten.
 
 | 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |

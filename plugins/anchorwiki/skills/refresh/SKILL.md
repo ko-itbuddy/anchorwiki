@@ -3,6 +3,8 @@ name: refresh
 description: Re-check sources. "낡은 것 같아", "최신으로 맞춰", "looks outdated".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # refresh
 
 1. Run `uv run scripts/update.py --kb <dir>`. It fetches, follows moved evidence, ingests, redraws the map, extracts, builds and checks, and reads only what changed. A source outside git (Confluence, Jira, Figma) is synced first with its own skill.

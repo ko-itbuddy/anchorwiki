@@ -62,6 +62,7 @@ C16이 실패하면 0.1.0에서 `record.py`로 적은 호출 관계가 남아 �
 
 ### 알려진 한계
 
+- **플러그인:** 플러그인만 설치하면 동작하지 않습니다. 스킬이 실행하는 프로그램이 들어 있지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요.
 - **읽지 못하는 코드:** Kotlin, Go, C# 같은 언어, 실행 중에 만들어지는 SQL과 주소는 읽지 못합니다. 답에 없다고 해서 기능이 없는 것은 아닙니다.
 - **지어낸 예제로만 시험한 것:** Django, SQLAlchemy, Prisma, TypeORM의 테이블과 메시지 큐, 서버끼리의 HTTP 요청은 실제 코드로 확인하지 않았습니다. 목록은 [README](README.md#어디까지-확인했나)에 있습니다.
 - **AI가 채운 내용:** 공개 예제의 빈 곳 53개에 답했고 틀린 것은 없었습니다. 표본이 작아 실제 오류율은 5.5%까지일 수 있습니다.
@@ -131,6 +132,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 
 **Known limits**
 
+- **Plugin:** it does not work on its own, since the programs that its skills run are not in it. Clone the repository and open the agent in that folder.
 - **Code it cannot read:** languages such as Kotlin, Go and C#, and SQL or addresses built at run time. Something missing from an answer may still exist.
 - **Tested only on made-up examples:** tables of Django, SQLAlchemy, Prisma and TypeORM, message queues, and HTTP requests between servers. The [README](docs/i18n/README.en.md#how-far-it-has-been-checked) has the list.
 - **What the AI filled:** it answered 53 gaps of public examples and none was wrong. The sample is small; the true error rate could still be up to 5.5%.

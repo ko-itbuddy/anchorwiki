@@ -3,6 +3,8 @@ name: delete
 description: Delete or restore facts, and who did. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # delete
 
 1. **Is it a deletion?** "이제 아니야" and "잘못 적었어" often mean something else. Ask one question when the words leave it open.

@@ -70,7 +70,7 @@ uv run scripts/check.py --kb ../team-wiki/kb
 git -C ../team-wiki push
 ```
 
-After the push the merge button works again. If the third command stops at another file, such as `node.sql`, two people changed the same entry in different ways. Go back with `git -C ../team-wiki merge --abort` and first agree with that person which one is right.
+After the push the merge button works again. If the third command stops at another file, such as `node.sql`, two people changed the same line or lines next to each other. Go back with `git -C ../team-wiki merge --abort` and first agree with that person which one is right.
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: it could no longer be brought back, and nobody could see who deleted it and why. The dates would be lost too.
 

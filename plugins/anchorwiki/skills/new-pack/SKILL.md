@@ -3,6 +3,8 @@ name: new-pack
 description: Create a pack for a new field. "우리 분야용으로", "new domain pack".
 ---
 
+**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+
 # new-pack
 
 1. Ask the user three plain-Korean questions: domain/field, source formats, and what counts as proof.

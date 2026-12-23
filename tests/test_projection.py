@@ -42,6 +42,17 @@ class TestProjection(unittest.TestCase):
         text = ClaudeProjection().render(agent_src)[places[0]]
         self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
 
+    def test_only_the_skills_of_the_plugin_say_that_it_needs_a_clone(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        skills = {p: t for proj in make_projections() for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
+        said = {p for p, t in skills.items() if "needs a clone of" in t}
+        self.assertEqual(said, {p for p in skills if p.startswith("plugins/")})
+        self.assertGreater(len(said), 10)
+        for path in said:
+            _, head, body = skills[path].split("---\n", 2)
+            self.assertIn("\ndescription: ", head, path)
+            self.assertTrue(body.lstrip().startswith("**First look whether"), path)
+
     def test_agy_rule_has_always_on_trigger_and_named_hook_group(self) -> None:
         fs = LocalFS(ROOT)
         rendered = AgyProjection().render(fs.load_agent_src())
