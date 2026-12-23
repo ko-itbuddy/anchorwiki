@@ -6,16 +6,28 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 새로워진 점
+
+- **함께 쓰면 좋은 도구:** 요청마다 AI 모델을 골라 주는 플러그인 JAO를 README에 소개했습니다. 키를 넣으면 무엇이 외부로 나가는지도 적었습니다([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
 ### 고친 점
 
+- **조사가 붙은 이름:** `answer.py --validate-file --against`로 답을 검사할 때, `decision.refund-days에`처럼 이름 뒤에 조사가 바로 붙으면 그 이름을 찾지 못했습니다. 그래서 아직 정하지 않은 결정을 정해진 것처럼 쓴 답이 통과했습니다. 이제 찾아냅니다([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 - **읽을 수 없는 폴더:** 소스 하나를 읽을 수 없어도 다른 소스로 답하고, 전에 읽은 문단은 지우지 않습니다. 윗 폴더를 열 권한이 없을 때, 폴더의 목록을 볼 수 없을 때, 디스크가 빠져 폴더가 비었을 때가 그렇습니다. `update.py`는 읽지 못한 소스의 이름을 알려 주고 종료코드 4로 끝납니다. 파일을 정말 다 지웠다면 그 폴더에 빈 파일이라도 하나 두고 `update.py`를 실행하세요. 그러면 문단도 없어집니다([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
 
+#### New
+
+- **A tool that goes well with it:** the README introduces JAO, a plugin that picks the AI model for each request. It also says what leaves your computer when you set a key ([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
 #### Fixed
 
+- **Names with a Korean particle:** when `answer.py --validate-file --against` checked an answer, it missed a name with a particle right behind it, as in `decision.refund-days에`. An answer that stated an open decision as settled could pass. Such names are now found ([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 - **Folders that cannot be read:** when one source cannot be read, the others are still answered from and the passages read before stay. This is so when a folder above is closed, when the folder does not allow listing, and when it is empty because a disk is not connected. `update.py` names the source and ends with exit code 4. If all its files were deleted for good, put any file there, an empty one too, and run `update.py`: then the passages go ([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 
 ## 0.4.1

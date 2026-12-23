@@ -219,6 +219,20 @@ The original is SQL text that you keep in Git. The SQLite file used for searchin
 
 It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
 
+## A Tool That Goes Well with It
+
+[JAO](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration) is a Claude Code plugin that looks at each request and decides which AI model does it, and how deeply. It is open source under the MIT License. AnchorWiki finds the evidence for an answer, and JAO picks the model for the work. The two do different jobs, so you can use them together. Install it in Claude Code:
+
+```
+/plugin install jao-orchestrator --marketplace ysu7120-lab/Jev-Agent-auto-Orchestration
+```
+
+AnchorWiki works just the same without JAO and never installs it for you.
+
+- **Without a key:** JAO sends nothing to TypeSafe. It uses the classifier built into Claude Code, and only makes suggestions or lets the model think more deeply. Use it this way when you work with company data.
+- **With a TypeSafe key:** your request and the last few requests before it (up to 160 characters each) go to the TypeSafe server. With a short approval such as "go ahead", the last 300 characters of the AI's previous answer go too, and that answer may hold content of your knowledge base. Features that you switch on yourself send more. The full list is in [JAO's own description](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration/blob/main/plugins/jao-orchestrator/README.md#privacy).
+- **What was checked:** AnchorWiki 0.4.0 and JAO 0.13.0, both on, without a key, asked about `examples/shop`. The same question gave the same evidence with and without JAO, and the model that `kb-reader` uses did not change. JAO with a key was not checked.
+
 ## Further Reading
 
 These documents are in Korean.
