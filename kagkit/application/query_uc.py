@@ -941,6 +941,8 @@ def execute_query(
 
         elif op == "Chunks":
             var_data = env[str(args["var"])]
+            # A row of the source asked for is linked to every passage that names it, also to those of other sources.
+            of_source: dict[str, Any] = {"where": Where(sources=where.sources, passages=True)} if where.sources else {}
             collected: dict[str, dict[str, Any]] = {ch["chunk_id"]: ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")}
             for item in var_data.get("items", []):
                 nid = item.get("id")
@@ -949,12 +951,12 @@ def execute_query(
                 for cid in node_to_chunks.get(nid, ()):
                     linked_by.setdefault(cid, set()).add(nid)
                     ch = chunk_by_id.get(cid)
-                    if ch is not None:
+                    if ch is not None and (not where.sources or ch["source"] in where.sources):
                         collected.setdefault(cid, ch)
             if not collected:
                 labels = [str(r.get("label", "")) for r in var_data.get("items", []) if r.get("label")]
                 if labels:
-                    for ch in store.search_chunks(labels, limit=10):
+                    for ch in store.search_chunks(labels, limit=10, **of_source):
                         collected.setdefault(ch["chunk_id"], ch)
             # Also include direct chunk hits from Seed when present.
             for ch in var_data.get("chunk_hits", []):
@@ -966,7 +968,7 @@ def execute_query(
                     active_plan.question, rows, term_rules, use_alignment=use_alignment
                 )
                 q_limit = min(int(args.get("limit", 10)), row_budget)
-                for ch in store.search_chunks(q_terms, limit=q_limit):
+                for ch in store.search_chunks(q_terms, limit=q_limit, **of_source):
                     collected.setdefault(ch["chunk_id"], ch)
             env[step.out] = {
                 "kind": "chunks",
