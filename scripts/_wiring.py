@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import atexit
 import contextlib
 import functools
@@ -39,6 +40,7 @@ from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
 from kagkit.adapters.vcs.trust import Question
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.code_rows import resolve_source
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
@@ -183,6 +185,48 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
         return run
 
     return decorate
+
+
+class _NotGiven(str):
+    """What argparse hands over when `--kb` does not stand in the call; whoever writes `--kb kb` means something."""
+
+
+def resolve_kb(arg: str | None, may_default: bool = False) -> ChosenKB:
+    """The one place that says which KB a command means: a folder, a listed name, or for a question the default."""
+    chosen = choose(arg, may_default)
+    if chosen.note:
+        _warn(chosen.note)
+    return chosen
+
+
+def kb_or_exit(command: str, arg: str | None, may_default: bool = False) -> ChosenKB:
+    try:
+        return resolve_kb(arg, may_default)
+    except WhichKBError as exc:
+        print(f"FAIL {command} {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
+def add_kb_option(
+    parser: argparse.ArgumentParser, *, may_default: bool = False, required: bool = True, preview: bool = False, new: bool = False,
+    what: str = "KB folder, or a name on your list",
+) -> None:
+    """Every script takes `--kb` from here; tests/test_which_kb.py holds that.
+
+    `may_default`: only for commands that answer and write nothing. Not every use of a command needs a KB:
+    with `required=False` it gets the plain text "kb" when none is named, with `preview` None.
+    `new`: the command makes the folder, so what is written is no name.
+    """
+
+    command = Path(sys._getframe(1).f_code.co_filename).stem  # the script that asks for it
+
+    def folder(written: str) -> str:
+        if isinstance(written, _NotGiven):
+            return kb_or_exit(command, None, may_default) if required and not new else str(written)
+        return written if new else kb_or_exit(command, written)
+
+    folder.may_default = may_default  # type: ignore[attr-defined]
+    parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:

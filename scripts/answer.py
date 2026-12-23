@@ -1,4 +1,4 @@
-"""Thin CLI driving adapter: uv run scripts/answer.py [--kb DIR] [--sync auto|always|manual] [--format markdown|json] QUESTION"""
+"""Thin CLI driving adapter: uv run scripts/answer.py [--kb FOLDER|NAME] [--sync auto|always|manual] [--format markdown|json] QUESTION"""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
@@ -27,17 +29,17 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, page_of, wants_deleted, where_of  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 
 
 @closes_snapshots("answer")
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser = argparse.ArgumentParser(
         description="Emit a standardized DB-first AnswerPacket (Markdown table with origin links or JSON)."
     )
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Optional logical-form JSON plan")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser, may_default=True, required=False)
     parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--no-align", action="store_true")
@@ -96,8 +98,9 @@ def main(argv: list[str] | None = None) -> int:
         print("ok answer validate")
         return 0
 
+    kb = args.kb if isinstance(args.kb, ChosenKB) else kb_or_exit("answer", None, may_default=True)
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(kb)
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
@@ -111,11 +114,17 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL answer --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
         return 2
 
+    as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
+    beside = sys.stderr if as_json else sys.stdout  # JSON stays whole
+    if asked or kb.why not in ("", "--kb"):
+        print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
+
     try:
         if wants_deleted(args):
             gone = deleted_of(args, ctx)
-            as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
             print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone, args, ctx))
+            if asked:
+                print(program_line(ROOT), file=beside)
             return 0
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)
@@ -163,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
             pack=ctx.pack,
             vcs_by_kind=make_vcs_by_kind(),
             evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-            kb_label=str(args.kb),
+            kb_label=kb.label,
             kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir),
             question=args.question,
@@ -188,11 +197,12 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
 
-    fmt = args.fmt or str(cfg["answer"]["default_format"])
-    if fmt == "json":
+    if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
     else:
         print(render_answer_markdown(packet), end="")
+    if asked:
+        print(program_line(ROOT), file=beside)
     return 0
 
 

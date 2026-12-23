@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/query.py [--kb DIR] [--plan plan.json] ["question"]"""
+"""CLI: uv run scripts/query.py [--kb FOLDER|NAME] [--plan plan.json] ["question"]"""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_text, page_of, wants_deleted, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_cache,
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Query KB with deterministic logical-form plans.")
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Path to logical-form JSON plan")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser, may_default=True)
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
@@ -55,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL query --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
         return 2
     sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
+
+    if args.kb.why not in ("", "--kb"):
+        print(f"KB: {args.kb.label} ({args.kb.why})")
 
     try:
         if wants_deleted(args):

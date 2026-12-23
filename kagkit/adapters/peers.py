@@ -86,7 +86,7 @@ def write_identity(kb_dir: Path, identity: Identity) -> None:
     wanted = {**before, "kb": {**others, **tomllib.loads(lines)}}
     if said != wanted:
         raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: [kb] is written in a form this command does not change; edit it by hand")
-    _replace(kb_dir / "kb.toml", new)
+    replace_file(kb_dir / "kb.toml", new)
 
 
 def read_list() -> tuple[ListedKB, ...]:
@@ -328,10 +328,10 @@ def write_list(listed: Iterable[ListedKB]) -> None:
     )
     file = list_file()
     make_settings_dir()
-    _replace(file, text, mode=0o600)
+    replace_file(file, text, mode=0o600)
 
 
-def _replace(path: Path, text: str, mode: int | None = None) -> None:
+def replace_file(path: Path, text: str, mode: int | None = None) -> None:
     """The old content or the new, never half; a link the user made stays a link."""
     path = path.resolve()
     temporary = path.with_name(f"{path.name}.tmp")

@@ -118,6 +118,24 @@ uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것�
 
 막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.
 
+## 어느 KB인지 정하기
+
+`--kb`에는 폴더나, 내 컴퓨터의 KB 목록(`peers.py list`)에 있는 이름을 씁니다. 이름으로 쓰면 어느 폴더에서든 같은 KB를 가리킵니다.
+
+```bash
+uv run scripts/ask.py --kb shop "환불 가능 기간은 어디서 검사해?"   # 짧게: anc ask --kb shop "..."
+uv run scripts/anc.py default shop          # 질문할 때 KB를 적지 않으면 shop에 묻기
+uv run scripts/anc.py default shop --here   # 지금 있는 폴더와 그 아래에서만
+uv run scripts/anc.py default               # 목록과 지금의 기본 KB 보기
+uv run scripts/anc.py default --none        # 기본 KB 없애기
+uv run scripts/anc.py --version             # 지금 실행되는 AnchorWiki의 버전과 종류
+```
+
+- `/`나 `\`가 들어 있거나 `.`, `~`로 시작하면 폴더로, `@shop`은 언제나 이름으로 읽습니다. 같은 이름의 폴더와 KB가 둘 다 있으면 멈추고 `./shop`과 `@shop` 중에 고르라고 알려 줍니다.
+- KB를 적지 않은 질문은 지금 폴더(git 저장소라면 그 저장소의 맨 위까지)의 KB, 그 폴더에 정해 둔 KB, 기본 KB 순서로 찾습니다. `ask.py`는 첫 줄에 어느 KB가 왜 답했는지, 마지막 줄에 AnchorWiki의 버전을 적습니다. `--json`을 붙이면 두 줄은 표준 오류로 나옵니다.
+- **KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.** `--kb`를 적거나 `kb` 폴더가 있는 곳에서 실행해야 하고, 아니면 종료코드 2로 끝납니다.
+- KB 폴더를 옮겼다면 `peers.py add <새 폴더>`를 다시 실행하세요. 목록에 없는 이름은 비슷한 폴더가 있어도 찾아 주지 않습니다. 이름은 누구나 똑같이 지을 수 있기 때문입니다.
+
 ## KB의 이름과 공개 여부
 
 KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 KB에는 `id`가 저절로 들어갑니다. 이름과 공개 여부는 추측하지 않으니 직접 적습니다.

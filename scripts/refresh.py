@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
@@ -23,7 +24,7 @@ from scripts._wiring import (  # noqa: E402
 @closes_snapshots("refresh")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Re-anchor moved evidence and downgrade changed/gone rows.")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

@@ -25,7 +25,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
     sanitize_unit_slug,
 )
 from kagkit.domain.redaction import Refusal  # noqa: E402
-from scripts._wiring import KBContext, closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
 
 
 def _sha256_file(path: Path) -> str:
@@ -395,14 +395,14 @@ def main(argv: list[str] | None = None) -> int:
     p_url.add_argument("url", help="Figma design/file/board/proto URL")
 
     p_status = sub.add_parser("status", help="Check whether a unit is missing, unchanged, or stale.")
-    p_status.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_status)
     p_status.add_argument("--source", required=True, help="Registered source name")
     p_status.add_argument("--unit-id", required=True, help="Unit identifier")
     p_status.add_argument("--version", default=None, help="Expected version")
     p_status.add_argument("--image", default=None, help="Optional candidate image path")
 
     p_save = sub.add_parser("save", help="Validate, externally cache image, and write .unit.md spec.")
-    p_save.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_save)
     p_save.add_argument("--source", required=True, help="Registered source name")
     p_save.add_argument("--unit-id", required=True, help="Unit identifier")
     p_save.add_argument("--title", required=True, help="Human-readable unit title")
@@ -425,20 +425,20 @@ def main(argv: list[str] | None = None) -> int:
 
     p_imp = sub.add_parser("import-dir", help="Batch-import image+doc bundles or flat exported images.")
     p_imp.add_argument("export_dir", help="Directory containing <unit>/doc.md+images or flat per-unit images")
-    p_imp.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_imp)
     p_imp.add_argument("--source", required=True, help="Registered source name")
     p_imp.add_argument("--unit-kind", default="screen", help="Default unit kind")
     p_imp.add_argument("--version", default="v1", help="Default version identifier")
     p_imp.add_argument("--max-px", type=int, default=MAX_UNIT_DIMENSION_PX, help="Max unit width/height px")
 
     p_exp = sub.add_parser("export-bundle", help="Export .unit.md units and cached images as portable bundles.")
-    p_exp.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_exp)
     p_exp.add_argument("--source", required=True, help="Registered source name")
     p_exp.add_argument("--out", required=True, help="Output bundle root directory")
     p_exp.add_argument("--unit-id", default=None, help="Optional single unit ID to export")
 
     p_lint = sub.add_parser("lint", help="Validate all .unit.md files against kag.yaml conventions and origin_url rules.")
-    p_lint.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_lint)
     p_lint.add_argument("--source", default=None, help="Optional source name filter")
     p_lint.add_argument("--strict", action="store_true", help="Require configured template H2 sections")
 

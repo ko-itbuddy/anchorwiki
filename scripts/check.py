@@ -22,6 +22,7 @@ from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
@@ -74,7 +75,7 @@ def check_kb(ctx: KBContext, gate: str | None = None) -> int:
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KB verification checks C1-C19.")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     args = parser.parse_args(argv)
 

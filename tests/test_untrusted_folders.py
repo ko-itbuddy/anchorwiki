@@ -1200,7 +1200,7 @@ class TestLinksOutOfAFolder(Folder):
                     mock.patch.object(design_unit, "resolve_source_dir", return_value=str(self.docs)), \
                     mock.patch.object(design_unit, "make_asset_cache", return_value=DesignImageCache(self.tmp / "cache")), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                return design_unit.main(["export-bundle", "--source", "s", "--out", str(out)])
+                return design_unit.main(["export-bundle", "--kb", str(self.kb), "--source", "s", "--out", str(out)])
 
         self.assertEqual(export(), 0)
         (unit,) = out.iterdir()

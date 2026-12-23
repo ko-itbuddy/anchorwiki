@@ -19,14 +19,14 @@ from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
-from scripts._wiring import make_codec, resolve_pack_path  # noqa: E402
+from scripts._wiring import add_kb_option, make_codec, resolve_pack_path  # noqa: E402
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
     parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
-    parser.add_argument("--kb", default="kb", help="KB directory to create/initialize")
+    add_kb_option(parser, new=True, what="Folder of the new KB")
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
     parser.add_argument("--codec", default="sqldump-3", choices=list(DUMP_FORMATS))
     parser.add_argument("--cache", default="sqlite-cache", choices=["sqlite-cache", "null"])

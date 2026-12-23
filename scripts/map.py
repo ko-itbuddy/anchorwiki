@@ -76,6 +76,7 @@ from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
 from kagkit.ports.route_map import RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     closes_snapshots,
     drawn_again_now,
     load_kb_context,
@@ -377,7 +378,7 @@ def draw_into_kb(
 @closes_snapshots("map")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Map client HTTP calls to server routes.")
-    parser.add_argument("--kb", help="KB directory; without it the map is only printed")
+    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed")
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR]")
     parser.add_argument("--config", help="TOML file binding base URLs to server sources")
     parser.add_argument("--json", action="store_true", help="print JSON (preview and --gaps)")

@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.words_uc import add_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
 
 @closes_snapshots("words")
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reason", default="", help="Why a word may also be a term or a word of another row")
     parser.add_argument("--review", action="store_true", help="Print a row (the one of --row) with its unreviewed words, as JSON")
     parser.add_argument("--judge", default="", metavar="FILE", help="JSON list of verdicts of an independent reviewer")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
     if bool(args.add) + bool(args.file) + args.missing + args.review + bool(args.judge) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
         print("FAIL words give --row with --add, or --file, --missing, --review, or --judge", file=sys.stderr)

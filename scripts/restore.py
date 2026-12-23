@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.removal_uc import restore_rows  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 from scripts.delete import tell  # noqa: E402
 
 
@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Bring deleted rows back, unconfirmed: they are reviewed anew.")
     parser.add_argument("row_key", nargs="+", metavar="ROW_KEY", help="`node:<id>` or `edge:<src>|<rel>|<dst>`")
     parser.add_argument("--apply", action="store_true", help="Do it; without this only a preview")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

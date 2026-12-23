@@ -67,6 +67,7 @@ from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     close_snapshots,
     closes_snapshots,
     load_kb_context,
@@ -435,7 +436,7 @@ def _with_parsers(argv: list[str]) -> int:
 @closes_snapshots("update")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument("--full", action="store_true", help="read unchanged sources again too")
     parser.add_argument("--no-map", action="store_true", help="leave the map as it is")
     args = parser.parse_args(argv)
