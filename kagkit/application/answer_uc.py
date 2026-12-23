@@ -169,7 +169,7 @@ def produce_answer(
         warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
     warnings.extend(told(note) for note in notes)
 
-    stamp = load_fetch_stamp(fs, kb_dir)
+    stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if fetched:
         synced_at = clock.now().isoformat()
     elif stamp:

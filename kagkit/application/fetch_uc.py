@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
+_CLOCKS_DIFFER = timedelta(minutes=5)  # the file can come from another computer
 
 
 @dataclass(frozen=True)
@@ -20,15 +21,17 @@ class FetchOutcome:
     failed: dict[str, str] = field(default_factory=dict)  # source -> why; the others were fetched
 
 
-def _times(loaded: Mapping[object, object]) -> dict[str, str]:
-    """Source -> time. The file can have come with the folder: what is no time with a zone counts as not there."""
+def _times(loaded: Mapping[object, object], now: datetime) -> dict[str, str]:
+    """Source -> time. The file can have come with the folder: what is no time with a zone counts as not there,
+    and so does a time that is still to come, which would call a source fresh that nobody fetched."""
+    latest = (now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)) + _CLOCKS_DIFFER
     found = {}
     for name, said in loaded.items():
         try:
             at = datetime.fromisoformat(str(said))
         except ValueError:
             continue
-        if at.tzinfo is not None:
+        if at.tzinfo is not None and at <= latest:
             found[str(name)] = at.isoformat()
     return found
 
@@ -56,7 +59,7 @@ def fetch_sources(
         try:
             loaded = fs.read_json(stamp_path)
             if isinstance(loaded, dict):
-                stamp = _times(loaded)
+                stamp = _times(loaded, clock.now())
         except Exception:  # noqa: BLE001
             stamp = {}
 
@@ -98,14 +101,14 @@ def fetch_sources(
     return FetchOutcome(ok=not errors, fetched=fetched, errors=errors, failed=failed)
 
 
-def load_fetch_stamp(fs: WorkspaceFS, kb_dir: str) -> dict[str, str] | None:
+def load_fetch_stamp(fs: WorkspaceFS, kb_dir: str, now: datetime) -> dict[str, str] | None:
     stamp_path = fs.join_path(kb_dir, STAMP_REL)
     if not fs.exists(stamp_path):
         return None
     try:
         loaded = fs.read_json(stamp_path)
         if isinstance(loaded, dict):
-            return _times(loaded)
+            return _times(loaded, now)
     except Exception:  # noqa: BLE001
         return None
     return None
