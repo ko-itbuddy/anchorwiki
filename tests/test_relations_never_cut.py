@@ -273,6 +273,7 @@ class RelationsNeverCutTest(unittest.TestCase):
         self.assertGreater(packet["edges_left_out"], 99)
 
     def test_what_the_text_does_not_name_counts_as_not_shown(self) -> None:
+        without = []
         for question in ("누가 order_daily_info 테이블에 써", "send_mail_now", "same_name_log 테이블에 써"):
             counted = []
 
@@ -285,7 +286,12 @@ class RelationsNeverCutTest(unittest.TestCase):
                 shown = {key.removeprefix("node:") for key in counted[0][0] if key.startswith("node:")}
                 rows = text[:text.index("## 3. ")] + (text[text.index("## 6. "):] if "## 6. " in text else "")  # 3 names the ends of other relations
                 self.assertEqual(shown, {i for i in re.findall(r"`([^`\n]+)`", rows) if i.startswith(("fn.", "tbl.", "mod."))})
-                self.assertIn(f"{counted[0][1].cut}개는 여기 없습니다", text)
+                if more := counted[0][1]:
+                    self.assertIn(f"{more.cut}개는 여기 없습니다", text)
+                else:
+                    without.append(question)
+                    self.assertNotIn("개는 여기 없습니다", text)
+        self.assertEqual(without, ["send_mail_now"])  # two rows hold it: too few for the line
 
     def test_a_question_without_a_name_has_no_relations_part(self) -> None:
         for command in (answer, query):
