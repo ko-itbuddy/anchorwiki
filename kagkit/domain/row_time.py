@@ -22,8 +22,9 @@ _SAID = re.compile(r"(?:\d+:)?[0-9a-f]{16}")  # a number in front: another way t
 MERGE_ATTRIBUTES = "".join(f"{table}.sql merge=union\n" for table in SIDE_SPECS)
 
 
-# Not the key of a row: `updated_at` of this line is the newest commit date that a migration wrote as a
-# time. Up to then a time is that of a commit, after it that of a write.
+# Not the key of a row. That this line is there says that git has nothing more to tell about the rows: their
+# history was read, or each had a time from its first write. Its `updated_at` is the newest commit date that
+# a migration wrote as a time: up to then a time is that of a commit, after it that of a write.
 SINCE = "kb:times_since"
 
 
@@ -123,16 +124,26 @@ def timed_keys(rows: Rows) -> list[str]:
     return [row_key_for_row(table, row) for table in TIMED_TABLES for row in rows.table(table)]
 
 
-def lines_from_history(rows: Rows, known: Mapping[str, tuple[str | None, str | None]]) -> dict[str, Line]:
-    """Lines for rows that never had one. `known`: row key -> when it was created and last changed, by commits."""
-    evidence = evidence_by_key(rows)
-    lines = {
-        key: _line(key, *known[key], said_by(table, row, evidence.get(key, ())))
-        for table in TIMED_TABLES for row in rows.table(table) if (key := row_key_for_row(table, row)) in known
-    }
-    if dates := [at for pair in known.values() for at in pair if at]:
-        lines[SINCE] = _line(SINCE, None, max(dates), None)
-    return lines
+def lines_from_history(rows: Rows, times: Lines, known: Mapping[str, tuple[str | None, str | None]] | None) -> dict[str, Line]:
+    """`known`: row key -> when it was created and last changed, by commits; None = the history was not read.
+
+    The rows can have lines in `times` already, when a migration was stopped: what these tell stays.
+    """
+    evidence, lines, told = evidence_by_key(rows), times_of(rows, times), []
+    if known is None:
+        return lines
+    for table in TIMED_TABLES:
+        for row in rows.table(table):
+            key = row_key_for_row(table, row)
+            if key not in known:
+                continue
+            line = lines.get(key) or _line(key, None, None, said_by(table, row, evidence.get(key, ())))
+            created, updated = (line[c] or at for c, at in zip(("created_at", "updated_at"), known[key], strict=True))
+            if created and updated:
+                created = min(created, updated)  # clocks of two computers: what says something then exists then
+            told += [at for at, had in ((created, line["created_at"]), (updated, line["updated_at"])) if at and at != had]
+            lines[key] = _line(key, created, updated, line["said"])
+    return {SINCE: _line(SINCE, None, max(told, default=None), None), **lines}
 
 
 def precision(at: str | None, times: Lines) -> str:
@@ -189,4 +200,6 @@ def stamp(
                 lines[key] = _line(key, created, max(at, created or at), said)
             elif key in times:
                 lines[key] = carried(key)[0]
+    if SINCE not in lines and all(k in lines and lines[k]["created_at"] for k in timed_keys(new)):
+        lines[SINCE] = _line(SINCE, None, None, None)
     return lines

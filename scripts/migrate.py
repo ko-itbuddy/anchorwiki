@@ -107,11 +107,11 @@ def _migrate_times(ctx: KBContext, args: argparse.Namespace) -> int:
     if done.error:
         print(f"FAIL migrate --times {done.error}", file=sys.stderr)
         return 1
-    if done.already:
-        print("ok migrate --times nothing to do: the rows have their times")
-        return 0
     if done.why_unknown:
-        print(f"note no dates: {done.why_unknown}")
+        print(f"note no dates from the history: {done.why_unknown}")
+    if done.already:
+        print("ok migrate --times nothing to do: this KB stores the times of its rows")
+        return 0
     counts = " ".join(f"{name}={done.counts.get(name, 0)}" for name in ("both", "one", "unknown"))
     print(f"{'ok migrate --times applied' if args.apply else 'preview migrate --times'} {counts} (dates of commits; a later change of a row gets its exact time)")
     print("run build.py, then commit kb.toml and dumps/" if args.apply else "nothing written; rerun with --apply")

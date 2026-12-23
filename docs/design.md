@@ -80,7 +80,7 @@ The application layer never names an adapter. `kb.toml` chooses them:
 ```toml
 pack = "packs/code-repo"
 store = "sqlite"        # or "jsonfile"
-codec = "sqldump-2"     # "sqldump" is the pre-0.2.0 name of the same format; "sqldump-3" adds the times of the rows
+codec = "sqldump-3"     # with the times of the rows and the deleted ones; "sqldump-2" is without, "sqldump" its pre-0.2.0 name
 cache = "sqlite-cache"  # or "null"
 ```
 
@@ -306,7 +306,7 @@ All `uv run scripts/<name>.py [--kb DIR] ...`. Exit 0 ok, 1 failed check, 2 bad 
 
 | Script | Does | Refuses / fails |
 |---|---|---|
-| `init.py --pack packs/<name> [--name N] [--visibility private\|public]` | Creates `kb/` with `kb.toml` and empty dumps. `[kb] id` is random and stays with `--force`; name and visibility are written only when given | Unknown pack; an unreadable `[kb]` with `--force` |
+| `init.py --pack packs/<name> [--name N] [--visibility private\|public]` | Creates `kb/` with `kb.toml` and empty dumps, in the format `sqldump-3` (`--codec` names an older one). `[kb] id` is random and stays with `--force`; name and visibility are written only when given | Unknown pack; an unreadable `[kb]` with `--force` |
 | `peers.py name\|add\|list\|remove` | `name` gives an existing KB its id and states its name and visibility; the others keep the user's own list `~/.config/anchorwiki/knowledge-bases.toml` (name → path, id, `trust`) | A value that is not allowed; a KB without id or name; a name taken by another id; a list that others can write or that cannot be read (never taken for an empty one) |
 | `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing; a name that begins with `kb.` |
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
@@ -424,7 +424,7 @@ A `Filter`, `Sort` or `Count` on a field that no row in hand has, and that the p
 - `updated_at` moves exactly when `said` changes: a hash over what the row and its evidence say, in the sense of the review hash. Promotion, re-anchoring of evidence that has a `sha256`, and renumbered evidence do not move it. The same content again changes no byte. The hash lies in the dumps, so a test holds its value; another way to work it out needs a prefix.
 - **A date belongs to the content it was written for.** When the row says something that no line knows (a hand edit, a conflict solved by hand, a branch from before the times), `created_at` stays and `updated_at` is unknown until the next change.
 - Two people write the same row at two moments: git keeps both lines (`merge=union` in `dumps/.gitattributes`), and a reader settles them: the oldest `created_at`, the newest `updated_at` of the present content. Neither order nor repeats matter. The next write that changes something leaves one line and drops those without a row. A bare repository does not read `.gitattributes`, so a merge button may report a conflict in `row_time.sql` or `note.sql`; a local `git merge` ends it.
-- `migrate.py --times` gives an existing KB the dates that its git history tells exactly (`application/record_dates_uc.py`, port `RecordHistory`), followed commit by commit against the first parent. A row whose file or id begins with a commit (import, renamed folder, `id-migration-*.json`), a shallow clone, words, links and sources: unknown. The line `kb:times_since` holds the newest date written so. A time up to it is shown as `commit_date`, a later one as `exact`.
+- `migrate.py --times` gives an existing KB the dates that its git history tells exactly (`application/record_dates_uc.py`, port `RecordHistory`), followed commit by commit against the first parent. A row whose file or id begins with a commit (import, renamed folder, `id-migration-*.json`), a shallow clone, words, links and sources: unknown. The line `kb:times_since` holds the newest date written so. A time up to it is shown as `commit_date`, a later one as `exact`. That the line is there means that git has nothing more to tell: a new KB has it from its first write, the migration writes it together with the dates, last of all. Without it `--times` goes on with a run that was stopped. The rows written since keep their times, and the history fills what is missing. A clone that has no history or is shallow writes no such line, so a whole clone can still do it. For a KB of an older format `update.py` says once on each computer how to get the dates.
 - `recorded_at` in the packet is `updated_at`, `first_recorded_at` is `created_at`; `recorded_unknown_reason` says why there is none. A KB of an older format has no such dates. A time more than five minutes in the future is not shown.
 - An answer reads only the lines of the rows it shows. Git is started for all dates by `adapters/vcs/git_env.py` only. `tests/test_date_options.py` takes away each option and setting in turn: a date has to change, or the table there says why it cannot.
 
