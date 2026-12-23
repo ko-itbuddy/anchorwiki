@@ -168,7 +168,7 @@ If C16 fails, calls recorded with `record.py` in 0.1.0 are still there. Everythi
 - Python 코드는 표준 라이브러리 `ast`로 읽고, 모듈 요약은 docstring에서 가져옵니다.
 - 0.1.0에서 만든 행이 git 병합으로 노드 없이 들어오면 `check.py`가 알려 주고 `migrate.py --ids`가 옮김 표를 보고 새 id로 옮깁니다. 표에 없으면 해당 행을 알려 주고 멈춥니다.
 - 현재 Python이 읽지 못하는 파일의 행은 옮기지 않고 그대로 둡니다.
-- `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다.
+- `init.py`는 이미 있는 KB를 비우지 않습니다. 비우려면 `--force`를 붙입니다. 이 버전이 읽지 못하는 KB라면 `--force`를 붙여도 아무것도 바꾸지 않고 멈춥니다.
 - 화면의 HTTP 호출을 Spring·Laravel 서버 라우트에 잇는 `scripts/map.py`를 더했습니다. 못 이은 호출은 이유와 함께 목록으로 냅니다. `--source <이름>=<폴더>`로 실행하면 미리 보기만 하고 아무것도 쓰지 않습니다.
 - `map.py --kb <dir>`은 등록한 소스를 읽어 라우트·연결·못 이은 곳을 KB에 저장합니다. `--dry-run`은 쓰지 않고 바뀔 내용만, `--status`는 소스별 상태를, `--gaps`는 못 이은 곳을 보여 줍니다.
 - KB에서는 바인딩을 `binding` 행으로 적습니다(`record.py node --gap <id>`). 검토를 통과하지 않은 바인딩으로 이은 연결은 미확인입니다.
