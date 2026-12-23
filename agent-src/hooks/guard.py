@@ -58,31 +58,18 @@ except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call th
         raise SystemExit(0) from None
     raise SystemExit(2) from None
 
-_WRITE_TOOLS = frozenset(
-    {
-        "Write",
-        "Edit",
-        "MultiEdit",
-        "NotebookEdit",
-        "write_file",
-        "edit_file",
-        "apply_patch",
-        "replace",
-    }
-)
-_READ_TOOLS = frozenset(
-    {
-        "Read",
-        "Grep",
-        "Glob",
-        "read_file",
-        "view_file",
-        "grep_search",
-        "glob",
-        "read_many_files",
-    }
-)
-_SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_command", "shell", "exec_command", "run_shell_command"})
+_WRITE_TOOLS = frozenset({
+    "Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace", "apply_patch", "write_to_file", "replace_file_content",
+    "multi_replace_file_content", "notebook_edit", "notebook_execution", "sed_file", "delete_file",
+})
+_READ_TOOLS = frozenset({
+    "Read", "Grep", "Glob", "glob", "NotebookRead", "LSP", "Artifact", "SendUserFile", "read_file", "read_many_files", "view_file", "grep_search",
+    "search_file_content",
+})
+_SHELL_TOOLS = frozenset({
+    "Bash", "PowerShell", "Monitor", "run_command", "shell", "local_shell", "exec_command", "run_shell_command", "manage_task",
+    "send_command_input",
+})
 _WINDOWS = os.name == "nt"
 _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
@@ -184,10 +171,12 @@ def _word_at(command: str, found: re.Match[str]) -> str:
 
 def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     # File path candidates across Claude, Codex, and Antigravity.
-    path_keys = ("file_path", "path", "Path", "TargetFile", "notebook_path", "dir_path", "pattern")
-    target_paths = [
-        str(tool_input[k]) for k in path_keys if k in tool_input and tool_input[k]
-    ]
+    path_keys = (
+        "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
+        "dir_path", "paths", "Paths", "files", "pattern",
+    )
+    named = [tool_input[k] for k in path_keys if tool_input.get(k)]
+    target_paths = [str(p) for one in named for p in (one if isinstance(one, list) else [one])]
 
     if tool_name in _WRITE_TOOLS:
         for p in target_paths:
@@ -197,10 +186,11 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
             sec = _is_secret_path(p)
             if sec:
                 return sec
-        patch_text = str(tool_input.get("patch", ""))
+        # Codex hands the patch over as `command`.
+        patch_text = "\n".join(_strings(tool_input)) if tool_name == "apply_patch" else str(tool_input.get("patch", ""))
         if patch_text:
             for line in patch_text.splitlines():
-                if line.startswith(("*** Update File:", "*** Add File:", "*** Delete File:")):
+                if line.startswith(("*** Update File:", "*** Add File:", "*** Delete File:", "*** Move to:")):
                     pp = line.split(":", 1)[1].strip()
                     reason = _is_protected_write_path(pp)
                     if reason:
@@ -219,6 +209,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
             tool_input.get("command")
             or tool_input.get("CommandLine")
             or tool_input.get("cmd")
+            or tool_input.get("Input")  # typed into a command that already runs
             or ""
         )
         if not cmd:
@@ -578,18 +569,26 @@ def _declares(text: str) -> bool:
         return bool(_SAYS_PUBLIC_RE.search(text))
 
 
+# The names under which Antigravity tells an edit, wherever they stand in the call. With them the word alone is enough too.
+_OTHER_NAMES_RE = re.compile(r'"(?:Content|CodeContent|Target|TargetContent|ReplacementChunks)":')
+
+
 def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
-    """The file as Write, Edit or MultiEdit leaves it; None when that cannot be told."""
-    if isinstance(tool_input.get("content"), str):
-        return tool_input["content"]
-    edits = tool_input.get("edits", [tool_input])
+    """The file as Write, Edit and the tools like them leave it; None when that cannot be told."""
+    for key in ("content", "Content", "CodeContent"):
+        # A name of another program that is only added must not hide the edit itself.
+        if isinstance(tool_input.get(key), str) and (key == "content" or not tool_input.keys() & {"old_string", "edits"}):
+            return (before if key == "Content" and tool_input.get("Append") else "") + tool_input[key]
+    edits = tool_input.get("edits", tool_input.get("ReplacementChunks", [tool_input]))
     if isinstance(edits, list) and len(edits) > bounds.STEPS:
         raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
-        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
+        said = edit if isinstance(edit, dict) else {}
+        old = said.get("old_string", said.get("TargetContent", said.get("Target")))
+        new = said.get("new_string", said.get("ReplacementContent", said.get("Replacement")))
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
-        before = bounds.swapped(before, old, new, -1 if edit.get("replace_all") else 1)
+        before = bounds.swapped(before, old, new, 1 if "old_string" in said and not said.get("replace_all") else -1)
     return before
 
 
@@ -625,7 +624,8 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
         except bounds.TooMuch:
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
-        if _declares(after) if after is not None else re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
+        by_word = after is None or bool(_OTHER_NAMES_RE.search(json.dumps(tool_input)))
+        if after is not None and _declares(after) or by_word and re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE):
             return _ONLY_PUBLIC_BY_A_PERSON
     return None
 

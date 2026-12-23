@@ -14,6 +14,7 @@
 
 - **조사가 붙은 이름:** `answer.py --validate-file --against`로 답을 검사할 때, `decision.refund-days에`처럼 이름 뒤에 조사가 바로 붙으면 그 이름을 찾지 못했습니다. 그래서 아직 정하지 않은 결정을 정해진 것처럼 쓴 답이 통과했습니다. 이제 찾아냅니다([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
 - **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **보호 장치가 아는 도구 이름:** 덤프 파일과 키 파일을 지키는 보호 장치가 에이전트의 도구 이름을 더 많이 압니다.
 
 ### 0.4.2 in English
 
@@ -27,6 +28,7 @@ This version is not released yet. Changes are written here as they are merged.
 
 - **Names with a Korean particle:** when `answer.py --validate-file --against` checked an answer, it missed a name with a particle right behind it, as in `decision.refund-days에`. An answer that stated an open decision as settled could pass. Such names are now found ([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
 - **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **Names of tools that the guard knows:** the guard that protects dump files and files of keys covers more tool names of the agents.
 
 ## 0.4.1
 

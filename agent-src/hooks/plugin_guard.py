@@ -31,10 +31,22 @@ import bounds  # beside this file
 
 REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does this in folders that are not ours
 
-_WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "replace", "apply_patch"})
-_READ_TOOLS = frozenset({"Read", "Grep", "read_file", "view_file", "grep_search", "read_many_files", "NotebookRead"})
-_SHELL_TOOLS = frozenset({"Bash", "Monitor", "run_command", "shell", "exec_command", "run_shell_command", "local_shell", "PowerShell"})
-_PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "SearchPath", "dir_path", "paths")
+_WRITE_TOOLS = frozenset({
+    "Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace", "apply_patch", "write_to_file", "replace_file_content",
+    "multi_replace_file_content", "notebook_edit", "notebook_execution", "sed_file", "delete_file",
+})
+_READ_TOOLS = frozenset({
+    "Read", "Grep", "NotebookRead", "LSP", "Artifact", "SendUserFile", "read_file", "read_many_files", "view_file", "grep_search",
+    "search_file_content",
+})
+_SHELL_TOOLS = frozenset({
+    "Bash", "PowerShell", "Monitor", "run_command", "shell", "local_shell", "exec_command", "run_shell_command", "manage_task",
+    "send_command_input",
+})
+_PATH_KEYS = (
+    "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
+    "dir_path", "paths", "Paths", "files",
+)
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
@@ -912,17 +924,23 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
     return after
 
 
+# Names under which Antigravity tells an edit, wherever they stand in the call. With them the line alone is enough too.
+_NEWER_NAMES = re.compile(r'"(?:Content|Target)":')
+
+
 def _edited(given: dict[str, Any], before: str) -> str | None:
     """The file as Write, Edit and the tools like them leave it; None when that cannot be told."""
-    for key in ("content", "CodeContent"):
-        if isinstance(given.get(key), str):
-            return given[key]
+    for key in ("content", "Content", "CodeContent"):
+        # A name of another program that is only added must not hide the edit itself.
+        if isinstance(given.get(key), str) and (key == "content" or not given.keys() & {"old_string", "edits"}):
+            return (before if key == "Content" and given.get("Append") else "") + given[key]
     edits = given.get("edits") or given.get("ReplacementChunks") or [given]
     if isinstance(edits, list) and len(edits) > bounds.STEPS:
         raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
         said = edit if isinstance(edit, dict) else {}
-        old, new = said.get("old_string", said.get("TargetContent")), said.get("new_string", said.get("ReplacementContent"))
+        old = said.get("old_string", said.get("TargetContent", said.get("Target")))
+        new = said.get("new_string", said.get("ReplacementContent", said.get("Replacement")))
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
         before = bounds.swapped(before, old, new)  # when it stands there more than once, the tool changes all or none
@@ -941,7 +959,8 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
             after = _edited(given, before) if given else None
         except bounds.TooMuch:
             return _TOO_MUCH
-        if _declares(added) if after is None else _is_public(after):
+        by_line = after is None or bool(_NEWER_NAMES.search(json.dumps(given)))
+        if after is not None and _is_public(after) or by_line and _declares(added):
             return _PUBLIC
     return None
 
@@ -974,7 +993,7 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     """Why this call is refused; None lets it go on."""
     cwd = _local(cwd) if _WINDOWS else cwd
     if tool in _SHELL_TOOLS:
-        text = given.get("command") or given.get("CommandLine") or given.get("cmd") or ""
+        text = given.get("command") or given.get("CommandLine") or given.get("cmd") or given.get("Input") or ""  # Input: typed into a command that already runs
         if isinstance(text, list):  # ["bash", "-lc", "..."]
             text = str(text[-1]) if text else ""
         where = str(given.get("cwd") or given.get("Cwd") or given.get("workdir") or given.get("dir_path") or "")
