@@ -28,9 +28,9 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.kb = self.top / "wiki" / "kb"
         self.run_script("init", "--pack", "packs/policy-docs")
 
-    def run_script(self, script: str, *args: str, code: int = 0) -> str:
+    def run_script(self, script: str, *args: str, code: int = 0, **env: str) -> str:
         done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
-                              capture_output=True, text=True, encoding="utf-8", env=dict(os.environ), timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env}, timeout=60)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout + done.stderr
 
@@ -73,6 +73,28 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.assertIn(f"FAIL ingest {LOST}", said)
         self.assertNotIn("\nok ", f"\n{said}")
         self.assertEqual(self.pieces(), {"docs": 1, "more": 1})  # the old piece stays, and the other source is read
+
+    def test_a_history_that_cannot_be_read_never_says_not_yet(self) -> None:
+        self.source("docs", "# Leave\n\nTwenty five days a year.\n")
+        for script in ("fetch", "ingest", "build"):
+            self.run_script(script)
+        no_git = str(self.top)
+        self.assertIn("NOT YET: C9", self.run_script("check", PATH=no_git))  # no repository: nobody has to ask git
+        subprocess.run(["git", "init", "-q", str(self.kb)], check=True)
+        self.assertIn("NOT YET: C9", self.run_script("check"))  # a repository without a commit
+        self.assertNotIn("NOT YET", self.run_script("check", code=1, PATH=no_git))
+        git = ["git", "-C", str(self.kb), "-c", "user.name=Kim", "-c", "user.email=kim@example.org"]
+        subprocess.run([*git, "add", "dumps"], check=True)
+        subprocess.run([*git, "commit", "-qm", "x"], check=True)
+        self.assertIn("NOT YET: C9", self.run_script("check"))
+        commit = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        (self.kb / ".git" / "objects" / commit[:2] / commit[2:]).rename(self.top / "taken-away")
+        said = self.run_script("check", code=1)
+        self.assertNotIn("NOT YET", said)
+        self.assertIn("FAIL C9_confirmed_reviewed empty input", said)
+        self.assertIn("WARN the history of this knowledge base could not be read", said)
+        self.assertIn("C13", said)  # the other checks are printed
+        self.assertNotIn("Traceback", said)
 
 
 if __name__ == "__main__":

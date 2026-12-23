@@ -22,7 +22,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
-from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
+from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
@@ -176,6 +176,22 @@ class TestUpdate(KbCase):
                 self.assertIn(f"FAIL {lost} empty input", alone)
                 git(self.kb, "reset", "-q", "--hard", "HEAD~2")
         self.assertIn("NOT YET", self.update()[0])
+
+    def test_without_a_repository_the_rows_themselves_tell_of_a_loss(self) -> None:
+        self.update()
+        kept = SqlDumpCodec("sqldump-3").read(self.dumps)
+        empty = [CheckResult(name, False, "empty input", empty=True) for name in (C3, C6, C7, C8, C9, C10)]
+        bare = kept.copy()
+        for table in ("evidence", "review", "concept_rel", "edge"):
+            bare.set_table(table, [])
+        fact = next(n for n in kept.table("node") if n["type"] == "function")
+        for grade, waits in (("heuristic", {C3, C6, C7, C8, C9, C10}), ("tool-checked", {C9, C10}), ("confirmed", {C10})):
+            with self.subTest(grade):
+                rows = bare.copy()
+                rows.set_table("node", [{**fact, "confidence": grade}])
+                self.assertEqual(set(not_begun(rows, empty, self.records())), waits)
+        rows.set_table("node", [])
+        self.assertEqual(set(not_begun(rows, empty, self.records(), timed=["concept_rel:a|isA|b"])), {C3, C6, C7, C8, C9})
 
     def test_what_was_lost_is_a_failure(self) -> None:
         self.update()

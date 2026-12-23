@@ -26,6 +26,13 @@ class DumpChange:
 
 
 class RecordHistory(Protocol):
+    def started(self) -> bool:
+        """False only when it is sure that there is none: no repository, or one without a commit.
+
+        RuntimeError or OSError when git cannot say.
+        """
+        ...
+
     def head(self) -> tuple[str, bool]:
         """The latest commit, and whether the whole history before it can be read.
 

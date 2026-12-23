@@ -20,7 +20,8 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.update_uc import not_begun  # noqa: E402
+from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -65,9 +66,12 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
 
 def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool, int]:
     """Prints each check: (whether one failed, how many had nothing to look at so far)."""
-    waits = not_begun(ctx.codec.read(str(ctx.dump_dir)), results, make_records(ctx.dump_dir))
+    state, records = ctx.codec.load(str(ctx.dump_dir)), make_records(ctx.dump_dir)
+    waits = not_begun(state.rows, results, records, state.times)
     for r in results:
         print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
+    if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
+        print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
     return any(not r.ok and r.name not in waits for r in results), len(waits)
 
 
