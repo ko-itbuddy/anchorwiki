@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kagkit.adapters.peers import read_identity, read_list, replace_file
-from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
+from kagkit.adapters.seen_kbs import seen_or_searched
+from kagkit.adapters.vcs.trust import in_powershell, only_mine, quoted, settings_dir, shown
 from kagkit.domain.peers import ListedKB, problem_with
 
 ASK = "say which KB: --kb <folder or name>"
@@ -90,6 +91,16 @@ def _calls_itself(folder: str) -> str:
         return ""
 
 
+def _seen_at(what: str, otherwise: str, **said: str) -> str:
+    """Where a KB of this name or id was seen. Only told: whoever reads it decides, since both can be copied."""
+    places = [kb.path for kb in seen_or_searched() if all(getattr(kb, key) == value for key, value in said.items())]
+    if not places:
+        return otherwise
+    if len(places) > 1:
+        return f"{what} was seen in {len(places)} folders: uv run scripts/peers.py list --copies"
+    return f"{what} was seen at {places[0]}. If that is the one{in_powershell(places[0])}: uv run scripts/peers.py add {quoted(places[0])}"
+
+
 def _by_name(name: str) -> ChosenKB:
     listed = _listed()
     entry = next((kb for kb in listed if kb.name == name), None)
@@ -97,15 +108,18 @@ def _by_name(name: str) -> ChosenKB:
         if earlier := next((kb.name for kb in listed if name and _calls_itself(kb.path) == name), ""):
             raise WhichKBError(f"{name} is listed as {earlier}, its earlier name: write {earlier}, or remove it and add it again (scripts/peers.py)")
         names = ", ".join(kb.name for kb in listed) or "empty"
-        raise WhichKBError(f"{shown(name)} is not on your list ({names}). To put a KB on it: uv run scripts/peers.py add <its folder>")
+        add = _seen_at("One that calls itself so", "To put a KB on it: uv run scripts/peers.py add <its folder>", name=name)
+        raise WhichKBError(f"{shown(name)} is not on your list ({names}). {add}")
     if not (Path(entry.path) / "kb.toml").exists():
-        raise WhichKBError(f"{name}: {entry.path} is gone or holds no kb.toml. If it was moved: uv run scripts/peers.py add <its folder now>")
+        now = _seen_at("A copy with its id", "If it was moved: uv run scripts/peers.py add <its folder now>", id=entry.id)
+        raise WhichKBError(f"{name}: {entry.path} is gone or holds no kb.toml. {now}")
     try:
         who = read_identity(Path(entry.path))
     except (OSError, ValueError) as exc:
         raise WhichKBError(f"{name}: {shown(exc, 300)}") from exc
     if who.id != entry.id:
-        raise WhichKBError(f"{name}: another KB lies in {entry.path} now (its id differs). If that is right: scripts/peers.py remove {name}, then add it again")
+        now = _seen_at(" The one on your list", "", id=entry.id)
+        raise WhichKBError(f"{name}: another KB lies in {entry.path} now (its id differs). If that is right: scripts/peers.py remove {name}, then add it again.{now}")
     note = f"{name} calls itself {who.name or 'nothing'} now; your list keeps the earlier name until you remove it and add it again"
     return ChosenKB(entry.path, name, "--kb", "" if who.name == name else note)
 
