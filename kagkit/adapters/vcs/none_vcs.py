@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from kagkit.adapters.fs import is_closed
@@ -17,6 +19,22 @@ class NoneVersionControl:
 
     def _base(self, src: Source) -> Path:
         return Path(src.location).resolve()
+
+    @staticmethod
+    def _below(base: Path, closed: list[Path]) -> Iterator[Path]:
+        """All that is below this folder. `closed` gets the folders that this user may not list or not enter."""
+        for folder, below, names in os.walk(base, onerror=lambda error: closed.append(Path(error.filename))):
+            if (below or names) and not os.access(folder, os.X_OK):  # the names alone: not even which of them are folders is sure
+                closed.append(Path(folder))
+                below.clear()
+                continue
+            yield from (Path(folder, name) for name in (*below, *names))
+
+    def closed_folders(self, src: Source) -> list[str]:
+        base, closed = self._base(src), []
+        for _ in self._below(base, closed):
+            pass
+        return sorted(p.relative_to(base).as_posix() for p in closed if p != base)
 
     def fetch(self, src: Source) -> tuple[bool, str]:
         base = self._base(src)
@@ -34,7 +52,8 @@ class NoneVersionControl:
             h.update(b"\0")
             h.update(base.read_bytes())
         else:
-            for p in sorted(inside(base, base.rglob("*"))):
+            closed: list[Path] = []
+            for p in sorted(inside(base, self._below(base, closed))):
                 if p.is_file() and "__pycache__" not in p.parts and p.name != ".git":
                     h.update(p.relative_to(base).as_posix().encode("utf-8"))
                     h.update(b"\0")
@@ -43,6 +62,8 @@ class NoneVersionControl:
                     except OSError:  # whoever reads this file reports it; the others still have a version
                         h.update(b"\0unreadable")
                     h.update(b"\0")
+            for p in sorted(closed):  # not the same state as a folder without files
+                h.update(p.relative_to(base).as_posix().encode("utf-8") + b"/\0unreadable\0")
         return h.hexdigest()[:16]
 
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
@@ -85,6 +106,6 @@ class NoneVersionControl:
             return []
         return sorted(
             p.relative_to(base).as_posix()
-            for p in inside(base, base.rglob("*"))
+            for p in inside(base, self._below(base, []))
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
         )
