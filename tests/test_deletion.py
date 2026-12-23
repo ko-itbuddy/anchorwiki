@@ -25,6 +25,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
@@ -157,6 +158,37 @@ class TestCommands(_KB):
         self.purge(X)
         with self.assertRaisesRegex(ValueError, "for good"):
             self.put(rows_of("a g m x z"), (("node", ("x",)),))
+
+    def test_a_restored_row_is_reviewed_again_and_others_stay_confirmed(self) -> None:
+        def judge(key: str, said: str) -> bool:
+            return add_review_verdict(self.codec, self.clock, self.dumps, PACK, row_key=key, verdict=said, reason="looked").ok
+
+        def confirmed() -> list[str]:
+            return [n["id"] for n in self.codec.read(self.dumps).table("node") if n["confidence"] == "confirmed"]
+
+        self.start()
+        for n in "mx":  # drawn anew: unconfirmed, so that only a review can confirm it
+            self.draw({**node(n), "confidence": "heuristic"})
+            self.codec.write(self.dumps, self.with_proof(n))
+            self.assertTrue(judge(f"node:{n}", "pass"))
+            self.assertTrue(promote_row(self.codec, self.dumps, PACK, f"node:{n}").ok)
+        self.assertTrue({"m", "x"} <= set(confirmed()))
+        self.delete(X)
+        self.restore(X)
+        self.assertEqual(("m" in confirmed(), "x" in confirmed()), (True, False))
+        self.assertFalse(promote_row(self.codec, self.dumps, PACK, X).ok)  # the old pass does not count
+        for _ in range(2):
+            self.assertTrue(judge(X, "refuted"))
+        self.delete(X)
+        self.restore(X)
+        self.assertEqual([r["verdict"] for r in self.codec.read(self.dumps).table("review") if r["row_key"] == X], ["refuted"] * 2)
+        self.assertTrue(judge(X, "pass"))
+        self.assertTrue(promote_row(self.codec, self.dumps, PACK, X).ok)
+
+    def with_proof(self, n: str) -> Rows:
+        rows = self.codec.read(self.dumps)
+        rows.upsert("evidence", proof(f"node:{n}"))
+        return rows
 
     def test_a_review_and_evidence_by_hand_belong_to_their_row(self) -> None:
         self.start(edges="a>x a>m")
