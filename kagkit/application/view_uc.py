@@ -19,7 +19,7 @@ from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
+from kagkit.domain.answer_schema import extract_version_and_locator, render_stale, why_unchecked
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
@@ -100,6 +100,7 @@ class ViewQuery:
     changed: list[dict[str, str]]
     gone: list[dict[str, str]]
     beside: Beside = Beside()
+    unchecked: list[dict[str, str]] = field(default_factory=list)  # the original may be as it was: nobody could look
 
 
 def refresh_stamp(
@@ -631,21 +632,28 @@ def query_view(
     matched = _noticed([
         _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
     outcome = full if store is view.full else run(store)
-    changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
+    unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
+    changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
     if matched:
         lines = outcome.rendered_text.split("\n")
-        lines.insert(1, f"NOTICE: the original has changed for {len(matched)} evidence item(s)")
+        if unchecked:
+            lines.insert(1, f"NOTICE: could not be checked: {len(unchecked)} evidence item(s), because {why_unchecked(unchecked, korean=False)}")
+        if other := len(changed) + len(gone):
+            lines.insert(1, f"NOTICE: the original has changed for {other} evidence item(s)")
         if changed:
             lines.append(f"[Changed originals] {len(changed)} item(s), not verified")
             lines.extend(render_stale(changed))
         if gone:
             count = len({e["id"] for e in gone})
             lines.append(f"gone: {count} item(s) whose source no longer exists (--include-stale lists them)")
+        if unchecked:
+            lines.append(f"[Could not be checked] {len(unchecked)} item(s), not verified")
+            lines.extend(render_stale(unchecked))
         outcome.rendered_text = "\n".join(lines)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     outdated = {item.removeprefix("node:") for item in view.stale if item.startswith("node:")}
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
-    return ViewQuery(outcome, store, changed, gone, groups)
+    return ViewQuery(outcome, store, changed, gone, groups, unchecked)

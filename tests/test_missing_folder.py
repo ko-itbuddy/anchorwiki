@@ -87,6 +87,17 @@ class MovedAwayTest(unittest.TestCase):
         self.assertEqual(self.said(), ([f"not read: {away}"], *[[f"읽지 못한 원본: {away}"]] * 2))
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")
+    def test_check_names_code_that_is_away(self) -> None:
+        away = self.top / "code-away"
+        (self.top / "code").rename(away)
+        self.addCleanup(away.rename, self.top / "code")
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "check.py"), "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        self.assertNotIn("Traceback", said)
+        self.assertRegex(said, r"FAIL C7_evidence_current source 'code' was not checked \(3 piece")
+        self.assertRegex(said, r"WARN source 'code' was not checked: .* 3 piece\(s\) of evidence, 1 passage")
+
     def test_a_pipe_in_the_place_of_the_folder_keeps_nobody_waiting(self) -> None:
         """Whoever opens a pipe waits until someone writes into it."""
         (self.top / "notes").rename(self.top / "notes are away")

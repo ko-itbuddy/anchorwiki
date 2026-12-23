@@ -32,7 +32,7 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.evidence.folder_first import folder_first
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
-from kagkit.adapters.fs import CLOSED, LocalFS, is_closed
+from kagkit.adapters.fs import LocalFS, is_closed, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
@@ -55,6 +55,7 @@ from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_a
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.told import one_line
 from kagkit.ports.protocols import Clock
@@ -83,17 +84,26 @@ class KBContext:
         """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
         at_origin = {name for name, _, _ in self.read}
         return {
-            str(s["name"]): CLOSED for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+            str(s["name"]): FOLDER_CLOSED for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))
             if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
             and is_closed(Path(self.fs.resolve_path(str(self.kb_dir), str(s["location"]))))}
+
+    def away(self) -> dict[str, str]:
+        """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
+        sources, closed = own_sources(self.codec.read_table(str(self.dump_dir), "source")), self.closed()
+        names = folders_away(self.fs, sources, str(self.kb_dir), {name for name, _, _ in self.read})
+        places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
+        return {name: place for name, place in places.items() if name not in closed and not is_here(Path(place))}
 
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
-        unread = folders_away(self.fs, sources, str(self.kb_dir), {name for name, _, _ in self.read})
-        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, self.closed())
+        closed = self.closed()
+        nowhere = {*closed, *self.away()}
+        unread = [str(s["name"]) for s in sources if s["name"] in nowhere]
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, closed)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
