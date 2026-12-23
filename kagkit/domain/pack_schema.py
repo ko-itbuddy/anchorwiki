@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
@@ -176,6 +177,15 @@ def _role_errors(pack: Pack) -> list[str]:
         elif rel.role and not {*rel.src, *rel.dst} <= decisions:
             errors.append(f"relation {key!r} with role {rel.role!r} may only join types with role {DECISION!r}")
     return errors
+
+
+def reserved_names(pack: Pack) -> list[str]:
+    """Names of the pack that only links between knowledge bases may have."""
+    names = [("node type", pack.node_types), ("relation", pack.rels), ("evidence kind", pack.evidence_kinds)]
+    return [
+        f"{what} {name!r}: names that begin with {RESERVED!r} are kept for links between knowledge bases; rename it in the pack"
+        for what, known in names for name in known if name.startswith(RESERVED)
+    ]
 
 
 def lint_pack(pack: Pack) -> list[str]:

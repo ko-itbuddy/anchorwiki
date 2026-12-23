@@ -20,6 +20,7 @@ from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.row_time import shown  # noqa: E402
 from scripts._wiring import KBContext, closes_snapshots, load_kb_context, make_records  # noqa: E402
 
 OUT_OF_REACH = (
@@ -76,7 +77,7 @@ def show_list(ctx: KBContext, limit: int) -> int:
     for one in gone[:limit]:
         label = f' "{mask_values(one.label)}"' if one.label else ""
         hung = f", {one.hung} rows with it" if one.hung else ""
-        print(f"{one.at[:16].replace('T', ' ') or 'unknown day'}  {mask_values(one.key)}{label}")
+        print(f"{shown(one.at)}  {mask_values(one.key)}{label}")
         print(f"    {one.state}{hung} | by {one.who or 'unknown or not committed yet'} | {mask_values(one.reason) or 'no reason is kept'}")
     more = f"; --limit {len(gone)} shows all" if len(gone) > limit else ""
     print(f"ok delete {min(limit, len(gone))} of {len(gone)} deletions, the newest first{more}")
