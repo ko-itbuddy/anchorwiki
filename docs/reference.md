@@ -350,22 +350,200 @@ uv run scripts/restore.py 'node:<id>' --apply
 
 ## 테이블 구조와 바꿔 쓰기
 
+저장하는 테이블은 모두 15개입니다. 처음 보는 분은 [README의 작은 그림](../README.md#어떻게-저장되나)부터 보세요.
+
+- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있고, `sqldump-3` 형식의 KB에만 있습니다.
+- **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
+- **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
+- `PK`는 기본 키, `FK`는 외래 키입니다.
+
+<!-- tables: written by tests/draw_tables.py -->
+
+**사실과 근거**
+
 ```mermaid
 erDiagram
-  SOURCE ||--o{ CHUNK : ingests
-  SOURCE ||--o{ EVIDENCE : anchors
-  NODE ||--o{ EDGE : src_dst
-  NODE ||--o{ CHUNK_NODE : links
-  CHUNK ||--o{ CHUNK_NODE : links
-  NODE ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ NODE_CONCEPT : tags
-  CONCEPT ||--o{ TERM : aliases
-  CONCEPT ||--o{ CONCEPT_REL : relates
-  NODE ||--o{ EVIDENCE : verified_by
-  NODE ||--o{ REVIEW : audited_by
+  direction LR
+  node ||--o{ edge : dst
+  node ||--o{ edge : src
+  source ||--o{ evidence : source
+  any_row ||..o{ evidence : "근거를 댄다"
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+    text type "종류: 함수, 규칙 등"
+    text label "사람이 읽는 이름"
+    text summary "한 줄 설명"
+    text attrs_json "종류마다 다른 값"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  edge {
+    text src PK, FK "어느 항목에서"
+    text rel PK "무슨 관계로"
+    text dst PK, FK "어느 항목으로"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  evidence {
+    text row_key PK "어느 행인지"
+    integer seq PK "그 행의 몇 번째 근거"
+    text kind "근거의 종류"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄, 또는 문단"
+    text anchor_json "커밋이나 버전, 원문 해시"
+  }
+  source {
+    text name PK "소스 이름"
+  }
+  any_row["아무 행 하나"] {
+    text row_key "테이블 이름과 기본 키"
+  }
 ```
 
-- 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](diagrams/kag-schema-erd.html)
+**원본과 글 조각**
+
+```mermaid
+erDiagram
+  direction TB
+  chunk |o--o{ chunk : parent_id
+  source ||--o{ chunk : source
+  node ||--o{ chunk_node : node_id
+  chunk ||--o{ chunk_node : chunk_id
+  source {
+    text name PK "소스 이름"
+    text kind "종류: 코드, 문서 등"
+    text location "폴더나 주소"
+    text main_branch "읽을 브랜치"
+    text settings_json "그 밖의 설정"
+  }
+  chunk {
+    text chunk_id PK "조각마다 하나뿐인 번호"
+    text source FK "어느 소스에서"
+    text locator_json "파일과 줄, 또는 문단"
+    text anchor_json "커밋이나 버전, 원문 해시"
+    text parent_id FK "더 큰 조각"
+    text text "원문 그대로"
+  }
+  chunk_node {
+    text chunk_id PK, FK "글 조각"
+    text node_id PK, FK "그 조각이 말하는 항목"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text confidence "얼마나 확인됐나"
+  }
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+  }
+```
+
+**찾는 말**
+
+```mermaid
+erDiagram
+  direction LR
+  concept ||--o{ concept_rel : dst
+  concept ||--o{ concept_rel : src
+  concept ||--o{ term : concept
+  concept ||--o{ node_concept : concept
+  node ||--o{ node_concept : node_id
+  concept {
+    text key PK "낱말 묶음의 이름"
+    text phrase "대표하는 말"
+    text confidence "얼마나 확인됐나"
+  }
+  concept_rel {
+    text src PK, FK "어느 묶음이"
+    text rel PK "같은 말, 한 종류, 일부, 원인"
+    text dst PK, FK "어느 묶음과"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  term {
+    text term PK "사람들이 쓰는 말"
+    text concept PK, FK "어느 묶음의 말인가"
+    text origin "누가 적었나: 도구, AI, 사람"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  node_concept {
+    text node_id PK, FK "항목"
+    text concept PK, FK "그 항목을 찾는 낱말 묶음"
+    text evidence "출처를 짧게 적은 글, 비어 있기도 함"
+    text confidence "얼마나 확인됐나"
+  }
+  node {
+    text id PK "항목마다 하나뿐인 이름"
+  }
+```
+
+**검토와 시간**
+
+```mermaid
+erDiagram
+  direction LR
+  any_row ||..o{ review : "확인한다"
+  any_row ||..o{ row_time : "때를 적는다"
+  any_row ||..o{ deleted_row : "지운 것을 적는다"
+  review {
+    text row_key PK "어느 행인지"
+    integer round PK "몇 번째 검토"
+    text verdict "통과, 반박, 보류"
+    text row_sha256 "검토할 때의 내용 해시"
+    text reason "그렇게 본 까닭"
+    text reviewer_checklist_version "쓴 점검표, 사람이면 person"
+    text reviewed_at "검토한 때"
+  }
+  row_time {
+    text row_key PK "어느 행인지"
+    text created_at "처음 적은 때"
+    text updated_at "마지막으로 바뀐 때"
+    text said "그때 내용의 해시"
+  }
+  deleted_row {
+    text row_key PK "어느 행인지"
+    integer n PK "몇 번째인가: 홀수는 지움, 짝수는 되살림"
+    text deleted_at "지운 때"
+    text restored_at "되살린 때"
+    text moved_at "합치기나 도구로 다시 빠진 때"
+    text reason "지운 까닭"
+    text purged_at "내용까지 없앤 때"
+    text created_at "지우기 전의 만든 때"
+    text updated_at "지우기 전의 바뀐 때"
+    text moves "이미 반영한 이름 변경과 완전 삭제"
+    text content "되살릴 내용"
+  }
+  any_row["아무 행 하나"] {
+    text row_key "테이블 이름과 기본 키"
+  }
+```
+
+**그 밖의 기록**
+
+```mermaid
+erDiagram
+  direction LR
+  note {
+    text kind PK "stale 하나뿐"
+    text subject PK "근거로 쓴 원문: 소스와 해시"
+    text reason "원본이 바뀌었다는 말"
+    text noticed_at "처음 알아챈 때"
+  }
+  schema_migration {
+    text version PK "변경 번호"
+    text pack "어느 팩의 변경인가"
+    text applied_at "적용한 때"
+    text sha256 "변경 파일의 해시"
+  }
+```
+
+| `row_key`가 있는 테이블 | 가리킬 수 있는 행 |
+|---|---|
+| `evidence` | `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `review` | `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `row_time` | `source`, `node`, `edge`, `chunk_node`, `concept`, `concept_rel`, `term`, `node_concept` |
+| `deleted_row` | `node`, `edge` |
+
+<!-- /tables -->
+
 - 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
 - 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
 - 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.

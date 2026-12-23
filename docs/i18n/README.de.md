@@ -117,7 +117,7 @@ Es liest Code, Dokumente, Gesetze und Vorschriften, Fachartikel und gespeicherte
 Diese Dokumente sind auf Koreanisch.
 
 - [Ausführliche Einstellungen und Spezifikationen](../reference.md): Dateien und Modelle je Agent, Synchronisationseinstellungen, Tabellenstruktur, Figma·Confluence·Jira
-- [Architektur](../architecture.md) · [Architekturdiagramm](../diagrams/kag-architecture.html) · [Tabellendiagramm](../diagrams/kag-schema-erd.html) · [Konventionen für externes Material](../conventions.md)
+- [Architektur](../architecture.md) · [Architekturdiagramm](../diagrams/kag-architecture.html) · [Tabellendiagramm](../reference.md#테이블-구조와-바꿔-쓰기) · [Konventionen für externes Material](../conventions.md)
 - [Änderungsprotokoll](../../CHANGELOG.md) · [Leitfaden zum Mitwirken](../../CONTRIBUTING.md) · [Sicherheitsprobleme melden](../../SECURITY.md)
 
 Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissenskarte, weitere Connectoren (Notion, Linear, GitLab) und weitere Übersetzungen.

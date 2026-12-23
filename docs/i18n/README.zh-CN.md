@@ -117,7 +117,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 以下文档为韩语。
 
 - [详细设置与规格](../reference.md)：各智能体的文件和模型、同步设置、表结构、Figma·Confluence·Jira
-- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../diagrams/kag-schema-erd.html) · [外部资料规范](../conventions.md)
+- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../reference.md#테이블-구조와-바꿔-쓰기) · [外部资料规范](../conventions.md)
 - [变更记录](../../CHANGELOG.md) · [贡献指南](../../CONTRIBUTING.md) · [报告安全问题](../../SECURITY.md)
 
 接下来的计划是：用于直观查看知识地图的桌面程序（Rust）、更多连接器（Notion、Linear、GitLab）以及更多翻译。
