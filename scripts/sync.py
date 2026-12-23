@@ -57,6 +57,8 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             vcs.tracked(str(place if place.is_dir() else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
+        except PermissionError:
+            refused[str(raw["name"])] = "this computer does not allow opening its folder"
     return refused, refusal(ctx.kb_dir, list(waiting.values())) if waiting else ""
 
 

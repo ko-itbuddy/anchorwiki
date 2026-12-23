@@ -37,6 +37,17 @@ def _short(branch: str | None) -> str:
     return "" if branch in (None, "", "HEAD") else branch.removeprefix("origin/")
 
 
+def _there(path: Path) -> bool:
+    """As `exists`, which hides a missing permission in newer versions of Python and raises it in older ones."""
+    try:
+        path.stat()
+    except PermissionError:
+        raise
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 class GitWorktreeSnapshotter:
     def __init__(self, warn: Callable[[str], None]) -> None:
         self._warn = warn
@@ -72,6 +83,13 @@ class GitWorktreeSnapshotter:
         )
 
     def _repo_root(self, name: str, location: Path) -> Path | None:
+        try:
+            return self._repo_of(name, location)
+        except PermissionError:  # it may be a repository with an origin: nobody can say, so it is not read as a plain folder
+            raise SourceUnreachableError(f"source {name!r}: this computer does not allow opening its folder {str(location)!r}. Check the permissions of the folder") from None
+
+    def _repo_of(self, name: str, location: Path) -> Path | None:
+        _there(location)
         probe = location if location.is_dir() else location.parent
         while not probe.exists():
             probe = probe.parent
@@ -83,7 +101,7 @@ class GitWorktreeSnapshotter:
         cp = self._git(probe, "rev-parse", "--show-toplevel")
         if cp.returncode == 0:
             return Path(cp.stdout.strip()).resolve()
-        in_checkout = any((d / ".git").exists() for d in (probe, *probe.parents))
+        in_checkout = any(_there(d / ".git") for d in (probe, *probe.parents))
         if in_checkout:
             self._fail(name, f"git cannot open the repository: {cp.stderr.strip()}")
         return None

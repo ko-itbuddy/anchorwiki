@@ -341,6 +341,7 @@ class TestAStrangersId(PeersCase):
 
     def test_a_time_of_the_last_fetch_that_is_still_to_come(self) -> None:
         self.forge(source="docs")
+        (self.kb / "docs").mkdir()  # a source that is not there is not called checked
         stamp, now = self.kb / ".state" / "fetch-stamp.json", datetime.now(timezone.utc)
         for at, counts in ((datetime(9999, 1, 1, tzinfo=timezone.utc), False), (now + timedelta(hours=1), False),
                            (now + timedelta(minutes=2), True), (now - timedelta(minutes=2), True)):  # clocks differ a little
