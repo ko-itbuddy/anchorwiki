@@ -21,7 +21,7 @@ STUB_DIR = "anchorwiki-stubs"
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
 _CONFIG = re.compile(r"(^|/)(tsconfig|jsconfig)\.json$")
 _NAMED_IMPORT = re.compile(r"import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['\"]([^'\".][^'\"]*)['\"]")
-_JSON_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*(?:(?://[^\n]*|/\*.*?\*/)\s*)*[}\]])', re.DOTALL)
+_JSON_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*+(?:(?://[^\n]*+|(?>/\*.*?\*/))\s*+)*+[}\]])', re.DOTALL)
 
 
 def is_ts_config(name: str) -> bool:

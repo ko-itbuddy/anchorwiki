@@ -72,7 +72,7 @@ _PLACEHOLDER = re.compile(r"^(?:\$|\{|<|%|\[|\*{3}|\.{3}|…)")
 _DUMMY = re.compile(
     r"(?i)^(?:x+|\*+|\.+|(?:your|my)[-_].*"
     r"|(?:dummy|example|sample|fake|changeme|change[-_]?me|placeholder|redacted|masked|test)"
-    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d{1,4})*"
+    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d++)*"
     r"|none|null|nil|true|false|undefined|required|optional|string|str|empty|unset|hidden"
     r"|password|passwd|pass|pwd|secret|token)$"
 )
