@@ -334,7 +334,7 @@ def question_about(cwd: Path) -> Question | None:
 
 def _examine(cwd: Path) -> _Repository | None:
     """None outside a repository."""
-    listed = _ask(cwd, "config", "--list", "--show-scope", "-z")
+    listed = _ask(cwd, "config", "--list", "--show-scope", "--show-origin", "-z")
     if listed.returncode != 0:
         said = [line for line in listed.stderr.splitlines() if line.strip()]
         cause = next((line for line in said if line.startswith(("fatal:", "error:"))), said[0] if said else "it gave no reason")
@@ -343,10 +343,14 @@ def _examine(cwd: Path) -> _Repository | None:
             "git 2.30 or newer is needed"
         )
     parts = listed.stdout.split("\0")
-    entries = [(scope, *entry.partition("\n")[::2]) for scope, entry in zip(parts[::2], parts[1::2])]
-    own = [(key, value) for scope, key, value in entries if scope not in ("system", "global", "command")]
+    entries = [(scope, origin, *entry.partition("\n")[::2]) for scope, origin, entry in zip(parts[::3], parts[1::3], parts[2::3])]
     where = _ask(cwd, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
     lines = where.stdout.removesuffix("\n").split("\n")
+    repository = [cwd, *(cwd / line for line in lines if where.returncode == 0)]
+    own = [
+        (key, value) for scope, origin, key, value in entries
+        if scope not in ("system", "global", "command") and not (scope == "unknown" and _came_with_git(origin, cwd, repository))
+    ]
     if where.returncode != 0 or len(lines) != 3:
         if own or where.returncode == 0:
             raise UntrustedRepositoryError(
@@ -391,8 +395,40 @@ def _examine(cwd: Path) -> _Repository | None:
         ),
         trusted,
         lazy=any(m.group(2).lower() == "promisor" for m, _ in found),
-        own_protocols=any(_PROTOCOL_KEY.fullmatch(key) for _, key, _ in entries),
+        own_protocols=any(_PROTOCOL_KEY.fullmatch(key) for _, _, key, _ in entries),
     )
+
+
+def _came_with_git(origin: str, cwd: Path, repository: list[Path]) -> bool:
+    """Apple's git reads one more file, which lies beside its own programs, and calls its scope "unknown".
+
+    Only exactly that file of the git that runs here is the computer's own, and never one that lies
+    in the repository. What the repository includes keeps the scope of the repository."""
+    kind, _, name = origin.partition(":")
+    if kind != "file" or not os.path.isabs(name):
+        return False
+    own = git_facts.once(("git-own-settings",), lambda: _settings_beside_git(cwd))
+    if own is None or Path(name).resolve() != own.resolve():
+        return False
+    return not any(_lies_in(file, folder) for file in (Path(name), own.resolve()) for folder in repository)
+
+
+def _settings_beside_git(cwd: Path) -> Path | None:
+    """<prefix>/share/git-core/gitconfig of the git whose programs lie in <prefix>/libexec/git-core."""
+    env = {k: v for k, v in git_env().items() if k != "GIT_EXEC_PATH"}  # git would only repeat it
+    said = _ask(cwd, "--exec-path", env=env)
+    programs = Path(said.stdout.removesuffix("\n"))
+    if said.returncode != 0 or not programs.is_absolute() or programs.parts[-2:] != ("libexec", "git-core"):
+        return None
+    return programs.parent.parent / "share" / "git-core" / "gitconfig"
+
+
+def _lies_in(file: Path, folder: Path) -> bool:
+    """Also when the name of the folder is written in another way. What cannot be compared counts as inside."""
+    try:
+        return any(above.samefile(folder) for above in file.parents)
+    except OSError:
+        return True
 
 
 def _as_fact(key: str, value: str) -> str:
@@ -511,10 +547,10 @@ def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     return sorted(found)
 
 
-def _ask(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _ask(cwd: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """Only for questions that start nothing, whatever the settings say."""
     return subprocess.run(
-        _command(list(args)), cwd=str(cwd), env=git_env(), capture_output=True, check=False,
+        _command(list(args)), cwd=str(cwd), env=env or git_env(), capture_output=True, check=False,
         text=True, encoding="utf-8", errors="surrogateescape",
     )
 
