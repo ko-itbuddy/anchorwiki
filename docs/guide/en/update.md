@@ -29,6 +29,24 @@ If a repository or file cannot be read, the rest is still updated. What could no
 
 When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
 
+## Delete something wrong, and bring it back
+
+Ask the agent in your own words.
+
+```text
+The deposit of 30,000 won was a mistake. Please remove it.
+Bring back what I just deleted.
+Who deleted this, and when?
+```
+
+- **Nothing is deleted at once.** The agent first shows what goes with it and deletes only after you agree. It also asks for the reason, which is kept with the deletion.
+- **If things have changed, there is no need to delete.** When there is a new decision, ask the agent to write down the new one. The old one stays, marked as replaced.
+- **What you bring back is unverified again.** It has to be reviewed anew, even if it was confirmed before.
+- **The original document or code stays as it is.** If the document itself is wrong, correct it and then follow "Update" above.
+- **The deleted text stays in the Git history and in the copies your teammates have.** If you wrote down a password or a token, deleting is not enough. Make that value invalid first.
+
+A deletion reaches the others only when you share it, as described below. To do it with commands, see [the reference](../../reference.md#행을-지우고-되살리기) (Korean).
+
 ## Share with the team
 
 ```bash

@@ -12,6 +12,20 @@ If your folder is somewhere else, change the path.
 
 The agent searches the knowledge base first and explains with the evidence it found attached. The confirmation marks are attached only to evidence. Treat any explanation without evidence attached as unverified.
 
+## Ask by date or by who decided
+
+You do not need a word to look for. Ask by when something was written or by who decided it.
+
+```text
+Show me what we wrote down last week.
+Which decisions changed in December?
+Only what the planning team decided, please.
+```
+
+When you say "last week", the agent tells you from which day to which day it looked. There are three dates: the day something was written into the wiki, the day it last changed, and the day of a decision. Look which one was used, and say so if you meant another.
+
+Entries without a recorded date or team are left out, and you are told how many. A knowledge base made with 0.1.0 does not know when its entries were written or changed. If the agent asks whether to add the dates, say yes only after everybody who shares the knowledge base has the new version.
+
 ## Ask with a command
 
 You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.
