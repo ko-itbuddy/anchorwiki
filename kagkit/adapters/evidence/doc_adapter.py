@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -31,6 +33,8 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from kagkit.ports.protocols import RevisionedDocPort, SourceCache
+
+_AT_ONCE = 4  # git processes that date the lines of files
 
 _PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d+)$")
 
@@ -331,10 +335,12 @@ class DocEvidenceAdapter:
             text = texts.get(path, b"").decode("utf-8", "replace").replace("\r\n", "\n")
             span = _committed_span(src.name, text, loc, str(anc.data.get("sha256", "")))
             places.append((path, span) if span else None)
-        dated = {
-            path: self.vcs.line_dates(src, head, path, [p[1] for p in places if p and p[0] == path])
-            for path in {p[0] for p in places if p}
-        }
+        with ThreadPoolExecutor(_AT_ONCE) as pool:  # one git process per file, as for code
+            jobs = {
+                path: pool.submit(copy_context().run, self.vcs.line_dates, src, head, path, [p[1] for p in places if p and p[0] == path])
+                for path in {p[0] for p in places if p}
+            }
+            dated = {path: job.result() for path, job in jobs.items()}
         return [dated[p[0]][p[1]] if p else unknown(NOT_COMMITTED) for p in places]
 
     def is_servable(
