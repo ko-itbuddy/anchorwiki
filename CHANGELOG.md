@@ -1,5 +1,29 @@
 # 변경 기록 (Changelog)
 
+## 0.2.2
+
+2026-12-23 · [English](#022-in-english)
+
+모르는 사람이 만든 KB를 열 때 생길 수 있는 보안 문제 두 가지를 더 고쳤습니다. **그런 KB를 연다면 올리세요.** 나와 우리 팀만 고치는 KB를 쓴다면 해당하지 않습니다. KB를 바꿀 일은 없습니다.
+
+- **지운 항목의 다음 쪽 명령:** `answer.py --deleted`의 목록이 한 쪽을 넘으면 다음 쪽을 보는 명령이 나옵니다. KB를 만든 사람이 항목의 id를 꾸며 이 줄에 자기 명령을 넣을 수 있었습니다. 줄을 앞뒤 표시까지 통째로 복사해 bash나 Mac의 sh에 붙여 넣으면 그 명령이 실행됩니다. 화면에 나오는 것만으로는 실행되지 않습니다. 이제 id에 명령으로 안전하게 옮길 수 없는 글자가 있으면 명령을 보여 주지 않고 이유를 알려 줍니다. 0.2.0과 0.2.1이 해당하고, 0.1.0에는 이 목록이 없습니다.
+- **답에 나오는 동기화 시각:** 이 시각은 KB 폴더에 든 파일에서 읽습니다. KB를 만든 사람이 시각 자리에 HTML이나 "사람이 확인함"처럼 보이는 표시를 넣을 수 있었습니다. 이 줄로 명령이 실행되지는 않습니다. 이제 KB에서 온 다른 값처럼 글자로만 보여 줍니다. 0.2.0과 0.2.1이 해당합니다. 0.1.0에도 같은 줄이 있지만 코드만 읽었고 실행해 보지는 않았습니다.
+
+**할 일:** AnchorWiki 폴더에서 `git pull`을 실행하세요. 플러그인에는 프로그램이 들어 있지 않아서 플러그인만 업데이트해서는 고쳐지지 않습니다. 0.1.0에서 올린다면 아래 [올리는 순서](#010에서-올리기)를 먼저 보세요.
+
+**아직 남은 것:** 답에는 KB 글에 든 링크와 그림이 그대로 나와서, 글이 실제와 다르게 보일 수 있습니다. JSON 출력에서도 KB의 글이 확인 표시처럼 보일 수 있습니다. 모르는 사람이 만든 KB라면 확인 표시만 믿지 말고 인용된 원본을 직접 확인하세요. 둘 다 0.3.0에서 막을 예정입니다.
+
+### 0.2.2 in English
+
+This release fixes two more security problems that can appear when you open a KB made by someone you do not know. **Upgrade if you open such KBs.** It does not concern you if only you and your team change the KB. No KB has to be converted.
+
+- **The command for the next page of deleted items:** when the list of `answer.py --deleted` is longer than one page, it shows a command for the next one. Whoever made the KB could craft the id of an item so that this line held a command of their own. Copying the whole line, with the marks around it, into bash or into sh on a Mac ran that command. Showing it on the screen alone runs nothing. When the id holds a character that cannot safely stand in a command, you now get the reason instead of a command. This concerns 0.2.0 and 0.2.1; version 0.1.0 has no such list.
+- **The time of the last sync in answers:** it is read from a file in the folder of the KB. Whoever made the KB could put HTML there, or text that looks like the mark for "confirmed by a person". No command runs through this line. It is now shown as plain text, like every other value from a KB. This concerns 0.2.0 and 0.2.1. Version 0.1.0 has the same line; there the code was only read, not run.
+
+**What to do:** run `git pull` in the AnchorWiki folder. The plugin does not contain the program, so updating only the plugin does not fix it. If you come from 0.1.0, first read [how to upgrade](#upgrading-from-010).
+
+**Still open:** answers show links and pictures that stand in the text of a KB, and these can make a text look different from what it is. In JSON output, too, text from a KB can still look like a mark that says "confirmed". With a stranger's KB, do not rely on the mark: open the cited original. Version 0.3.0 is planned to close both.
+
 ## 0.2.1
 
 2026-12-23 · [English](#021-in-english)
