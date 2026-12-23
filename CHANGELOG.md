@@ -49,7 +49,7 @@
 
 ### 0.3.0의 알려진 한계
 
-- **보호 장치:** 무엇을 하는지 알 수 없는 명령은 막지 않습니다. KB와 관련된 명령을 제시간에 판단하지 못하면 Mac과 Linux에서는 막지만, Windows에서는 그대로 지나갈 수 있습니다.
+- **보호 장치:** 무엇을 하는지 알 수 없는 명령은 막지 않습니다. KB와 관련된 명령을 제시간에 판단하지 못하면 어느 운영체제에서나 막습니다.
 - **clone 하지 않고 받은 KB:** 압축 파일처럼 폴더째 받은 KB에는 보낸 사람의 컴퓨터에서 쓰던 `.state` 폴더가 들어 있을 수 있습니다. 거기에 적힌 마지막으로 가져온 시각은 미래가 아니면 그대로 믿습니다. `.git` 폴더까지 함께 들어 있으면, 끝나지 않은 쓰기를 묻지 않고 마저 실행해 `dumps`가 바뀔 수 있습니다. 되도록 clone 해서 받으세요. 폴더째 받았다면 첫 명령을 실행하기 전에 KB 폴더의 `.state`를 지우고 `fetch.py`를 실행하세요. `dumps`에 저장된 내용은 지워지지 않습니다.
 - **사람에게 묻는 질문:** AI가 실수로 대신 답하지 못하게 하는 장치입니다. 사람이 답했다는 증명은 아닙니다.
 - **모르는 사람에게 받은 폴더와 잇기:** git으로 받지 않은 폴더라면, 연결에 그 폴더의 주소가 아니라 다른 저장소의 주소가 저장될 수 있습니다. 저장된 주소를 확인하세요.
@@ -101,7 +101,7 @@ If you have the plugin, update it; you need not remove it first. In Claude Code 
 
 Known limits of 0.3.0:
 
-- **The guard:** it does not stop a command whose effect it cannot determine. A command about a KB that it cannot judge in time is refused on Mac and Linux, but may go through on Windows.
+- **The guard:** it does not stop a command whose effect it cannot determine. A command about a KB that it cannot judge in time is refused on every system.
 - **A KB that you did not clone:** a KB that came as a whole folder, such as an archive, can bring the `.state` folder that was used on the sender's computer. The time of the last fetch in it is believed unless it lies in the future. When the `.git` folder came along too, an unfinished write is carried out without a question and can change `dumps`. Clone the KB if you can. If you got a folder, delete `.state` in the folder of the KB before the first command, then run `fetch.py`. What is stored in `dumps` stays.
 - **Questions for a person:** they keep an AI from answering by mistake. They do not prove that a person answered.
 - **Linking to a folder from someone you do not know:** when the folder did not come through git, the link may store the address of another repository and not its own. Check the stored address.
