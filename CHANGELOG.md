@@ -124,7 +124,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Room for links between KBs:** links from one KB to another come in the next version. A KB in which that version has stored even one link cannot be opened with 0.2.0: every command says that AnchorWiki has to be updated, and stops without changing anything.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
-**Upgrading from 0.1.0**
+#### Upgrading from 0.1.0
 
 Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder.
 
