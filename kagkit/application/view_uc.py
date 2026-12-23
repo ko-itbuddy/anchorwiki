@@ -525,6 +525,7 @@ def query_view(
             with_dates=with_dates and searched is store,  # only for the text that is shown
             drift=drift_of(view),
             records=records, kept_records=kept_records,
+            known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
         )
 
     full = run(view.full)
