@@ -19,6 +19,7 @@ from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec,
 from kagkit.domain.peer_items import PeerItem, PeerReading, compared, quoted
 from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.told import address, plain, span
 
 RELATIONS = (REFERS_TO, SAME_AS)
 ADAPTER = "kb"
@@ -255,24 +256,24 @@ _SHOWN = {
 
 
 def _in_quotes(name: str) -> str:
-    """A name between our quotes, in Markdown: it cannot end them, and it brings no picture, link or tag."""
-    return name.replace('"', "'").replace("![", "!\\[").replace("](", "]\\(").replace("<", "\\<")
+    """Words of another KB between our double quotes, which one of their own would end."""
+    return plain(name.replace('"', "'"))
 
 
 def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[str]:
     """One list entry for each link. What stands in quotes are words of the other KB."""
     lines = []
     for link in links:
-        kb, name, before = link["kb"], _in_quotes(link["name"]), _in_quotes(link["name_when_linked"])
-        now = called("", link.get("kb_now", ""))
-        lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}**{now} `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
-        said = _SHOWN[link["status"]] + (f": {link['detail']}" if link["detail"] and link["status"] != "same" else "")
+        kb, name, before = plain(link["kb"]), _in_quotes(link["name"]), _in_quotes(link["name_when_linked"])
+        now, url, detail = called("", plain(link.get("kb_now", ""))), address(link["url"]), plain(link["detail"])
+        lines.append(f"- `{span(link['node'])}` --`{span(link['rel'])}`--> **{kb}**{now} `{span(quoted(link['item']))}` \"{name}\"{' ' + url if url else ''}")
+        said = _SHOWN[link["status"]] + (f": {detail}" if detail and link["status"] != "same" else "")
         if link["status"] == "same" and link.get("waits_for_review"):
             said += ". 도구가 같은 키로 찾은 연결이고 아직 검토 전입니다 (found by an equal key, not reviewed). 사실로 쓰지 마세요"
         elif link["status"] == "same":
             said += (
                 f", 근거도 이 컴퓨터에서 확인됨 (its evidence holds). {kb} 의 말로만 인용하세요" if link["usable"]
-                else f". 근거는 이 컴퓨터에서 확인하지 않음 (its evidence was not checked): {link['detail']}. 사실로 쓰지 마세요"
+                else f". 근거는 이 컴퓨터에서 확인하지 않음 (its evidence was not checked): {detail}. 사실로 쓰지 마세요"
             )
         else:
             said += ". 사실로 쓰지 마세요 (not a fact)"
@@ -280,12 +281,12 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
         if name != before:
             lines.append(f"  - 연결할 때 이름 (name when linked): \"{before}\"")
         if link["status"] == "unchecked" and link["as_of"]:
-            lines.append(f"  - 이름은 {link['as_of'][:10]} 까지의 상태 (as of then)")
+            lines.append(f"  - 이름은 {plain(link['as_of'][:10])} 까지의 상태 (as of then)")
         if link.get("says"):
-            lines.append(f"  - {kb} 의 말 (their words): \"{link['says']}\"")
+            lines.append(f"  - {kb} 의 말 (their words): \"{_in_quotes(link['says'])}\"")
         if link.get("claimed"):
             doubt = " (거기의 검토 기록과 맞지 않음)" if link.get("claim_doubt") else ""
-            lines.append(f"  - {kb} 가 매긴 등급 (their grade): {quoted(link['claimed'], 40)}{doubt}")
+            lines.append(f"  - {kb} 가 매긴 등급 (their grade): {plain(quoted(link['claimed'], 40))}{doubt}")
         if link["confidence"] != "confirmed":
             lines.append("  - 이 연결은 아직 검토 전 (the link itself is not reviewed)")
     if left_out:
