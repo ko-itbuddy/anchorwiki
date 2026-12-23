@@ -68,7 +68,7 @@ def _sites(gap: Gap) -> set[tuple[str, str, str]]:
 
 
 def _answered_sites(rows: Rows, name: str) -> set[tuple[str, str, str]]:
-    return {(str(x.get("kind")), str(x.get("here")), str(x.get("there"))) for x in two_systems(rows.table("source"), name)}
+    return {(str(x.get("kind")), str(x.get("here")), str(x.get("there"))) for x in two_systems(rows, name)}
 
 
 def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bool = False) -> Scan:
@@ -204,7 +204,7 @@ def answer_none(
     if not pairs:  # only the row of the other KB, which holds what is said of its sites
         made = {k: row for k, row in made.items() if k[0] == "source"}
     if sites:
-        said = [x for x in two_systems(rows.table("source"), here) if (x.get("kind"), x.get("here"), x.get("there")) not in sites]
+        said = [x for x in two_systems(rows, here) if (x.get("kind"), x.get("here"), x.get("there")) not in sites]
         said += [] if ask_again else [{"kind": kind, "here": a, "there": b, "reason": reason} for kind, a, b in sorted(sites)]
         for (table, _), row in made.items():
             if table == "source":

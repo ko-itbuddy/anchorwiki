@@ -233,9 +233,9 @@ def named_by(words: Collection[str], links: Iterable[Link], all_of_them: bool) -
     return [link for _, _, link in sorted(found, key=lambda f: f[:2])]
 
 
-def two_systems(sources: Iterable[Mapping[str, Any]], name: str) -> list[dict[str, str]]:
+def two_systems(rows: Rows, name: str) -> list[dict[str, str]]:
     """What a person answered of two sites that give equal keys: `{kind, here, there, reason}`, they are not one system."""
-    row = next((s for s in sources if s["name"] == PEER_SOURCE + name and s["kind"] == PEER_KIND), None)
+    row = next((s for s in rows.table("source") if s["name"] == PEER_SOURCE + name and s["kind"] == PEER_KIND), None)
     found = _object(row["settings_json"]).get(OTHER_SYSTEMS) if row else None
     return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
 
