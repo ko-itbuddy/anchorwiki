@@ -65,7 +65,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.names import Name, cuts, either_or, exact_names, joined_to, rest_of, together, words_with
+from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
@@ -105,6 +105,8 @@ class QueryOutcome:
     near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
     left_out: int = 0  # matches that are not shown
     no_place: int = 0  # those of them that hold enough of the question
+    called_left_out: int = 0  # rows of the very name asked for, beyond the limit
+    edges_left_out: int = 0
     stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
     only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
     spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
@@ -415,6 +417,9 @@ def execute_query(
     spelled: dict[str, list[str]] = {}  # name of the question -> how this KB writes it, when that is different
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that are not shown
+    called: set[str] = set()  # rows that are called just what the question names
+    called_left_out: set[str] = set()
+    edges_left_out = 0
     no_place: set[str] = set()  # those of them that hold enough of the question
 
     dated: dict[str, dict[str, str]] = {}
@@ -646,6 +651,8 @@ def execute_query(
             # A name in one piece is one word: what holds its parts here and there does not hold it.
             in_one_piece = exact_names(text) if use_alignment and hasattr(store, "holding") else []
             has_name: dict[str, dict[str, str]] = {name.key: store.holding(name.parts, name.in_text) for name in in_one_piece}
+            for typed_name, holds_it in has_name.items():  # an id is in no index, so `shop.orders` is looked up here
+                holds_it.update({nid: typed_name for nid, node in node_by_id.items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
             in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
             if use_alignment and hasattr(store, "holding") and (joined := together(rest_of(text, in_one_piece))):
                 as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
@@ -758,6 +765,16 @@ def execute_query(
             def alike(search: Callable[..., list[dict[str, Any]]]) -> dict[str, float]:
                 return {str(n["id"]): float(n["score"]) for n in search(pairs, types=types, limit=row_budget, **filters)} if pairs else {}
 
+            # A search takes the best rows only, and a long row that is called just so may stand behind hundreds of short ones with the same words.
+            alone_asked = text.strip(" \t\n?!.,\"'`").lower()
+            called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
+                use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept))}
+            called |= called_so
+            typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
+            # `order` in a sentence may be the table or just the word: such a row is looked at, and stands where it fits.
+            everyday = {w.lower() for w in content_words(text)} if use_alignment else set()
+            for nid in [i for i, node in node_by_id.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
+                typed.setdefault(nid, min(typed.values(), default=1.0))
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
             if free and words.added:
@@ -765,13 +782,18 @@ def execute_query(
             strong, faint = fit(offered, {*named, *added, *by_added})
             keep = {*strong, *faint}
             answering = strong
-            if use_alignment and kept and (halves := two_sides(kept, telling(subject), holding, sorted(offered))):
+            halves = None
+            if called_so:  # then a row or passage without the name is no answer, whatever else it holds
+                without = {i for i in strong if kept and i not in called_so and i not in named and not any(key in kept for key in holding.get(i, ()))}
+                firmest = max(strong.values(), default=1.0)
+                strong = {**{i: much for i, much in strong.items() if i not in without}, **dict.fromkeys(called_so, firmest)}
+                faint = {**{i: held for i, held in faint.items() if i not in called_so}, **{i: list(holding.get(i, ())) for i in without}}
+                answering = strong
+            elif use_alignment and kept and (halves := two_sides(kept, telling(subject), holding, sorted(offered))):
                 # Nothing holds the name and the rest together: both are shown, marked, and neither shuts the other out.
                 weigh_of = {i: sum(holding[i].values()) for side in halves for i in side}
                 answering, strong, faint = {}, weigh_of, {i: list(holding.get(i, ())) for i in {*keep, *weigh_of} if i not in weigh_of}
                 keep = {*strong, *faint}
-            else:
-                halves = None
             if unjudged:
                 done[-1] = replace(done[-1], passages=sum(map(len, fit(unjudged))))
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
@@ -793,7 +815,7 @@ def execute_query(
                 weak.update({i: list(holding.get(i, ())) for i in strong})
             for key in answers:  # one search of the plan is enough
                 weak.pop(key, None)
-            order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in strong, -scored[nid], nid))
+            order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in called_so, nid not in strong, -scored[nid], nid))
             shown = [nid for nid in order if nid in strong]
             sides = faint if len(subject) < LONGER else {}
             shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))
@@ -819,6 +841,8 @@ def execute_query(
             seen_here = {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))} | {c for n in shown[:limit] for c in node_to_chunks.get(n, ())}
             same_file.update(more_in_file(chunk_hits, in_order_all, strong, seen_here))
             left_out |= offered - set(shown) - seen_here
+            if not page:
+                called_left_out |= called_so - set(shown[:limit])
             no_place |= {i for i in strong if i in by_id} - seen_here
             others: set[str] = set()  # they have a place on another page
             if page:
@@ -863,8 +887,14 @@ def execute_query(
             nodes, edges = store.neighbours(seed_ids, rel=rel, direction=direction, depth=depth)
             if faint := {i for i in seed_ids if i in weak}:  # what is only beside weak rows is no better than they are
                 sound = [i for i in seed_ids if i not in faint]
-                apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=depth)[0]} if sound else set()
+                near_by = min(depth, 1) if called.intersection(sound) else depth  # two steps from a named row stands much that it has nothing to do with
+                apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=near_by)[0]} if sound else set()
                 weak.update({n["id"]: [] for n in nodes if n["id"] not in apart})
+            if first := called.intersection(seed_ids):  # its own relations are not cut off by those of other rows
+                edges.sort(key=lambda e: not first & {e["src"], e["dst"]})
+                near = {i for e in edges if first & {e["src"], e["dst"]} for i in (e["src"], e["dst"])}
+                nodes.sort(key=lambda n: (n["id"] not in first, n["id"] not in near))
+            edges_left_out += max(0, len(edges) - row_budget)
             out_graph: dict[str, Any] = {
                 "kind": "graph",
                 "items": in_order(nodes[:row_budget]),
@@ -1175,6 +1205,10 @@ def execute_query(
     lines += [f"{in_text(name)} is written {in_text(', '.join(found))} here" for name, found in spelled.items()]
     if no_place:
         lines.append(f"left out: {len(no_place)} more match(es) for which there was no place; --limit shows more")
+    if called_left_out:
+        lines.append(f"left out: {len(called_left_out)} more row(s) of the very name asked for; --limit shows more")
+    if edges_left_out:
+        lines.append(f"left out: {edges_left_out} more relation(s)")
     if too_little := len(left_out - no_place):
         lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
     widened = _widened(named_words, rows)
@@ -1319,6 +1353,8 @@ def execute_query(
         near=near,
         left_out=len(left_out),
         no_place=len(no_place),
+        called_left_out=len(called_left_out),
+        edges_left_out=edges_left_out,
         stands=word_places,
         spelled=spelled,
         only_parts=only_parts,
