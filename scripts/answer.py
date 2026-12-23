@@ -30,6 +30,7 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
 
@@ -59,14 +60,24 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         if not fp.is_file():
             print(f"FAIL answer validate file not found: {fp}", file=sys.stderr)
             return 2
-        md_text = fp.read_text(encoding="utf-8")
+        try:
+            md_text = fp.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            print(f"FAIL answer validate {fp} cannot be read as text: {one_line(exc)}", file=sys.stderr)
+            return 2
         if args.against:
             ap = Path(args.against)
             if not ap.is_file():
                 print(f"FAIL answer validate --against file not found: {ap}", file=sys.stderr)
                 return 2
-            pkt_data = json.loads(ap.read_text(encoding="utf-8"))
-            ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
+            try:
+                pkt_data = json.loads(ap.read_text(encoding="utf-8"))
+                if not isinstance(pkt_data, dict) or not isinstance(pkt_data.get("facts"), list):
+                    raise ValueError("it has no list of facts")
+                ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
+            except (OSError, ValueError, RecursionError, AttributeError, KeyError, TypeError) as exc:
+                print(f"FAIL answer validate --against {ap} is no answer in JSON, as `answer.py --format json` writes it: {one_line(exc)}", file=sys.stderr)
+                return 2
         else:
             badge = "미확인"
             req_loc = True
