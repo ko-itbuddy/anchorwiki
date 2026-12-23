@@ -32,6 +32,7 @@ from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
+from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
 
 
@@ -51,6 +52,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     add_filter_options(parser)
+    add_part_options(parser)
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
@@ -133,6 +135,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
 
     try:
+        check_part_options(args)
         if wants_deleted(args):
             gone = deleted_of(args, ctx)
             print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone, args, ctx))
@@ -168,7 +171,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         raw_mode = "always"
     with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
         stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
-        if listing:
+        if listing or args.in_parts:
             what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
             _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
             view = None
@@ -180,6 +183,15 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1
             try:
+                if args.in_parts:
+                    said = in_parts(args, ctx, view, where, ctx.clock.now(), kb.label, str(cfg["answer"]["unverified_badge"]), as_json)
+                    if said.text:
+                        print(said.text)
+                    if said.error:
+                        print(f"FAIL answer {said.error}", file=sys.stderr)
+                    if asked:
+                        print(program_line(ROOT), file=beside)
+                    return said.code
                 members = groups_of(args, ctx, view)
             except FilterError as exc:
                 print(f"FAIL answer {exc}", file=sys.stderr)
