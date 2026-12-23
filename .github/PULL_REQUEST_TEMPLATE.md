@@ -13,5 +13,6 @@
 - [ ] `uv run scripts/security_audit.py --include-git-history`
 
 ## 확인
+- [ ] 이 PR의 대상 브랜치(base)가 `next`입니다
 - [ ] 모든 커밋에 `Signed-off-by`가 있습니다 (`git commit -s`)
 - [ ] 회사 데이터, 내부 주소, 비밀번호, 토큰이 들어 있지 않습니다

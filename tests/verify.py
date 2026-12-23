@@ -336,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every test and check of one commit in fresh clones.")
     parser.add_argument("commit", nargs="?", default="HEAD")
     parser.add_argument("--private-words", type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
-    parser.add_argument("--base", default="origin/main", help="what is already public, for --private-words (default: origin/main)")
+    parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help="test processes at a time")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
     args = parser.parse_args(argv)
