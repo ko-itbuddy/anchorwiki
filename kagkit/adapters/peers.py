@@ -38,6 +38,8 @@ from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
 from kagkit.domain.removal import Deletions, Held
+from kagkit.domain.repository import not_known_public, repository_in
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
 
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
@@ -154,6 +156,12 @@ class PeersOfThisMachine:
             key: describe(rows, key[0], look[key], 1, said)
             for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in look.items()}, by_hand).items()
         }
+        refused |= {
+            ("source", (name,)): describe(
+                rows, "source", changed[("source", (name,))], 1,
+                "keeps the address of a repository that is not known to be public, and this one does not state that it is private")
+            for name in not_known_public(row for key, row in changed.items() if key[0] == "source")
+        }
         return refused | refuse_closed(rows, changed, self._me, self.known)
 
     def telling(
@@ -196,6 +204,10 @@ class PeersOfThisMachine:
             return problems, "private, so it may name other knowledge bases", False
         closed = closed_rows(rows, self._me, self.known)
         problems += [f"{_shown_key(key)} names the knowledge base {name}, and {why}" for key, (name, why) in closed.items()]
+        problems += [
+            f"source:{shown(name)} keeps the address of a repository that is not known to be public; this looks again, and takes it out if it is not: "
+            f"uv run scripts/add_source.py {quoted(name)} --address{in_powershell(name)}" for name in not_known_public(rows.table("source"))
+        ]
         hand, looked_at = written_by_hand(rows), written_by_hand(rows, graded=True)
         if blind := self.blind():
             problems.append(f"{len(hand)} hand-written row(s) {blind}")
@@ -215,7 +227,8 @@ class PeersOfThisMachine:
         named = any(peers_named(table, row, others) for table in TABLE_ORDER for row in rows.table(table)) or any(
             peers_named(table, row, others) for _, tables in held for table, items in tables.items() for row in items)
         if self._closed or named or left or self._me.visibility == PUBLIC:
-            found, looked, cut, once = self._in_history(claimed)
+            public = {str(r["address"]) for s in rows.table("source") if (r := repository_in(s)).get("public") is True}
+            found, looked, cut, once = self._in_history(claimed, public)
             problems += found
             # The purge took the row that states what the other one is: then an earlier commit or the list of this machine says it.
             stated = {p.name: (p.id, p.visibility) for p in self.known.peers} | once | claimed
@@ -226,14 +239,15 @@ class PeersOfThisMachine:
             said += f"; {looked}"
         return problems, said, cut
 
-    def _in_history(self, claimed: dict[str, tuple[str, str]]) -> tuple[list[str], str, bool, dict[str, tuple[str, str]]]:
-        """Names that once stood in the dumps: with the repository they reach everyone who can clone it."""
+    def _in_history(self, claimed: dict[str, tuple[str, str]], public: Collection[str]) -> tuple[list[str], str, bool, dict[str, tuple[str, str]]]:
+        """Names, and addresses not known to be public, that once stood in the dumps: with the repository they reach everyone who can clone it."""
         shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
         if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
             return [], "no git history to look at", False, {}
         ids = {p.id.encode(): p.name for p in self._closed}
         seen: dict[str, str] = {}  # name -> the latest commit that brought it
         tells: dict[str, str] = {}
+        kept: dict[str, str] = {}  # source with an address that was not known to be public -> the latest commit
         earlier: dict[str, set[tuple[str, str]]] = {}
         files = [f"dumps/{table}.sql" for table in (*TABLE_ORDER, DELETIONS)]
         commit = ""
@@ -247,11 +261,14 @@ class PeersOfThisMachine:
                 for peer_id in ids:
                     if peer_id in line:
                         tells.setdefault(ids[peer_id], commit)
-                if b"kb" in line:
+                if b"kb" in line or b"repository" in line:
                     for table, row in _old_rows(line[added.end() :], added.group(1).decode("ascii")):
                         for name in peers_named(table, row):
                             seen.setdefault(name, commit)
                         if table == "source":
+                            for name, address in not_known_public([row]).items():
+                                if address not in public:
+                                    kept.setdefault(name, commit)
                             for name, claim in claims([row]).items():
                                 earlier.setdefault(name, set()).add(claim)
             if log.failed:
@@ -263,6 +280,7 @@ class PeersOfThisMachine:
             for name, at in seen.items() if (why := why_closed(name, {**once, **claimed}, self.known))
         ]
         problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
+        problems += [f"commit {at} in the git history keeps the address of the repository of source {shown(name)}, which is not known to be public" for name, at in kept.items()]
         if shallow.stdout.strip() != "false":
             return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True, once
         return problems, "git history looked through for names", False, once
@@ -299,7 +317,9 @@ class PeersOfThisMachine:
             if not problem:
                 try:
                     tables = read_apart(Path(peer.path))
-                    facts = facts_of(tables, peer.id, addresses_of(folders_of(Path(peer.path), tables.get("source", ())).values()))
+                    sources = tables.get("source", ())
+                    stored = [str(r["address"]) for s in sources if (r := repository_in(s))]  # its clone may not be on this machine
+                    facts = facts_of(tables, peer.id, [*addresses_of(folders_of(Path(peer.path), sources).values()), *stored])
                 except Exception as exc:  # noqa: BLE001  # whatever it is, nothing was compared
                     problem = shown(f"{type(exc).__name__}: {exc}", 300)
             self._read[peer.name] = facts, problem

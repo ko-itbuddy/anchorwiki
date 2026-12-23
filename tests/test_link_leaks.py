@@ -197,6 +197,15 @@ class TestStrangers(ScanCase):
             line = next(x for x in said.splitlines() if command in x)
             self.assertEqual(shlex.split(line.split(command, 1)[1].rsplit(end, 1)[0]), [key], line)
 
+    def test_an_id_ends_no_quotes_after_none(self) -> None:
+        bad = "ticket.a'; touch PWNED; '"
+        self.ticket(self.plan, "a", "PAY-12")
+        self.forge(bad, "ticket.x")
+        with mock.patch.object(shell_words, "on_windows", False):
+            said = self.ok(link, "none", "dev", "PAY-12", "--reason", "no", "--kb", str(self.plan))
+        line = next(x for x in said.splitlines() if "scripts/restore.py " in x)
+        self.assertEqual(shlex.split(line.split("scripts/restore.py ", 1)[1]), [f"edge:ticket.a|ext.same_as|ext.kb.dev/{bad}", "--apply"], line)
+
     def test_an_id_that_came_by_a_merge_moves_no_terminal(self) -> None:
         """No command links such an item any more; the rows of an older version or of a branch may hold one."""
         self.ticket(self.plan, "a", "PAY-12")

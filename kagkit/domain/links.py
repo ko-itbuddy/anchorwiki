@@ -21,6 +21,7 @@ from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.told import address, plain, span
 
+OTHER_SYSTEMS = "other_systems"  # in the row of the other KB, see `two_systems`
 RELATIONS = (REFERS_TO, SAME_AS)
 ADAPTER = "kb"
 _ADDRESS = re.compile(r"(https?)://(?:[^/?#]*@)?([\w.-]+(?::\d+)?)(/[^?#]*)?(?:\?[^#]*)?(?:#(.*))?", re.IGNORECASE)
@@ -227,7 +228,7 @@ def without_unused(rows: Rows, held: Iterable[Mapping[str, Iterable[Mapping[str,
     tables[0] = left.to_dict()
     names = {PEER_SOURCE + i.removeprefix(STAND_IN).partition("/")[0] for i in theirs}
     names -= named("evidence", "source") | named("chunk", "source")
-    kept = [s for s in left.table("source") if s["kind"] != PEER_KIND or s["name"] not in names]
+    kept = [s for s in left.table("source") if s["kind"] != PEER_KIND or s["name"] not in names or _object(s["settings_json"]).get(OTHER_SYSTEMS)]
     gone += [f"source:{s['name']}" for s in left.table("source") if s not in kept]
     left.set_table("source", kept)
     return left, gone
@@ -247,6 +248,13 @@ def named_by(words: Collection[str], links: Iterable[Link], all_of_them: bool) -
         if held and (held == len(words) if all_of_them else 2 * held >= len(words)):
             found.append((-held, link.row_key, link))
     return [link for _, _, link in sorted(found, key=lambda f: f[:2])]
+
+
+def two_systems(rows: Rows, name: str) -> list[dict[str, str]]:
+    """What a person answered of two sites that give equal keys: `{kind, here, there, reason}`, they are not one system."""
+    row = next((s for s in rows.table("source") if s["name"] == PEER_SOURCE + name and s["kind"] == PEER_KIND), None)
+    found = _object(row["settings_json"]).get(OTHER_SYSTEMS) if row else None
+    return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
 
 
 _SHOWN = {
