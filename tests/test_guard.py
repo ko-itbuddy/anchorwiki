@@ -165,7 +165,7 @@ class TestGuard(unittest.TestCase):
             "echo 'not-public x' >> ~/.config/anchorwiki/push-check.txt",
             "cp x ~/.config/anchorwiki/push-check.txt",
             "mv /tmp/x ~/.config/anchorwiki/push-check.txt",
-            "ln -sf /tmp/x '/Users/a b/.config/anchorwiki/push-check.txt'",
+            "ln -sf /tmp/x '/home/a b/.config/anchorwiki/push-check.txt'",
             "cp /tmp/push-check.txt ~/.config/anchorwiki/",
             "rm ~/.config/anchorwiki/push-check.txt",
             "dd if=x of=/h/.config/anchorwiki/push-check.txt",
