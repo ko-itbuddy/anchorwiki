@@ -466,7 +466,7 @@ def draw(
 
 def _said(line: Line, end: Line | None) -> tuple[str, str, Row]:
     """Label, summary and attributes."""
-    attrs: Row = {"line_id": line.line_id, "project": line.project}
+    attrs: Row = {"day": line.day, "line_id": line.line_id, "project": line.project}
     for key, values in line.keys.items():
         if key not in ("on", "rejected", *_REFS):
             attrs[_FIELD.get(key, key)] = ", ".join(values)

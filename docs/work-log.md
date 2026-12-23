@@ -100,6 +100,35 @@ uv run scripts/log.py confirm k3f9
 
 그래서 보호 장치가 AI의 `init`, `confirm`, `auto on`과 날짜 파일을 직접 고치는 일을 막습니다. 저장소를 clone 한 폴더에서도, 플러그인으로 설치했을 때도 같습니다. `add`와 `index`, 읽기와 질문은 막지 않습니다. 실수를 막는 장치라서 모두 막지는 못합니다. `python -c`로 파일을 고치거나, `add`의 물음에 흉내 낸 터미널로 답하는 것은 알아채지 못합니다.
 
+## 묻기
+
+`ask`는 조건에 맞는 줄을 찾아 근거와 함께 보여 주고, 아무것도 쓰지 않습니다. 아직 `index`로 넣지 않은 줄이 있으면 파일과 줄 번호를 알려 줍니다.
+
+| 알고 싶은 것 | 명령 |
+|---|---|
+| 지난주에 shop에서 한 일 | `uv run scripts/log.py ask --type done --project shop --when last-week` |
+| 답을 기다리는 일 | `uv run scripts/log.py ask --type waiting --open` |
+| 사흘 안에 마감인 일과 마감이 지난 일 | `uv run scripts/log.py ask --due-within 3` |
+| 왜 7일로 했는지 | `uv run scripts/log.py ask "7일" --type decision` |
+| shop에서 얻은 교훈 | `uv run scripts/log.py ask --type lesson --project shop` |
+
+`--when`에는 `2026-12-14`, `2026-12`, `yesterday`, `this-week`, `last-month` 같은 말을 씁니다. `--since 7d`는 이레 전부터라는 뜻입니다.
+
+## 보고서
+
+`report`는 하루나 한 주의 줄을 프로젝트별 표로 보여 줍니다. 문장을 지어내지 않고, 기록이 없는 날은 「기록 없음」이라고 적습니다.
+
+```bash
+uv run scripts/log.py report --day 2026-12-14
+uv run scripts/log.py report --week last
+```
+
+AI가 이 표를 줄여 글로 썼다면 같은 기간을 주고 검사합니다. 글의 줄마다 `log.2026-12-14.k3f9` 같은 번호가 있어야 하고, `미확인`인 줄을 인용했으면 그 말도 있어야 합니다. 하나라도 빠지면 종료코드 1로 끝나고 몇 번째 줄인지 알려 줍니다. 문장이 인용한 줄과 같은 뜻인지는 검사하지 못합니다.
+
+```bash
+uv run scripts/log.py report --week last --check 보고.md
+```
+
 ## 읽지 못한 줄
 
 읽지 못한 줄은 파일과 줄 번호, 이유를 알려 주고 뺍니다. 나머지 줄은 들어갑니다. 빠진 줄의 내용은 출력하지 않습니다.
