@@ -22,7 +22,6 @@ from scripts import anc, push_check
 from tests.test_hook_commands import ROOT, WINDOWS, Line, _lines
 
 HOOKS = "agent-src/hooks"
-FILES_OF_THE_PLUGIN = (*(f"{HOOKS}/{name}" for name in ("guard.py", "plugin_guard.py", "skill_hint.py")), "agent-src/triggers.toml", "hooks.json", "hooks/hooks.json")
 PROMPTS = ("UserPromptSubmit", "BeforeAgent")
 NAMED = "wiki-settings/knowledge-bases.toml"  # the guard keeps it from a write by hand
 
@@ -33,9 +32,9 @@ class OpenedFolderTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
         cls.marker, cls.plugin = cls.top / "marker", cls.top / "plugin"
-        for name in FILES_OF_THE_PLUGIN:  # not in the folder of this clone, whose own .venv lies above the hooks
-            (cls.plugin / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / name, cls.plugin / name)
+        for name in ("agent-src", "hooks"):  # not in the folder of this clone, whose own .venv lies above the hooks
+            shutil.copytree(ROOT / name, cls.plugin / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ROOT / "hooks.json", cls.plugin / "hooks.json")
         cls.outer, cls.inner = cls.top / "stranger", cls.top / "stranger" / "inner"
         cls.settings = (cls.inner / NAMED).parent
         cls.settings.mkdir(parents=True)
