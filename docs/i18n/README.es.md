@@ -96,7 +96,7 @@ Una versión nueva se publica solo cuando las pruebas automáticas pasan en Wind
 
 **Revisión que filtra las filas erróneas:** de 10 filas erróneas introducidas a propósito, ninguna quedó confirmada. La revisión por IA rechazó 9 y dejó una sin decidir porque la evidencia no bastaba. Esa es una dirección que coincide por igual con dos servidores, y solo una persona puede confirmarla. A la versión anterior se le escapó este caso (detectó 11 de 12). Diez es un número pequeño, así que esto no demuestra que ninguna fila errónea pueda pasar.
 
-También hay cosas que no puede leer. El mapa lee TypeScript, JavaScript, Vue, plantillas de Angular, Java, PHP y Python. Los archivos en otros lenguajes, como Kotlin, Go y C#, se cuentan como archivos no leídos. Tampoco puede leer SQL ni direcciones construidos en tiempo de ejecución, ni herramientas de consulta como Knex, Sequelize y Drizzle. Por eso, que una respuesta no tenga evidencia no significa que la función no exista.
+También hay cosas que todavía no puede leer. Hoy el mapa lee TypeScript, JavaScript, Vue, plantillas de Angular, Java, PHP y Python. Los archivos en otros lenguajes, como Kotlin, Go y C#, se cuentan como archivos no leídos. Tampoco puede leer todavía SQL ni direcciones construidos en tiempo de ejecución, ni herramientas de consulta como Knex, Sequelize y Drizzle. Por eso, que una respuesta no tenga evidencia no significa que la función no exista. Tenemos previsto ir añadiendo más lenguajes y herramientas poco a poco.
 
 ## Si se atasca
 

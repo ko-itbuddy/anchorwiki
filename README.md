@@ -92,7 +92,7 @@ https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv 
 
 **틀린 행을 거르는 검토:** 일부러 넣은 틀린 행 10개 중 확정된 것은 없었습니다. AI 검토가 9개를 걸러 냈고, 하나는 근거가 모자라 보류했습니다. 보류한 하나는 주소가 두 서버에 똑같이 맞는 경우인데, 사람이 확인해야만 확정됩니다. 이전 버전에서는 이 경우 하나를 놓쳤습니다(12개 중 11개). 10개는 적은 수라 틀린 행이 통과하지 않는다고 단정할 수는 없습니다.
 
-읽지 못하는 것도 있습니다. 지도는 TypeScript, JavaScript, Vue, Angular 템플릿, Java, PHP, Python을 읽습니다. Kotlin, Go, C# 같은 다른 언어 파일은 읽지 않은 파일로 셉니다. 실행 중에 만들어지는 SQL과 주소, Knex·Sequelize·Drizzle 같은 쿼리 도구도 읽지 못합니다. 그래서 답에 근거가 없어도 그런 기능이 없다는 뜻은 아닙니다.
+아직 읽지 못하는 것도 있습니다. 지도는 지금 TypeScript, JavaScript, Vue, Angular 템플릿, Java, PHP, Python을 읽습니다. Kotlin, Go, C# 같은 다른 언어 파일은 읽지 않은 파일로 셉니다. 실행 중에 만들어지는 SQL과 주소, Knex·Sequelize·Drizzle 같은 쿼리 도구도 아직 읽지 못합니다. 그래서 답에 근거가 없어도 그런 기능이 없다는 뜻은 아닙니다. 읽을 수 있는 언어와 도구는 차근차근 늘려 갈 계획입니다.
 
 ## 막혔을 때
 

@@ -96,7 +96,7 @@ Eine neue Version erscheint nur, wenn die automatisierten Tests unter Windows, L
 
 **Prüfung, die falsche Zeilen aussortiert:** Von 10 absichtlich eingebauten falschen Zeilen wurde keine bestätigt. Die KI-Prüfung hat 9 verworfen und eine offengelassen, weil die Belege nicht ausreichten. Diese eine ist eine Adresse, die gleichermaßen zu zwei Servern passt; nur ein Mensch kann sie bestätigen. Die vorige Version hatte genau diesen Fall übersehen (11 von 12 erkannt). Zehn ist eine kleine Zahl; das beweist nicht, dass keine falsche Zeile durchkommt.
 
-Manches kann es auch nicht lesen. Die Karte liest TypeScript, JavaScript, Vue, Angular-Templates, Java, PHP und Python. Dateien in anderen Sprachen wie Kotlin, Go und C# werden als ungelesene Dateien gezählt. Ebenso wenig kann es SQL und Adressen lesen, die erst zur Laufzeit zusammengesetzt werden, oder Abfragewerkzeuge wie Knex, Sequelize und Drizzle. Eine Antwort ohne Beleg bedeutet also nicht, dass es die Funktion nicht gibt.
+Manches kann es noch nicht lesen. Die Karte liest derzeit TypeScript, JavaScript, Vue, Angular-Templates, Java, PHP und Python. Dateien in anderen Sprachen wie Kotlin, Go und C# werden als ungelesene Dateien gezählt. Ebenso wenig kann es bisher SQL und Adressen lesen, die erst zur Laufzeit zusammengesetzt werden, oder Abfragewerkzeuge wie Knex, Sequelize und Drizzle. Eine Antwort ohne Beleg bedeutet also nicht, dass es die Funktion nicht gibt. Weitere Sprachen und Werkzeuge sollen Schritt für Schritt dazukommen.
 
 ## Wenn Sie nicht weiterkommen
 
