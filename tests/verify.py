@@ -6,15 +6,19 @@ process of its own and slow files are split. Nothing stops at the first failure;
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--no-tests` leaves the tests out, for a change of text alone.
 
+`--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
+work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
+
 Clones, environments, caches and temporary files lie in one folder that is removed at the end, whatever
 the result. Only the logs of failed jobs are kept, in one place that the next run clears.
 
-Exit codes: 0 all passed, 1 something failed, 2 it could not run.
+Exit codes: 0 all passed, 1 something failed, 2 it could not run. It does not start inside itself.
 It does not run on Windows: there the jobs of ci.yml do this work.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -41,6 +45,8 @@ SPLIT_OVER = 40.0  # seconds in shard_seconds.json; a longer file becomes parts 
 LIMIT = 1800  # seconds for one job, so that a hanging one ends too
 MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
 KEPT = 200_000  # bytes of a failed log, from its end
+RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
+CHOSEN_JOBS = 3  # chosen tests run while others work on the same computer
 
 _LIST = """
 import json, sys, unittest
@@ -107,9 +113,13 @@ def _runs(process: int) -> bool:
     return True
 
 
-def keep_logs(failed: list[Path]) -> Path:
-    """The end of each failed log, in the place where those of the run before were."""
+def keep_logs(failed: list[Path], chosen: bool = False) -> Path:
+    """The end of each failed log, in the place where those of the run before were.
+
+    Runs of chosen files have a place for each work folder: several people or agents start them side by side."""
     place = default_cache_dir() / "verify-logs"
+    if chosen:
+        place = default_cache_dir() / "verify-chosen-logs" / hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     for old in place.glob("*.log"):
         old.unlink(missing_ok=True)
     for log in failed:
@@ -237,7 +247,29 @@ def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
     return done.stdout
 
 
-def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True) -> int:
+def file_names(chosen: list[str]) -> list[str]:
+    """test_guard, test_guard.py and tests/test_guard.py are the same file."""
+    return sorted({f"{Path(name).name.removesuffix('.py')}.py" for name in chosen})
+
+
+def copy_changes(clone: Path) -> int:
+    """Bring what is not committed in the work folder into its clone; how many files that are."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # what the user ignores everywhere stays out
+    changed = _ask(["git", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", "HEAD"], ROOT, env)
+    new = _ask(["git", "ls-files", "--others", "--exclude-standard", "-z"], ROOT, env)
+    names = [name for name in (changed + new).split("\0") if name and not name.endswith("/")]  # "/": another repository
+    for name in names:
+        source, target = ROOT / name, clone / name
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        if source.is_symlink() or source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target, follow_symlinks=False)
+    return len(names)
+
+
+def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None) -> int:
+    """An empty `commit` is the work folder as it is, for `chosen` files only."""
     start, processes = time.monotonic(), Processes()
     settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
     logs.mkdir()
@@ -246,21 +278,29 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
     env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
-    env |= {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
+    env |= {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings"), RUNS: "1"}
 
-    sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
+    sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
     words = private_words(words_file, ROOT) if words_file else []
     tests, checks = work / "tests", work / "checks"
-    for clone in (tests, checks) if with_tests else (checks,):
+    changes = 0
+    for clone in (tests,) if chosen else (tests, checks) if with_tests else (checks,):
         _ask(["git", "clone", "--quiet", "--no-checkout", str(ROOT), str(clone)], work, env)
         _ask(["git", "checkout", "--quiet", "-B", "main", sha], clone, env)
         _ask(["git", "remote", "set-url", "origin", f"{REPO_URL}.git"], clone, env)
+        if not commit:
+            changes = copy_changes(clone)
         _ask(["uv", "sync", "--quiet", "--extra", "map", "--extra", "ddl"], clone, env)
-    print(f"commit {sha[:12]} in {work}, process {os.getpid()}", flush=True)
+    what = f"commit={sha[:12]}" if commit else f"work-folder={sha[:12]}+{changes}-changed-files"
+    print(f"{what} in {work}, process {os.getpid()}", flush=True)
 
     files = sorted(p.name for p in (tests / "tests").glob("test_*.py"))
-    commands = ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
-    if not commands or with_tests and not files:
+    if chosen:
+        if unknown := [name for name in file_names(chosen) if name not in files]:
+            raise CannotRun(f"no such test file: {', '.join(unknown)}")
+        files = file_names(chosen)
+    commands = [] if chosen else ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
+    if not chosen and not commands or with_tests and not files:
         raise CannotRun("the commit holds no tests or no checks")
     python = str(Path(".venv/bin/python"))
     names = json.loads(_ask([python, "-c", _LIST, *files], tests, env).splitlines()[-1]) if with_tests else {}
@@ -279,7 +319,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
             done.append((command, processes.run([python, *command.split()], checks, env, log), log))
         return done
 
-    with ThreadPoolExecutor(jobs + 1) as pool:
+    with ThreadPoolExecutor(jobs + bool(commands)) as pool:
         try:
             beside = pool.submit(all_checks)
             running = [pool.submit(test_job, n, *job) for n, job in enumerate(plan(names, seconds))]
@@ -298,7 +338,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     known, ran = sum(len(tests) for tests in names.values()), sum(ran_in.values())
     miscounted = [file for file, tests in names.items() if ran_in[file] != len(tests)]
     bad = 0
-    kept = keep_logs([log for name, code, log in results if code or name in miscounted])
+    kept = keep_logs([log for name, code, log in results if code or name in miscounted], bool(chosen))
     for name, code, log in results:
         if code:
             bad += 1
@@ -324,8 +364,10 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
             print(f"FAIL no added line since {base}: nothing was compared")
         bad += bool(where) + (not read)
     tested = f"files={len(files)} tests={ran}/{known} skipped={skipped}" if with_tests else "tests=not-run"
-    print(f"{'FAILED' if bad else 'ok'} commit={sha[:12]} {tested} "
-          f"checks={len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}")
+    if chosen:
+        tested = f"only-chosen-{tested}"
+    print(f"{'FAILED' if bad else 'ok'} {what} {tested} "
+          f"checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}")
     return 1 if bad else 0
 
 
@@ -337,16 +379,22 @@ def default_jobs() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every test and check of one commit in fresh clones.")
-    parser.add_argument("commit", nargs="?", default="HEAD")
+    parser.add_argument("commit", nargs="?", help="default: HEAD; with --files the work folder as it is")
+    parser.add_argument("--files", nargs="+", metavar="NAME", help="only these test files, such as test_guard, and no checks")
     parser.add_argument("--private-words", type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
     parser.add_argument("--base", default="origin/main", help="what is already public, for --private-words (default: origin/main)")
-    parser.add_argument("--jobs", type=int, help="test processes at a time")
+    parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
     args = parser.parse_args(argv)
+    if args.files and (args.no_tests or args.private_words):
+        parser.error("--files runs chosen tests only: leave --no-tests and --private-words out")
+    if os.environ.get(RUNS):
+        print("FAILED could not run: verify.py was started by a script or test that is running already", file=sys.stderr)
+        return 2
     if os.name == "nt":
         print("verify.py does not run on Windows; the jobs of ci.yml do this work there", file=sys.stderr)
         return 2
-    jobs = args.jobs or default_jobs()
+    jobs = args.jobs or (min(CHOSEN_JOBS, default_jobs()) if args.files else default_jobs())
     os.nice(5)
     for ending in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(ending, signal.default_int_handler)
@@ -354,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     work = new_folder()
     code = 2
     try:
-        code = verify(args.commit, args.base, args.private_words, max(1, jobs), work, not args.no_tests)
+        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:
