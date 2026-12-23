@@ -43,6 +43,7 @@ from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
 from kagkit.adapters.vcs.trust import Question
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from kagkit.adapters.seen_kbs import note  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
@@ -199,6 +200,7 @@ class _NotGiven(str):
 def resolve_kb(arg: str | None, may_default: bool = False) -> ChosenKB:
     """The one place that says which KB a command means: a folder, a listed name, or for a question the default."""
     chosen = choose(arg, may_default)
+    note(Path(chosen))
     if chosen.note:
         _warn(chosen.note)
     return chosen
