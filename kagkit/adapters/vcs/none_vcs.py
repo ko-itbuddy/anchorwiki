@@ -68,7 +68,7 @@ class NoneVersionControl:
         return h.hexdigest()[:16]
 
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool:
-        return self._base(src).exists()
+        return exists(self._base(src))
 
     def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
         return None  # a plain folder has no history

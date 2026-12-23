@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+from os.path import isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +56,7 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             continue
         place = Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(raw["location"])))
         try:
-            vcs.tracked(str(place if place.is_dir() else place.parent))
+            vcs.tracked(str(place if isdir(place) else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
         except PermissionError:
