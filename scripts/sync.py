@@ -18,6 +18,7 @@ from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     close_snapshots,
@@ -98,6 +99,13 @@ def _run_once(args: argparse.Namespace) -> int:
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code
+
+
+def _for_systemd(text: str) -> str:
+    """One argument of an ExecStart line, where % and $ stand for something and are written twice to mean themselves."""
+    for mark, spelled in (("\\", "\\\\"), ('"', '\\"'), ("%", "%%"), ("$", "$$")):
+        text = text.replace(mark, spelled)
+    return f'"{text}"'
 
 
 @closes_snapshots("sync")
@@ -191,12 +199,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "schedule":
         kb_abs = str(Path(args.kb).resolve())
         sec = max(60, args.every_minutes * 60)
+        if not f"{ROOT}{kb_abs}".isprintable():
+            print("FAIL sync schedule a folder name has characters that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
+            return 1
+        root, kb = quoted(str(ROOT)), quoted(kb_abs)
+        cron_root, cron_kb = (text.replace("%", "\\%") for text in (root, kb))  # cron ends the command at a bare %
         print(
             json.dumps(
                 {
-                    "herdr_core": f'hc run --bg --name kag-sync --cwd "{ROOT}" uv run scripts/sync.py watch --kb "{kb_abs}" --interval {sec}',
-                    "cron": f'*/{args.every_minutes} * * * * cd "{ROOT}" && uv run scripts/sync.py once --kb "{kb_abs}" --mode always',
-                    "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project "{ROOT}" scripts/sync.py once --kb "{kb_abs}" --mode always',
+                    "herdr_core": f'hc run --bg --name kag-sync --cwd {root} uv run scripts/sync.py watch --kb {kb} --interval {sec}',
+                    "cron": f'*/{args.every_minutes} * * * * cd {cron_root} && uv run scripts/sync.py once --kb {cron_kb} --mode always',
+                    "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project {_for_systemd(str(ROOT))} scripts/sync.py once --kb {_for_systemd(kb_abs)} --mode always',
                     "macos_launchd_interval_sec": sec,
                 },
                 ensure_ascii=False,

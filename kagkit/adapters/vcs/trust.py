@@ -11,12 +11,16 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import stat
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from kagkit.domain import shell_words
+from kagkit.domain.shell_words import in_powershell, quoted
+
+shell_words.on_windows = os.name == "nt"
 
 
 def settings_dir() -> Path:
@@ -123,24 +127,6 @@ def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
         return Question.UNSHOWABLE
     closed = f"\nBut {why}" if (why := written_by_others()) else ""
     return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}{closed}"
-
-
-_BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
-
-
-def quoted(text: str, windows: bool = os.name == "nt") -> str:
-    """One argument of a command that a person may paste. On Windows it is right in PowerShell and in
-    cmd.exe when it needs no quotes, and else only in PowerShell: say so with `in_powershell`."""
-    if not windows:
-        return shlex.quote(text)
-    if _BARE.fullmatch(text):
-        return text
-    # PowerShell runs `$(...)` inside double quotes, and takes curly quotes for straight ones.
-    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
-
-
-def in_powershell(*texts: str, windows: bool = os.name == "nt") -> str:
-    return " (in PowerShell)" if windows and not all(_BARE.fullmatch(text) for text in texts) else ""
 
 
 def how_to_accept(kb_dir: Path) -> str:

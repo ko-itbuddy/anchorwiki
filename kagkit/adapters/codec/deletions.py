@@ -11,6 +11,7 @@ from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.removal import PURGED, Content, Deletions, Move, take_out
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import as_text, shown, times_of
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import Clock
 
 TABLE = "deleted_row"
@@ -89,5 +90,5 @@ def not_deleted(rows: Rows, deletions: Deletions, by_hand: Collection[tuple[str,
         if deletions.status(key) == PURGED:
             raise ValueError(f"{key} was deleted for good (delete.py --purge); nothing on it can be written")
         since = max(str(e.line["deleted_at"] or "") for e in deletions.entries[key])
-        raise ValueError(f"{key} was deleted at {shown(since)}; bring it back first: uv run scripts/restore.py '{key}'")
+        raise ValueError(f"{key} was deleted at {shown(since)}; bring it back first{in_powershell(key)}: uv run scripts/restore.py {quoted(key)}")
     return left

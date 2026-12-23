@@ -235,7 +235,7 @@ class DateCommandsTest(unittest.TestCase):
         table = self.run_command(answer, "--deleted", "--tz=-10:00")[1]
         self.assertIn("no longer \\| used", table)
         self.assertIn("| 2026-12-19 14:00 -10:00 |", table)
-        self.assertIn("--after 'node:fn.old'", self.run_command(query, "--deleted", "--limit", "1")[1])
+        self.assertIn("--after node:fn.old", self.run_command(query, "--deleted", "--limit", "1")[1])
         self.assertNotIn("fn.old", self.run_command(query, "gizmo")[1])
 
     def test_what_does_not_go_with_a_list_of_deletions(self) -> None:

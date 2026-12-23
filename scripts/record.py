@@ -33,6 +33,7 @@ from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -93,7 +94,7 @@ def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     named = {f"node:{row.get(c)}" for c in {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}.get(table, ())}
     deletions = ctx.codec.load(str(ctx.dump_dir)).deletions
     return "".join(
-        f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f": uv run scripts/restore.py '{key}' brings it back")
+        f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f"{in_powershell(key)}: uv run scripts/restore.py {quoted(key)} brings it back")
         for key in sorted(named & deletions.keys()))
 
 
