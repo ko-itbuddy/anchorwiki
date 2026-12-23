@@ -541,6 +541,7 @@ def query_view(
             by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
             drift=drift_of(view),
+            known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
         )
 
     full = run(view.full)

@@ -485,6 +485,23 @@ class TestFillingUncertainCalls(KbCase):
     def c16(self) -> str:
         return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
 
+    def test_a_row_with_a_masked_value_is_not_shown_to_be_given_back(self) -> None:
+        value, word = "abc" + "123" * 4, "pass" + "word"
+        rows = self.rows()
+        for name, fields, said in (
+            ("one", {"summary": f"{word} = {value}"}, "summary"),
+            ("two", {"attrs_json": json.dumps({"path": "a.go", word: value})}, f"attrs_json.{word}"),
+        ):
+            rows.upsert("node", {"id": name, "type": "module", "label": name, "summary": "", "attrs_json": "{}",
+                                 "origin": "agent", "confidence": "heuristic", **fields})
+            with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):
+                SqlDumpCodec().write(self.dumps, rows)  # as an older program or a hand edit left it
+            with self.subTest(name):
+                code, out, err = run(record.main, "show", "--row", f"node:{name}", "--kb", str(self.kb))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f": {said} ", err)
+                self.assertNotIn(value, err)
+
     def test_a_call_from_before_gaps_is_refuted_or_kept_with_its_line(self) -> None:
         old = {"src": self.RUN, "rel": "calls", "dst": self.MAIL, "origin": "agent", "confidence": "heuristic"}
         key = f"edge:{self.RUN}|calls|{self.MAIL}"
@@ -499,6 +516,16 @@ class TestFillingUncertainCalls(KbCase):
         before = self.bytes()
         self.assertIn(f"FAIL C16_hand_relations {key}: no gap was filled by it", self.c16())
         self.assertIn("review.py add --verdict refuted", self.c16())
+        self.assertIn("record.py show --row", self.c16())
+        for shown in (old, {**old, "confidence": "confirmed"}):  # what it prints can be given back
+            rows.upsert("edge", shown)
+            SqlDumpCodec().write(self.dumps, rows)
+            done = run(record.main, "show", "--row", key, "--kb", str(self.kb))
+            self.assertEqual((done[0], json.loads(done[1])), (0, old), done)
+        self.assertEqual(run(record.main, "show", "--row", f"{key}x", "--kb", str(self.kb))[0], 1)
+        self.assertEqual(run(record.main, "show", "--row", "nonsense", "--kb", str(self.kb))[0], 1)
+        rows.upsert("edge", old)
+        SqlDumpCodec().write(self.dumps, rows)
         self.assertIn("(origin owner) cite the document", self.c16())  # its line alone is refused below
         self.assertIn("from a registered document", self.record(
             "edge", {**old, "origin": "owner"}, "", "--evidence", json.dumps(self.cite(5)))[2])

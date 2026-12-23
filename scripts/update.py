@@ -343,14 +343,14 @@ class Update:
             return 1, "exit 1", "the FAIL lines above need someone"
         self.stale = sum(r.stale for r in results)
         records = make_records(self.ctx.dump_dir)
-        waits = {} if self.failures else not_begun(self.ctx.codec.read(self.dump_dir), results, records)
+        waits = not_begun(self.ctx.codec.read(self.dump_dir), results, records)
         for r in results:
             print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
+        if any(not r.ok and r.name not in waits for r in results):
+            return 1, "exit 1", "the FAIL lines above need someone"
         if waits:
             return 0, "NOT YET", f"{len(waits)} check(s) had nothing to check, every other one passes"
-        if all(r.ok for r in results):
-            return 0, "ok", "every check passes"
-        return 1, "exit 1", "the FAIL lines above need someone"
+        return 0, "ok", "every check passes"
 
     def left(self) -> Iterator[str]:
         ctx = self.ctx

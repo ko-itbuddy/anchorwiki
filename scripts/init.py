@@ -78,7 +78,8 @@ def main(argv: list[str] | None = None) -> int:
             identity=who,
         )
     except ValueError as exc:
-        print(f"FAIL init {exc}; nothing changed (--force empties it)", file=sys.stderr)
+        hint = "an existing KB of a newer format needs the newer program" if args.force else "--force empties it"
+        print(f"FAIL init {exc}; nothing changed ({hint})", file=sys.stderr)
         return 1
     if before.id and who.id != before.id:
         print(
