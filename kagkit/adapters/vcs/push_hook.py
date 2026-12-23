@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote
 
+from kagkit.adapters.on_path import FULL_FOLDERS
 from kagkit.adapters.vcs.git_env import NotAccepted, run_git
 from kagkit.adapters.vcs.trust import trust_file
 from kagkit.domain.model import UntrustedRepositoryError
@@ -33,7 +34,8 @@ _TEXT = """#!/bin/sh
 # To switch it off, in the folder of AnchorWiki: uv run scripts/push_check.py --off --kb <dir>
 root={root}
 why='uv or AnchorWiki was not found'
-if [ -f "$root/scripts/push_check.py" ] && command -v uv >/dev/null 2>&1; then
+# The pushed repository may hold a file named uv; an empty or relative entry of PATH leads there.
+{full_folders}if [ -f "$root/scripts/push_check.py" ] && command -v uv >/dev/null 2>&1; then
   # The two names keep git for Windows from rewriting an address that looks like a path.
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' uv run --quiet --project "$root" "$root/scripts/push_check.py" --hook "$1" "$2"
   code=$?
@@ -48,7 +50,7 @@ exit 0
 
 
 def hook_text(root: str) -> str:
-    return _TEXT.format(mark=MARK, root=shlex.quote(root))
+    return _TEXT.format(mark=MARK, root=shlex.quote(root), full_folders=FULL_FOLDERS)
 
 
 def _read(path: Path) -> str:

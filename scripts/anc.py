@@ -34,7 +34,7 @@ if str(ROOT) not in sys.path:
 sys.pycache_prefix = os.path.join(os.environ.get("KAG_CACHE_DIR") or Path.home() / ".cache" / "kag-harness", "pycache")
 
 from kagkit.adapters import parser_packages  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.on_path import FULL_FOLDERS, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
@@ -42,11 +42,6 @@ from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
 
-# The same lines stand in scripts/anc: an empty or relative entry of PATH leads into the open folder.
-_FULL_FOLDERS = """folders=; IFS=:; set -f
-for folder in $PATH; do case $folder in (/*) folders=$folders:$folder;; esac; done
-set +f; unset IFS; PATH=${folders#:}; [ "$PATH" ] || PATH=/usr/bin:/bin
-"""
 
 
 def _scripts() -> list[str]:
@@ -65,7 +60,7 @@ def _shim_text(windows: bool) -> str:
             f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
         ])
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    return f"#!/bin/sh\n# {first}\n{_FULL_FOLDERS}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
 def _shim() -> tuple[Path, str]:
