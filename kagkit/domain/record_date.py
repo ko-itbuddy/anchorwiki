@@ -71,6 +71,17 @@ def _date(line: Mapping[str, Any] | None, times: Lines, now: datetime) -> Record
     return RecordDate(updated or "", precision(updated, times), created or "", precision(created, times), reason)
 
 
+def node_times(rows: Rows, times: Lines, now: datetime) -> dict[str, dict[str, str]]:
+    """The field of a filter -> node -> its time, as `record_dates` gives it. Without a time a node is left out."""
+    if not times:
+        return {}
+    known = {key: _date(line, times, now) for key, line in times_of(rows, times, frozenset(k for k in times if k.startswith("node:"))).items()}
+    return {
+        "@created": {key.removeprefix("node:"): d.first_recorded_at for key, d in known.items() if d.first_recorded_at},
+        "@updated": {key.removeprefix("node:"): d.recorded_at for key, d in known.items() if d.recorded_at},
+    }
+
+
 def _day(at: str) -> str:
     """In the zone of this computer: what was written this morning is of today."""
     return datetime.fromisoformat(at).astimezone().date().isoformat() if day_of(at) else ""

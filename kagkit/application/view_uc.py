@@ -27,6 +27,7 @@ from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.record_date import node_times
 from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
@@ -261,10 +262,11 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    full.rebuild(view.rows, pack, fingerprint)
+    times = node_times(dump.rows, dump.times, clock.now())
+    full.rebuild(view.rows, pack, fingerprint, times=times)
     if view.stale:
         current = stores("current")
-        current.rebuild(without_stale(view), pack, fingerprint)
+        current.rebuild(without_stale(view), pack, fingerprint, times=times)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (

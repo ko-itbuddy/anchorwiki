@@ -40,6 +40,7 @@ from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.filters import (
+    TIMES,
     FilterError,
     Filtered,
     Page,
@@ -308,6 +309,11 @@ def execute_query(
     listing = plan is None and not (question or "").strip() and bool(where)  # without a question: all that the filter leaves
     active_plan = plan or (list_plan() if listing else default_plan(question or ""))
     page = page or (Page() if where and plan is None else None)
+    has_times = "row_time" in getattr(codec, "tables", ())
+    if (where.times or page and page.by in TIMES.values()) and not has_times:
+        raise FilterError("this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells")
+    if listing and page and not page.by and has_times:
+        page = replace(page, by=TIMES["updated"], desc=True)
     if page and plan is not None:
         raise FilterError("--sort, --limit and --after work without --plan: a plan has its own Sort step and limit")
     rows = store.load_all(without=("evidence",))
@@ -361,6 +367,13 @@ def execute_query(
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that hold too little of the question
 
+    dated: dict[str, dict[str, str]] = {}
+
+    def moments(name: str) -> dict[str, str]:
+        if name not in dated:
+            dated[name] = store.values(name)
+        return dated[name]
+
     def words_of_row(nid: str) -> list[str]:
         return [str(t["term"]) for t in rows.table("term") if t["concept"] == OWN_WORDS + nid and t["confidence"] != "confirmed"]
 
@@ -371,6 +384,8 @@ def execute_query(
 
     def recorded(row: dict[str, Any], name: str) -> Any:
         """Like `value`, and nothing for a decision whose state nobody recorded."""
+        if name in TIMES.values():
+            return moments(name).get(str(row.get("id")))
         found = value(row, name)
         return None if name == "state" and found == NOT_RECORDED else found
 
@@ -384,6 +399,8 @@ def execute_query(
 
     def held(nid: str) -> Any:
         """The value that rows are sorted by; true and false as the numbers a store makes of them."""
+        if page and page.by in TIMES.values():
+            return moments(page.by).get(nid)
         given = attrs_of(node_by_id[nid]).get(page.by) if page and page.by else None
         return int(given) if isinstance(given, bool) else given
 
@@ -492,7 +509,7 @@ def execute_query(
             given = args.get("where") or []
             if not isinstance(given, list):
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
-            only = replace(where, conditions=(*where.conditions, *(parse_condition(str(c), pack, types or where.types) for c in given)))
+            only = replace(where, conditions=(*where.conditions, *(parse_condition(str(c), pack, types or where.types, where.calendar) for c in given)))
             allowed: set[str] | None = None
             filters: dict[str, Any] = {}
             if only:
@@ -505,12 +522,12 @@ def execute_query(
                 states = {i: str(item["state"]) for i, item in known.items()}
                 filters = {"where": settled(only, node_by_id, states, holds, recorded)}
                 allowed = store.matching(filters["where"])
-                missing = store.unknown(filters["where"])
+                missing = {k.removeprefix("@"): n for k, n in store.unknown(filters["where"]).items()}
                 if by_state := [c for c in only.conditions if c.field == "state"]:
                     rest = replace(only, conditions=tuple(c for c in only.conditions if c.field != "state"))
                     left = store.matching(settled(rest, node_by_id, states, holds, recorded))
                     missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
-                order_said = page.by + " desc" * page.desc if page and page.by else "id" if listing else "rank"
+                order_said = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if listing else "rank"
                 done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said))
             if listing:
                 listed = store.list_nodes(filters["where"], page, start)
@@ -891,7 +908,7 @@ def execute_query(
         if data.get("kind") in ("nodes", "graph"):
             data["items"] = [
                 dict(n, found_by=[], weak=n["id"] in weak, decision=decision_of(n["id"]), unknown=[
-                    c.field for c in where.conditions if where.include_unknown and n["type"] in c.types and recorded(n, c.field) is None], **found_how(n["id"]))
+                    c.field.removeprefix("@") for c in where.conditions if where.include_unknown and n["type"] in c.types and recorded(n, c.field) is None], **found_how(n["id"]))
                 for n in data["items"]
             ]
             if "edges" in data:

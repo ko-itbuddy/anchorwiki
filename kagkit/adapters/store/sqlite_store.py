@@ -94,7 +94,7 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
     for ids in where.ids:
         part("n.id IN (SELECT value FROM json_each(?))", [json.dumps(sorted(ids), ensure_ascii=False)])
     for c in where.conditions:
-        test = {"in": "val IN (" + ", ".join("?" for _ in c.values) + ")", "~": "holds_text(val, ?)"}.get(c.op) or f"val {_SQL_OPS[c.op]} ?"
+        test = {"in": "val IN (" + ", ".join("?" for _ in c.values) + ")", "~": "holds_text(val, ?)", "within": "val BETWEEN ? AND ?"}.get(c.op) or f"val {_SQL_OPS[c.op]} ?"
         one, values = f"n.id IN (SELECT node_id FROM node_attr WHERE field = ? AND {test})", [c.field, *c.values]
         if where.include_unknown:
             one, values = f"({one} OR {_UNKNOWN.replace('??', ', '.join('?' for _ in c.types))})", [*values, *c.types, c.field]
@@ -238,7 +238,9 @@ class SqliteStore:
             "Record them again, or run build.py --discard-db-changes."
         )
 
-    def rebuild(self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False) -> str | None:
+    def rebuild(
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None
+    ) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
         if tmp_path.exists() or tmp_path.is_symlink():
@@ -286,6 +288,10 @@ class SqliteStore:
             conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
                 (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
                 for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
+            ))
+            there = {n["id"] for n in rows.table("node")}
+            conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
+                (field, nid, at) for field, held in (times or {}).items() for nid, at in held.items() if nid in there
             ))
             conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
                 {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
@@ -366,6 +372,13 @@ class SqliteStore:
                 sql = f"SELECT count(*) FROM node n WHERE {_UNKNOWN.replace('??', ', '.join('?' for _ in c.types))} {also}"
                 out[c.field] = conn.execute(sql, [*c.types, c.field, *given]).fetchone()[0]
         return out
+
+    def values(self, field: str) -> dict[str, Any]:
+        """Row -> its value for a field that rows are filtered by."""
+        if not self.db_path.is_file():
+            return {}
+        with self._read() as conn:
+            return {r[0]: r[1] for r in conn.execute("SELECT node_id, val FROM node_attr WHERE field = ?", (field,))}
 
     def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
         """The ids of one page of what `where` leaves, and one more when there is more."""

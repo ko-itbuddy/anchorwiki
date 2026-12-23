@@ -78,6 +78,7 @@ class LocalFS:
             identity=identity_of(data.get("kb")),
             identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
+            timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
         )
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:

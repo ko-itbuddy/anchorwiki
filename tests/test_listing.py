@@ -114,7 +114,7 @@ class ListingTest(unittest.TestCase):
     def test_mistakes(self) -> None:
         where = read_where(WORK, types="option")
         for page, message in (
-            ({"sort": "sise"}, "cannot sort by 'sise'; there are: rank, due, open, size, team"), ({"limit": 0}, "--limit goes from 1 to 200"),
+            ({"sort": "sise"}, "cannot sort by 'sise'; there are: rank, created, updated, due, open, size, team"), ({"limit": 0}, "--limit goes from 1 to 200"),
             ({"limit": 201}, "--limit goes from 1 to 200"), ({"desc": True}, "--desc needs --sort"),
         ):
             with self.subTest(page), self.assertRaises(FilterError) as caught:

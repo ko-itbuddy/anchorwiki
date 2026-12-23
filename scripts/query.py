@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
 
     try:
-        where = where_of(args, ctx.pack)
+        where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
         page = page_of(args, ctx.pack, where)
         if not args.question and not args.plan and not where:
             raise FilterError("without a question a filter is needed, such as --type")

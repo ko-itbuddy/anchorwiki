@@ -9,8 +9,11 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
+from kagkit.domain.asked_dates import GIVE as GIVE_DATE
+from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, Pack
+from kagkit.domain.row_time import as_text
 
 _ORDER: dict[str, Callable[[Any, Any], bool]] = {
     "<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b,
@@ -18,6 +21,8 @@ _ORDER: dict[str, Callable[[Any, Any], bool]] = {
 _ORDERED = ("a text", "a number", "true or false")
 Value = Callable[[dict[str, Any], str], Any]
 
+# When a row was written down and last changed. No attribute of a pack can have such a name.
+TIMES = {"created": "@created", "updated": "@updated"}
 
 _WHERE = re.compile(r"^\s*(\w+)(?:\s*(!=|<=|>=|==|=|<|>|~)|\s+(in)\s)\s*(.*?)\s*$", re.DOTALL)
 _GIVE = {"int": "a whole number", "float": "a number", "bool": "true or false", "date": "a date, such as 2026-12-01"}
@@ -32,9 +37,11 @@ class Condition:
     """`FIELD OP VALUE` on a declared field; more than one value only with `in`."""
 
     field: str
-    op: str  # = != < <= > >= ~ in
+    op: str  # = != < <= > >= ~ in within
     values: tuple[Any, ...]
     types: tuple[str, ...] = ()  # the node types that declare the field
+    asked: str = ""  # the date as it was written, when that is not what it was read as
+    shown: str = ""  # the time in the zone of the reader; `values` has it as it is stored
 
     def holds(self, held: Any) -> bool | None:
         """None when the row has no value: that is not known, and neither a yes nor a no."""
@@ -44,7 +51,15 @@ class Condition:
             return str(self.values[0]).lower() in str(held).lower()
         if self.op in _ORDER:
             return _ORDER[self.op](held, self.values[0])
+        if self.op == "within":
+            return self.values[0] <= held <= self.values[1]
         return (held in self.values) != (self.op == "!=")
+
+
+    def said(self) -> str:
+        values = ["true" if v is True else "false" if v is False else str(v) for v in self.values]
+        text = f"{self.field.removeprefix('@')} {self.op} {self.shown or (' to ' if self.op == 'within' else ', ').join(values)}"
+        return f"{text} (asked {self.asked})" if self.asked else text
 
 
 def declared(pack: Pack, types: Collection[str] = ()) -> dict[str, dict[str, list[str]]]:
@@ -83,7 +98,20 @@ def _typed(name: str, wanted: str, text: str) -> Any:
     raise FilterError(f"{name} is {_GIVE.get(wanted, wanted)}; {text!r} is not")
 
 
-def parse_condition(text: str, pack: Pack, types: Collection[str] = ()) -> Condition:
+def _by_days(name: str, op: str, text: str, calendar: Calendar) -> Condition:
+    """A comparison with a day or a period: before it, after it, or inside it."""
+    if not (found := calendar.days(text)):
+        raise FilterError(f"{name} is a date; give {GIVE_DATE}; {text!r} is not")
+    first, last = (day.isoformat() for day in found)
+    asked = "" if text == first else text
+    if op in ("=", "!=") and first != last:
+        if op == "!=":
+            raise FilterError(f"{text!r} is more than one day: != needs one")
+        return Condition(name, "within", (first, last), (), asked)
+    return Condition(name, op, (last if op in ("<=", ">") else first,), (), asked)
+
+
+def parse_condition(text: str, pack: Pack, types: Collection[str] = (), calendar: Calendar | None = None) -> Condition:
     """`decided_on >= 2026-12-01`, `status in open,done`, `owner ~ team`; the pack says what the field holds."""
     found = _WHERE.match(text)
     if not found or not found[4]:
@@ -100,6 +128,8 @@ def parse_condition(text: str, pack: Pack, types: Collection[str] = ()) -> Condi
         raise FilterError(f"~ looks inside a text, and {name} is {_GIVE[wanted]}")
     if op in _ORDER and wanted == "bool":
         raise FilterError(f"{name} is true or false: it has no order, use = or !=")
+    if wanted == "date" and op != "in" and calendar:
+        return replace(_by_days(name, op, found[4], calendar), types=tuple(fields[name][wanted]))
     parts = [v for part in found[4].split(",") if (v := part.strip())] if op == "in" else [found[4]]
     if not parts:
         raise FilterError(f"cannot read {text!r}; `in` needs one or more values")
@@ -123,6 +153,7 @@ class Where:
     conditions: tuple[Condition, ...] = ()
     include_unknown: bool = False  # also rows whose type declares the field of a condition and that have no value
     ids: tuple[frozenset[str], ...] = ()  # the parts that a store cannot work out, as the rows they leave
+    calendar: Calendar | None = None  # for the dates of this search, also those in a plan
 
     def __bool__(self) -> bool:
         return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids))
@@ -130,7 +161,11 @@ class Where:
     def said(self) -> str:
         parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states)]
         return "; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
-            f"{c.field} {c.op} {', '.join('true' if v is True else 'false' if v is False else str(v) for v in c.values)}" for c in self.conditions])
+            c.said() for c in self.conditions])
+
+    @property
+    def times(self) -> bool:
+        return any(c.field in TIMES.values() for c in self.conditions)
 
 
 def settled(where: Where, nodes: Mapping[str, dict[str, Any]], states: Mapping[str, str], in_force: Collection[str], value: Value) -> Where:
@@ -180,12 +215,34 @@ class Filtered:
         }
 
 
-def read_page(pack: Pack, where: Where, *, sort: str | None, desc: bool, limit: int | None, after: str | None) -> Page:
+def read_times(calendar: Calendar, types: Collection[str], given: Mapping[str, str | None]) -> tuple[Condition, ...]:
+    """`given`: `created_since`, `updated_until` and so on -> what was written."""
+    out = []
+    for option, text in given.items():
+        if text is None:
+            continue
+        field, way = option.split("_")
+        found = calendar.until(text) if way == "until" else (at, True) if (at := calendar.since(text)) else None
+        if not found:
+            raise FilterError(f"--{field}-{way}: give {GIVE_DATE}, or a full time with its zone such as 2026-12-01T09:00:00+09:00; {text!r} is not")
+        moment, counts = found
+        try:
+            stored = as_text(moment)
+        except OverflowError:
+            raise FilterError(f"--{field}-{way}: {text!r} is out of range") from None
+        shown = moment.isoformat()
+        out.append(Condition(TIMES[field], ">=" if way == "since" else "<=" if counts else "<", (stored,), tuple(types), "" if text == shown else text, shown))
+    return tuple(out)
+
+
+def read_page(pack: Pack, where: Where, *, sort: str | None, desc: bool, limit: int | None, after: str | None, asc: bool = False) -> Page:
     by = "" if sort in (None, "rank") else str(sort)
-    if by:
+    if by in TIMES:
+        by, desc = TIMES[by], not asc  # the newest first
+    elif by:
         fields = declared(pack, where.types)
         if by not in fields:
-            raise FilterError(f"cannot sort by {by!r}; there are: {', '.join(['rank', *sorted(fields)])}")
+            raise FilterError(f"cannot sort by {by!r}; there are: {', '.join(['rank', *TIMES, *sorted(fields)])}")
         if len(fields[by]) > 1:
             raise FilterError(f"the field {by!r} is not the same in all types: name the type")
     if limit is not None and not 1 <= limit <= pack.max_rows:
@@ -207,7 +264,7 @@ def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
 def read_where(
     pack: Pack, *, types: str | None = None, sources: str | None = None, confidence: str | None = None,
     reviewed: str | None = None, state: str | None = None, in_force: bool = False, conditions: Collection[str] = (),
-    include_unknown: bool = False,
+    include_unknown: bool = False, calendar: Calendar | None = None, times: Mapping[str, str | None] = {},
 ) -> Where:
     """The options of a command, checked against the pack; which sources there are is checked with the rows."""
     kinds = _listed("type", types, sorted(pack.node_types)) if types is not None else ()
@@ -220,8 +277,10 @@ def read_where(
         _listed("review", reviewed, REVIEWED) if reviewed is not None else (),
         _listed("state", state, STATES) if state is not None else (),
         in_force,
-        tuple(parse_condition(text, pack, kinds) for text in conditions),
+        (*tuple(parse_condition(text, pack, kinds, calendar) for text in conditions),
+         *(read_times(calendar, kinds or sorted(pack.node_types), times) if calendar else ())),
         include_unknown,
+        calendar=calendar,
     )
 
 
