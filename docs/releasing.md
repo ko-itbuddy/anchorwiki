@@ -28,7 +28,7 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
    git push origin 'v0.2.0^{commit}:refs/heads/next'
    ```
 
-3. GitHub 설정에서 `main`과 `next`를 둘 다 강제 푸시와 삭제가 안 되도록 보호합니다. 기본 브랜치는 `main` 그대로 둡니다.
+3. GitHub 설정의 Rules에서 `main`에 걸린 규칙(강제 푸시와 삭제 막기)에 `next`도 더합니다. 기본 브랜치는 `main` 그대로 둡니다.
 4. 이제부터 이 페이지와 기여 가이드의 규칙대로 합니다. 열려 있는 PR은 대상을 `next`로 바꾸고, 이 절은 지웁니다.
 
 이미 설치한 사람은 할 일이 없습니다. 전처럼 `main`을 받으면 됩니다.
