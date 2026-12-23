@@ -85,7 +85,7 @@ def judge(reading: Reading, replies: Sequence[str]) -> Read:
     for reply in replies:
         if not (m := re.fullmatch(r"\s*(\d{1,6})\s*:(.*)", reply, re.S)) or not 1 <= int(m[1]) <= len(reading.parts):
             raise ValueError(f"--read takes the number of a part from 1 to {len(reading.parts)}, a colon and the marks, such as '1: k2f p9a+'")
-        given.setdefault(int(m[1]), []).extend(re.split(r"[\s,]+", m[2].strip()) if m[2].strip() else [])
+        given.setdefault(int(m[1]), []).extend(re.sub(r"[\[\]`*,]+", lambda s: " " * ("," in s[0]), m[2]).split())  # a small model copies the brackets too
     read = Read(len(reading.parts), reading.passages)
     for n, part in enumerate(reading.parts, 1):
         marks = {p.mark: p for p in part}

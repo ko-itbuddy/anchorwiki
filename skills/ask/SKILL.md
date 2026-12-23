@@ -17,7 +17,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    anc answer --kb <dir> '<question>'
    ```
    (`anc answer` automatically runs static sync first so Git commit hashes and document revisions are fresh before querying SQLite.)
-   **Read in parts** when the answer says `read in parts` (`not_shown_and_as_good` above 0 in JSON), or the user wants everything about something:
+   **Read in parts** when the answer says `read in parts` (`not_shown_and_as_good` above 0 in JSON), or the user wants all of it ("모두", "빠짐없이", "everything about X"):
    - Add `--in-parts` to the same command. It tells how many passages hold a word of the question and into how many parts they go. For everything of one source or time add `--every-passage` and `--source '<name>'` or the date. One part: read it yourself. More than 12: give the answer you have, say how many wait, and ask before you read on.
    - Give each part to a `kb-reader` of its own, at most four at a time (Claude Code: with the model `haiku`): the question, the whole command with `--part N --of ID`, nothing else. No such agent in your tool: read the parts yourself, one after the other.
    - Then the same command with `--of ID` and `--read 'N: MARKS'` for each part, the marks as they came back. Never add or guess one. A part that is not read goes to one new reader; after that it stays unread.

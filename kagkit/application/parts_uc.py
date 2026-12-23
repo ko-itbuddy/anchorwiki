@@ -83,18 +83,19 @@ def _terms(question: str) -> dict[str, list[str]]:
     return {word: [w for w in typed if w == word or strip_korean_particle(w) == word] or [word] for word in says}
 
 
-def waiting(store: Any, question: str, where: Where, shown: Mapping[str, bool]) -> Waiting | None:
+def waiting(store: Any, question: str, where: Where, shown: Mapping[str, bool], all_weak: bool = False) -> Waiting | None:
     """What an answer with its few best passages does not show. `shown`: passage -> whether the answer calls it weak.
 
     A passage that was cut counts as good when it holds as many words of the question as the weakest one that is shown and
-    not called weak. Only then is it worth to start other readers: a common word stands in half of a large knowledge base.
+    not called weak; in an answer that is weak as a whole, as the weakest one shown. Only then is it worth to start other
+    readers: a common word stands in half of a large knowledge base.
     """
     if where and (where.times or not where.fits_passages) or not hasattr(store, "words_held"):
         return None
     held = store.words_held(list(_terms(question).values()), where.sources)
     if len(held) <= PASSAGES:
         return None
-    least = min((held.get(cid, 0) for cid, weak in shown.items() if not weak), default=0)
+    least = min((held.get(cid, 0) for cid, weak in shown.items() if all_weak or not weak), default=0)
     good = sum(n >= least for cid, n in held.items() if cid not in shown) if least else 0
     return Waiting(len(held), good)
 

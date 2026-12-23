@@ -86,6 +86,15 @@ class TestReadInParts(unittest.TestCase):
         self.assertIn("rules09.md", said)
         self.assertNotIn("Bed 10 of", said)
 
+    def test_a_small_model_may_copy_the_brackets_too(self) -> None:
+        reading, parts, _ = self.begin()
+        marks = [self.part(reading, n)[1] for n in range(1, parts + 1)]
+        written = ("[{0}]{1}", "[{0}{1}]", "`[{0}]`{1}")
+        replies = [f"{n}: " + " ".join(written[n - 1].format(mark, "+" * (at == 0)) for at, mark in enumerate(some)) for n, some in enumerate(marks, 1)]
+        said = self.ask(0, "--in-parts", "--of", reading, *(one for reply in replies for one in ("--read", reply)))
+        self.assertIn("read 3 of 3 parts, 48 of 48 passages", said)
+        self.assertIn("3 passage(s) fit", said)
+
     def test_what_was_not_read_is_named(self) -> None:
         reading, parts, _ = self.begin()
         first, second = self.part(reading, 1)[1], self.part(reading, 2)[1]
@@ -136,6 +145,11 @@ class TestReadInParts(unittest.TestCase):
         self.assertGreater(said["not_shown_and_as_good"], 20)
         code, text = run(answer, "--kb", str(self.kb), "greenhouse water")
         self.assertEqual((code, text.count("read in parts")), (0, 1), text)
+
+    def test_when_everything_shown_is_weak_the_others_like_it_count(self) -> None:
+        code, said = run(answer, "--kb", str(self.kb), "greenhouse permission", "--format", "json")
+        self.assertEqual((code, json.loads(said)["result"]), (0, "weak"), said)
+        self.assertGreater(json.loads(said)["parts"]["not_shown_and_as_good"], 20)
 
     def test_weaker_ones_are_counted_and_start_nothing(self) -> None:
         said = self.parts_of("greenhouse Bed 31 gets water at 31")
