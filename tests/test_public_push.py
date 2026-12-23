@@ -6,6 +6,8 @@ import contextlib
 import http.server
 import io
 import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -545,6 +547,87 @@ class TestHookFile(PushCase):
         self.assertIn("NOT IN PLACE", self.switch("--status")[1])
         self.assertEqual(self.switch("--on")[0], 0)  # it was not off: nothing to ask
         self.assertTrue(self.hook.exists())
+
+    def another_kb(self, folder: str, kb_id: str) -> None:
+        """One that came by a pull: no command of ours has seen it."""
+        shutil.copytree(self.kb, self.repo / folder)
+        toml = self.repo / folder / "kb.toml"
+        toml.write_text(re.sub(r'(?m)^id = ".*"$', f'id = "{kb_id * 32}"', toml.read_text(encoding="utf-8")), encoding="utf-8")
+
+    def test_a_kb_that_comes_later_is_named_once_as_also_off(self) -> None:
+        self.new_kb()
+        self.commit()
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        self.another_kb("wiki two", "a")
+        said = self.kept()
+        self.assertEqual(said.count("push check"), 1, said)
+        self.assertIn("before wiki two came into it", said)
+        self.assertEqual(self.kept(), "")
+        self.another_kb("wiki three", "b")
+        sha = self.commit()
+        code, said = self.push(f"{self.url}/open", sha)
+        self.assertEqual((code, said.count("push check"), "before wiki three came into it" in said), (0, 1, True), said)
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
+        shutil.rmtree(self.kb)  # one of them is enough
+        self.assertEqual(self.push(f"{self.url}/open", self.commit()), (0, ""))
+        out = self.new_kb(self.repo / "four")
+        self.assertEqual((out.count("push check"), "it is off for this repository" in out), (1, True), out)
+        self.kb = self.repo / "four"
+        self.assertEqual(self.kept(), "")
+
+    def test_off_is_not_for_another_repository_at_the_same_place(self) -> None:
+        self.new_kb()
+        self.commit()
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.tmp / "same.git"), cwd=self.tmp)
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+
+        self.repo.rename(self.tmp / "away")
+        self.git("clone", "-q", str(self.tmp / "same.git"), str(self.repo), cwd=self.tmp)
+        self.assertTrue(self.switch("--status")[1].startswith("off "))  # the same KB again
+        self.assertEqual(self.kept(), "")
+        self.repo.rename(self.tmp / "away too")
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.assertIn("from now on", self.new_kb())
+        self.assertTrue(self.switch("--status")[1].startswith("on "))
+        sha = self.commit()
+        self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)
+        shutil.rmtree(self.kb)  # only the commit holds it
+        self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)
+        self.git("checkout", "-q", "--", ".")
+        self.assertEqual(self.switch("--off")[0], 4)  # a person has to say it for this one
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
+        self.assertEqual(answers_file().read_text(encoding="utf-8").count("\n"), 1)
+        self.assertEqual(self.switch("--on", answer="y")[0], 0)
+        self.assertEqual(answers_file().read_text(encoding="utf-8"), "")
+
+    def test_off_for_a_kb_without_an_id(self) -> None:
+        self.new_kb()
+        toml = self.kb / "kb.toml"
+        toml.write_text(re.sub(r'(?m)^id = ".*"$', "", toml.read_text(encoding="utf-8")), encoding="utf-8")
+        sha = self.commit()
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
+        self.assertEqual(self.kept(), "")
+
+    def test_a_bare_repository_is_not_the_one_around_it(self) -> None:
+        self.fake_uv()
+        self.new_kb()
+        self.commit()
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        to = f"ext::git %s {self.bare().as_posix()}"
+        self.git("push", "-q", to, "main:other")  # off
+        for place in (self.tmp / "own.git", self.repo / "inside.git"):
+            self.git("clone", "-q", "--bare", str(self.repo), str(place), cwd=self.tmp)
+            (place / "hooks").mkdir(exist_ok=True)
+            (place / "hooks" / "pre-push").write_text(hook_text(ROOT.as_posix()), encoding="utf-8", newline="\n")
+            (place / "hooks" / "pre-push").chmod(0o755)
+            for cwd in (self.repo, self.kb, self.tmp):
+                with self.subTest(place=place, cwd=cwd):
+                    done = self.git(f"--git-dir={place}", "push", to, "main", cwd=cwd, ok=False)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn("AnchorWiki stopped this push", done.stderr)
 
     def test_off_for_every_kb_on_this_computer(self) -> None:
         self.new_kb()

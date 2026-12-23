@@ -259,7 +259,9 @@ _ONLY_PUSHED_BY_A_PERSON = (
     "Show the user the message of the check and let them run the command themselves"
 )
 
-_HOOK_FILE_RE = re.compile(r"(?:^|[/\\])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push)$")
+# The hook of the check, and the file with what a person answered.
+_FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate", "install", "rsync", "dd", "touch"})
+_CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push|push-check\.txt)$")
 
 
 def _closing(text: str, start: int) -> int:
@@ -417,20 +419,23 @@ def _answered(command: str, depth: int) -> str | None:
         changed = {after for word, after in zip(words, words[1:]) if word == _REDIRECT}
         if words[0] in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in words[1:]) or words[0] == "tee":
             changed |= set(words[1:])
-        if any(map(_HOOK_FILE_RE.search, changed | set(words[1:] if words[0] in ("rm", "mv", "cp", "ln", "chmod", "unlink", "truncate") else ()))):
+        if any(map(_CHECK_FILE_RE.search, changed | set(words[1:] if _basename(words[0]) in _FILE_CHANGERS else ()))):
             return _ONLY_PUSHED_BY_A_PERSON
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
         if "kb.toml" in into and re.search(r"\bpublic\b", command if words[0] == "tee" or _GIVEN in words else " ".join(words)):
             return _ONLY_PUBLIC_BY_A_PERSON
-        if "push-check.txt" in into:
-            return _ONLY_PUSHED_BY_A_PERSON
         if words[0] in _TALKERS:
             continue
         if _unchecked_push(words):
             return _ONLY_PUSHED_BY_A_PERSON
         if _basename(words[0]) == "git":
             continue
+        if any(  # what a program text does with the file cannot be told
+            "push-check.txt" in text and re.fullmatch(r"-\w*[ce]", flag) and _basename(program) not in _SHELLS
+            for program, flag, text in zip(words, words[1:], words[2:])
+        ):
+            return _ONLY_PUSHED_BY_A_PERSON
         if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
             return _ONLY_PUBLIC_BY_A_PERSON
         given = _started(words, "push_check") or []
@@ -496,7 +501,7 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str |
                 added[file].append(line[1:])
     for path, lines in added.items():
         name = _basename(path.strip().strip("'\""))
-        if name == "push-check.txt" or _HOOK_FILE_RE.search(path):
+        if _CHECK_FILE_RE.search(path.strip().strip("'\"")):
             return _ONLY_PUSHED_BY_A_PERSON
         if name != "kb.toml":
             continue

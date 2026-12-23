@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Collection, Mapping, Protocol
 
 from kagkit.domain.publicity import Seen
+
+
+NO_ID = "-"  # in place of the id of a KB that states none
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,10 @@ class PushHook(Protocol):
         """Whether a file of ours was there."""
         ...
 
+    def kbs(self) -> Mapping[str, str]:
+        """The KBs in this checkout: id (`NO_ID` when it states none) and folder."""
+        ...
+
     def push_addresses(self) -> list[str]:
         """Where `git push` can bring this repository, as its settings say."""
         ...
@@ -61,8 +68,12 @@ class PushAnswers(Protocol):
 
     def is_not_public(self, address: str) -> bool: ...
     def say_not_public(self, address: str) -> None: ...
-    def is_off(self, repository: str = "") -> bool:
-        """Whether a person switched the check off for this repository; "" = for all of this computer."""
+    def is_off(self) -> bool:
+        """Whether a person switched the check off for all of this computer."""
         ...
 
-    def set_off(self, off: bool, repository: str = "") -> None: ...
+    def off_for(self, repository: str) -> frozenset[str]:
+        """The ids of the KBs that a person switched it off for in the repository at this place."""
+        ...
+
+    def set_off(self, off: bool, repository: str = "", kbs: Collection[str] = ()) -> None: ...

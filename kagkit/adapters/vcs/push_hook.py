@@ -12,8 +12,9 @@ from pathlib import Path
 from kagkit.adapters.vcs.git_env import NotAccepted, run_git
 from kagkit.adapters.vcs.trust import trust_file
 from kagkit.domain.model import UntrustedRepositoryError
+from kagkit.domain.peers import identity_of, identity_problems
 from kagkit.domain.publicity import kb_configs
-from kagkit.ports.push_check import NotSeen, PushedKB
+from kagkit.ports.push_check import NO_ID, NotSeen, PushedKB
 
 MARK = "# AnchorWiki push check 1"
 BESIDE = "anchorwiki-pre-push"  # our file in the shared git folder when `pre-push` belongs to someone else
@@ -56,18 +57,38 @@ def _read(path: Path) -> str:
         return ""
 
 
-def shared_git_folder(folder: Path) -> Path | None:
-    """The git folder that all worktrees of the repository around `folder` share. Read without git, so that a
-    person can switch the check off, and it stays off, also where git may not be started yet."""
+def _is_bare(folder: Path) -> bool:
+    return folder.name != ".git" and (folder / "HEAD").is_file() and (folder / "objects").is_dir()
+
+
+def _checkout(folder: Path) -> tuple[Path, Path] | None:
+    """The top of the repository around `folder`, and the git folder that all its worktrees share. Read without git,
+    so that a person can switch the check off, and it stays off, also where git may not be started yet."""
     folder = folder.resolve()
+    if _is_bare(folder):
+        return folder, folder  # one that lies inside of another repository is not that one
     for top in (folder, *folder.parents):
         entry = top / ".git"
         if entry.is_dir():
-            return entry.resolve()
+            return top, entry.resolve()
         if (said := _read(entry)).startswith("gitdir: "):
             git_dir = (top / said.removeprefix("gitdir: ").rstrip("\r\n")).resolve()
-            return (git_dir / _read(git_dir / "commondir").strip()).resolve()
+            return top, (git_dir / _read(git_dir / "commondir").strip()).resolve()
     return None
+
+
+def shared_git_folder(folder: Path) -> Path | None:
+    found = _checkout(folder)
+    return found and found[1]
+
+
+def _id_in(config: dict | None) -> str:
+    said = (config or {}).get("kb")
+    return NO_ID if identity_problems(said) else identity_of(said).id or NO_ID
+
+
+def by_id(kbs: Iterable[PushedKB]) -> dict[str, str]:
+    return {_id_in(kb.config): kb.folder or "." for kb in kbs}
 
 
 def _starts_ours(path: Path) -> bool:
@@ -79,7 +100,7 @@ class GitPushHook:
 
     def __init__(self, kb_dir: Path, root: Path) -> None:
         self.kb_dir, self.root = kb_dir, root.as_posix()
-        self.common = shared_git_folder(kb_dir)
+        self.top, self.common = _checkout(kb_dir) or (kb_dir, None)
         self.repository = str(self.common or "")
 
     def _lines(self, *args: str) -> list[str]:
@@ -143,6 +164,9 @@ class GitPushHook:
             path.unlink()
         return bool(ours)
 
+    def kbs(self) -> dict[str, str]:
+        return by_id(kbs_here(self.top, self.kb_dir))
+
     def push_addresses(self) -> list[str]:
         """As they are written in the settings: `url.<base>.insteadOf` is not followed. (A push itself names the real address.)"""
         return [
@@ -162,6 +186,14 @@ def kbs_in_checkout(top: Path) -> list[Path]:
     return found
 
 
+def kbs_here(top: Path, *known: Path) -> list[PushedKB]:
+    """The same with what each states of itself; `known`: folders that are a KB in any case."""
+    return [
+        PushedKB(os.path.relpath(kb, top).replace("\\", "/"), _toml(_read(kb / "kb.toml").encode("utf-8")))
+        for kb in dict.fromkeys([*kbs_in_checkout(top), *known])
+    ]
+
+
 def pushed_repository() -> Path:
     """The checkout whose hook runs. Git starts a hook at its top, but `git --git-dir=... push` and a push from
     inside `.git` start it elsewhere, and then say in GIT_DIR where the repository is."""
@@ -172,6 +204,8 @@ def pushed_repository() -> Path:
             return git_dir.parent
         if named and (back := _read(git_dir / "gitdir").strip()):  # of a linked worktree
             return (git_dir / back).resolve().parent
+        if named and _is_bare(git_dir):
+            return git_dir
     return (here / os.environ.get("GIT_WORK_TREE", "")).resolve()
 
 

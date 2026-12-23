@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kagkit.domain.publicity import (
@@ -18,7 +18,7 @@ from kagkit.domain.publicity import (
     unseen_text,
     verdict,
 )
-from kagkit.ports.push_check import NotSeen, Publicity, PushAnswers, PushedTrees, PushHook
+from kagkit.ports.push_check import NotSeen, Publicity, PushAnswers, PushedKB, PushedTrees, PushHook
 
 
 @dataclass(frozen=True)
@@ -32,17 +32,21 @@ def _look(address: Address, publicity: Publicity) -> tuple[str, Seen]:
     return verdict(seen, address.guessed), seen
 
 
+def pushed_kbs(lines: Iterable[str], trees: PushedTrees) -> list[PushedKB]:
+    """`lines`: what git tells a pre-push hook, `<local ref> <local id> <remote ref> <remote id>` each."""
+    commits = dict.fromkeys(parts[1] for line in lines if len(parts := line.split()) == 4)
+    return trees.kbs([commit for commit in commits if commit.strip("0")])  # only zeros: a branch is deleted there
+
+
 def judge_push(
     lines: Iterable[str], pushed_to: str, trees: PushedTrees, publicity: Publicity, answers: PushAnswers,
     commands: Callable[[Sequence[str], Address], Commands], accept: Callable[[], Sequence[str]], windows: bool = False,
 ) -> Judged:
-    """`lines`: what git tells a pre-push hook, `<local ref> <local id> <remote ref> <remote id>` each."""
     address = address_of(pushed_to, windows)
     if address is None:
         return Judged()
-    commits = dict.fromkeys(parts[1] for line in lines if len(parts := line.split()) == 4)
     try:
-        kbs = trees.kbs([commit for commit in commits if commit.strip("0")])  # only zeros: a branch is deleted there
+        kbs = pushed_kbs(lines, trees)
     except NotSeen as exc:
         return Judged(UNKNOWN_STOPS, unseen_text(address, str(exc), accept() if exc.line else [], exc.line))
     folders = dict.fromkeys(kb.folder for kb in kbs if not is_declared(kb.config))
@@ -59,18 +63,28 @@ def judge_push(
     ))
 
 
-def switched_off(repository: str, answers: PushAnswers) -> str:
-    """`all`, `this`, or "" when the check holds."""
+def switched_off(repository: str, kbs: Callable[[], Mapping[str, str]], answers: PushAnswers) -> str:
+    """`all`, `this`, or "" when the check holds. `this`: at this place still lies a KB that a person switched it off for;
+    another repository that came to the same place was never spoken of."""
     if answers.is_off():
         return "all"
-    return "this" if repository and answers.is_off(repository) else ""
+    said_for = answers.off_for(repository) if repository else frozenset()
+    return "this" if said_for and not said_for.isdisjoint(kbs()) else ""
+
+
+def came_later(repository: str, kbs: Mapping[str, str], answers: PushAnswers) -> list[str]:
+    """The folders of KBs that came into a repository after a person switched it off there. Each is named once."""
+    said_for = answers.off_for(repository)
+    if new := {name: folder for name, folder in kbs.items() if name not in said_for}:
+        answers.set_off(True, repository, {*said_for, *new})
+    return sorted(new.values())
 
 
 def keep_hook(hook: PushHook, answers: PushAnswers) -> str:
     """Put the hook in where it is missing. What was done: "" (nothing to say), `put`, `foreign` or `off`."""
     if not hook.repository:
         return ""
-    if switched_off(hook.repository, answers):
+    if switched_off(hook.repository, hook.kbs, answers):
         return "off"
     state = hook.state()
     hook.put()  # also when it is there: this program may have moved
