@@ -25,6 +25,7 @@ from kagkit.domain.decision import stored_problems
 from kagkit.domain.grouping import NO_GROUPER, look
 from kagkit.domain.links import without_links
 from kagkit.domain.model import (
+    PERSON,
     REVIEWABLE_TABLES,
     Anchor,
     Drift,
@@ -36,7 +37,7 @@ from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.redaction import find_values, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.row_hash import confirmed_problems, parse_row_key
+from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence, parse_row_key
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
@@ -398,7 +399,17 @@ def run_checks(
             if c9_fails:
                 results.append(CheckResult(C9, False, "; ".join(c9_fails[:5])))
             else:
-                results.append(CheckResult(C9, True, str(len(confirmed_items))))
+                # Older versions let a model confirm these. Only named: a check changes nothing in a KB.
+                bare = [key for key, by in confirmed_without_evidence(rows).items() if by != PERSON]
+                detail = str(len(confirmed_items))
+                if bare:
+                    more = f" and {len(bare) - 20} more" if len(bare) > 20 else ""
+                    detail += (
+                        f"; {len(bare)} of them confirmed by a model without any evidence, and answers show them as unconfirmed: "
+                        f"{', '.join(bare[:20])}{more}. Record the source (record.py --evidence) and review again, "
+                        "or a person confirms it (review.py add --by-person)"
+                    )
+                results.append(CheckResult(C9, True, detail, warning=bool(bare)))
 
         isa_rels = [r for r in rows.table("concept_rel") if r["rel"] == "isA"]
         if not isa_rels:

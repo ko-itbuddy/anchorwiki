@@ -21,6 +21,7 @@
 - **플러그인에 함께 오는 보호 장치:** 플러그인으로 설치해도, 에이전트가 KB에 저장된 파일을 직접 고치거나, 사람만 할 수 있는 허락을 대신 하거나, 키와 비밀번호 파일을 읽으려 하면 막습니다. 어느 폴더에서 열든 같습니다. 무엇을 하는지 알아낼 수 없는 명령과 보호 장치가 시작되지 못한 때는 막지 않습니다. Codex에서는 사용자가 훅을 허락해야 켜지고, 업데이트로 훅이 바뀌면 다시 허락해야 합니다.
 - **없어진 폴더 정리:** `trust.py --remove-missing`이 이 컴퓨터에서 허락한 폴더 가운데 지금 없는 것을 보여 줍니다. 한 번 묻고, `y`라고 답하면 목록에서 뺍니다. 뺀 폴더가 다시 생기면 허락할지 새로 묻습니다.
 - **바뀐 뒤 첫 검색:** 바뀌지 않은 소스는 다시 나누지 않아, 내용이 바뀐 뒤 첫 검색이 빨라졌습니다. 지어낸 12만 9천 행짜리 KB에서 18초 걸리던 것이 14초 걸렸습니다. Mac 한 대에서 세 번 잰 중간값입니다.
+- **근거 없는 내용은 모델이 확정하지 못함:** 출처가 하나도 없는 항목과 관계는 AI가 검토해도 확정되지 않습니다. 사람은 직접 확정할 수 있고, 그러면 답에 사람이 맞다고 했지만 출처는 없다고 나옵니다. 전에 AI의 검토만으로 이렇게 확정된 행은 `check.py`가 이름을 알려 주고, 답에는 미확인으로 나옵니다. 저장된 내용은 저절로 바뀌지 않습니다.
 
 ### 0.2.0이나 0.2.1에서 올릴 때
 
@@ -46,6 +47,7 @@
 - **The plugin brings its guard along:** installed as a plugin, too, AnchorWiki stops an agent that wants to edit the stored files of a KB by hand, to give a permission that only a person gives, or to read files of keys and passwords, in whatever folder you open it. It does not stop a command whose effect it cannot tell, nor anything when the guard itself cannot start. In Codex the hooks run only after you have accepted them, and again after an update that changes them.
 - **Clear out folders that are gone:** `trust.py --remove-missing` shows which folders you accepted on this computer are no longer there. It asks once and takes them out of the list if you answer `y`. If such a folder comes back, you are asked about it anew.
 - **First search after a change:** a source that has not changed is not split again. On a made-up KB of 129,000 rows the first search took 14 s instead of 18 s, the median of three runs on one Mac.
+- **No model confirms what has no source:** an item or a relation without any evidence is not confirmed by an AI review any more. A person can still confirm it, and the answer then says that a person said so and that no source is given. Rows that only an AI review confirmed this way before are named by `check.py` and shown as unconfirmed; nothing stored is changed by itself.
 
 When you upgrade from 0.2.0 or 0.2.1: a command that needs a KB, gets no `--kb` and finds none in the current folder now ends with one sentence and exit code 2; before it could be 1. 0.2.0 and 0.2.1 do not open a KB that has a link, so add links only after the whole team has 0.3.0. Change `pack` in `kb.toml` to a short path only after the whole team has 0.3.0, because 0.2.0 and 0.2.1 do not find such a pack.
 
