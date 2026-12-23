@@ -166,7 +166,7 @@ class SearchFiltersTest(unittest.TestCase):
         rows = small_kb([("rule.a", "gizmo", "gizmo"), ("rule.b", "gizmo", "gizmo")])
         work(rows, "rule.a", size=3)
         shown = self.ask(rows, read_where(WORK, types="option", conditions=("size > 1",))).rendered_text
-        self.assertIn("filter: type option; size > 1 (matched: 1)", shown)
+        self.assertIn("filter: type option; size > 1 (rows matched: 1)", shown)
         self.assertNotIn("filter:", self.ask(rows, Where()).rendered_text)
         none = self.ask(rows, read_where(WORK, conditions=("size > 9",)))
         self.assertEqual((none.result, [(f.said, f.matched) for f in none.filtered]), (NOTHING, [("size > 9", 0)]))
@@ -227,10 +227,10 @@ class FilterCommandsTest(unittest.TestCase):
         asked = ("이용규칙", "--type", "regulation", "--where", "effective_from >= 2025-01-01")
         code, out, err = self.run_command(query, *asked)
         self.assertEqual(code, 0, err)
-        self.assertIn("filter: type regulation; effective_from >= 2025-01-01 (matched: 1)", out)
+        self.assertIn("filter: type regulation; effective_from >= 2025-01-01 (rows matched: 1)", out)
         code, out, err = self.run_command(answer, *asked)
         self.assertEqual(code, 0, err)
-        self.assertIn("거른 조건: type regulation; effective_from >= 2025-01-01 (1건이 맞음)", out)
+        self.assertIn("거른 조건: type regulation; effective_from >= 2025-01-01 (행 1건이 맞음)", out)
 
     def test_both_commands_refuse_a_mistake_with_2(self) -> None:
         for command in (query, answer):
