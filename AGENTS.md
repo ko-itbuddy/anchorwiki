@@ -2,7 +2,7 @@
 
 # kag-harness-universal
 
-Zero-API-key, zero-vector KAG knowledge base (`uv run` on macOS/Linux/Windows).
+Zero-API-key, zero-vector KAG knowledge base.
 
 ## Rules
 1. Answer in plain Korean with real citations from `uv run scripts/query.py` (`kb/`, `examples/shop/kb`, `examples/town-library/kb`).

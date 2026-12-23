@@ -1,6 +1,6 @@
 ---
 name: review
-description: Check unconfirmed rows independently. "미확인 검토", "믿어도 돼?", "verify these facts".
+description: Check unconfirmed rows. "미확인 검토", "믿어도 돼?", "verify these facts".
 ---
 
 # review

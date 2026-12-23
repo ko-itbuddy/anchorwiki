@@ -87,3 +87,16 @@ have the linked items changed?	refresh
 이 테이블하고 함께 묶인 코드 보여 줘	ask
 what belongs together with the orders table?	ask
 이 커밋들 같이 묶어 줘	-
+오늘 한 일 정리해서 남겨 줘	log
+지난주에 shop에서 뭐 했지?	log
+어제 뭐 했더라	log
+답 기다리는 거 뭐 있어?	log
+미룬 일 중에 마감 남은 거 보여 줘	log
+이번 일에서 얻은 교훈 적어 둬	log
+환불 쪽에서 배운 거 있어?	log
+put this in my work log	log
+what did I do last week in shop?	log
+이상한 파일 정리해 줘	-
+중요한 일정 알려 줘	-
+서버가 응답을 안 해	-
+write the error to the log file	-

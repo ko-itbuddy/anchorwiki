@@ -1,6 +1,6 @@
 ---
 name: map
-description: Show how screens and APIs connect and what is unlinked. "지도 채워", "다 연결됐어?", "is everything connected?".
+description: Show what calls what and what is unlinked. "지도 채워", "다 연결됐어?", "is everything connected?".
 ---
 
 # map

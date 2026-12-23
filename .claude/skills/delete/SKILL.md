@@ -1,6 +1,6 @@
 ---
 name: delete
-description: Delete or restore facts, and who did. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
+description: Delete or restore facts. "이거 지워 줘", "지운 거 되살려 줘", "bring it back".
 ---
 
 # delete

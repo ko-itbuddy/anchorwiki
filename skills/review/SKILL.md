@@ -1,6 +1,6 @@
 ---
 name: review
-description: Check unconfirmed rows independently. "미확인 검토", "믿어도 돼?", "verify these facts".
+description: Check unconfirmed rows. "미확인 검토", "믿어도 돼?", "verify these facts".
 ---
 
 **First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.

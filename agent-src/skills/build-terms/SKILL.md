@@ -1,6 +1,6 @@
 ---
 name: build-terms
-description: Add everyday words and links. "검색에 안 나와", "같은 말로 묶어", "search misses this".
+description: Add everyday words. "검색에 안 나와", "같은 말로 묶어", "search misses this".
 ---
 
 # build-terms
