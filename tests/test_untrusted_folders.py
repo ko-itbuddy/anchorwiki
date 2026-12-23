@@ -842,6 +842,7 @@ class TestValues(Case):
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/collab/herdr_cli.py", "kagkit/adapters/collab/herdr_core.py", "kagkit/adapters/collab/orca_cli.py",
+            "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
             "kagkit/adapters/lsp/patience.py", "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
