@@ -783,6 +783,9 @@ def validate_ai_response_against_packet(
             errors.append(f"decision {nid!r} is not taken yet; say so where it is cited, it is no basis for a statement of fact")
         if about and state == REPLACED and not re.search(r"replaced|대체|바뀌기 전|예전|옛", about):
             errors.append(f"decision {nid!r} was replaced by {fact['decision']['replaced_by']!r}; say so where it is cited")
+    for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`((?:cluster|grouping)\.[^`]+)`", md_text):
+        if nid.strip() not in facts_by_id:
+            errors.append(f"{nid!r} is a calculated group and no evidence; cite its members")
     for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
         grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)

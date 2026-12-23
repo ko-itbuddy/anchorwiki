@@ -64,7 +64,6 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
-    grouper: Any = None
     peers: PeersOfThisMachine | None = None
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
@@ -452,7 +451,6 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
-    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
@@ -488,6 +486,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         clock=clock,
         codec=codec,
         store=store,
-        grouper=grouper,
         peers=peers,
     )

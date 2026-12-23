@@ -83,17 +83,16 @@ class TestTheSetting(unittest.TestCase):
 
     def test_a_kb_without_the_line_has_no_groups(self) -> None:
         self.assertEqual(LocalFS(ROOT).read_kb_config(self.kb("")).grouper, "none")
-        self.assertIsInstance(load_kb_context(self.kb(""), sources="skip").grouper, NoGrouper)
+        self.assertIsInstance(make_grouper(load_kb_context(self.kb(""), sources="skip").cfg.grouper), NoGrouper)
 
-    def test_an_unknown_name_stops(self) -> None:
+    def test_an_unknown_name_stops_nothing_but_the_grouping(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown grouper adapter: 'os:system'"):
             make_grouper("os:system")  # a name from a list, never code that a KB names
-        with self.assertRaisesRegex(ValueError, "unknown grouper"):
-            load_kb_context(self.kb('grouper = "mine"\n'), sources="skip")
+        self.assertEqual(load_kb_context(self.kb('grouper = "mine"\n'), sources="skip").cfg.grouper, "mine")
 
     def test_the_pack_has_a_place_for_the_result(self) -> None:
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-        self.assertEqual((pack.node_types["cluster"].writer, pack.rels["groups"].writer), ("tool", "tool"))
+        self.assertEqual((pack.node_types["cluster"].writer, pack.rels["groups"].writer), ("tool-only", "tool-only"))
         self.assertEqual(tuple(pack.rels["groups"].src), ("cluster",))
         self.assertNotIn("cluster", pack.rels["groups"].dst)
 

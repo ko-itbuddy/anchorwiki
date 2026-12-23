@@ -1,0 +1,455 @@
+"""Calculated groups in a KB: how they get in and out, and that nobody takes them for a fact."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kagkit.adapters.clock import FixedClock  # noqa: E402
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
+from kagkit.application.group_uc import clear_groups, run_grouping  # noqa: E402
+from kagkit.application.misread import drop_misread  # noqa: E402
+from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict, count_review_items, promote_row  # noqa: E402
+from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
+from kagkit.domain.model import Change, canonical_json  # noqa: E402
+from kagkit.domain.node_id import place_of  # noqa: E402
+from scripts import answer as answer_cli  # noqa: E402
+from scripts import build as build_cli  # noqa: E402
+from scripts import group as group_cli  # noqa: E402
+from scripts import query as query_cli  # noqa: E402
+from tests.test_map_write import ANY_FN, CART_FN, CART_ID, ONE, MapCase  # noqa: E402
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+CLOCK = FixedClock(datetime(2026, 12, 23, tzinfo=timezone.utc))
+A, B, C, D = (f"fn.app/{p}.py::{n}" for p, n in (("orders", "read"), ("orders", "write"), ("users", "check"), ("users", "drop")))
+ORDERS = "cluster.by-file/orders.py"
+STATE = "grouping.by-file/"
+
+
+def node(node_id: str, kind: str = "function", grade: str = "tool-checked", **attrs: str) -> Change:
+    name = node_id.rpartition("::")[2]
+    if kind == "function":
+        attrs = {"path": place_of(node_id)[2], "symbol": name}
+    row = {"id": node_id, "type": kind, "label": name, "summary": "", "attrs_json": canonical_json(attrs), "origin": "extract", "confidence": grade}
+    return Change("upsert", "node", row)
+
+
+def edge(src: str, dst: str, rel: str = "calls", grade: str = "tool-checked") -> Change:
+    return Change("upsert", "edge", {"src": src, "rel": rel, "dst": dst, "origin": "extract", "confidence": grade})
+
+
+def by_file(nodes, edges, seed=0):
+    files: dict[str, list[str]] = {}
+    for n in nodes:
+        files.setdefault(place_of(n.id)[2], []).append(n.id)
+    return "by-file", "1", [Group(path, path, tuple(ids)) for path, ids in files.items()]
+
+
+class GroupCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
+        self.dumps = str(self.kb / "dumps")
+        self.codec = SqlDumpCodec("sqldump-3", clock=CLOCK)
+        pack = "packs/code-repo"
+        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-3")
+        self.name_it("by-file")
+        self.tool(*(node(i) for i in (A, B, C, D)), edge(A, B), edge(C, D))
+
+    def name_it(self, name: str) -> None:
+        path = self.kb / "kb.toml"
+        lines = [x for x in path.read_text(encoding="utf-8").splitlines() if not x.startswith("grouper")]
+        path.write_text("\n".join([f'grouper = "{name}"', *lines]) + "\n", encoding="utf-8")
+
+    def rows(self):
+        return self.codec.read(self.dumps)
+
+    def tool(self, *changes: Change) -> None:
+        rows, done = apply_gateway_changes(self.rows(), list(changes), PACK, by_tool=True)
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual(self.codec.write(self.dumps, rows), ())
+
+    def group(self, run=by_file, name: str = "by-file", **more):
+        return run_grouping(self.codec, self.dumps, PACK, name, run, **more)
+
+    def files(self) -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in Path(self.dumps).iterdir() if p.is_file()}
+
+    def look(self, name: str = "by-file"):
+        return look(self.rows(), PACK, name)
+
+    def cli(self, cli, *args: str) -> tuple[int, str]:
+        said = StringIO()
+        with redirect_stdout(said), redirect_stderr(said):
+            try:
+                code = cli.main([*args, "--kb", str(self.kb)])
+            except SystemExit as stop:
+                code = int(stop.code or 0)
+        return code, said.getvalue()
+
+
+class TestTheRun(GroupCase):
+    def test_it_stores_groups_members_and_what_they_were_made_from(self) -> None:
+        done = self.group()
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual((done.groups, done.members, done.written), (2, 4, True))
+        self.assertEqual({e["dst"] for e in self.rows().table("edge") if e["src"] == ORDERS}, {A, B})
+        state = json.loads(self.rows().get("node", (STATE,))["attrs_json"])
+        self.assertEqual((state["grouper"], state["version"], state["groups"], state["members"]), ("by-file", "1", 2, 4))
+        self.assertTrue(self.look().current)
+
+    def test_a_second_run_writes_nothing(self) -> None:
+        self.group()
+        before = self.files()
+        done = self.group()
+        self.assertEqual((done.ok, done.written, self.files()), (True, False, before))
+
+    def test_dry_run_writes_nothing(self) -> None:
+        before = self.files()
+        done = self.group(dry_run=True)
+        self.assertEqual((done.ok, done.added, self.files()), (True, 7, before))
+
+    def test_only_checked_rows_go_in(self) -> None:
+        guess = "fn.app/guess.py::maybe"
+        self.tool(node(guess, grade="heuristic"), edge(A, guess), edge(A, C, grade="heuristic"))
+        nodes, edges = grouping_input(self.rows(), PACK)
+        self.assertEqual({n.id for n in nodes}, {A, B, C, D})
+        self.assertEqual({(e.src, e.dst) for e in edges}, {(A, B), (C, D)})
+
+    def test_groups_are_no_part_of_the_next_input(self) -> None:
+        before = grouping_input(self.rows(), PACK)
+        self.group()
+        self.assertEqual(grouping_input(self.rows(), PACK), before)
+
+    def test_a_group_that_is_gone_takes_its_rows(self) -> None:
+        self.group()
+        self.tool(node(C, grade="heuristic"), node(D, grade="heuristic"))
+        self.assertFalse(self.look().current)
+        self.assertEqual(self.group().removed, 3)
+        self.assertIsNone(self.rows().get("node", ("cluster.by-file/users.py",)))
+        self.assertTrue(self.look().current)
+
+    def test_a_result_that_breaks_the_contract_writes_nothing(self) -> None:
+        self.group()
+        before = self.files()
+        calls: list[int] = []
+
+        def unsteady(nodes, edges, seed=0):
+            calls.append(seed)
+            return "by-file", "1", [Group("k", "k", (A if len(calls) % 2 else B,))]
+
+        for said, run in {
+            "not given": lambda n, e, seed=0: ("by-file", "1", [Group("k", "k", ("fn.no/where",))]),
+            "no version": lambda n, e, seed=0: ("by-file", " ", []),
+            "calls itself": lambda n, e, seed=0: ("other", "1", []),
+            "order": unsteady,
+        }.items():
+            with self.subTest(said):
+                done = self.group(run)
+                self.assertFalse(done.ok)
+                self.assertIn(said, done.error)
+                self.assertEqual(self.files(), before)
+
+    def test_rows_that_changed_meanwhile_stop_the_write(self) -> None:
+        def slow(nodes, edges, seed=0):
+            if seed == 0:
+                self.tool(node("fn.app/new.py::new"))
+            return by_file(nodes, edges)
+
+        done = self.group(slow)
+        self.assertFalse(done.ok)
+        self.assertIn("changed", done.error)
+        self.assertFalse(self.look().stored)
+
+    def test_another_algorithm_replaces_the_result(self) -> None:
+        self.group()
+        done = self.group(lambda n, e, seed=0: ("all", "1", [Group("one", "one", tuple(x.id for x in n))]), "all")
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual({n["id"] for n in self.rows().table("node") if n["type"] in ("cluster", "grouping")}, {"cluster.all/one", "grouping.all/"})
+
+    def test_a_new_name_for_the_same_members_is_told(self) -> None:
+        self.group()
+
+        def renamed(nodes, edges, seed=0):
+            return "by-file", "2", [Group(f"x{name}", label, ids) for name, label, ids in by_file(nodes, edges)[2]]
+
+        self.assertEqual(self.group(renamed).renamed, (("orders.py", "xorders.py"), ("users.py", "xusers.py")))
+
+    def test_clear_takes_all_of_it(self) -> None:
+        before = self.rows()
+        self.group()
+        self.assertEqual(clear_groups(self.codec, self.dumps, PACK).removed, 7)
+        self.assertEqual({t: self.rows().table(t) for t in ("node", "edge")}, {t: before.table(t) for t in ("node", "edge")})
+
+
+class TestItIsNoFact(GroupCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.waiting = count_review_items(self.rows())  # the words that the pack brings
+        self.group()
+
+    def test_no_answer_and_no_search_holds_a_group(self) -> None:
+        self.assertEqual(self.cli(build_cli)[0], 0)
+
+        def plan(*steps: dict) -> str:
+            shown = [s["out"] for s in steps]
+            path = self.kb.parent / f"plan{len(list(self.kb.parent.iterdir()))}.json"
+            path.write_text(json.dumps({"question": "read", "steps": [*steps, {"op": "Output", "args": {"vars": shown}, "out": "o"}]}), encoding="utf-8")
+            return str(path)
+
+        read = {"op": "Seed", "args": {"text": "read"}, "out": "a"}
+        asked = {
+            "its name": ["orders.py"],
+            "a member": ["read"],
+            "its type": ["--type", "cluster"],
+            "the state": ["--type", "grouping"],
+            "a plan with its type": ["--plan", plan({"op": "Seed", "args": {"text": "orders.py", "types": ["cluster"]}, "out": "a"})],
+            "a plan along the relation": ["--plan", plan(read, {"op": "Expand", "args": {"var": "a", "rel": "groups"}, "out": "b"})],
+            "a path over it": ["--plan", plan({"op": "Path", "args": {"a": A, "b": C}, "out": "a"})],
+        }
+        self.tool(edge(ORDERS, C, "groups"))  # now a path from A to C leads over the group, and over nothing else
+        self.assertEqual(self.cli(build_cli)[0], 0)
+        for cli in (answer_cli, query_cli):
+            for what, args in asked.items():
+                with self.subTest(cli=cli.__name__, what=what):
+                    code, said = self.cli(cli, *args)
+                    self.assertEqual(code, 0, said)
+                    for word in ("cluster.by-file", "grouping.by-file", "-[groups]", "|groups|", '"groups"'):
+                        self.assertNotIn(word, said)
+        self.assertIn(A, self.cli(answer_cli, "read")[1])
+
+    def test_a_reply_that_cites_one_is_refused(self) -> None:
+        code, said = self.cli(answer_cli, "read", "--format", "json")
+        self.assertEqual(code, 0, said)
+        packet = json.loads(said[said.index("{"):])
+        for badge in ("tool-checked", "heuristic:미확인", "confirmed:model"):
+            with self.subTest(badge):
+                reply = f"| `[{badge}]` | `{ORDERS}` | `app@git:abcdef1` | orders.py:1 |"
+                ok, errors = validate_ai_response_against_packet(reply, packet)
+                self.assertFalse(ok)
+                self.assertIn(ORDERS, " ".join(errors))
+
+    def test_nobody_reviews_or_raises_one(self) -> None:
+        self.assertEqual(count_review_items(self.rows()), self.waiting)
+        before = self.files()
+        for key in (f"node:{ORDERS}", f"edge:{ORDERS}|groups|{A}", f"node:{STATE}"):
+            with self.subTest(key):
+                verdict = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, row_key=key, verdict="pass", reason="looks right", by_person=True)
+                raised = promote_row(self.codec, self.dumps, PACK, key)
+                for done in (verdict, raised):
+                    self.assertFalse(done.ok)
+                    self.assertIn("calculated", done.error)
+        self.assertEqual(self.files(), before)
+
+    def test_no_hand_writes_one_or_hangs_something_on_it(self) -> None:
+        before = self.files()
+        mine = {"grouper": "by-file", "key": "mine"}
+        for table, row in {
+            "node": {**node("cluster.by-file/mine", "cluster", "heuristic", **mine).row, "origin": "agent"},
+            "edge": {**edge(ORDERS, C, "groups", "heuristic").row, "origin": "agent"},
+            "evidence": {"row_key": f"node:{ORDERS}", "seq": 1, "kind": "code", "source": "app", "locator_json": "{}", "anchor_json": "{}"},
+            "node_concept": {"node_id": ORDERS, "concept": "orders", "evidence": "", "confidence": "heuristic"},
+        }.items():
+            with self.subTest(table):
+                done = record_row(self.codec, self.dumps, PACK, table, row)
+                self.assertFalse(done.ok)
+                self.assertIn("calculated", done.error)
+        self.assertEqual(self.files(), before)
+
+    def test_delete_leaves_groups_to_the_tool(self) -> None:
+        done = delete_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{ORDERS}"], reason="no", apply=True)
+        self.assertFalse(done.ok)
+        self.assertIn("group.py --clear", done.error)
+
+    def test_a_member_that_is_deleted_and_comes_back(self) -> None:
+        self.assertTrue(delete_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], reason="gone", apply=True).ok)
+        self.assertEqual((self.look().current, self.look().broken), (False, ()))
+        back = restore_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], apply=True)
+        self.assertTrue(back.ok, back.error)
+        self.assertIn(f"edge:{ORDERS}|groups|{B}", back.behind)
+        self.assertEqual((self.look().current, self.look().broken), (False, ()))
+        self.assertEqual(count_review_items(self.rows()), self.waiting + 2)  # the function and its call, as after any restore
+
+    def test_a_function_whose_code_is_gone_is_not_held_by_its_group(self) -> None:
+        self.tool(Change("delete", "edge", edge(A, B).row), Change("delete", "node", node(B).row))
+        self.assertIsNone(self.rows().get("edge", (ORDERS, "groups", B)))
+        self.assertEqual((self.look().current, self.look().broken), (False, ()))
+
+
+    def test_a_row_read_from_the_wrong_file_goes_although_it_is_grouped(self) -> None:
+        place = {"locator_json": '{"path":"orders.py"}', "anchor_json": '{"commit":"c","blob_sha":"b"}'}
+        rows = self.rows()
+        rows.set_table("edge", [e for e in rows.table("edge") if e["rel"] == "groups"])
+        rows.set_table("evidence", [{"row_key": f"node:{B}", "seq": 1, "kind": "code", "source": "app", **place}])
+        vcs = mock.Mock(**{"is_misread.return_value": True})
+        source = mock.Mock()
+        source.name = "app"
+        self.assertEqual(drop_misread(rows, vcs, [source], set(), PACK), [f"node:{B}"])
+        self.assertIsNone(rows.get("edge", (ORDERS, "groups", B)))
+
+
+def all_in_one(nodes, edges, seed=0):
+    return "one", "1", [Group("all", "all", tuple(n.id for n in nodes))]
+
+
+class TestTheMapBesideGroups(MapCase):
+    def test_a_group_keeps_nothing_that_the_map_no_longer_finds(self) -> None:
+        self.draw()
+        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, "one", all_in_one).ok)
+        self.assertIsNotNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_FN)))
+        done = self.draw(routes=(ONE,), gaps=())
+        self.assertTrue({f"node:{CART_ID}", f"node:{CART_FN}", f"node:{ANY_FN}"} <= set(done.deleted), done)
+        self.assertEqual(done.lowered, ())
+        self.assertIsNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_FN)))
+        found = look(self.rows(), PACK, "one")
+        self.assertEqual((found.broken, bool(found.old)), ((), True))
+
+
+class TestTheMerge(GroupCase):
+    def test_a_member_in_two_groups_that_no_run_made(self) -> None:
+        self.group()
+        self.tool(edge(ORDERS, C, "groups"))
+        self.assertIn("no run", " ".join(self.look().broken))
+        self.assertTrue(self.group().ok)
+        self.assertEqual(self.look().broken, ())
+
+    def test_groups_without_a_state_and_of_another_algorithm(self) -> None:
+        self.group()
+        self.assertIn("by-table", " ".join(self.look("by-table").broken))
+        self.tool(Change("delete", "node", self.rows().get("node", (STATE,))))
+        self.assertTrue(self.look().broken)
+
+    def test_nothing_named_and_nothing_stored(self) -> None:
+        found = self.look("none")
+        self.assertEqual((found.stored, found.broken, found.old), (False, (), ()))
+
+
+SLEEPS = "import time\ntime.sleep(60)\n"
+CRASHES = "import os\nos._exit(9)\n"
+SAYS = "raise RuntimeError('no such matrix')\n"
+WRONG = "import json, sys\nopen(sys.argv[4], 'w').write(json.dumps({'name': 'by-file', 'version': '1', 'groups': [['k', 1, []]]}))\n"
+SCRIPT = ROOT / "scripts" / "group.py"
+
+
+class TestTheChild(GroupCase):
+    def script(self, text: str) -> Path:
+        path = self.kb / "child.py"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_what_goes_wrong_in_the_algorithm_ends_only_the_child(self) -> None:
+        before = self.files()
+        for said, text, limit in (("0.5 s", SLEEPS, 0.5), ("exit 9", CRASHES, 30), ("no such matrix", SAYS, 30)):
+            with self.subTest(said):
+                done = self.group(ChildRun(self.script(text), "by-file", limit))
+                self.assertFalse(done.ok)
+                self.assertIn(said, done.error)
+                self.assertEqual(self.files(), before)
+
+    def test_the_real_child_runs_a_name_of_the_list(self) -> None:
+        run = ChildRun(SCRIPT, "none", 60)
+        self.assertEqual(run(*grouping_input(self.rows(), PACK), 0), ("none", "1", []))
+        with self.assertRaisesRegex(UnknownGrouper, "os:system"):
+            ChildRun(SCRIPT, "os:system", 60)([], [], 0)
+
+    def test_an_answer_that_is_none(self) -> None:
+        with self.assertRaises(GroupingFailed):
+            ChildRun(self.script(WRONG), "by-file", 30)([], [], 0)
+
+
+class TestTheCommand(GroupCase):
+    def test_an_unknown_name_stops_only_this_command(self) -> None:
+        self.group()
+        self.name_it("mine")
+        self.assertEqual(self.cli(build_cli)[0], 0)
+        code, said = self.cli(answer_cli, "read")
+        self.assertEqual(code, 0, said)
+        before = self.files()
+        code, said = self.cli(group_cli)
+        self.assertEqual((code, self.files()), (2, before), said)
+        self.assertIn("'mine'", said)
+        code, said = self.cli(group_cli, "--status")
+        self.assertEqual(code, 0, said)
+        self.assertIn("cannot be calculated on this computer", said)
+
+    def test_none_removes_nothing(self) -> None:
+        self.group()
+        self.name_it("none")
+        before = self.files()
+        code, said = self.cli(group_cli)
+        self.assertEqual((code, self.files()), (0, before), said)
+        self.assertIn("--clear", said)
+
+    def test_status_says_whether_it_is_current(self) -> None:
+        self.assertIn("nothing is stored", self.cli(group_cli, "--status")[1])
+        self.group()
+        code, said = self.cli(group_cli, "--status", "--json")
+        found = json.loads(said)
+        self.assertEqual((code, found["stored"], found["current"], found["groups"], found["members"]), (0, True, True, 2, 4))
+        self.assertTrue(found["calculated_at"].startswith("2026-12-23"))
+        self.tool(node("fn.app/new.py::new"))
+        found = json.loads(self.cli(group_cli, "--status", "--json")[1])
+        self.assertFalse(found["current"])
+        self.assertTrue(found["why"])
+
+    def test_clear_and_its_preview(self) -> None:
+        self.group()
+        before = self.files()
+        self.assertEqual(self.cli(group_cli, "--clear", "--dry-run")[0], 0)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.cli(group_cli, "--clear")[0], 0)
+        self.assertFalse(self.look().stored)
+
+    def test_wrong_use(self) -> None:
+        for args in (["--status", "--clear"], ["--timeout", "0"], ["--timeout", "soon"]):
+            with self.subTest(args):
+                self.assertEqual(self.cli(group_cli, *args)[0], 2)
+
+    def pack_with(self, old: str, new: str):
+        other = self.kb / "pack"
+        shutil.copytree(ROOT / "packs" / "code-repo", other)
+        types = other / "types.toml"
+        text = types.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        types.write_text(text.replace(old, new, 1), encoding="utf-8")
+        return TomlPackLoader().load(str(other))
+
+    def test_a_pack_without_a_place_for_groups(self) -> None:
+        done = run_grouping(self.codec, self.dumps, self.pack_with("[types.grouping]", "[types.other]"), "by-file", by_file)
+        self.assertFalse(done.ok)
+        self.assertIn("grouping", done.error)
+
+    def test_a_hand_made_type_of_that_name_stays_a_fact(self) -> None:
+        fields = 'fields = { grouper = "text", key = "text" }\n'
+        pack = self.pack_with(fields + 'writer = "tool-only"', fields)
+        row = {**node("cluster.prod", "cluster", "heuristic", grouper="x", key="prod").row, "origin": "agent"}
+        done = record_row(self.codec, self.dumps, pack, "node", row)
+        self.assertTrue(done.ok, done.error)
+
+    def test_the_child_of_the_command_is_this_script(self) -> None:
+        with mock.patch.object(group_cli, "ChildRun", side_effect=lambda script, name, limit: by_file) as made:
+            code, said = self.cli(group_cli, "--timeout", "7", "--json")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(made.call_args.args, (Path(group_cli.__file__).resolve(), "by-file", 7.0))
+        self.assertEqual(json.loads(said)["groups"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
