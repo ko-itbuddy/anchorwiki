@@ -4,8 +4,6 @@
 
 [English](#042-in-english)
 
-아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
-
 ### 새로워진 점
 
 - **함께 쓰면 좋은 도구:** 요청마다 AI 모델을 골라 주는 플러그인 JAO를 README에 소개했습니다. 키를 넣으면 무엇이 외부로 나가는지도 적었습니다([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
@@ -26,8 +24,6 @@
 - **드문 모양의 값:** 숫자가 길게 되풀이되는 값을 가릴 때 멈추던 것을 고쳤습니다.
 
 ### 0.4.2 in English
-
-This version is not released yet. Changes are written here as they are merged.
 
 #### New
 
