@@ -22,7 +22,9 @@ Which decisions changed in December?
 Only what the planning team decided, please.
 ```
 
-When you say "last week", the agent tells you from which day to which day it looked. There are three dates: the day something was written into the wiki, the day it last changed, and the day of a decision. Look which one was used, and say so if you meant another.
+When you say "last week", the agent tells you from which day to which day it looked. There are four dates: the day something was written into the wiki, the day it last changed, the day of a decision, and the day it was deleted. Look which one was used, and say so if you meant another.
+
+"Show me what we deleted last week" gives a list of its own: what was deleted, why and when.
 
 Entries without a recorded date or team are left out, and you are told how many. A knowledge base made with 0.1.0 does not know when its entries were written or changed. If the agent asks whether to add the dates, say yes only after everybody who shares the knowledge base has the new version.
 
