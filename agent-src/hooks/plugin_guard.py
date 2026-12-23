@@ -31,7 +31,7 @@ _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write_f
 _READ_TOOLS = frozenset({"Read", "Grep", "read_file", "view_file", "grep_search", "read_many_files", "NotebookRead"})
 _SHELL_TOOLS = frozenset({"Bash", "run_command", "shell", "exec_command", "run_shell_command", "local_shell"})
 _PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "SearchPath", "dir_path", "paths")
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "defaults.toml", "push-check.txt"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
