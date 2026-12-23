@@ -103,6 +103,60 @@ def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChun
     return chunks
 
 
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_ITEM_RE = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
+    """Like `chunk_markdown_sections`, but one item of a list is one block, and a block is named by its first line.
+
+    What stands below an item without an empty line between belongs to it, also a list of its own that is indented.
+    The id of a block does not hold its line, so a new line above it leaves it as it is.
+    """
+    headings: list[str] = []
+    chunks: list[RawChunk] = []
+    block: list[str] = []
+    start = indent = 0
+    fence = ""
+
+    def flush(before: int) -> None:
+        nonlocal block
+        body = "\n".join(block).strip()
+        block = []
+        if not body:
+            return
+        section = " > ".join(headings) if headings else "root"
+        place: dict[str, Any] = {"doc_id": doc_id, "section": section, "line": start}
+        if before - 1 > start:
+            place["line_end"] = before - 1
+        chunks.append(RawChunk(stable_chunk_id(source, f"{doc_id}#{section}", body), place, None, body))
+
+    lines = text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
+    for number, line in enumerate(lines, start=1):
+        mark = _FENCE_RE.match(line)
+        if fence or mark:
+            if not block:
+                start, indent = number, 0
+            block.append(line)
+            if not fence:
+                fence = mark[1] if mark else ""
+            elif mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+            continue
+        heading, item = _HEADING_RE.match(line), _ITEM_RE.match(line)
+        if heading or not line.strip() or item and not (block and len(item[1]) > indent):
+            flush(number)
+        if heading:
+            headings = [*headings[: len(heading[1]) - 1], heading[2].strip()]
+        elif line.strip():
+            if not block:
+                start, indent = number, len(item[1]) if item else 0
+            block.append(line)
+    flush(len(lines) + 1)
+    return chunks
+
+
 _PY_DEF_RE = re.compile(r"^(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 _GENERIC_DEF_RE = re.compile(
     r"^(?:export\s+)?(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_][A-Za-z0-9_]*)\b"

@@ -1,5 +1,17 @@
 # 변경 기록 (Changelog)
 
+## 0.4.0
+
+[English](#040-in-english)
+
+### 새로워진 점
+
+- **목록을 한 줄씩 인용하기:** 팩이 근거 어댑터 `doc_lines`와 나누는 방법 `list_lines`를 고르면, 목록의 항목 하나가 근거 하나가 되고 답에 줄 번호가 나옵니다. 옆줄을 고쳐도 그 줄의 근거는 그대로입니다. 지금 있는 팩과 KB는 바뀌지 않습니다.
+
+### 0.4.0 in English
+
+- **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
+
 ## 0.3.0
 
 [English](#030-in-english)

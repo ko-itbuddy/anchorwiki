@@ -10,7 +10,7 @@ from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
-VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "law", "paper", "web", "design"})
+VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", "law", "paper", "web", "design"})
 VALID_TERM_RULE_KINDS: frozenset[str] = frozenset({"identifier_split", "title_words", "field_value"})
 VALID_MIGRATION_OPS: frozenset[str] = frozenset(
     {
@@ -85,7 +85,7 @@ class ChunkerRule:
     name: str
     source_kind: str
     globs: tuple[str, ...]
-    strategy: str  # markdown_sections | code_symbols | law_articles | paper_paragraphs | web_sections
+    strategy: str  # markdown_sections | list_lines | code_symbols | law_articles | paper_paragraphs | web_sections
 
 
 @dataclass(frozen=True)
@@ -245,6 +245,12 @@ def lint_pack(pack: Pack) -> list[str]:
 
     if not pack.chunkers:
         errors.append("extract.toml defines zero chunkers (empty input)")
+    for rule in pack.chunkers:
+        adapters = {spec.adapter for key, spec in pack.evidence_kinds.items() if rule.source_kind in (key, spec.adapter)}
+        if adapters and (rule.strategy == "list_lines") != (adapters == {"doc_lines"}):
+            errors.append(
+                f"chunker {rule.name!r}: the strategy 'list_lines' and the evidence adapter 'doc_lines' go together; "
+                f"{rule.source_kind!r} has {rule.strategy!r} with {', '.join(sorted(adapters))}")
 
     for ex in pack.extractors:
         _check_type_ref(f"extractor {ex.name!r}", ex.node_type, known_types, errors)

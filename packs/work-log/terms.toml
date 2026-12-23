@@ -1,0 +1,8 @@
+[[rules]]
+kind = "title_words"
+node_types = ["*"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["done", "decision", "todo", "waiting", "lesson"]
+field_name = "project"

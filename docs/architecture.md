@@ -139,7 +139,7 @@ erDiagram
 코드를 건드리지 않고 도메인 팩 폴더만 수정해 새 분야로 확장할 수 있습니다.
 - `types.toml`: 노드 종류, 필드 타입(`text`/`int`/`float`/`bool`/`date`, `?` 선택), 관계(`src`/`dst` 타입 제약)
 - `terms.toml`: 자동 키워드 추출 규칙(`identifier_split`, `title_words`, `field_value`)과 초기 한국어/영어 씨앗 용어
-- `evidence.toml` / `extract.toml`: 근거 어댑터(`code`, `doc`, `law`, `paper`, `web`, `design`)와 청커 규칙
+- `evidence.toml` / `extract.toml`: 근거 어댑터(`code`, `doc`, `doc_lines`, `law`, `paper`, `web`, `design`)와 청커 규칙
 - `reviewer.md`: 독립 검토 체크리스트
 - `migrations/NNNN_slug.toml`: 스키마 진화(이미 적용된 마이그레이션은 수정 금지)
 
@@ -149,6 +149,7 @@ erDiagram
 - `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + `origin_url` + 키워드)
 - `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·`origin_url`·라벨 키워드)
 - `packs/jira-tickets` (Jira 티켓·ADF→Markdown·`/browse/<KEY>` `origin_url`·라벨/상태 키워드)
+- `packs/work-log` (한 일·결정·미룬 일·답 대기·교훈을 한 줄씩 적는 작업 일지)
 
 ---
 

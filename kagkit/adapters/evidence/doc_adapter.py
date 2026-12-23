@@ -20,7 +20,7 @@ from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
-from kagkit.domain.chunking import chunk_markdown_sections
+from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections
 from kagkit.domain.model import (
     Anchor,
     CachePolicy,
@@ -38,17 +38,13 @@ _PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d
 class _Blocks:
     """The blocks of one document, looked up by place or by content hash."""
 
-    def __init__(self, source: str, doc_id: str, raw: str) -> None:
+    def __init__(self, chunks: list[RawChunk], number: str) -> None:
         self.by_place: dict[tuple[str, int], str] = {}
         self.by_sha: dict[str, list[tuple[dict[str, Any], str]]] = {}
-        for chunk in chunk_markdown_sections(source, doc_id, raw):
-            place = (str(chunk.locator["section"]), int(chunk.locator["paragraph"]))
+        for chunk in chunks:
+            place = (str(chunk.locator["section"]), int(chunk.locator[number]))
             self.by_place.setdefault(place, chunk.text)
             self.by_sha.setdefault(sha256_text(chunk.text), []).append((chunk.locator, chunk.text))
-
-
-def _blocks(source: str, doc_id: str, raw: str) -> _Blocks:
-    return once(("doc_blocks", source, doc_id, raw), lambda: _Blocks(source, doc_id, raw))
 
 
 def _committed_span(source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
@@ -101,6 +97,16 @@ class FixtureRevisionedDocAdapter:
 class DocEvidenceAdapter:
     kind = "doc"
     part_key = "doc_id"
+    number = "paragraph"  # which part of a locator tells the blocks below one heading apart
+
+    def cut(self, source: str, doc_id: str, text: str) -> list[RawChunk]:
+        return chunk_markdown_sections(source, doc_id, text)
+
+    def _span(self, source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
+        return _committed_span(source, text, loc, sha)
+
+    def _blocks(self, source: str, doc_id: str, raw: str) -> _Blocks:
+        return once((f"{self.kind}_blocks", source, doc_id, raw), lambda: _Blocks(self.cut(source, doc_id, raw), self.number))
 
     def __init__(
         self,
@@ -121,14 +127,14 @@ class DocEvidenceAdapter:
             data={
                 "doc_id": m.group("doc_id"),
                 "section": m.group("section"),
-                "paragraph": int(m.group("paragraph")),
+                self.number: int(m.group("paragraph")),
             },
         )
 
     def format(self, loc: Locator, anc: Anchor) -> str:
         doc_id = loc.data.get("doc_id", "")
         section = loc.data.get("section", "root")
-        para = loc.data.get("paragraph", 1)
+        para = loc.data.get(self.number, 1)
         rev = anc.data.get("revision")
         sha = str(anc.data.get("sha256", ""))[:7]
         if rev:
@@ -221,14 +227,14 @@ class DocEvidenceAdapter:
         self, src: Source, doc_id: str, revision: str | None = None
     ) -> tuple[str, _Blocks]:
         raw = self._load_raw_doc(src, doc_id, revision=revision)
-        return raw, _blocks(src.name, doc_id, raw)
+        return raw, self._blocks(src.name, doc_id, raw)
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         doc_id = str(loc.data["doc_id"])
         rev = str(anc.data["revision"]) if anc.data.get("revision") else None
         full, blocks = self._load_chunks(src, doc_id, revision=rev)
         section = str(loc.data.get("section", "root"))
-        para = int(loc.data.get("paragraph", 1))
+        para = int(loc.data.get(self.number, 1))
         if (section, para) in blocks.by_place:
             return full, blocks.by_place[section, para]
         same = blocks.by_sha.get(str(anc.data.get("sha256", "")))
@@ -256,7 +262,7 @@ class DocEvidenceAdapter:
         expected_sha = str(anc.data.get("sha256", ""))
         expected_rev = str(anc.data["revision"]) if anc.data.get("revision") else None
         section = str(loc.data.get("section", "root"))
-        para = int(loc.data.get("paragraph", 1))
+        para = int(loc.data.get(self.number, 1))
 
         cur_rev = self.current_revision(src, doc_id)
         # Only a real revision port may vouch for text without reading it; a local
@@ -288,14 +294,14 @@ class DocEvidenceAdapter:
         # The same heading can occur twice, so several blocks can share a place.
         hits = [mloc for mloc, _ in blocks.by_sha.get(expected_sha, [])]
         for mloc in hits:
-            if (mloc["section"], mloc["paragraph"]) == (section, para):
+            if (mloc["section"], mloc[self.number]) == (section, para):
                 if expected_rev is not None and cur_rev is not None and cur_rev != expected_rev:
                     return moved(mloc, f"revision {expected_rev} -> {cur_rev}, block unchanged")
                 return Drift(status=DriftStatus.SAME, detail="unchanged")
 
         # Moved only inside the same section, and only when the block is unambiguous.
         if len(hits) == 1 and hits[0].get("section") == section:
-            return moved(hits[0], f"moved to paragraph {hits[0].get('paragraph')}")
+            return moved(hits[0], f"moved to {self.number} {hits[0].get(self.number)}")
         return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
 
     @staticmethod
@@ -313,7 +319,7 @@ class DocEvidenceAdapter:
             return ""
         place, path_of = self._as_files(src, {name})
         versions = self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name])
-        return since_missing(versions, lambda text: sha in _blocks(src.name, name, text).by_sha)
+        return since_missing(versions, lambda text: sha in self._blocks(src.name, name, text).by_sha)
 
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
         """A block has no line numbers of its own: it is looked up in the committed document."""
@@ -329,7 +335,7 @@ class DocEvidenceAdapter:
         for loc, anc in cited:
             path = path_of[str(loc.data.get("doc_id") or "")]
             text = texts.get(path, b"").decode("utf-8", "replace").replace("\r\n", "\n")
-            span = _committed_span(src.name, text, loc, str(anc.data.get("sha256", "")))
+            span = self._span(src.name, text, loc, str(anc.data.get("sha256", "")))
             places.append((path, span) if span else None)
         dated = {
             path: self.vcs.line_dates(src, head, path, [p[1] for p in places if p and p[0] == path])
@@ -351,7 +357,7 @@ class DocEvidenceAdapter:
                 if cur_rev is None:
                     return False
                 raw = self._load_raw_doc(src, str(doc_id), revision=cur_rev)
-                return expected_sha in _blocks(src.name, str(doc_id), raw).by_sha
+                return expected_sha in self._blocks(src.name, str(doc_id), raw).by_sha
             except FileNotFoundError:
                 return False
 
@@ -361,10 +367,10 @@ class DocEvidenceAdapter:
             found: set[str] = set()
             for p in files_under(base, "*.md", "*.txt"):
                 doc = p.name if base.is_file() else p.relative_to(base).as_posix()
-                found.update(_blocks(src.name, doc, read_text(p)).by_sha)
+                found.update(self._blocks(src.name, doc, read_text(p)).by_sha)
             return found
 
-        return expected_sha in once(("doc_hashes", src.name, str(base)), hashes)
+        return expected_sha in once((f"{self.kind}_hashes", src.name, str(base)), hashes)
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
         doc_id = str(loc.data.get("doc_id", ""))
@@ -397,3 +403,25 @@ class DocEvidenceAdapter:
             if revisions is not None:
                 found[doc_id] = f"{hashlib.sha256(content).hexdigest()}:{revisions}"
         return found
+
+
+class DocLinesAdapter(DocEvidenceAdapter):
+    """Documents of which each item of a list is cited by its line; a pack asks for it with `adapter = "doc_lines"`."""
+
+    kind = "doc_lines"
+    number = "line"
+
+    def cut(self, source: str, doc_id: str, text: str) -> list[RawChunk]:
+        return chunk_list_lines(source, doc_id, text)
+
+    def _span(self, source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
+        found = [c.locator for c in self.cut(source, "", text) if sha256_text(c.text) == sha]
+        exact = [at for at in found if all(at[key] == loc.data.get(key) for key in ("section", "line"))] or found
+        return (exact[0]["line"], exact[0].get("line_end", exact[0]["line"])) if len(exact) == 1 else None
+
+    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+        """The cited text where it stands now: another line may have its number by then."""
+        if anc.data.get("sha256"):
+            found = self.is_current(src, loc, anc)
+            loc = found.new_locator or loc
+        return super().read_full(src, loc, anc)
