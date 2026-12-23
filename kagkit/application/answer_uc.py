@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
+from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.domain.decision import doubts
@@ -192,6 +193,7 @@ def produce_answer(
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
         record_by_key=codec.record_dates(dump_dir, said, now),
+        stated_by_ev=stated_links(cited, rows.table("chunk"), drift_of(view)),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),
         decisions=view.decisions,
