@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+from os.path import isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,6 @@ from kagkit.application.config_uc import explain_kag_config, load_effective_kag_
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_AWAY  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
@@ -56,7 +56,7 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             continue
         place = Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(raw["location"])))
         try:
-            vcs.tracked(str(place if place.is_dir() else place.parent))
+            vcs.tracked(str(place if isdir(place) else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
         except PermissionError:
@@ -92,8 +92,7 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
     tell_cleared(ctx, "sync")
-    closed, away = ctx.closed(), ctx.away()
-    unseen = {**closed, **dict.fromkeys(away, FOLDER_AWAY)}
+    away, unseen = ctx.away(), ctx.unseen()
     for name, reason in unseen.items():
         print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}", file=sys.stderr)
     payload = {

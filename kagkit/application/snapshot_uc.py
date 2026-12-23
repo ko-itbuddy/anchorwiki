@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -52,12 +52,22 @@ def age_of_read(
     return one_line(mask_values("; ".join(parts)))
 
 
-def folders_away(fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, at_origin: Collection[str] = ()) -> list[str]:
-    """The sources whose folder cannot be read on this computer. `at_origin` were read from the state of their origin."""
+def is_emptied(fs: WorkspaceFS, source: Mapping[str, Any], kb_dir: str, table: Callable[[str], Iterable[Mapping[str, Any]]]) -> bool:
+    """Whether the folder of this source holds nothing at all although something was read from it before."""
+    return fs.is_empty(fs.resolve_path(kb_dir, str(source["location"]))) and any(
+        row["source"] == source["name"] for name in ("chunk", "evidence") for row in table(name))
+
+
+def folders_away(
+    fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, table: Callable[[str], Iterable[Mapping[str, Any]]],
+    at_origin: Collection[str] = (),
+) -> list[str]:
+    """The sources whose folder cannot be read on this computer, or is there and emptied. `table` gives the stored rows
+    of a table; `at_origin` were read from the state of their origin."""
     return [
         str(s["name"]) for s in sources
         if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
-        and not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"])))]
+        and (not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"]))) or is_emptied(fs, s, kb_dir, table))]
 
 
 def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None) -> str:

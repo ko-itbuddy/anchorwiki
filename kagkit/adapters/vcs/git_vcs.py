@@ -6,10 +6,11 @@ import io
 import re
 import subprocess
 from collections.abc import Callable, Iterator
+from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import IO
 
-from kagkit.adapters.fs import within_reach
+from kagkit.adapters.fs import is_closed, within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
@@ -134,8 +135,8 @@ class GitVersionControl:
 
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
-        search_dir = loc if loc.is_dir() else loc.parent
-        if not within_reach(search_dir):
+        search_dir = loc if isdir(loc) else loc.parent
+        if is_closed(loc) or not within_reach(search_dir):
             raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
         try:
             known = repository_at(search_dir)
@@ -255,7 +256,7 @@ class GitVersionControl:
     def tracked(self, folder: str) -> bool:
         """Whether git keeps any file of this folder. False outside a repository."""
         place = Path(folder)
-        return place.is_dir() and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
+        return isdir(place) and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
 
     def head(self, src: Source, branch: str | None = None) -> str:
         repo_root, _ = self._repo_and_prefix(src)
@@ -469,7 +470,7 @@ class GitVersionControl:
             repo_root, prefix = self._repo_and_prefix(src)
         except RuntimeError:
             return []
-        paths = (prefix,) if Path(src.location).is_file() else self._readings(prefix, rel_path)
+        paths = (prefix,) if isfile(src.location) else self._readings(prefix, rel_path)
         log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
             self._run(repo_root, ["cat-file", "blob", f"{sha}:{paths[0] if len(paths) == 1 else self._path_at(src, sha, rel_path)}"])

@@ -540,7 +540,7 @@ def execute_query(
             citations.append(c)
 
     # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
-    away = folders_away(fs, own_sources(rows.table("source")), kb_dir)
+    away = folders_away(fs, own_sources(rows.table("source")), kb_dir, rows.table)
 
     def _check_fresh(src_names: list[str]) -> str | None:
         src_names = [name for name in src_names if name not in away]

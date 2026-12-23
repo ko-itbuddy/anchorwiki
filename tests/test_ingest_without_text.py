@@ -65,6 +65,7 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.run_script("fetch")
         self.run_script("ingest")
         (docs / "0.md").unlink()
+        (docs / "picture.png").write_bytes(b"\x89PNG")  # with nothing left at all the folder would count as away
         self.run_script("fetch")
         self.assertIn(f"FAIL ingest {LOST}", self.run_script("ingest", code=1))
         self.source("more", "# Travel\n\nBy train.\n")

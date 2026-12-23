@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -405,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     sources: dict[str, str] = {}
     for item in args.source:
         name, _, folder = item.partition("=")
-        if not name or not folder or not Path(folder).is_dir():
+        if not name or not folder or not os.path.isdir(folder):
             parser.error(f"--source needs NAME=DIR with an existing directory: {item}")
         if name in sources:
             parser.error(f"duplicate source name: {name}")

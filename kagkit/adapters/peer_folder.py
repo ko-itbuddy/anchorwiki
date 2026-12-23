@@ -14,6 +14,7 @@ import time
 import tomllib
 from datetime import datetime, timezone
 from functools import cache
+from os.path import isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
@@ -79,7 +80,7 @@ def read_folder(entry: ListedKB) -> PeerReading:
     who = Identity()
     try:
         kb = Path(entry.path).resolve()
-        if not kb.is_dir():
+        if not isdir(kb):
             raise _NotRead("its folder is not there")
         who, known = _settings(kb, entry)
         tables = _tables(kb, known)
@@ -204,7 +205,7 @@ def _folder_of(kb: Path, name: str, needed: bool = True) -> Path:
     folder = kb / name
     if folder.resolve() != folder:  # `kb` is resolved, so a link, or a junction of Windows, is what differs
         raise _NotRead(f"its folder {name} is a link, and links are not followed in a KB of someone else")
-    if needed and not folder.is_dir():
+    if needed and not isdir(folder):
         raise _NotRead(f"its folder {name} is not there")
     return folder
 
@@ -216,7 +217,7 @@ def _bytes_of(folder: Path, name: str, limit: int) -> bytes:
     # Without waiting: what lies there may be a pipe that nobody writes to.
     flags = os.O_RDONLY | sum(getattr(os, flag, 0) for flag in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
     try:
-        if path.is_dir():
+        if isdir(path):
             raise _NotRead(f"its {name} is not a file")
         with os.fdopen(os.open(path, flags), "rb") as file:
             if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):

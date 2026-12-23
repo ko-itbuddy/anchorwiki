@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +56,7 @@ class WebEvidenceAdapter:
             if cand.is_file() and is_inside(self.snapshots_dir, cand):
                 return cand
         base = Path(src.location)
-        if base.is_file():
+        if isfile(base):
             return base
         if self.snapshots_dir is not None and self.snapshots_dir.is_dir():
             files = [
@@ -133,5 +134,5 @@ class WebEvidenceAdapter:
         return CachePolicy(allowed=True, key=f"{src.name}:web:{snap}", reason="ok")
 
     def state(self, src: Source) -> str | None:
-        places = [Path(src.location)] if Path(src.location).is_file() else []
+        places = [Path(src.location)] if isfile(src.location) else []
         return content_state(*places, *([self.snapshots_dir] if self.snapshots_dir else []))

@@ -17,6 +17,7 @@
 - **아주 긴 이름:** 점이나 밑줄로 이은 조각이 1,000개가 넘는 이름을 물으면 오류로 끝났습니다. 이제 끝까지 비교하고, 없으면 없다고 답합니다. 위키에 없는 낱말을 물을 때 모든 문단의 경로를 여러 번 읽던 것도 한 번으로 줄였습니다([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
 - **`query.py --source`:** 고른 소스의 함수 이름이 다른 소스의 코드에 나오면 그 코드도 문단 목록에 섞였습니다. 이제 고른 소스의 문단만 나옵니다([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
 - **이름과 다른 낱말을 함께 물을 때:** 질문 전체에 맞는 문단이 없으면, 이름과 낱말 일부가 함께 든 문단이 둘째 줄로 밀렸습니다. 이제 질문에 더 많이 맞으면 첫 줄에 나옵니다. 이름이 한 파일에만 있어도 이름이 든 문단이 자리의 절반을 받습니다. 전에는 3개까지만 나왔습니다([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
+- **읽을 수 없는 폴더:** 소스 하나를 읽을 수 없어도 다른 소스로 답하고, 전에 읽은 문단은 지우지 않습니다. 윗 폴더를 열 권한이 없을 때, 폴더의 목록을 볼 수 없을 때, 디스크가 빠져 폴더가 비었을 때가 그렇습니다. `update.py`는 읽지 못한 소스의 이름을 알려 주고 종료코드 4로 끝납니다. 파일을 정말 다 지웠다면 그 폴더에 빈 파일이라도 하나 두고 `update.py`를 실행하세요. 그러면 문단도 없어집니다([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 
 ### 0.4.2 in English
 
@@ -33,6 +34,7 @@ This version is not released yet. Changes are written here as they are merged.
 - **Very long names:** a question with a name of more than 1,000 parts, joined by dots or underscores, ended in an error. The whole name is compared now, and the answer says so when it is not there. For a word that is not in the knowledge base, the paths of all passages were read several times; they are read once now ([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
 - **`query.py --source`:** code of another source stood in the list of passages when it named a function of the source asked for. Only passages of the source asked for are listed now ([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
 - **A name together with other words:** when no passage fits the whole question, a passage with the name and some of the words came second. It comes first now if it holds more of the question. Passages with the name get half of the places also when only one file has the name; before, there were at most 3 ([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
+- **Folders that cannot be read:** when one source cannot be read, the others are still answered from and the passages read before stay. This is so when a folder above is closed, when the folder does not allow listing, and when it is empty because a disk is not connected. `update.py` names the source and ends with exit code 4. If all its files were deleted for good, put any file there, an empty one too, and run `update.py`: then the passages go ([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 
 ## 0.4.1
 

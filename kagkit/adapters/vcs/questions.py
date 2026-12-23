@@ -37,8 +37,9 @@ def _outside(kb: Path, place: Path) -> Question | None:
 
 
 def _folder(place: Path) -> Path:
+    """The nearest folder that can be seen. Below a closed one nothing is read, so there is nothing to ask about."""
     place = place.resolve()
-    while not place.is_dir():
+    while not os.path.isdir(place):  # unlike Path.is_dir it does not stop at a closed folder above
         place = place.parent
     return place
 
