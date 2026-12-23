@@ -51,6 +51,15 @@ def plain(text: object) -> str:
     return inert(told(text))
 
 
+def in_text(text: object) -> str:
+    """A value of the KB in a text that a terminal shows and that somebody may paste into Markdown.
+
+    As it is; between backticks when Markdown would act on it, so that `GET /users/<id>` keeps its letters in both.
+    """
+    said = told(text)
+    return said if inert(said) == said else f"`{span(said)}`"
+
+
 def to_copy(option: str, value: str, instead: str) -> str:
     """An option with its value as a piece of code in Markdown, the value as it is, or the words `instead`.
 
@@ -60,6 +69,12 @@ def to_copy(option: str, value: str, instead: str) -> str:
     if "`" in value or not value.isprintable():
         return instead
     return f"`{option} {quoted(value)}`{in_powershell(value)}"
+
+
+def option_in_text(option: str, value: str, instead: str) -> str:
+    """The same for a text that a terminal shows, like `in_text`."""
+    said = f"{option} {quoted(value)}{in_powershell(value)}"
+    return said if inert(said) == said else to_copy(option, value, instead)
 
 
 def one_line(text: object) -> str:
@@ -114,6 +129,7 @@ def address(url: str) -> str:
     return web_address(url).replace("(", "%28").replace(")", "%29")
 
 
+NEXT_IN_JSON = "after the value of next in the JSON answer"
 _WORDS = frozenset({"label", "summary", "name", "name_when_linked", "says", "question", "owner", "default", "detail", "read_error", "warnings", "about", "found_by"})
 
 

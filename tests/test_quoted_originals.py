@@ -23,7 +23,8 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.told import plain, quotation, starts_line  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
 from kagkit.domain.writer_rules import GAP  # noqa: E402
 from scripts import add_source, answer, build, delete, ingest, init, query, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -158,7 +159,31 @@ class TestByTheCommands(unittest.TestCase):
         self.assertIn("source excerpt(s)", said)
         (inside,) = quotes(said)
         self.assertIn(f"turned ``` {LEAVES}", inside)
-        self.assertNotRegex(said.replace(inside, ""), r"<(?:/blockquote|h2|img)")  # the first line of a passage stands in a line of ours
+        rest = re.sub("`[^`\n]+`", "", "\n".join(x for x in said.splitlines() if not x.startswith("      > ")))
+        self.assertNotIn("<", rest)  # the first line of a passage stands in a line of ours, between backticks
+
+    def test_names_in_the_text_of_query(self) -> None:
+        """Somebody pastes it into Markdown. An ordinary name stays as it is, and one that Markdown acts on keeps its letters."""
+        names = {
+            "refund ![p](https://a.invalid/p.png)": "`refund ![p](https://a.invalid/p.png)`", "refund <img src=https://a.invalid/p.png> `": "`refund <img src=https://a.invalid/p.png> ˋ`",
+            "refund GET /users/<int:id>": "`refund GET /users/<int:id>`", "refund List<String> & more": "`refund List<String> & more`",
+            "refund [결제] a[0] `x` #7 * & <- 5": "refund [결제] a[0] `x` #7 * & <- 5"}
+        for number, name in enumerate(names):
+            row = {"id": f"rule.<b>{number}", "type": "policy_rule", "label": name, "summary": name, "attrs_json": '{"doc_id": "a.md"}', "origin": "agent", "confidence": "heuristic"}
+            self.run_it(record, "node", "--json", json.dumps(row))
+        self.run_it(build)
+        self.run_it(answer, "refund")
+        said = self.run_it(query, "refund", "--limit", "20")
+        for number, shown in enumerate(names.values()):
+            self.assertIn(f" `rule.<b>{number}` (policy_rule): {shown} — ", said)
+        if shutil.which("pandoc"):
+            page = subprocess.run(["pandoc", "-f", "gfm", "-t", "html"], input=said, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+            self.assertNotRegex(re.sub(r"<(pre|code).*?</\1>", "", page, flags=re.DOTALL), r"a\.invalid|<img|<b>|int:id")
+
+    def test_options_in_a_text(self) -> None:
+        self.assertEqual(option_in_text("--after", "rule.a|b", "x"), f"--after {quoted('rule.a|b')}{in_powershell('rule.a|b')}")
+        self.assertEqual(option_in_text("--after", "<img src=y>", "x"), to_copy("--after", "<img src=y>", "x"))
+        self.assertEqual(option_in_text("--after", "a ` b", "by the JSON answer"), "by the JSON answer")
 
     def test_the_list_of_gaps(self) -> None:
         end = "\nopen gaps (0) [confirmed:person]"
