@@ -17,6 +17,10 @@
 - **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
 
+### 0.3.1의 알려진 한계
+
+- **저장소를 많이 연결할 때:** 질문할 때마다 연결된 git 저장소마다 한 번씩 새 커밋이 있는지 묻습니다. 저장소가 N개면 질문 하나에 N번 묻고, 여러 세션이 동시에 물으면 그만큼 늘어납니다. 서버가 요청이 너무 많다고 거절해도(429) 기다렸다가 다시 묻는 기능은 아직 없으니, 저장소를 많이 연결할 때는 주의하세요. 0.3.0도 같습니다.
+
 ### 0.3.1 in English
 
 This version is not released yet. Changes are written here as they are merged.
@@ -31,6 +35,10 @@ This version is not released yet. Changes are written here as they are merged.
 - **A folder that cannot be opened:** when this computer does not allow opening the folder of a source, the message names the source. The exit code is then 4 instead of 1.
 - **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
+
+Known limits of 0.3.1:
+
+- **Many repositories:** every question asks each connected git repository once for new commits, so N repositories mean N asks for one question, and several sessions at once multiply that. AnchorWiki does not yet wait when a server refuses because of too many requests (429), so take care before you connect many repositories. This holds for 0.3.0 too.
 
 ## 0.3.0
 
