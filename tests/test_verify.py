@@ -37,8 +37,14 @@ class TestVerify(unittest.TestCase):
     def test_a_private_word_is_told_by_its_place_only(self) -> None:
         diff = ("diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,2 +3,3 @@\n same\n-old Quillfeather\n+new\n+by QUILLFEATHER\n"
                 "diff --git a/y.md b/y.md\n--- a/y.md\n+++ b/y.md\n@@ -0,0 +1 @@\n+++ quillfeather\n")
-        where, read = verify.places_with([re.compile("quillfeather", re.I)], diff, "\x1eabc123\nfix: thanks, Quillfeather\n")
+        where, read = verify.places_with([re.compile("quillfeather", re.I)], diff, "", "\x1eabc123\nfix: thanks, Quillfeather\n")
         self.assertEqual((where, read), (["x.md:5", "y.md:1", "message of abc123"], 3))
+
+    def test_a_private_word_that_a_later_commit_took_away_is_found(self) -> None:
+        one = "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1 +1,2 @@\n same\n+{}\n"
+        commits = "\x1ebbb\n\n" + one.format("clean") + "\n\x1eaaa\n\n" + one.format("Quillfeather")
+        where, read = verify.places_with([re.compile("quillfeather", re.I)], one.format("clean"), commits, "")
+        self.assertEqual((where, read), (["x.md:2 in commit aaa"], 1))
 
     def test_the_list_of_private_words_stays_outside_and_is_not_empty(self) -> None:
         with self.assertRaisesRegex(verify.CannotRun, "outside"):

@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -110,32 +111,45 @@ def private_words(path: Path, repository: Path) -> list[re.Pattern[str]]:
     return found
 
 
-def places_with(words: list[re.Pattern[str]], diff: str, messages: str) -> tuple[list[str], int]:
-    """Where an added line or a commit message holds such a word, never the word; and how many lines were read."""
-    where, read, name, line = [], 0, "?", 0
-    in_hunk = False
-    for text in diff.split("\n"):
-        if text.startswith("diff --git "):
-            in_hunk = False
-        elif not in_hunk and text.startswith("+++ "):
-            name = text[4:].removeprefix("b/")
-            if any(w.search(name) for w in words):
-                where.append("a file name")
-        elif text.startswith("@@"):
-            in_hunk, line = True, int(re.search(r"\+(\d+)", text).group(1)) - 1
-        elif in_hunk and text.startswith("+"):
-            line, read = line + 1, read + 1
-            if any(w.search(text[1:]) for w in words):
-                where.append(f"{name}:{line}")
-        elif in_hunk and text.startswith(" "):
-            line += 1
+def places_with(words: list[re.Pattern[str]], diff: str, commits: str, messages: str) -> tuple[list[str], int]:
+    """Where such a word stands, never the word; and how many added lines the whole change has.
+
+    `diff` is the whole change, `commits` the diff of each commit: a line that a later commit took
+    away again is published with the history all the same.
+    """
+    def found(text: str) -> bool:
+        return any(w.search(text) for w in words)
+
+    now = list(_added(diff))
+    where = [place for _, place, text in now if found(text)]
+    where += [f"{place} in commit {commit}" for commit, place, text in _added(commits) if found(text) and place not in where]
     commit = "?"
     for text in messages.split("\n"):
         if text.startswith("\x1e"):
             commit = text[1:]
-        elif any(w.search(text) for w in words):
+        elif found(text):
             where.append(f"message of {commit}")
-    return where, read
+    return list(dict.fromkeys(where)), sum(place != "a file name" for _, place, _ in now)
+
+
+def _added(diff: str) -> Iterator[tuple[str, str, str]]:
+    """(commit, place, text) of each added line and each new name of a file."""
+    commit, name, line, in_hunk = "", "?", 0, False
+    for text in diff.split("\n"):
+        if text.startswith("\x1e"):
+            commit, in_hunk = text[1:], False
+        elif text.startswith("diff --git "):
+            in_hunk = False
+        elif not in_hunk and text.startswith("+++ "):
+            name = text[4:].removeprefix("b/")
+            yield commit, "a file name", name
+        elif text.startswith("@@"):
+            in_hunk, line = True, int(re.search(r"\+(\d+)", text).group(1)) - 1
+        elif in_hunk and text.startswith("+"):
+            line += 1
+            yield commit, f"{name}:{line}", text[1:]
+        elif in_hunk and text.startswith(" "):
+            line += 1
 
 
 def _ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
@@ -215,7 +229,8 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     if words:
         diff = _ask(["git", "diff", "--no-color", "--no-ext-diff", f"{base}...{sha}"], ROOT, env)
         messages = _ask(["git", "log", "--format=%x1e%h%n%B", f"{base}..{sha}"], ROOT, env)
-        where, read = places_with(words, diff, messages)
+        commits = _ask(["git", "log", "-p", "--no-merges", "--no-color", "--no-ext-diff", "--format=%x1e%h", f"{base}..{sha}"], ROOT, env)
+        where, read = places_with(words, diff, commits, messages)
         private = f"private={len(where)} in {read} added lines since {base}"
         for place in where[:20]:
             print(f"FAIL private word in {place}")
