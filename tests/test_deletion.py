@@ -26,6 +26,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from kagkit.application.times_check_uc import times_and_deletions  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
@@ -153,7 +154,7 @@ class TestCommands(_KB):
         self.delete(X)
         before = self.files()
         for rows, by_hand in ((rows_of("a g m x z"), ("node", ("x",))), (rows_of("a g m x z", "a>x"), ("edge", ("a", "imports", "x")))):
-            with self.assertRaisesRegex(ValueError, r"node:x was deleted on 2026-01-02; .*scripts/restore.py 'node:x'"):
+            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-01-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py 'node:x'"):
                 self.put(rows, (by_hand,))
         self.assertEqual(self.files(), before)
         self.purge(X)
@@ -225,6 +226,7 @@ class TestCommands(_KB):
         code, out, err = run(delete.main, "--list", *kb)
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
+        self.assertRegex(lines[0], r"^2026-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d  node:z")
         self.assertEqual([line.split("  ")[1].split(" ")[0] for line in lines[:-1:2]], ["node:z", "node:m", "node:x"])
         self.assertIn("restorable | by unknown or not committed yet | why", lines[1])
         self.assertIn("purged | by Invented Name | no reason is kept", lines[3])
@@ -321,7 +323,7 @@ class TestCommands(_KB):
             self.put(rows_of("a g m x z", "a>x a>m", **{by_hand[0]: [verdict(key_of(of), 1) if by_hand[0] == "review" else proof(key_of(of))]}), (by_hand,))
         self.delete(X)
         rows = rows_of("a g m z", "a>m", review=[verdict(X, 1)])
-        with self.assertRaisesRegex(ValueError, "node:x was deleted on"):
+        with self.assertRaisesRegex(ValueError, "node:x was deleted at"):
             self.put(rows, (("review", (X, 1)),))
 
     def test_the_commands_as_a_person_types_them(self) -> None:
@@ -775,6 +777,46 @@ class TestMerges(_KB):
             self.assertEqual((self.nodes(), known.status(X), known.unclean()), ("a g m z", "purged", [X]))
             self.draw(node("m", "another write"))
             self.assertFalse([n for n, data in self.files().items() if b"text of x" in data or b"text of the other" in data])
+
+    def c19(self) -> str:
+        ok, said, warning = times_and_deletions(LocalFS(self.kb), self.codec, self.codec.load(self.dumps), self.dumps, None)
+        return "" if ok else said
+
+    def test_a_deletion_against_a_tool_that_takes_the_row(self) -> None:
+        self.start()
+        self.draw({**node("x"), "confidence": "heuristic"})
+        self.delete(X)
+        self.restore(X)
+        self.branch("one")
+        self.draw(without="x")
+        self.branch("two")
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            self.assertEqual((self.nodes(), known.status(X)), ("a g m z", "deleted"))
+            self.draw({**node("x"), "confidence": "heuristic"})  # the code is back
+            self.assertEqual((self.nodes(), self.c19()), ("a g m z", ""))
+            self.assertIn("restorable; a tool took it too", run(delete.main, "--list", "--kb", str(self.kb))[1])
+
+    def test_a_purge_of_older_text_against_a_later_deletion(self) -> None:
+        self.start()
+        self.draw({**node("x", "oldwords"), "confidence": "heuristic"})
+        self.delete(X)
+        self.branch("one")
+        self.restore(X)
+        self.draw({**node("x", "clean"), "confidence": "heuristic"})
+        self.purge(X)
+        self.branch("two")
+        self.restore(X)
+        self.delete(X)
+        for known in self.both(server=self.LINES):
+            for _ in range(2):
+                self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+                self.draw(node("m", "another write"))
+            self.restore(X)
+            self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+            self.purge(X)
+            self.assertEqual((self.codec.read(self.dumps).get("node", ("x",))["summary"], self.c19()), ("clean", ""))
+            self.assertFalse([n for n, data in self.files().items() if b"oldwords" in data])
 
     def test_both_delete_the_row(self) -> None:  # r11
         self.two()

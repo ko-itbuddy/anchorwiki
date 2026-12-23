@@ -303,7 +303,52 @@ class RemovalTest(unittest.TestCase):
         self.assertEqual((kb.deleted.lost(without), kb.deleted.status("node:x")), ([], LIVE))  # it may be drawn again
         one = KB(rows_of()).delete("node:x").restore("node:x")
         both = KB(without, kb.deleted).with_(one.delete("node:x").restore("node:x"), without)
-        self.assertEqual(both.deleted.lost(without), ["node:x"])  # taken by a tool here, restored there
+        self.assertEqual(both.deleted.lost(without), ["node:x"])  # taken by a tool here, deleted and restored there
+        again = kb.deleted.gone_with(rows_of(), without, "2026-07")
+        self.assertEqual(again.lines(), kb.deleted.lines())  # said once
+
+    def test_a_deletion_beats_a_tool_that_took_the_row(self) -> None:
+        base, without = KB(rows_of()).delete("node:x").restore("node:x"), rows_of("a m z")
+        tool = KB(without, base.deleted.gone_with(base.rows, without, "2026-07"))
+        person = base.branch().delete("node:x")
+        for one, other in ((tool, person), (person, tool)):
+            kb = one.with_(other, rows_of())  # and the tool found it again
+            self.assertEqual((kb.deleted.status("node:x"), ids(kb.shown()), kb.deleted.lost(without)), (DELETED, "a m z", []))
+            self.assertEqual(ids(kb.write().restore("node:x").rows), "a m x z")
+
+    def test_text_that_a_purge_had_taken_never_comes_back_quietly(self) -> None:
+        old = KB(rows_of()).delete("node:x", now="2026-02")
+        a = old.branch().restore("node:x", now="2026-04")
+        a.rows = rows_of("a m z", node=[node("x", "clean")])
+        a.deleted = a.deleted.purge(["node:x"], "2026-05")
+        self.assertEqual(a.deleted.revived(a.rows), [])
+        gone = a.branch().delete("node:x")
+        self.assertEqual(gone.deleted.revived(gone.rows), [])  # a deletion that knows of the purge
+        self.assertEqual(gone.restore("node:x").deleted.revived(gone.rows), [])
+        there = old.branch().restore("node:x", now="2026-06")
+        twice = there.branch().delete("node:x", now="2026-07")
+        without = rows_of("a m z")
+        for one, other, rows, state in (
+            (a, twice, a.rows, DELETED),  # deleted again over there, and its row here is moved in
+            (a, twice, without, DELETED),
+            (a, twice.branch().restore("node:x"), a.rows, LIVE),
+            (a, there, there.rows, LIVE),  # the old text is in the live row
+            (a.branch().delete("node:x"), there, there.rows, DELETED),  # it stands beside the deletion and is moved in
+        ):
+            for x, y in ((one, other), (other, one)):
+                kb = x.with_(y, rows).write()
+                self.assertEqual((kb.deleted.status("node:x"), kb.deleted.revived(kb.rows)), (state, ["node:x"]))
+                self.assertEqual(kb.write().deleted.revived(kb.rows), ["node:x"])  # until somebody settles it
+                if state == DELETED:
+                    good = KB(kb.rows, kb.deleted.purge(["node:x"], "2026-09"))
+                    self.assertEqual((good.deleted.revived(good.rows), good.deleted.status("node:x")), ([], PURGED))
+                    kb.restore("node:x")
+                kb.deleted = kb.deleted.purge(["node:x"], "2026-09", kb.deleted.revived(kb.rows))
+                self.assertEqual((kb.deleted.revived(kb.rows), kb.deleted.lost(kb.rows), list(kb.deleted.held())), ([], [], []))
+        # Git may bring back the lines that the purge replaced; they tell nothing new.
+        lines = old.branch().restore("node:x", now="2026-04")
+        kb = a.with_(lines, a.rows)
+        self.assertEqual((kb.deleted.unclean(), kb.deleted.revived(kb.rows), kb.write().deleted.unclean()), (["node:x"], [], []))
 
     def test_other_rounds_and_texts_are_said(self) -> None:
         base = KB(rows_of()).delete("node:x", now="2026-02")

@@ -38,6 +38,14 @@ def as_text(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime(_FORMAT)
 
 
+def shown(text: str) -> str:
+    """A stored time for a person: the clock of this computer with its offset, "2026-12-23 13:05 +09:00"."""
+    if not _is_time(text):
+        return text or "an unknown time"
+    there = datetime.fromisoformat(text).astimezone().isoformat(sep=" ", timespec="minutes")
+    return f"{there[:16]} {there[16:]}"
+
+
 @lru_cache(maxsize=4096)  # one run stamps many rows with one time
 def _is_time(value: str) -> bool:
     if not _SHAPE.fullmatch(value):
