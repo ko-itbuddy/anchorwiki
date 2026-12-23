@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -385,6 +386,31 @@ class TestTrust(Case):
         os.close(theirs)
         self.assertEqual((done.returncode, len(self.lines())), (0, 3), done.stdout + done.stderr)
         self.assertEqual(trust_list.accepted().count(str(self.user)), 1)
+
+    @unittest.skipUnless(sys.platform != "win32", "needs a terminal of its own")
+    def test_a_real_terminal_shows_the_whole_question(self) -> None:
+        import pty
+
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        before = self.lines()
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        ours, theirs = pty.openpty()
+        os.write(ours, b"n\n")
+        with subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)], stdin=theirs, stdout=theirs, stderr=theirs,
+        ) as run:
+            os.close(theirs)
+            said = b""
+            with contextlib.suppress(OSError):  # Linux says so at the end
+                while piece := os.read(ours, 4096):
+                    said += piece
+            code = run.wait(timeout=60)
+        os.close(ours)
+        shown = said.decode("utf-8", "replace").replace("\r\n", "\n")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", shown)
+        self.assertLess(shown.index("start-this"), shown.index("[y/N]"))
+        self.assertEqual((code, self.lines()), (4, before), shown)
 
 
 if __name__ == "__main__":

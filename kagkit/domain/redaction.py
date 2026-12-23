@@ -187,11 +187,16 @@ _BEFORE = r"\+?[^A-Za-z0-9+/=\n]*(?:\d+[^A-Za-z0-9+/=\n]+)?"
 _AFTER = r"(?:\\n)?[^A-Za-z0-9+/=\n]*\+?[ \t\r]*(?=\n|$)"
 _KEY_END = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
 _SHORT = r"[A-Za-z0-9+/=]{1,15}" + _AFTER + r"\n" + _BEFORE
+# In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is, with the
+# headers above it and the short last line between it and the end.
+_LONG = r"[^\n]*(?<![A-Za-z0-9+/=])(?![0-9A-Fa-f]+(?![A-Za-z0-9+/=]))[A-Za-z0-9+/=]{48,}[^\n]*"
+_HEADER = r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):[^\n]*"
 _KEY_LINES = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[^\n]*"
-    r"(?:(?:\n[ \t\r|>+]*(?:\d+[:|\t ]*)?\r?(?=\n))*\n" + _BEFORE + r"(?:"
-    r"[A-Za-z0-9+/=]{16,}" + _AFTER + r"|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):[^\n]*"
-    r"|(?=(?:" + _SHORT + r"){1,2}" + _KEY_END + r")[A-Za-z0-9+/=]{1,15}" + _AFTER + r"|" + _KEY_END + _AFTER + r"))*"
+    r"(?:(?>\n[^\n]*?" + _HEADER + r")+(?:\n[^\n]*)?(?=\n" + _LONG + r"))?"
+    r"(?:\n" + _LONG + r"(?:(?:\n[^\n]*(?:\n[^\n]*=[A-Za-z0-9+/]{4}[^\n]*)?)?\n[^\n]*" + _KEY_END + r"[^\n]*)?"
+    r"|(?:\n[ \t\r|>+]*(?:\d+[:|\t ]*)?\r?(?=\n))*\n" + _BEFORE + r"(?:"
+    r"[A-Za-z0-9+/=]{16,}" + _AFTER + r"|" + _HEADER + r"|(?=(?:" + _SHORT + r"){1,2}" + _KEY_END + r")[A-Za-z0-9+/=]{1,15}" + _AFTER + r"|" + _KEY_END + _AFTER + r"))*"
 )
 _JSON_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
 

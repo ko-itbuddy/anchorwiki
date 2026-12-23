@@ -6,6 +6,7 @@ of a function, a source or a knowledge base, in a group, or in an item of a link
 
 from __future__ import annotations
 
+import time
 import ast
 import contextlib
 import io
@@ -216,12 +217,46 @@ class MaskOutputTest(unittest.TestCase):
             "windows": [f"{line}\r" for line in plain],
             "no end": [head, one, two],
             "one line": ["\\n".join(plain)],
+            "in json": [json.dumps({"key": "\n".join(plain)})],
         }.items():
             with self.subTest(name):
                 said = mask_output("\n".join(["row a", *lines, "FAIL C9 is wrong"]))
                 for piece in (one, two, last, "=aB3d"):
                     self.assertNotIn(piece, said)
                 self.assertTrue(said.startswith("row a\n") and said.endswith("\nFAIL C9 is wrong"), said)
+
+    def test_a_key_block_in_a_copied_log_is_hidden(self) -> None:
+        full = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC" * 2, "AbCd0123456789+/AbCd0123456789+/" * 2, "Qx7+" * 16]
+        head, end = "-----BEGIN RSA PRIVATE" + " KEY-----", "-----END RSA PRIVATE" + " KEY-----"
+        pgp = "-----BEGIN PGP PRIVATE" + " KEY BLOCK-----"
+        blocks = {
+            "whole": [head, *full, "Zz09==", end],
+            "no short line": [head, *full, end],
+            "no end": [head, *full],
+            "encrypted": [head, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00FF", "", *full, "Zz09==", end],
+            "pgp": [pgp, "Version: GnuPG v2", "", *full, "Zz09==", "=aB3d", pgp.replace("BEGIN", "END")],
+        }
+        for front in ("", "2026-01-02 00:01:02 INFO ", "web_1  | ", "src/a.txt:12: "):
+            for behind in ("", "   # line", " (copied)"):
+                for name, lines in blocks.items():
+                    with self.subTest(name, front=front, behind=behind):
+                        said = mask_output("\n".join([*(front + line + behind for line in lines), "FAIL C9 is wrong"]))
+                        for piece in (*full, "Zz09==", "=aB3d"):
+                            self.assertNotIn(piece, said)
+                        self.assertTrue(said.endswith("\nFAIL C9 is wrong"), said)
+
+    def test_an_id_below_an_unfinished_key_stays(self) -> None:
+        head = "-----BEGIN PRIVATE" + " KEY-----"
+        rows = "".join(f"\nFAIL C9 {'0a1b2c3d' * n} is not there" for n in (5, 8))
+        self.assertEqual(mask_output(f"row a {head}{rows}\nrow b"), f"row a {MASK}{rows}\nrow b")
+
+    def test_odd_lines_below_a_key_take_no_time(self) -> None:
+        head = "-----BEGIN PRIVATE" + " KEY-----"
+        for odd in ("+", "-", "1", "a", "G", "=", " ", "|", "\n", "\n1:", "\nab", "\n" + head, "a ", "\nVersion:", "Version:", "=abcd", "a" * 47 + " ", "G" * 48 + "\n", "-----END "):
+            with self.subTest(odd[:12]):
+                begin = time.perf_counter()
+                mask_output(f"{head}\n{odd * (100_000 // len(odd))}!\nx y")
+                self.assertLess(time.perf_counter() - begin, 2)  # time that grows with the square of the length takes far longer
 
     def test_a_crash_names_no_key(self) -> None:
         with mock.patch.object(sys, "excepthook", sys.excepthook), contextlib.redirect_stderr(io.StringIO()) as said:
