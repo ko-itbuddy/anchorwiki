@@ -19,6 +19,7 @@ from kagkit.application.config_uc import explain_kag_config, load_effective_kag_
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.not_seen import FOLDER_AWAY  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
@@ -91,6 +92,10 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
     tell_cleared(ctx, "sync")
+    closed, away = ctx.closed(), ctx.away()
+    unseen = {**closed, **dict.fromkeys(away, FOLDER_AWAY)}
+    for name, reason in unseen.items():
+        print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}", file=sys.stderr)
     payload = {
         "ok": res.ok,
         "mode": res.mode,
@@ -103,6 +108,7 @@ def _run_once(args: argparse.Namespace) -> int:
         "synced_at": res.synced_at,
         "errors": res.errors,
         "refused": [r.format() for r in res.refused],
+        "not_checked": [{"source": name, "reason": reason} for name, reason in unseen.items()],
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code

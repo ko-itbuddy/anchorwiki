@@ -95,6 +95,12 @@ class KBContext:
         places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
         return {name: place for name, place in places.items() if name not in closed and not is_here(Path(place))}
 
+    def not_checked(self, name: str, reason: str, place: str = "") -> str:
+        """The line about a source that nobody could look at; `place` is where its folder should be."""
+        rows, passages = (sum(row["source"] == name for row in self.codec.read_table(str(self.dump_dir), table)) for table in ("evidence", "chunk"))
+        advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
+        return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"
+
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))

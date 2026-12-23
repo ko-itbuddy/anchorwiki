@@ -78,9 +78,7 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
         print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
     for name, place in ctx.away().items():
-        rows, passages = (sum(row["source"] == name for row in state.rows.table(table)) for table in ("evidence", "chunk"))
-        print(f"WARN source {one_line(name)!r} was not checked: {FOLDER_AWAY}. Not compared with the original: {rows} piece(s) of evidence, "
-              f"{passages} passage(s). Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py")
+        print(f"WARN {ctx.not_checked(name, FOLDER_AWAY, place)}")
     return any(not r.ok and r.name not in waits for r in results), len(waits)
 
 
