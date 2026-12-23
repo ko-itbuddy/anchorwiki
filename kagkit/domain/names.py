@@ -10,7 +10,7 @@ import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from kagkit.domain.alignment import content_words, squeeze, strip_korean_particle
+from kagkit.domain.alignment import content_words, names_in, squeeze, strip_korean_particle
 
 _WORD = "[A-Za-z0-9가-힣_]+"
 _JOINED = re.compile(rf"{_WORD}(?:(?:::|->|[-‐‑./\\#]){_WORD})+")
@@ -21,7 +21,7 @@ _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also 
 _QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
 _HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
 # What may stand between two parts, by the sign that was typed. Languages write a member in different ways.
-_BETWEEN = {"-": "[-‐‑_]?", "short": "[-‐‑_ ]?", "_": "[-‐‑_]?", "hump": "[-‐‑_]?", ".": r"(?:\.|::|\#|->)", "/": r"[/\\]", "quoted": r"[\W_]{1,4}"}
+_BETWEEN = {"-": "[-‐‑_]?", "short": "[-‐‑_ ]?", "_": "[-‐‑_]?", "hump": "[-‐‑_]?", ".": r"(?:\.|::|\#|->)", "/": r"[/\\]", "quoted": r"[\W_]{1,4}", "apart": r"\s?"}
 _KIND = {"‐": "-", "‑": "-", "::": ".", "->": ".", "#": ".", "\\": "/"}
 
 
@@ -106,6 +106,20 @@ def exact_names(question: str) -> list[Name]:
                 continue
             found.append(_name(name, start, start + len(typed), parts, between))
     return sorted(found, key=lambda name: name.start)
+
+
+def together(question: str) -> list[Name]:
+    """The Korean words of a question that may be several words written together: `예약서버` is `예약 서버` too."""
+    found: list[Name] = []
+    for word in names_in(question):
+        if re.fullmatch("[가-힣]{4,10}", word) and (m := re.search(rf"(?<![A-Za-z0-9가-힣_]){word}[가-힣]*", question)):
+            found.append(_name(word, m.start(), m.end(), list(word), ["apart"] * (len(word) - 1)))
+    return found
+
+
+def cuts(word: str) -> list[tuple[str, ...]]:
+    """Every way to cut a word into two or more parts of two or more syllables."""
+    return [(word[:n], *more) for n in range(2, len(word) - 1) for more in [(word[n:],), *cuts(word[n:])]]
 
 
 def rest_of(question: str, names: Collection[Name]) -> str:

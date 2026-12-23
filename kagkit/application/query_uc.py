@@ -63,7 +63,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.names import Name, exact_names, joined_to, rest_of, words_with
+from kagkit.domain.names import Name, cuts, exact_names, joined_to, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
@@ -104,6 +104,7 @@ class QueryOutcome:
     left_out: int = 0  # matches that are not shown
     no_place: int = 0  # those of them that hold enough of the question
     stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
+    only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
     spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
@@ -405,6 +406,7 @@ def execute_query(
     parts: dict[str, tuple[list[str], list[str]]] = {}  # weak row or passage -> the words of the question that it holds, and the others
     same_file: dict[str, int] = {}  # the last shown passage of a file -> how many more of that file answer too
     word_places: list[dict[str, Any]] = []  # which words stand where, when nothing holds the question in one place
+    only_parts: dict[str, list[str]] = {}  # word of `nowhere` -> its parts, which this KB has in different places
     spelled: dict[str, list[str]] = {}  # name of the question -> how this KB writes it, when that is different
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
     left_out: set[str] = set()  # matches that are not shown
@@ -635,6 +637,20 @@ def execute_query(
             # A name in one piece is one word: what holds its parts here and there does not hold it.
             in_one_piece = exact_names(text) if use_alignment and hasattr(store, "holding") else []
             has_name: dict[str, dict[str, str]] = {name.key: store.holding(name.parts, name.in_text) for name in in_one_piece}
+            in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
+            if use_alignment and hasattr(store, "holding") and (joined := together(rest_of(text, in_one_piece))):
+                as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
+                for name in joined:
+                    # The last syllable of a longer one may be an ending that is not known.
+                    if any(as_typed.get(w, (0,))[0] for w in {name.typed, name.typed[: max(4, len(name.typed) - 1)]}) or any(joined_to(name, group.words) for group in words.means):
+                        continue
+                    if side_by_side := {i: way for cut in cuts(name.typed) for i, way in store.holding(cut, name.in_text).items()}:
+                        in_one_piece, has_name[name.key] = sorted([*in_one_piece, name], key=lambda n: n.start), side_by_side
+                        continue
+                    pairs = [cut for cut in cuts(name.typed) if len(cut) == 2]
+                    has_part = store.holders(sorted({part for pair in pairs for part in pair}), [])[1]
+                    if pair := next((pair for pair in pairs if all(has_part.get(part, (0,))[0] for part in pair)), None):
+                        in_pieces[name.typed] = pair
             lost = [n for n in in_one_piece if not has_name[n.key] and not any(joined_to(n, group.words) for group in words.means)]
             kept: dict[str, Name] = {n.key: n for n in in_one_piece if n not in lost}
             nowhere += [n.typed for n in lost if n.typed not in nowhere]
@@ -658,7 +674,8 @@ def execute_query(
             if use_alignment and hasattr(store, "holders") and (asks := {w: forms(w) for w in names_in(rest_of(text, in_one_piece))}):
                 counts = store.holders(sorted({f for of_one in asks.values() for f in of_one}), [])[1]
                 covered = {w for group in words.means for w in standing_for(list(asks), group.words)}
-                nowhere += [w for w, of_one in asks.items() if w not in covered and w not in nowhere and not any(counts.get(f, (0,))[0] for f in of_one)]
+                nowhere += [w for w, of_one in asks.items() if w not in covered and w not in nowhere and (w in in_pieces or not any(counts.get(f, (0,))[0] for f in of_one))]
+                only_parts |= {w: list(pair) for w, pair in in_pieces.items() if w in nowhere}
             holding: dict[str, dict[str, float]] = {}  # row or passage -> the words of the question that it holds
 
             def fit(ids: Collection[str], named: Collection[str] = (), said: bool = False) -> tuple[dict[str, float], dict[str, list[str]]]:
@@ -1146,7 +1163,8 @@ def execute_query(
         lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
     widened = _widened(named_words, rows)
     if nowhere:
-        lines.append(f"not in this knowledge base: {', '.join(nowhere)}")
+        parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in only_parts.items()}
+        lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in nowhere)}")
     lines.extend(f"searched {in_text(w)}" for w in widened)
     marks = dict(item_labels or {})
     for one, item in known.items():
@@ -1277,6 +1295,7 @@ def execute_query(
         no_place=len(no_place),
         stands=word_places,
         spelled=spelled,
+        only_parts=only_parts,
         leads=led_rows,
         leads_left_out=len(behind) - len(led_rows),
         filtered=done,

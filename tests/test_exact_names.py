@@ -31,6 +31,7 @@ PLACES = {  # question -> the document that holds the name
     "QuarryFalcon": "two.md", "re-use of trays": "two.md", "부두-터널에서 하는 일": "two.md", "ABC-1234": "two.md", "paper-crane": "paper-crane.md",
 }
 ONE = "# Rules\n\nThe velvet-tunnel starts at night.\n\nCall tram.sync once a day.\n"
+JOINED = "# 기록\n\n기록에 없는 일은 적지 않는다.\n\n회사 소개를 먼저 읽는다.\n\n# 예약\n\n예약 서버는 밤에 켠다.\n\n예약 서버 주소는 표에 둔다.\n"
 TWO = "# dock/isle\n\nHere lemon_magnet is set.\n\nQuarryFalcon reads.\n\nThe reuse of trays is allowed.\n\n# 부두-터널\n\n밤에 시작한다.\n\nABC-1234 is done.\n"
 ABSENT = ["kettle-ladder", "what is copper-anchor?", "summer.falcon", "window/garden", "market_season", "LadderKettle", "kettle::ladder", '"garden kettle ladder"',
           "사다리-주전자", "copper-anchor는 어디에 쓰나요", "여름-정원이 뭐야", "ABC-9876"]
@@ -132,7 +133,7 @@ class SearchTest(unittest.TestCase):
             for n, count in enumerate(many):
                 lines += [*([f"## {' '.join(topic) if n % 15 == 0 else 'Part'}", ""] if n % 5 == 0 else []), say(lang, *pick.sample(topic, count)), ""]
             (docs / f"right-{lang}.md").write_text("\n".join(lines), encoding="utf-8")
-        for name, text in {"one.md": ONE, "two.md": TWO, "paper-crane.md": "# List\n\nNothing of it is said here.\n", "keys.md": "# Keys\n\nSee QX-41 and K7 here.\n\nNot AB-123 nor XAB-12 nor a 1 or C35.\n", "login.md": "# Login\n\nThe login asks for a card.\n"}.items():
+        for name, text in {"one.md": ONE, "two.md": TWO, "paper-crane.md": "# List\n\nNothing of it is said here.\n", "keys.md": "# Keys\n\nSee QX-41 and K7 here.\n\nNot AB-123 nor XAB-12 nor a 1 or C35.\n", "joined.md": JOINED, "login.md": "# Login\n\nThe login asks for a card.\n"}.items():
             (docs / name).write_text(text, encoding="utf-8")
         cls.kb = str(top / "kb")
         term = {"concept": "login", "term": "sign-in", "confidence": "heuristic", "origin": "agent", "evidence": ""}
@@ -169,6 +170,18 @@ class SearchTest(unittest.TestCase):
             with self.subTest(key):
                 found, docs = self.ask(key)
                 self.assertEqual((found["result"], docs[0]), ("found", "keys.md"))
+
+    def test_a_korean_word_written_together(self) -> None:
+        """People write one word together or apart: side by side in a text is held, here and there is not."""
+        for question, missing, said in (
+            ("없는회사에서 예약 서버", ["없는회사"], "없는회사 (조각으로만 있음: 없는, 회사)"), ("구름물산에서 예약 서버", ["구름물산"], "낱말: 구름물산"),
+            ("예약서버", [], "예약서버 은(는) 여기서 이렇게 적음: 예약 서버"), ("예약서버주소", [], "예약 서버 주소"),
+        ):
+            with self.subTest(question):
+                found, docs = self.ask(question)
+                self.assertEqual((found["missing"], found["result"], docs[0]), (missing, "found", "joined.md"))
+                self.assertTrue(any(line.endswith(said) for line in found["about"]), found["about"])
+        self.assertIn("없는회사 (only in parts: 없는, 회사)", run(query, "없는회사에서 예약 서버", "--kb", self.kb)[1])
 
     def test_a_name_that_stands_somewhere_is_first(self) -> None:
         for question, doc in PLACES.items():
