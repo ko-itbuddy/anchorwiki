@@ -162,6 +162,22 @@ class TestStrangers(ScanCase):
         self.apply()
         self.assertEqual(self.links(), self.PAIR)
 
+    def test_an_id_that_came_by_a_merge_moves_no_terminal(self) -> None:
+        """No command links such an item any more; the rows of an older version or of a branch may hold one."""
+        self.ticket(self.plan, "a", "PAY-12")
+        self.ticket(self.dev, "x", "PAY-12")
+        self.apply()
+        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.plan / "dumps")
+        rows = codec.read(dumps)
+        for table in ("node", "edge", "evidence"):
+            rows.set_table(table, [
+                {k: v.replace("ticket.x", "ticket.x\\u001b[2J" if k.endswith("_json") else "ticket.x\x1b[2J") if isinstance(v, str) else v for k, v in row.items()}
+                for row in rows.table(table)])
+        codec.write(dumps, rows)
+        self.assertIn("\x1b", "".join(e["dst"] for e in self.rows().table("edge")))
+        for args in (("list",), ("remove", "ticket.a", "dev", "ticket.x\x1b[2J", "--reason", "no")):
+            self.assertNotIn("\x1b", run(link, *args, "--kb", str(self.plan))[1])
+
     def test_the_file_of_the_gaps_says_nothing_of_the_other_kb(self) -> None:
         self.ticket(self.plan, "a", "PAY-12")
         for name in "xy":

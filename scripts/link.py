@@ -32,7 +32,7 @@ from kagkit.domain.model import DriftStatus  # noqa: E402
 from kagkit.domain.peer_items import PeerReading  # noqa: E402
 from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, kb_or_exit, load_kb_context  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context  # noqa: E402
 
 SHORT = [rel.removeprefix(RESERVED) for rel in RELATIONS]
 
@@ -149,6 +149,7 @@ def _listed_id(name: str) -> str:
         return ""
 
 
+@closes_snapshots("link")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Links from an item of this knowledge base to one of another.")
     commands = parser.add_subparsers(dest="command", required=True)
