@@ -655,17 +655,23 @@ def execute_query(
 
             # A name in one piece is one word: what holds its parts here and there does not hold it.
             in_one_piece = exact_names(text) if use_alignment and hasattr(store, "holding") else []
-            has_name: dict[str, dict[str, str]] = {name.key: store.holding(name.parts, name.in_text) for name in in_one_piece}
+            joined = together(rest_of(text, in_one_piece)) if use_alignment and hasattr(store, "holding") else []
+            two_ways = either_or(text) if use_alignment and hasattr(store, "holding") else []
+            lookups = [*(([n.parts], n.in_text) for n in in_one_piece), *((cuts(n.typed), n.in_text) for n in joined), *(([n.parts], n.in_text) for n in two_ways)]
+            looked_up = store.holding(lookups) if lookups else []  # all in one go: it reads the path of every passage
+            names_held = [one for one, _ in zip(looked_up, in_one_piece)]
+            joined_held, two_held = looked_up[len(in_one_piece): len(in_one_piece) + len(joined)], looked_up[len(in_one_piece) + len(joined):]
+            has_name: dict[str, dict[str, str]] = {name.typed.lower(): held for name, held in zip(in_one_piece, names_held)}
             for typed_name, holds_it in has_name.items():  # an id is in no index, so `shop.orders` is looked up here
                 holds_it.update({nid: typed_name for nid, node in node_by_id.items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
             in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
-            if use_alignment and hasattr(store, "holding") and (joined := together(rest_of(text, in_one_piece))):
+            if joined:
                 as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
-                for name in joined:
+                for name, side_by_side in zip(joined, joined_held):
                     # The last syllable of a longer one may be an ending that is not known.
                     if any(as_typed.get(w, (0,))[0] for w in {name.typed, name.typed[: max(4, len(name.typed) - 1)]}) or any(joined_to(name, group.words) for group in words.means):
                         continue
-                    if side_by_side := {i: way for cut in cuts(name.typed) for i, way in store.holding(cut, name.in_text).items()}:
+                    if side_by_side:
                         in_one_piece, has_name[name.key] = sorted([*in_one_piece, name], key=lambda n: n.start), side_by_side
                         continue
                     pairs = [cut for cut in cuts(name.typed) if len(cut) == 2]
@@ -678,7 +684,7 @@ def execute_query(
             for key in kept:
                 if (ways_of := sorted(set(has_name[key].values()))) and key not in {w.lower() for w in ways_of}:
                     spelled[kept[key].typed] = ways_of[:3]
-            pairs_as_typed = [(n, i) for n in either_or(text) if (i := set(store.holding(n.parts, n.in_text)))] if use_alignment and hasattr(store, "holding") else []
+            pairs_as_typed = [(n, set(held)) for n, held in zip(two_ways, two_held) if held]
             if not only or free and not only.times:  # by a path alone, or behind the limit of the search
                 there = {c["chunk_id"] for c in chunk_hits}
                 named_here = dict.fromkeys(i for of_one in (*(has_name[key] for key in kept), *(ids for _, ids in pairs_as_typed)) for i in sorted(of_one))

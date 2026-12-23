@@ -186,10 +186,10 @@ class WordHolders(Protocol):
         """
         ...
 
-    def holding(self, parts: Sequence[str], written: Callable[[str], str]) -> dict[str, str]:
-        """Every row and passage that holds a name of these parts -> how it is written there.
+    def holding(self, asked: Sequence[tuple[Sequence[Sequence[str]], Callable[[str], str]]]) -> list[dict[str, str]]:
+        """For each name asked for: every row and passage that holds it -> how it is written there.
 
-        `written` reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
+        A name comes as the ways to cut it into parts, one of which must stand side by side, and as `written`, which reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
         ...
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
