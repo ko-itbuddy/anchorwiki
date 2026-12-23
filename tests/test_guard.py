@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import tests  # noqa: F401 - settings of its own
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
+MOST_SECONDS = 5.0 if os.name == "nt" else 2.0  # for every answer of both guards; the hook has 10. Windows needs more than double, and its clock has coarse steps
 
 _spec = importlib.util.spec_from_file_location("guard", GUARD)
 assert _spec and _spec.loader
@@ -251,15 +253,21 @@ class TestGuard(unittest.TestCase):
                 self._assert_allowed("claude", _payload("claude", "Bash", {"command": cmd}))
 
     def test_commands_inside_of_commands_take_no_time(self) -> None:
-        nested = "git push --no-verify"
-        for _ in range(9):
-            nested = "bash -c " + "'" + nested.replace("'", "'\\''") + "'"
-            if len(nested) > 12_000:
-                break
-        for cmd in ("bash -c " * 1500 + "x", "bash -c '" + "bash -c " * 1500 + "x'", "eval " * 2400 + "x", '"$(' * 4000, nested, "$(" * 6000, "x<<E " * 2400):
+        """And a text twice as long takes about twice the time: it does not explode."""
+        def took(cmd: str) -> float:
             began = time.process_time()
             guard._evaluate("Bash", {"command": cmd})
-            self.assertLess(time.process_time() - began, 0.2 * max(1, len(cmd) / 12_000), cmd[:40])
+            return time.process_time() - began
+
+        nested = ["git push --no-verify"]
+        while len(nested[-1]) <= 12_000:
+            nested.append("bash -c '" + nested[-1].replace("'", "'\\''") + "'")
+        repeated = (("", "bash -c ", "x", 1500), ("bash -c '", "bash -c ", "x'", 1500), ("", "eval ", "x", 2400), ("", '"$(', "", 4000), ("", "$(", "", 6000), ("", "x<<E ", "", 2400))
+        for short, long in (*((a + b * n + c, a + b * 2 * n + c) for a, b, c, n in repeated), (nested[-2], nested[-1])):
+            with self.subTest(cmd=short[:40]):
+                first, second = took(short), took(long)
+                self.assertLess(second, MOST_SECONDS)
+                self.assertLess(second, 3 * len(long) / len(short) * first + MOST_SECONDS / 4)
         self.assertIn("too deep", guard._evaluate("Bash", {"command": '"$(' * 40 + "x"}))
 
     def test_an_edit_is_judged_by_the_file_it_leaves(self) -> None:

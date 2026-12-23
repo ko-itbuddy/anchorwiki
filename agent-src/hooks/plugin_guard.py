@@ -11,7 +11,7 @@ really names, found from the folder it runs in, and never for a word in a text. 
 a path in a variable that nobody set, what a program text does (`python -c`), names that come through a pipe of
 sh, `powershell -EncodedCommand`. On Windows it is not told which shell runs a text, so it is read as sh and as
 PowerShell, and either reading can refuse it; the tool named PowerShell is read as PowerShell alone.
-Whatever fails in here allows the call too, but a call that names something of ours and is not judged in 5 seconds is refused. The exit code is always 0; the decision stands in the JSON, which all
+Whatever fails in here allows the call too, but a call that names something of ours or a file of keys and is not judged in 5 seconds is refused. The exit code is always 0; the decision stands in the JSON, which all
 four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 """
 
@@ -48,7 +48,7 @@ _TRUST = "what a knowledge base may read on this computer is accepted by a perso
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
 _PUSH = "this would leave out the check that keeps a knowledge base out of a public repository; only a person decides that. Show the user what the check said"
-_TOO_LATE = "this call names something of a knowledge base and was not judged in time, so it is not let through; write it shorter or in parts"
+_TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
 
@@ -988,9 +988,13 @@ def _in_time(work: Callable[[], Any]) -> Any:
 
 _OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|anchorwiki|pre-push|hookspath|--no-veri|\banc\b|(?:peers|init|review|trust|push_check)\.py|scripts\.\w", re.IGNORECASE)
 
+_BETWEEN_NAMES = re.compile(r"""\\\\|\\u[0-9a-fA-F]{4}|\\.|[\s"'`/;|&<>(){}\[\],=:@$]+""")  # in JSON as the hook gets it, where a line end is two signs
+
 
 def _names_ours(raw: str, folder: str) -> bool:
-    """Whether a call that nobody could judge may be about a knowledge base; most calls in most folders are not."""
+    """Whether a call that nobody could judge may be about a knowledge base or a file of keys; most calls in most folders are not."""
+    if any(len(name) < 256 and _holds_keys(name) for name in set(_BETWEEN_NAMES.split(raw))):
+        return True
     place = Path(os.path.abspath(folder))
     return bool(_OURS.search(raw)) or any(name in raw for name in (*_LISTS, str(_settings_dir()))) or any(map(_is_ours, (place, *place.parents)))
 
