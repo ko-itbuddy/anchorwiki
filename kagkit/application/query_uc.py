@@ -41,6 +41,7 @@ from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.passages import best_first, one_for_each_heading
+from kagkit.domain.filters import FilterError, argument, check_field, fields_of, in_order_of, is_date_of, matches
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
@@ -89,52 +90,6 @@ def _resolve_source(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source
         main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
         settings_json=str(raw["settings_json"]),
     )
-
-
-def _node_attr_value(row: dict[str, Any], field_name: str) -> Any:
-    if field_name in row:
-        return row[field_name]
-    if "attrs_json" in row:
-        try:
-            attrs = json.loads(row["attrs_json"] or "{}")
-            return attrs.get(field_name)
-        except ValueError:
-            return None
-    if "locator_json" in row:
-        try:
-            loc = json.loads(row["locator_json"] or "{}")
-            if field_name in loc:
-                return loc.get(field_name)
-        except ValueError:
-            pass
-    if "anchor_json" in row:
-        try:
-            anc = json.loads(row["anchor_json"] or "{}")
-            if field_name in anc:
-                return anc.get(field_name)
-        except ValueError:
-            pass
-    return None
-
-
-def _compare(left: Any, op: str, right: Any) -> bool:
-    if op in ("==", "="):
-        return left == right
-    if op == "!=":
-        return left != right
-    if left is None or right is None:
-        return False
-    if op == "<":
-        return left < right
-    if op == "<=":
-        return left <= right
-    if op == ">":
-        return left > right
-    if op == ">=":
-        return left >= right
-    if op == "contains":
-        return str(right).lower() in str(left).lower()
-    raise ValueError(f"unsupported filter op: {op!r}")
 
 
 def _shortest_path(
@@ -280,10 +235,14 @@ def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., Query
     @functools.wraps(search)
     def run(*, store: KnowledgeStore, **given: Any) -> QueryOutcome:
         reading = getattr(store, "reading", None)
-        if reading is None:
-            return search(store=store, **given)
-        with reading():
-            return search(store=store, **given)
+        try:
+            if reading is None:
+                return search(store=store, **given)
+            with reading():
+                return search(store=store, **given)
+        except FilterError as exc:
+            asked = given["plan"].question if given.get("plan") else given.get("question")
+            return QueryOutcome(ok=False, exit_code=2, question=str(asked or ""), errors=[str(exc)])
 
     return run
 
@@ -314,8 +273,12 @@ def execute_query(
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
     decisions: Mapping[str, Standing] | None = None,
+    known_fields: bool = True,
 ) -> QueryOutcome:
-    """`refuted` rows that the store still holds are marked, come last and join no path."""
+    """`refuted` rows that the store still holds are marked, come last and join no path.
+
+    With `known_fields`, a plan that names a field which no row in hand has fails.
+    """
     if check_store_fresh:
         expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
         actual_fp = store.fingerprint()
@@ -385,7 +348,7 @@ def execute_query(
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
         item = known.get(str(row.get("id")))
-        return (not_in_force(item) or item["state"]) if item and name == "state" else _node_attr_value(row, name)
+        return (not_in_force(item) or item["state"]) if item and name == "state" else fields_of(row).get(name)
 
     def in_order(items: list[dict[str, Any]], types: list[str] | None = None) -> list[dict[str, Any]]:
         """What holds first, then what is open, then what was replaced; with the successors the store has.
@@ -657,40 +620,24 @@ def execute_query(
                 "items": list(collected.values())[:row_budget],
             }
 
-        elif op == "Filter":
-            var_data = env[str(args["var"])]
-            field_name = str(args["field"])
-            cmp_op = str(args["op"])
-            target = args["value"]
-            filtered = [
-                r
-                for r in var_data.get("items", [])
-                if _compare(value(r, field_name), cmp_op, target)
-            ]
-            env[step.out] = {"kind": var_data.get("kind", "items"), "items": filtered[:row_budget]}
-
-        elif op == "Sort":
-            var_data = env[str(args["var"])]
-            field_name = str(args["field"])
-            reverse = bool(args.get("desc", False))
-            items = sorted(
-                var_data.get("items", []),
-                key=lambda r: (
-                    value(r, field_name) is None,
-                    str(value(r, field_name) or ""),
-                ),
-                reverse=reverse,
-            )
-            env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
-
-        elif op == "Count":
-            var_data = env[str(args["var"])]
-            by = args.get("by")
+        elif op in ("Filter", "Sort", "Count"):
+            var_data = env[str(argument(op, step.out, args, "var"))]
             items = var_data.get("items", [])
-            if by:
+            where = f"{op} {step.out!r}"
+            field_name = str(args.get("by") or "") if op == "Count" else str(argument(op, step.out, args, "field"))
+            if field_name and known_fields:
+                check_field(where, items, field_name, value, pack)
+            if op == "Filter":
+                cmp_op, target = str(argument(op, step.out, args, "op")), argument(op, step.out, args, "value")
+                items = [r for r in items if matches(where, r, field_name, value(r, field_name), cmp_op, target, is_date_of(r, field_name, pack))]
+                env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
+            elif op == "Sort":
+                items = in_order_of(where, items, field_name, value, bool(args.get("desc", False)))
+                env[step.out] = {"kind": var_data.get("kind", "items"), "items": items[:row_budget]}
+            elif field_name:
                 counts: dict[str, int] = defaultdict(int)
                 for r in items:
-                    counts[str(value(r, str(by)))] += 1
+                    counts[str(value(r, field_name))] += 1
                 env[step.out] = {"kind": "counts", "items": [{"group": k, "count": v} for k, v in sorted(counts.items())]}
             else:
                 env[step.out] = {"kind": "counts", "items": [{"count": len(items)}]}

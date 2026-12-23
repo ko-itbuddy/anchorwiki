@@ -15,7 +15,7 @@ A starter repository that turns any set of sources (code repositories, document 
 3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
 4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
 5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
-   `update.py` alone tells a KB that has not come that far from one that lost something: when nothing else failed, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok, and the update ends with 0. `check.py` fails for both.
+   `update.py` alone tells a KB that has not come that far from one that lost something: C3, C6, C7 and C8 without any evidence, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. The update ends with 0 when nothing else failed. `check.py` fails for both.
 6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
 7. **Nothing hardcoded that a pack can declare.** Types, relations, fields and evidence kinds are data in the pack; the core and the checks read them.
 8. **Self-contained.** A fresh clone plus `git`, `uv` and one supported agent is enough. Only the per-machine cache lives outside the repo (§8).
@@ -317,11 +317,13 @@ Plan: `{"question": "...", "steps": [{"op": "Seed", "args": {...}, "out": "s1"},
 | `Expand` | `var`, `rel?`, `dir`, `depth` ≤ 2 | Neighbours by BFS, with edge evidence |
 | `Path` | `a`, `b`, `max` ≤ 4 | Shortest edge path |
 | `Chunks` | `var` | Linked chunks; falls back to chunk search on the labels |
-| `Filter` | `var`, `field`, `op`, `value` | Subset (fields from the pack, e.g. `effective_from <= 2026-01-01`) |
-| `Sort` / `Count` | `var`, `field` / `by?` | Ordered rows / counts |
+| `Filter` | `var`, `field`, `op`, `value` | Subset (fields from the pack, e.g. `effective_from <= 2026-01-01`). `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (a list), `contains` or `~` |
+| `Sort` / `Count` | `var`, `field` / `by?` | Ordered rows / counts. Numbers are ordered as numbers |
 | `Source` | `var`, `context` | The real cited text through the evidence adapter and the cache |
 | `Drift` | `var` | `is_current` for each evidence row |
 | `Output` | `vars` | Final evidence bundle |
+
+A `Filter`, `Sort` or `Count` on a field that no row in hand has, and that the pack declares for none of their types, fails (exit 2) and names the fields there are; so does a comparison of unlike values, such as a number with a text. A row without a value for the field matches only `== null` and `!= <value>`. With no row in hand the step gives an empty result.
 
 `Deduce` is not code: the agent writes the answer from the printed outputs and cites them. Default plan for `query.py "question"`: `Seed → Expand(2) → Chunks → Source(top 5) → Output`. Reflection: at most 3 plans; the third answer must state what stayed unverified.
 
@@ -528,7 +530,7 @@ Sources:
 |---|---|---|
 | C1 | Pack valid | `pack.py lint` fails; pack missing |
 | C2 | Migrations | a recorded migration's sha differs, a number gap, or a pending migration, or an old-form code node id that no hand-edited, reviewed or held row needs |
-| C3 | Inputs present | zero sources, zero nodes, zero chunks, zero evidence rows, or zero rule terms |
+| C3 | Inputs present | zero sources; a registered source of text (documents, designs, laws, pages) that gave no chunk; code sources that gave no node at all; nodes without evidence or rule terms; nothing recorded with evidence yet. A KB of code only needs no chunk |
 | C4 | Store fresh | stored fingerprint ≠ dumps + pack fingerprint |
 | C5 | Rows match the pack | unknown type/field/relation, missing required field, wrong field type, endpoint type not allowed |
 | C6 | Referential integrity | any dangling reference (SQLite: `PRAGMA foreign_key_check`; jsonfile: validator) |

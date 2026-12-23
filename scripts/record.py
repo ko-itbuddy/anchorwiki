@@ -1,5 +1,6 @@
 """CLI: uv run scripts/record.py TABLE --json '{...}' [--evidence PLACE ...] [--gap ID] [--kb DIR]
      uv run scripts/record.py none --gap ID --evidence PLACE [--kb DIR]   (the call means none of the listed candidates)
+     uv run scripts/record.py show --row ROW_KEY [--kb DIR]   (a stored row as one line, to change and give back as --json)
 
 PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
 <source>:<document>:<heading> in documents (#2 behind it: its second paragraph). Commit and hash are worked out from the pushed state.
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.cite_uc import evidence_at  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
@@ -28,9 +29,9 @@ from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, Change, normalize_row  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
@@ -50,6 +51,40 @@ def _cited(ctx, values: list[str]) -> list[dict]:
         normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
             k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
     return found
+
+
+def _masked_fields(row: dict) -> list[str]:
+    """Names of the fields that an output would mask, never their values."""
+    found = []
+    for name, value in mask_tree(row).items():
+        if value == row[name]:
+            continue
+        attrs = json.loads(row[name]) if name in JSON_COLUMNS else None
+        inner = [f"{name}.{k}" for k, v in mask_tree(attrs).items() if v != attrs[k]] if isinstance(attrs, dict) else []
+        found += [mask_values(n) for n in inner] or [name]
+    return found
+
+
+def _show(key: str, kb: str) -> int:
+    try:
+        ctx = load_kb_context(kb, sources="skip")
+        table, pk = parse_row_key(key)
+        row = ctx.codec.read(str(ctx.dump_dir)).get(table, pk)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL record show {exc}", file=sys.stderr)
+        return 1
+    if row is None:
+        print(f"FAIL record show row not found: {key}", file=sys.stderr)
+        return 1
+    if "confidence" in row:
+        row = {**row, "confidence": "heuristic"}  # a row is written unconfirmed, and confirmed by a review
+    if hidden := _masked_fields(row):
+        # Given back, the mask would be stored in place of the value.
+        print(f"FAIL record show nothing printed: {', '.join(hidden)} of this row would be masked, so what is printed could not be"
+              " given back; write the whole row by hand with record.py --json, without that value", file=sys.stderr)
+        return 1
+    print(json.dumps(row, ensure_ascii=False))
+    return 0
 
 
 def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
@@ -83,7 +118,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Write a validated row through the gateway.",
         epilog=(__doc__ or "").partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("table", help="Target table name, or `none`: the call of --gap means none of its candidates")
+    parser.add_argument("table", help="Target table name; `none`: the call of --gap means none of its candidates; `show`: print --row")
+    parser.add_argument("--row", default="", metavar="ROW_KEY", help="With show: the stored row to print, as `edge:<src>|calls|<dst>`")
     parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument(
         "--evidence",
@@ -99,6 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kb", default="kb", help="KB directory")
     args = parser.parse_args(argv)
 
+    if args.table == "show":
+        if not args.row or args.gap or args.row_json or args.places:
+            parser.error("show takes --row and nothing else")
+        return _show(args.row, args.kb)
+    if args.row:
+        parser.error("--row belongs to show")
     if args.table == "none":
         if not args.gap or args.row_json:
             parser.error("none takes --gap, --evidence and no row")

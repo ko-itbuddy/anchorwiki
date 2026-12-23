@@ -15,7 +15,8 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.application.check_uc import missing_inputs, run_checks  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 
 
 class TestCheckEmpty(unittest.TestCase):
@@ -82,6 +83,39 @@ class TestCheckEmpty(unittest.TestCase):
             self.assertIn("promote.py", by_name["C9_confirmed_reviewed"].detail)
             self.assertIn("expected on a new KB", by_name["C10_no_isa_cycles"].detail)
             self.assertIn("concept_rel", by_name["C10_no_isa_cycles"].detail)
+
+
+class TestWhatTheSourcesShouldGive(unittest.TestCase):
+    """C3 asks of a KB what its registered sources can give, and nothing else."""
+
+    def rows(self, sources: dict[str, str], chunks: tuple[str, ...] = (), facts: bool = False) -> Rows:
+        rows = Rows.empty()
+        rows.set_table("source", [{"name": n, "kind": k, "location": n, "main_branch": "main", "settings_json": "{}"} for n, k in sources.items()])
+        rows.set_table("chunk", [{"chunk_id": f"c.{n}", "source": n, "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "x"} for n in chunks])
+        if facts:
+            rows.set_table("node", [{"id": "n", "type": "function", "label": "n", "summary": "", "attrs_json": "{}", "origin": "extract",
+                                     "confidence": "heuristic"}])
+            rows.set_table("evidence", [{"row_key": "node:n", "seq": 1, "kind": "code", "source": "a", "locator_json": "{}", "anchor_json": "{}"}])
+        return rows
+
+    def test_only_what_is_registered_is_expected(self) -> None:
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        code, docs, both = {"a": "code"}, {"d": "doc"}, {"a": "code", "d": "minutes"}
+        for given, missing in (
+            (self.rows({}), ["sources=0"]),
+            (self.rows(code, facts=True), []),  # code alone: no word about chunks
+            (self.rows(code), ["nodes=0 from a"]),
+            (self.rows(docs, ("d",)), []),  # nothing is recorded yet, and nothing is missing
+            (self.rows(docs), ["chunks=0 from d"]),
+            (self.rows(both, facts=True), ["chunks=0 from d"]),
+            (self.rows(both, ("d",)), ["nodes=0 from a"]),
+            (self.rows({"d": "doc", "e": "note"}, ("d",)), ["chunks=0 from e"]),
+            (self.rows(both, ("d",), facts=True), []),
+        ):
+            with self.subTest(missing=missing, sources=given.table("source")):
+                self.assertEqual(missing_inputs(given, pack, 1), missing)
+        self.assertEqual(missing_inputs(self.rows(docs), pack, 0, {"d"}), [])  # not reached: C7 and the fetch say so
+        self.assertEqual(missing_inputs(self.rows(code, facts=True), pack, 0), ["term_rules=0"])
 
 
 if __name__ == "__main__":
