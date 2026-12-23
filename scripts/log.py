@@ -5,6 +5,7 @@
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
      uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks in a terminal
+     uv run scripts/log.py collect [--day D | --since D] [--write]  your own commits as lines, from the clones of `repos`
      uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
@@ -38,16 +39,18 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
-from kagkit.adapters.vcs.own_clone import address_in, changed_since, top_of  # noqa: E402
+from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, to_confirm  # noqa: E402
+from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
+from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons  # noqa: E402
-from kagkit.domain.log_lines import AGENT, DECISION, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, given_line, is_day, shared, type_named  # noqa: E402
+from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
+from kagkit.domain.row_hash import passed_by_person  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
@@ -75,10 +78,6 @@ class AskAPerson(Exception):
 
 def new_line_id() -> str:
     return "".join(random.choices(_LETTERS, k=4))
-
-
-def today() -> str:
-    return date.today().isoformat()
 
 
 @contextlib.contextmanager
@@ -180,10 +179,43 @@ def _open(kb: str | None) -> KBContext:
     return ctx
 
 
+def _clones() -> list[OwnClone]:
+    return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
+
+
 def _index(ctx: KBContext) -> Indexed:
     return index_log(
         ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id)
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
+        look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat())
+
+
+def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
+    """Own commits of some days as lines; nobody has to trust them, each one names its commit."""
+    clones = _clones()
+    if not clones:
+        raise AskAPerson(f"no folder is named yet. Ask the user to run this themselves in a terminal window: {_command('repos', 'add', '<folder>')}")
+    now = _today(ctx)
+    first, last = args.since or args.day or now, now if args.since else args.day or now
+    if first > now:
+        raise CannotIndex(f"{first} is still to come")
+    ids, shas = known_lines(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+    found = collect(clones, first.isoformat(), last.isoformat(), ids=ids, shas=shas)
+    for said in found.left_out:
+        print(f"left out: {shown(said, 400)}", file=sys.stderr)
+    for day, lines in sorted(found.lines.items()):
+        rows = [completed(line, GIT, line_id) for line, line_id in lines]
+        if args.write:
+            add_lines(
+                ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=DONE,
+                given=[replace(line, line_id=line_id) for line, line_id in lines], by=GIT, new_id=new_line_id)
+        else:
+            print("\n".join([f"{day}:", *rows]))
+    count = sum(map(len, found.lines.values()))
+    print(f"{'ok' if not found.left_out else 'PARTLY'} log collect: {count} new commit(s) {'written' if args.write else 'found; nothing was written, --write does it'}, "
+          f"{found.there} known, {len(found.left_out)} left out")
+    code = _tell(_index(ctx)) if args.write and count else 0
+    return code or (PARTLY if found.left_out else 0)
 
 
 def _tell(done: Indexed) -> int:
@@ -192,10 +224,14 @@ def _tell(done: Indexed) -> int:
     for wrong in done.wrong:
         more = "; the line was left out, and the value still stands in the file" if wrong.hidden else ""
         print(f"{wrong.doc}:{wrong.line}: {wrong.why}{more}", file=sys.stderr)
+    for doc, number, sha in done.moved:
+        print(f"note {doc}:{number}: its commit is {sha} now; the line may keep the old one")
     for doc in done.unread:
         print(f"{doc}: cannot be read as UTF-8 text; left out", file=sys.stderr)
     for said in done.refused:
         print(said, file=sys.stderr)
+    for names in done.alike:
+        print(f"note projects {names}: they differ only in letter case, so --project finds one of them")
     for name in done.skipped:
         print(f"note {name} is no day like 2026-12-14.md; skipped")
     for node in done.gone:
@@ -216,8 +252,12 @@ def _tell(done: Indexed) -> int:
 # ---- add and confirm ----------------------------------------------------------------------------
 
 
-def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], day: str) -> int:
+def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
+    now = _today(ctx)
+    if on and on > now:
+        raise CannotIndex(f"{on} is still to come; nothing was written")
+    day = (on or now).isoformat()
     given = []
     for number, text in enumerate(texts, start=1):
         try:
@@ -257,7 +297,7 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
             print(f"^{one.line_id}: nothing to confirm, it is {one.grade}")
             continue
         for line in one.lines:
-            print(f"{line.doc}:{line.number}: {shown(line.text, 2000)}")
+            print(f"{line.doc}:{line.number}: " + "\n  ".join(map(spelled, line.text.splitlines())))
         print(f"이 줄이 맞으면 {one.line_id} 를 그대로 입력하세요. Type {one.line_id} if this is right: ", end="", flush=True)
         if sys.stdin.readline().strip().removeprefix("^") != one.line_id:
             print(f"\n^{one.line_id} was not confirmed")
@@ -302,7 +342,7 @@ def _say_not_indexed(ctx: KBContext) -> None:
         print(f"WARN log: {len(left)} line(s) are not in this answer yet ({', '.join(left[:5])}{', ...' if len(left) > 5 else ''}): {_command('index')}", file=sys.stderr)
 
 
-def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
+def _conditions(args: argparse.Namespace, today_is: date, status: str = "open") -> list[str]:
     """The options of `ask` as those of answer.py."""
     kinds, wheres = args.type or (), []
     if args.project:
@@ -320,7 +360,7 @@ def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
     if args.open and kinds == (DECISION,):
         out += ["--state", "open"]
     elif args.open or args.due_within is not None:
-        wheres.append("status = open")
+        wheres.append(f"status = {status}")
     if kinds:
         out += ["--type", ",".join(kinds)]
     for where in wheres:
@@ -330,13 +370,72 @@ def _conditions(args: argparse.Namespace, today_is: date) -> list[str]:
     return out
 
 
+@contextlib.contextmanager
+def _only_with(words: str, limit: int) -> Iterator[list[str]]:
+    """Options for answer.py that find what holds the words. Every line is tied to its project, so with the ties all of it would come."""
+    plan = {"question": words, "steps": [
+        {"op": "Seed", "args": {"text": words, "limit": limit}, "out": "s1"}, {"op": "Output", "args": {"vars": ["s1"]}, "out": "out"}]}
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "plan.json"
+        file.write_text(json.dumps(plan), encoding="utf-8")
+        yield ["--plan", str(file)]
+
+
+def _say_what_open_leaves_out(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
+    """A decision has no status, and a line may have been ended by one that nobody confirmed."""
+    asked = argparse.Namespace(**{**vars(args), "words": ""})
+    now, rows = _today(ctx), ctx.codec.read(str(ctx.dump_dir))
+    nodes = {str(n["id"]): (n, json.loads(n["attrs_json"] or "{}")) for n in rows.table("node") if n["type"] in HEADINGS}
+
+    def ids(given: list[str]) -> list[str]:
+        return [str(f["id"]) for f in _packet(ctx, kb, given)["facts"] if f["id"] in nodes]
+
+    def say(what: str, left: list[str], command: str) -> None:
+        if left:
+            names = [f"^{nodes[i][1]['line_id']}" for i in left]
+            print(f"WARN log: {len(left)} {what} ({', '.join(names[:5])}{', ...' if len(left) > 5 else ''}): {command}", file=sys.stderr)
+
+    if args.open and args.due_within is None and args.type != (DECISION,) and (not args.type or DECISION in args.type):
+        asked.type = (DECISION,)
+        say("open decision(s) are not in this answer", [i for i in ids(_conditions(asked, now)) if nodes[i][0]["type"] == DECISION], _command("ask", "--type", DECISION, "--open"))
+        asked.type = args.type
+    passed = passed_by_person(rows)
+    left = [
+        i for i in ids(_conditions(asked, now, "ended"))
+        if nodes[i][1].get("status") == "ended" and nodes[i][0]["confidence"] == "heuristic" and (nodes[i][1].get("by") == PERSON or f"node:{i}" in passed)]
+    say("line(s) of a person were ended by a line that nobody confirmed and are not in this answer", left, _command("confirm", *(str(nodes[i][1]["line_id"]) for i in left[:5])))
+
+
 def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     given = _conditions(args, _today(ctx))
     if not args.words and not given:
         raise CannotIndex("ask for something: words, or one of --type, --project, --when, --since, --until, --open, --due-within")
+    if args.words and args.after:
+        raise CannotIndex("--after goes through a list without words; with words, --limit gives more")
     _say_not_indexed(ctx)
-    more = [*(["--limit", str(args.limit)] if args.limit else []), *(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else [])]
-    return answer_script.main([*given, *more, "--kb", kb, *(["--", args.words] if args.words else [])], asked=True)
+    if (args.open or args.due_within is not None) and args.type != (DECISION,):
+        _say_what_open_leaves_out(ctx, kb, args)
+    more = [*(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else []), "--kb", kb]
+    if args.words:
+        limit = args.limit or 10
+        if not args.type:  # not the projects, whose name may be one of the words
+            given += ["--type", ",".join([*HEADINGS, "option"])]
+        with _only_with(args.words, ctx.pack.max_rows) as plan:
+            fits = _page(kb, [*given, *plan])["facts"]
+        left = max(len(fits) - limit, 0)
+        out = io.StringIO()
+        with _only_with(args.words, limit) as plan, contextlib.redirect_stdout(out):
+            code = answer_script.main([*given, *plan, *more, "--", args.words], asked=True)
+        said = out.getvalue()
+        if args.json and not code:
+            packet = json.loads(said)
+            packet["left_out"] += left
+            said = json.dumps(packet, ensure_ascii=False, indent=2) + "\n"
+        print(said, end="")
+        if left:
+            print(f"{left} more: --limit {len(fits)}", file=sys.stderr if args.json else sys.stdout)
+        return code
+    return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True)
 
 
 def _page(kb: str, given: list[str]) -> dict:
@@ -465,21 +564,21 @@ def _lessons_of(ctx: KBContext, kb: str) -> tuple[Lessons, list[str]]:
 
 
 def _look_again(attrs: dict, own: OwnLog, now: str) -> list[str]:
-    """Why a reader should ask whether a lesson still holds. Nothing is known without a clone that the person named."""
-    notes = [f"{attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
-    repo, files = own.repo(str(attrs.get("repo") or attrs.get("project"))), files_of(attrs)
-    if repo is None or not files:
-        return notes
+    """What a reader must know before trusting a lesson. Whether its files were compared is always said: silence would read as "still holds"."""
+    check, files = "아직 맞는지 확인하세요", files_of(attrs)
+    notes = [f"주의: {attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
+    name = str(attrs.get("repo") or attrs.get("project"))
+    repo = own.repo(name)
+    if not files:
+        return [*notes, "파일: 비교 안 함 (적힌 파일 없음)"]
+    if repo is None:
+        return [*notes, f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)"]
     try:
         since = changed_since(repo.folder, files, str(attrs["day"]), _comma(str(attrs.get("commits") or "")))
     except (OSError, RuntimeError, SourceUnreachableError):
-        print(f"WARN log: the files of {repo.name} could not be compared; see {_command('repos', 'list')}", file=sys.stderr)
-        return notes
-    if since.changed:
-        notes.append(f"이 교훈을 적은 뒤 {', '.join(since.changed)}이(가) 바뀌었습니다. 아직 맞는지 확인하세요")
-    if since.gone:
-        notes.append(f"{', '.join(since.gone)}이(가) {repo.name}에 없습니다. 아직 맞는지 확인하세요")
-    return notes
+        return [*notes, f"파일: 비교 못 함 (등록된 {name} 폴더를 읽을 수 없음)"]
+    found = [*([f"적은 뒤 바뀜 ({', '.join(since.changed)})"] if since.changed else []), *([f"{name}에 없음 ({', '.join(since.gone)})"] if since.gone else [])]
+    return [*notes, f"파일: {'; '.join(found)}. {check}" if found else "파일: 적은 뒤 바뀐 커밋 없음"]
 
 
 def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
@@ -489,12 +588,8 @@ def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words
         print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
     found = None
     if words:
-        plan = {"question": words, "steps": [  # only what holds the words, without what is tied to it
-            {"op": "Seed", "args": {"text": words, "limit": ctx.pack.max_rows}, "out": "s1"}, {"op": "Output", "args": {"vars": ["s1"]}, "out": "out"}]}
-        with tempfile.TemporaryDirectory() as folder:
-            file = Path(folder) / "plan.json"
-            file.write_text(json.dumps(plan), encoding="utf-8")
-            packet = _page(kb, ["--type", LESSON, "--plan", str(file)])
+        with _only_with(words, ctx.pack.max_rows) as plan:
+            packet = _page(kb, ["--type", LESSON, *plan])
         found = [str(f["id"]) for f in packet["facts"]]
     chosen = fitting(lessons, project=project, files=files, found=found)
     now, own = _today(ctx).isoformat(), read_own_log()
@@ -536,12 +631,16 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     if there := holds_already(other.fs, other.codec, other.pack, line, **place):
         raise CannotIndex(f"the same lesson stands there already: {there}")
     text = shared(line)
+    given = given_line(LESSON, text)
+    remotes = remotes_around(Path(other.kb_dir))
     who = other.cfg.identity.visibility
     readers = "누구나 읽는 KB입니다. Everybody can read it." if who == PUBLIC else "그 KB를 읽는 사람은 모두 이 줄을 읽습니다. Whoever reads that knowledge base reads this line."
     if not agrees(
-        f"{shown(text, 2000)}\n\n{spelled(str(other.kb_dir))}\n이 줄을 그대로 위 KB에 넣을까요? {'' if who == PRIVATE else readers}\nPut exactly this line into that knowledge base?"):
+        f"{spelled(text)}\n\n{spelled(str(other.kb_dir))}{f' (git remote: {spelled(chr(44).join(remotes.names))})' if remotes.names else ''}\n"
+        f"이 줄을 그대로 위 KB의 {line.doc[:10]} 파일에 넣을까요? {'' if who == PRIVATE and not remotes.names else readers}\n"
+        f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?"):
         raise AskAPerson("nothing was shared")
-    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given_line(LESSON, text)], by="", new_id=new_line_id)[0]
+    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given], by="", new_id=new_line_id)[0]
     print(row)
     return _tell(_index(other))
 
@@ -577,7 +676,7 @@ def main(argv: list[str] | None = None) -> int:
     add = verbs.add_parser("add", help="write lines into the file of a day; index turns them into rows")
     add.add_argument("type", metavar="TYPE", type=type_named, help=f"{', '.join(HEADINGS)}, or the Korean heading")
     add.add_argument("lines", nargs="+", metavar="LINE", help='"[project] text (key: value, ...)"')
-    add.add_argument("--day", default=None, metavar="YYYY-MM-DD", help="another day than today")
+    add.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="another day than today")
     add_kb_option(add, preview=True, what=which)
     index = verbs.add_parser("index", help="turn the lines of log/YYYY-MM-DD.md into rows; needs neither git nor the network")
     add_kb_option(index, preview=True, what=which)
@@ -591,9 +690,9 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, this-week, last-week, last-month, ...")
     ask.add_argument("--since", default=None, metavar="D", help="from this day on; 7d is seven days ago")
     ask.add_argument("--until", default=None, metavar="D", help="up to this day")
-    ask.add_argument("--open", action="store_true", help="only what has not ended, or decisions that are still open")
+    ask.add_argument("--open", action="store_true", help="only what has not ended; open decisions: with --type decision")
     ask.add_argument("--due-within", type=_days_ahead, default=None, metavar="DAYS", help="open things due in so many days, and those overdue")
-    ask.add_argument("--limit", type=int, default=None)
+    ask.add_argument("--limit", type=_count, default=None)
     ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
     ask.add_argument("--json", action="store_true")
     add_kb_option(ask, preview=True, what=which)
@@ -611,6 +710,12 @@ def main(argv: list[str] | None = None) -> int:
     more.add_argument("--ticket", action="append", default=[], metavar="SHOP", help="how the tickets in its subjects begin; may be repeated")
     repos.add_parser("list", help="show them")
     repos.add_parser("remove", help="take one away; its lines stay").add_argument("name", metavar="NAME")
+    gather = verbs.add_parser("collect", help="show your own commits of a day as lines, from the folders of `repos`; --write puts them into the log")
+    period = gather.add_mutually_exclusive_group()
+    period.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="default: today")
+    period.add_argument("--since", type=_day, default=None, metavar="YYYY-MM-DD", help="from this day up to today")
+    gather.add_argument("--write", action="store_true", help="write and index them; a second time changes nothing")
+    add_kb_option(gather, preview=True, what=which)
     share = verbs.add_parser("share", help="put one lesson into the log of another knowledge base; asks a person in a terminal")
     share.add_argument("id", metavar="ID")
     share.add_argument("--to", required=True, metavar="KB", help="folder or listed name of a knowledge base with the pack work-log")
@@ -625,11 +730,8 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(report, preview=True, what=which)
     args = parser.parse_args(argv)
     if args.verb == "add":
-        day = args.day or today()
         if not args.type:
             parser.error(f"TYPE is one of: {', '.join(HEADINGS)}")
-        if not is_day(f"{day}.md") or day > today():
-            parser.error("--day is a day like 2026-12-14, and not one to come")
 
     try:
         with _for_me_alone():
@@ -643,7 +745,9 @@ def main(argv: list[str] | None = None) -> int:
             if asks := {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb):
                 return asks(ctx, kb, args)
             if args.verb == "add":
-                return _add(ctx, kb, args.type, args.lines, day)
+                return _add(ctx, kb, args.type, args.lines, args.day)
+            if args.verb == "collect":
+                return _collect(ctx, args)
             if args.verb == "share":
                 return _share(ctx, args.id, args.to)
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))

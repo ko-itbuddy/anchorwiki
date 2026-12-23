@@ -150,6 +150,7 @@ class Pack:
     has_eval: bool
     raw_fingerprint: str = ""
     gap_reasons: dict[str, str] = field(default_factory=dict)  # reason code -> who may close it
+    only_a_person_refutes: bool = False  # what a tool checked or a person confirmed; a model still refutes the rest
 
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)

@@ -21,7 +21,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from scripts import answer, build, check, init, log, peers, record, update  # noqa: E402
+from scripts import add_source, answer, build, check, init, log, peers, record, update  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 
 DAY, NEXT = "2026-12-14.md", "2026-12-15.md"
@@ -176,7 +176,7 @@ class TestTheRows(LogCase):
         self.assertEqual((n["d7q2"]["state"], n["d7q2"]["decided_by"], n["d7q2"]["why"]), ("valid", "운영 담당", "5일은 짧다, 는 문의가 많다"))
         self.assertEqual((n["t5m1"]["status"], n["t5m1"]["due"], n["w8c4"]["default"]), ("open", "2026-12-18", "받지 않음"))
         self.assertEqual((n["l2x6"]["label"], n["l2x6"]["applies_when"]), ("공휴일이 든 주로 먼저 시험한다", "날짜 계산을 고칠 때"))
-        self.assertEqual((n["k3f9"]["summary"], n["t5m1"]["summary"]), ("환불 기한 계산을 고침; 시험 12개 통과", ""))
+        self.assertEqual((n["k3f9"]["summary"], n["t5m1"]["summary"]), ("환불 기한 계산을 고침; 시험 12개 통과; [commit not proven: no folder named shop on this computer]", ""))
         rows = self.rows()
         options = [(o["label"], json.loads(o["attrs_json"])) for o in rows.table("node") if o["type"] == "option"]
         self.assertEqual(options, [("5일", {"rejected_because": "배송이 늦으면 모자람"}), ("10일", {})])
@@ -338,7 +338,7 @@ class TestWrongLines(LogCase):
             for item in items:
                 lines += [item, ""]
                 bad.append((len(lines) - 1, item))
-        lines += ["## 결정", "- [shop] 나중 결정 (by: person) ^dd2", "", "## 미룬 일", "- [shop] 다듬기 ^tt1", "", "## 메모", "- 아무 글", "- [link](x.md) 참고", "- [shop] 번호 없는 메모"]
+        lines += ["## 결정", "- [shop] 나중 결정 (by: person) ^dd2", "", "## 미룬 일", "- [shop] 다듬기 ^tt1", "", "## 메모", "- 아무 글", "- [link](x.md) 참고", "- [x] 다 산 것", "- [ ] 살 것", "```", "- [shop] 본보기", "```"]
         self.write("\n".join(lines) + "\n")
         out = self.index(5)
         self.assertEqual(set(self.nodes()), {"ok1", "dd2", "tt1"}, out)
@@ -346,6 +346,29 @@ class TestWrongLines(LogCase):
             self.assertIn(f"{DAY}:{number}: ", out, item)
         self.assertEqual(out.count(f"{DAY}:"), len(bad), out)
         self.assertEqual(self.read(), "\n".join(lines) + "\n")  # nothing was written into a wrong line
+
+    def test_no_line_is_left_out_without_a_word(self) -> None:
+        for text, number in (
+            ("## 오늘 한 일\n- [shop] 고침\n", 2), ("- [shop] 고침\n", 1), (f"# {DAY[:10]}\n\n- [shop] 고침\n", 3),
+            ("## 한 일\n오전에 한 일:\n  - [shop] 고침\n", 3), ("## 메모\n오전:\n\t- [shop] 고침\n", 3), ("## 메모\n- 오전\n  - [shop] 고침\n", 3),
+        ):
+            with self.subTest(text=text):
+                self.write(text)
+                self.assertIn(f"{DAY}:{number}: ", self.index(5))
+                self.assertIn("1 line(s) are not in this answer yet", self.call(log, "ask", "--type", "done", "--kb", str(self.kb))[1])
+                self.assertEqual(self.read(), text)
+
+    def test_two_spellings_of_a_project_are_told(self) -> None:
+        self.write("## 한 일\n- [Shop] 하나 ^a1\n- [shop] 둘 ^a2\n- [library] 셋 ^a3\n")
+        self.assertIn("note projects Shop, shop: ", self.index())
+
+    def test_a_log_lies_in_its_own_knowledge_base(self) -> None:
+        other = self.kb.parent / "notes"
+        other.mkdir()
+        (other / DAY).write_text("## 한 일\n- [shop] 고침\n", encoding="utf-8")
+        self.assertEqual(self.call(add_source, "diary", str(other), "--kind", "log", "--kb", str(self.kb))[0], 0)
+        self.assertIn("of its own knowledge base", self.index(1))
+        self.assertEqual((other / DAY).read_text(encoding="utf-8"), "## 한 일\n- [shop] 고침\n")
 
     def test_a_line_that_leans_on_a_wrong_one_is_wrong_too(self) -> None:
         self.write("## 한 일\n- [shop] 하나 (reslt: x) ^a1\n- [shop] 둘 (from: ^a1) ^a2\n- [shop] 셋 (from: ^a2) ^a3\n- [shop] 넷 ^a4\n")
@@ -356,10 +379,10 @@ class TestWrongLines(LogCase):
 
     def test_a_token_is_left_out_and_shown_nowhere(self) -> None:
         value = "ghp_" + "Zk3" * 12
-        self.write(f"## 한 일\n{self.GOOD}\n- [shop] 열쇠 {value} 를 씀 (by: person) ^s1\n- [shop] 새 줄 {value}\n\n메모 {value}\n")
+        self.write(f"## 한 일\n{self.GOOD}\n- [shop] 열쇠 {value} 를 씀 (by: person) ^s1\n- [shop] 새 줄 {value}\n\n메모 {value}\n\n## 메모\n그냥 {value}\n  - [shop] 아래 {value}\n\n- [shop] 자리 {value}\n")
         text = self.read()
         out = self.index(5)
-        for number in (3, 4, 6):
+        for number in (3, 4, 6, 9, 12):
             self.assertIn(f"{DAY}:{number}: ", out)
         self.assertIn("still stands in the file", out)
         self.assertNotIn(value, out)

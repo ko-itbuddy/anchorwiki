@@ -52,6 +52,8 @@ _FIELD = {"when": "applies_when"}
 _ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _BELOW = re.compile(r"^\s+(?:[-*+]|\d{1,9}[.)])[ \t]+|^\s*(?:`{3}|~{3})")
 _LOOKS = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[[^\]\s][^\]]*\](?![(\[:])[ \t]+\S")
+_TICKED = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[xX]\]")  # a list to tick off, in notes of any kind
+_FENCE = re.compile(r"^\s*(?:`{3}|~{3})")
 _PROJECT = re.compile(r"^\[([^\]]*)\](?![(\[])\s*")
 _ID = re.compile(r"(?:^|\s)\^([a-z0-9]{2,12})$")
 _NO_ID = re.compile(r"(?:^|\s)\^[^\s()]+$")
@@ -246,6 +248,19 @@ class Day:
     left_out: tuple[str, ...] = ()  # ids of wrong lines: they stand there, only not understood
 
 
+def _strays(kind: str, block: str) -> Iterable[tuple[int, str]]:
+    """Rows of a block that is no line of the log, but that look like one: somebody meant them. An example in a fence is none."""
+    fenced = False
+    for more, row in enumerate(block.split("\n")):
+        if _FENCE.match(row):
+            fenced = not fenced
+        elif not fenced and _LOOKS.match(row) and (more == 0 or _BELOW.match(row)):
+            if kind:
+                yield more, "a line of its own is not indented" if more else "a line starts with '- '"
+            elif not _TICKED.match(row) or _id_of(row):
+                yield more, f"it stands below no heading of the log; there are: {', '.join(HEADINGS.values())}"
+
+
 def read_day(doc: str, text: str) -> Day:
     lines: list[Line] = []
     wrong: list[Wrong] = []
@@ -258,13 +273,13 @@ def read_day(doc: str, text: str) -> Day:
             wrong.append(Wrong(doc, number, f"it looks like a value that must not be stored ({values[0].kind})", hidden=True))
             left_out.append(_id_of(block))
             continue
+        if not (kind and _ITEM.match(block)):
+            rows = block.split("\n")
+            for more, why in _strays(kind, block):
+                wrong.append(Wrong(doc, number + more, why))
+                left_out.append(_id_of(rows[more]))
+            continue
         try:
-            if not (kind and _ITEM.match(block)):
-                if _LOOKS.match(block) and (kind or _id_of(block)):
-                    raise WrongLine(
-                        "a line starts with '- '" if kind
-                        else "it stands below no heading of the log; there are: 한 일, 결정, 미룬 일, 답 대기, 교훈")
-                continue
             lines.append(_read(Line(doc, number, kind, chunk.locator, block)))
         except WrongLine as exc:
             wrong.append(Wrong(doc, number, str(exc)))
@@ -411,18 +426,20 @@ def draw(
     lifted: Collection[str] = (),
     refuted: Collection[str] = (),
     cited: Mapping[str, Collection[Cited]] | None = None,
+    marks: Mapping[str, Row] | None = None,
+    alone: bool = False,
 ) -> list[Drawn]:
-    """The rows of these lines. A line without a person behind it gives `heuristic` rows only,
-    also one that says `by: git`: nobody has looked yet whether there is such a commit.
+    """The rows of these lines. A line without a person or a commit behind it gives `heuristic` rows only.
 
     `lifted` and `refuted`: nodes that a person passed, or a review refuted, as they are now. `cited`: what proves
-    a project so far; that stays while the line is there.
+    a project so far; that stays while the line is there. `marks`: what looking for the commit of a line gave.
+    `alone`: only the nodes of these lines, whatever they name.
     """
     by_id = {line.line_id: line for line in lines}
     drawn: list[Drawn] = []
 
     def good(line: Line) -> bool:
-        return line.by == PERSON or line.node in lifted
+        return line.by == PERSON or line.node in lifted or "commit_seen" in (marks or {}).get(line.node, ())
 
     def add(table: str, row: Row, proof: Iterable[Line], sure: bool) -> None:
         row = {**row, "origin": "extract", "confidence": TOOL_CHECKED if sure else "heuristic"}
@@ -447,9 +464,11 @@ def draw(
     for line in lines:
         projects.setdefault(line.project, []).append(line)
         end = ended.get(line.line_id) or corrected.get(line.line_id)
-        label, summary, attrs = _said(line, end)
+        label, summary, attrs = said_by(line, end, (marks or {}).get(line.node))
         add("node", {"id": line.node, "type": line.type, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)},
             [line, *([end] if end else [])], good(line) and (end is None or good(end)))
+    if alone:
+        return drawn
     for name, of_it in projects.items():
         best = [x for x in of_it if good(x)] or of_it
         before = (cited or {}).get(f"project.{name}", ())
@@ -461,6 +480,8 @@ def draw(
             tie(line, "learned_from" if line.type == LESSON else "follows", by_id[other].node)
         for rel in ("replaces", "corrects"):
             for other in line.refs(rel):
+                if rel == "replaces" and good(by_id[other]) and not good(line):
+                    continue  # nobody confirmed it, so what a person decided stays in force
                 tie(line, rel, by_id[other].node)
         for number, given in enumerate(line.keys.get("rejected", ()), start=1):
             cut = _split_group(given) if given.endswith(")") else None
@@ -472,7 +493,7 @@ def draw(
     return drawn
 
 
-def _said(line: Line, end: Line | None) -> tuple[str, str, Row]:
+def said_by(line: Line, end: Line | None = None, mark: Row | None = None) -> tuple[str, str, Row]:
     """Label, summary and attributes. `end`: the line that ended this one, or that corrects it."""
     attrs: Row = {"day": line.day, "line_id": line.line_id, "project": line.project}
     for key, values in line.keys.items():
@@ -493,8 +514,14 @@ def _said(line: Line, end: Line | None) -> tuple[str, str, Row]:
         attrs["happened"], attrs["next_time"] = both
         if end:
             attrs["corrected_by"] = end.node
-        mark = f"[corrected by {end.node}] " if end else ""
-        label, more = both[1], [f"{mark}{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
+        corrected = f"[corrected by {end.node}] " if end else ""
+        label, more = both[1], [f"{corrected}{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
+    if line.type == DECISION and line.by != PERSON and line.refs("replaces"):
+        # The same before and after a person confirms it: their yes is to these words.
+        more.append(f"[says that it replaces {', '.join('^' + x for x in line.refs('replaces'))}]")
     more = [x for x in [*more, line.below] if x]
+    if mark:
+        attrs |= mark
+        more.append(f"[commit found {mark['commit_seen']}]" if "commit_seen" in mark else f"[commit not proven: {mark['commit_note']}]")
     # An answer shows the summary in place of the label, so it says both.
     return label, "; ".join(more if line.type == LESSON or not more else [label, *more]), attrs

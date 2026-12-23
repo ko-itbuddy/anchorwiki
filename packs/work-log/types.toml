@@ -8,7 +8,7 @@ writer = "tool"
 
 [types.done]
 label_ko = "한 일"
-fields = { done_on = "date", result = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
+fields = { done_on = "date", result = "text?", commit_seen = "date?", commit_note = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 [types.decision]

@@ -181,6 +181,11 @@ def add_review_verdict(
     if verdict == "pass" and not by_person and refuted_by_person(existing_revs, cur_sha):
         return ApplyResult(ok=False, error=_a_person_refuted(row_key))
 
+    if verdict == "refuted" and not by_person and pack.only_a_person_refutes and target.get("confidence") != "heuristic":
+        return ApplyResult(ok=False, error=(
+            f"{row_key} says what a person wrote or confirmed, or what a commit proves; in this pack only a person refutes that. "
+            "Tell the user what is wrong with it, so that they decide"))
+
     # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
     if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
         return ApplyResult(ok=False, error=problem)

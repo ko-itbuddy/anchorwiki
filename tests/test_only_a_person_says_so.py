@@ -226,8 +226,10 @@ class OnlyAPersonTest(LinkCase):
                 named = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
                 if named in ("add_review_verdict", "record_row", "apply_gateway_changes") and any(k.arg in ("by_person", None) for k in call.keywords):
                     found.add(path.relative_to(ROOT).as_posix())
-        # log_add_uc.py: `anc log confirm`, where the id of the line has to be typed in a terminal.
-        self.assertEqual(found, {"scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py", "kagkit/application/log_add_uc.py"})
+        self.assertEqual(found, {
+            "scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py",
+            "kagkit/application/log_add_uc.py",  # `log.py confirm`, after the id was typed in a terminal: tests/test_log_write.py
+        })
 
 
 class AddressByHandTest(LinkCase):

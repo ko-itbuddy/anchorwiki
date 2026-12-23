@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -239,9 +240,9 @@ class TestAdd(LogThere):
         self.assertEqual({e["rel"] for e in self.rows().table("edge")}, {"in_project", "follows", "learned_from"})
 
     def test_a_day_is_today_unless_said(self) -> None:
-        with mock.patch.object(log, "today", lambda: "2026-12-20"):
+        with mock.patch.object(log, "_today", lambda _: date(2026, 12, 20)):
             self.run_as(0, "add", "done", "[shop] 고침")
-            self.run_as(2, "add", "done", "[shop] 고침", "--day", "2026-12-21")
+            self.run_as(1, "add", "done", "[shop] 고침", "--day", "2026-12-21")
             self.run_as(2, "add", "done", "[shop] 고침", "--day", "12/14")
         self.assertEqual([p.name for p in (self.kb / "log").iterdir()], ["2026-12-20.md"])
 
@@ -372,6 +373,26 @@ class TestShare(WriteCase):
         self.assertEqual([(n["confidence"], n["label"]) for n in found], [("heuristic", "더한다")])
         self.assertTrue([e for e in rows.table("evidence") if e["row_key"] == f"node:{found[0]['id']}"])
         self.assertIn("stands there already", self.run_as(1, "share", "l1", "--to", str(self.team), typed="y\n"))
+
+    def test_all_of_the_line_its_day_and_its_readers_are_shown(self) -> None:
+        self.add("lesson", "[shop] " + "길" * 5000 + " 끝에숨은말 -> 더한다 ^l5")
+        out = self.run_as(4, "share", "l5", "--to", str(self.team), typed="n\n")
+        self.assertIn("끝에숨은말", out)
+        self.assertIn(f"the file of {DAY}", out)
+        self.run_as(0, "name", "--name", "team", "--visibility", "private", "--kb", str(self.team), command=peers)
+        self.assertNotIn("Whoever reads", self.run_as(4, "share", "l1", "--to", str(self.team), typed="n\n"))
+        subprocess.run(["git", "init", "-q", str(self.team)], check=True)
+        subprocess.run(["git", "-C", str(self.team), "remote", "add", "origin", "https://git.example.invalid/team.git"], check=True)
+        out = self.run_as(4, "share", "l1", "--to", str(self.team), typed="n\n")
+        self.assertIn("Whoever reads", out)
+        self.assertIn("git remote: origin", out)
+
+    def test_a_sign_that_cannot_be_shown_is_refused_without_a_question(self) -> None:
+        for sign in ("\x1b[2K", "\u202e"):
+            self.day.write_text(f"## 교훈\n- [shop] 하나{sign} -> 가 (by: person) ^l9\n", encoding="utf-8")
+            out = self.run_as(1, "share", "l9", "--to", str(self.team), typed="y\n")
+            self.assertNotIn("[y/N]", out)
+            self.assertEqual(self.shared(), "")
 
     def test_what_is_not_shared(self) -> None:
         self.assertIn("no lesson", self.run_as(1, "share", "a1", "--to", str(self.team), typed="y\n"))

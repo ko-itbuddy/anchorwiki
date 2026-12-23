@@ -81,6 +81,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
             "-1", "-n30", "-m", "-p", "-z", "--cc", "--all", "--full-history", "--name-only", "--no-color", "--no-renames",
             "--first-parent", "--raw", "--no-abbrev", "--format=%x01%H", "--format=%H", "--format=%cI", "--format=%x00", "--pretty=format:__COMMIT__%h",
             "--reverse", "--topo-order", "--parents", "--format=%H %cI", "--format=%x01%H %cI %P",
+            "--branches", "--no-merges", "--format=%H%x00%P%x00%ae%x00%at%x00%aI%x00%ct%x00%s%x00",  # own_clone.py
         }),
     ),
     "ls-files": ((), frozenset({"-z"})),

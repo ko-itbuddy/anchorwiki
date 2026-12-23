@@ -10,7 +10,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, read_log, source_of
 from kagkit.application.review_uc import add_review_verdict, promote_row
 from kagkit.application.sources import resolve_source
-from kagkit.domain.log_lines import TYPES, Line, completed, fitting, placed, read_day
+from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed, read_day
 from kagkit.domain.model import TOOL_CHECKED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256
@@ -112,6 +112,17 @@ def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, du
         ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
         asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
     return asked
+
+
+def known_lines(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> tuple[set[str], set[str]]:
+    """The ids that the log has or had, also of what a person took out, and the commits that its lines by git name."""
+    state = codec.load(dump_dir)
+    stored = state.rows
+    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location, may_be_empty=True)
+    days = [read_day(doc, log.texts[doc]) for doc in sorted(log.texts)]
+    nodes = {str(n["id"]) for n in stored.table("node")} | (state.deletions.node_ids() if state.deletions else set())
+    ids = {i.rpartition(".")[2] for i in nodes if i.startswith("log.")} | {i for day in days for i in (*day.left_out, *(x.line_id for x in day.lines))}
+    return ids - {""}, {c for day in days for x in day.lines if x.by == GIT for c in x.keys["commits"]}
 
 
 def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
