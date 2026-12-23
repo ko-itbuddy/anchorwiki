@@ -20,6 +20,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
+from kagkit.domain.alignment import judge  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.decision import back_in_force, describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
@@ -350,6 +351,9 @@ class DecisionKbTest(unittest.TestCase):
     def test_the_text_and_the_table_keep_the_order_and_every_mark(self) -> None:
         self.replaced()
         self.waits()
+        # The question names two things, so each row holds a part of it. Here all are answers: the order is what is tested.
+        sound = lambda *args, **more: judge(*args, **{**more, "both": False})  # noqa: E731
+        self.enterContext(mock.patch.object(query_uc, "judge", side_effect=sound))
         text = self.ok(query, "refund window gift card fee")
         places = [text.index(part) for part in (f"] {NEW} (", "not decided yet: 1", f"] {WAITS} (", "no longer in force: 1", f"] {OLD} (")]
         self.assertEqual(places, sorted(places), text)

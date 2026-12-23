@@ -9,13 +9,18 @@ from typing import Any
 from kagkit.domain.derived import chunk_title
 
 
-def best_first(hits: Sequence[Mapping[str, Any]], strong: Mapping[str, float]) -> list[Mapping[str, Any]]:
-    """Those that hold most of the question, then the other strong ones; in each part a hit in the text before one in the heading alone."""
+def best_first(hits: Sequence[Mapping[str, Any]], strong: Mapping[str, float], held: Mapping[str, float] | None = None) -> list[Mapping[str, Any]]:
+    """Those that hold most of the question, then the other strong ones, then the weak ones by how much they hold (`held`).
+
+    In each part a hit in the text goes before one in the heading alone.
+    """
     most = max((strong[hit["chunk_id"]] for hit in hits if hit["chunk_id"] in strong), default=0.0)
 
-    def place(hit: Mapping[str, Any]) -> tuple[bool, bool, bool]:
-        held = strong.get(hit["chunk_id"])
-        return held is None, held is None or held < most, bool(hit.get("by_title"))
+    def place(hit: Mapping[str, Any]) -> tuple[bool, float, bool]:
+        key = hit["chunk_id"]
+        if key in strong:
+            return False, float(strong[key] < most), bool(hit.get("by_title"))
+        return True, -(held or {}).get(key, 0.0), bool(hit.get("by_title"))
 
     return sorted(hits, key=place)
 

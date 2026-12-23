@@ -65,7 +65,7 @@ class CitedFact:
     written: RecordDate = RecordDate()
     found_by: tuple[str, ...] = ()  # the unreviewed everyday words that alone led to it (only for a lead)
     weak: bool = False  # it holds only a part of the question
-    holds: tuple[str, ...] = ()  # of a weak row: the words of the question that it holds
+    holds: tuple[str, ...] = ()  # of a row that does not hold the whole question: the words that it holds
     lacks: tuple[str, ...] = ()  # and those that it does not
     same_heading: int = 0  # of a passage found by its heading alone: how many others below that heading are not shown
     decision: Mapping[str, Any] | None = None  # how it stands, for a decision
@@ -511,8 +511,11 @@ def _notes(fact: CitedFact) -> str:
         out += " **[위의 표에도 있음: 다른 행의 이웃으로]**"
     if fact.same_heading:
         out += f" **[제목으로 찾음: 같은 제목 아래 {fact.same_heading}개 더 있음]**"
-    if fact.holds:
-        return f"{out} **[weak: 질문의 일부만 맞음. {_cell(', '.join(fact.holds))} 있음, {_cell(', '.join(fact.lacks))} 없음]**"
+    if held := _cell(", ".join(fact.holds)):
+        if not fact.weak:
+            return f"{out} [맞는 낱말: {held}]"
+        rest = f", {_cell(fact.lacks[0])} 없음" if len(fact.holds) + len(fact.lacks) == 2 else ""
+        return f"{out} **[weak: 질문의 일부만 맞음. {held} 있음{rest}]**"
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 

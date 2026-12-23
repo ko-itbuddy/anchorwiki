@@ -38,11 +38,46 @@ PAST = """# 지난 일
 
 예약 문자를 보내는 작업의 성능을 쟀다.
 """
-FIRST, FIRST5, MARKED = 28, 37, 4  # of 44 with an answer; before: 25, 37, 0
+FIRST, FIRST5, MARKED, PLAIN = 28, 37, 8, 80  # of 44 with an answer; the wrong rows without a mark were 177 before
+CV = """# 홍길동
+
+## 기술 스택
+
+- 백엔드: Java, MySQL
+
+- 일 통계와 주간 통계 도구
+
+## 조사 범위
+
+제목과 상태, 날짜만 봤다. 무슨 문서인지는 일을 맡은 사람에게 물었다.
+
+## 경력
+
+### 나무소프트 · 플랫폼 팀 · 2020.01 – 2022.03
+
+예약 서버를 새로 만들었다.
+
+정산 화면의 오류를 고쳤다.
+
+### 바다시스템 · 2022.04 – 현재
+
+일 단위 배치를 운영한다.
+
+## 이전 프로젝트
+
+### 예약 서버 — 나무소프트
+
+Java 로 예약 API 를 개발했다.
+
+### 정산 화면 — 나무소프트
+
+정산 화면의 조회 속도를 높였다.
+"""
 
 
 class DocKbCase(unittest.TestCase):
     SOURCE: Path | None = None
+    TEXTS = {"crawler.md": NOTES, "past.md": PAST}
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -53,8 +88,8 @@ class DocKbCase(unittest.TestCase):
         if cls.SOURCE:
             shutil.copytree(cls.SOURCE, docs, dirs_exist_ok=True)
         else:
-            (docs / "crawler.md").write_text(NOTES, encoding="utf-8")
-            (docs / "past.md").write_text(PAST, encoding="utf-8")
+            for name, text in cls.TEXTS.items():
+                (docs / name).write_text(text, encoding="utf-8")
         first = cls("runTest")
         cls.addClassCleanup(first.doCleanups)
         accept_places(first, cls.kb, docs)
@@ -107,6 +142,42 @@ class DocSearchTest(DocKbCase):
         self.assertNotIn("덜 맞아 뺀 행", self.ask(answer, "성능"))  # they are counted once, in the row
 
 
+class SentenceTest(DocKbCase):
+    """Whole sentences: the words that only carry a question must not take the place of the name in it."""
+
+    TEXTS = {"cv.md": CV}
+
+    def test_the_rows_of_the_name_answer_and_the_others_do_not(self) -> None:
+        for question in ("나무소프트에서 무슨 일을 했어?", "나무소프트에서 뭐 했어", "나무소프트 관련해서 알려 줘", "what did I do at 나무소프트?"):
+            with self.subTest(question):
+                found = self.facts(question)
+                self.assertEqual([f["weak"] for f in found], [False] * 3)
+                self.assertNotIn("제목과 상태", " ".join(self.texts(found)))
+
+    def test_a_name_that_the_kb_does_not_know_gets_no_row_without_a_mark(self) -> None:
+        for question in ("구름소프트에서 무슨 일을 했어?", "할 일 목록"):
+            with self.subTest(question):
+                found = self.facts(question)
+                self.assertTrue(found and all(f["weak"] for f in found), found)
+        self.assertFalse(self.facts("일")[0]["weak"])  # the word is all there is
+
+    def test_a_small_part_of_a_longer_question_is_weak_and_each_row_says_what_it_holds(self) -> None:
+        found = self.facts("예약 서버 조회 속도 배치")
+        held = {text: (f["weak"], f["holds"]) for text, f in zip(self.texts(found), found, strict=True)}
+        self.assertEqual(held["일 단위 배치를 운영한다."], (True, ["배치"]))
+        self.assertEqual(held["정산 화면의 조회 속도를 높였다."][1], ["조회", "속도"])
+        self.assertIn("[weak: holds only 배치]", self.ask(query, "예약 서버 조회 속도 배치"))
+        self.assertIn("**[weak: 질문의 일부만 맞음. 배치 있음]**", self.ask(answer, "예약 서버 조회 속도 배치"))
+
+    def test_a_sound_row_that_lacks_a_word_says_which_it_holds_once(self) -> None:
+        question = "나무소프트 정산 화면 조회 색상"
+        found = self.facts(question)
+        self.assertEqual((found[0]["weak"], found[0]["holds"], found[0]["lacks"]), (False, ["나무소프트", "정산", "화면", "조회"], ["색상"]))
+        self.assertEqual(self.ask(query, question).count("[holds 나무소프트, 정산, 화면, 조회]"), 1)
+        self.assertIn("[맞는 낱말: 나무소프트, 정산, 화면, 조회]", self.ask(answer, question))
+        self.assertNotIn("holds", self.facts("나무소프트 정산 화면")[0])  # it lacks nothing
+
+
 class QuestionSetTest(DocKbCase):
     """60 questions about four invented documents, written by an agent that saw only the documents (docs/design.md §7).
 
@@ -116,7 +187,7 @@ class QuestionSetTest(DocKbCase):
     SOURCE = ROOT / "tests" / "fixtures" / "doc_search" / "docs"
 
     def test_the_right_paragraphs_stay_where_they_were(self) -> None:
-        first = first5 = marked = 0
+        first = first5 = marked = plain = 0
         kinds: dict[str, list[bool]] = {}
         for item in json.loads((self.SOURCE.parent / "questions.json").read_text(encoding="utf-8")):
             found = self.facts(item["question"])
@@ -124,12 +195,28 @@ class QuestionSetTest(DocKbCase):
             at = next((i for i, text in enumerate(texts, start=1) if any(r["quote"][:60] in text for r in item["right"])), 0)
             first, first5 = first + (at == 1), first5 + (0 < at <= 5)
             marked += bool(at and found[at - 1]["weak"])
+            if item["right"]:
+                plain += sum(not f["weak"] and not any(r["quote"][:60] in text for r in item["right"]) for f, text in zip(found, texts, strict=True))
             if not item["answerable"] and len(item["question"].split()) == 2:
                 kinds.setdefault(item["kind"], []).append(all(f["weak"] for f in found))
         self.assertGreaterEqual(first, FIRST)
         self.assertGreaterEqual(first5, FIRST5)
         self.assertLessEqual(marked, MARKED)
+        self.assertLessEqual(plain, PLAIN)
         self.assertTrue(all(kinds["split"]), "two words that no paragraph holds together")
+
+    def test_whole_sentences(self) -> None:
+        """40 more, as people type them; the rules were chosen on 20 of them."""
+        shown = plain = strange = 0
+        for item in json.loads((self.SOURCE.parent / "sentences.json").read_text(encoding="utf-8")):
+            found = self.facts(item["question"])
+            right = [any(r["quote"][:60] in text for r in item["right"]) for text in self.texts(found)]
+            shown += any(right)
+            wrong = sum(not f["weak"] and not ok for f, ok in zip(found, right, strict=True))
+            plain, strange = plain + wrong * item["answerable"], strange + wrong * (not item["answerable"])
+        self.assertGreaterEqual(shown, 25)  # of 26 with an answer, as before
+        self.assertLessEqual(plain, 16)  # 129 before
+        self.assertLessEqual(strange, 20)  # 60 before
 
 
 class ChoosingTest(unittest.TestCase):

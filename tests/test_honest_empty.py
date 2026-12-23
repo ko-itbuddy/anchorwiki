@@ -26,7 +26,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
-from kagkit.domain.alignment import judge, nearest  # noqa: E402
+from kagkit.domain.alignment import content_words, judge, nearest, telling  # noqa: E402
 from kagkit.domain.model import Change, KBConfig  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from hosted import accept_places  # noqa: E402
@@ -34,6 +34,16 @@ from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 SHIP, GIFT = "rule.cancel_before_ship", "decision.gift_wrap"
+
+
+class TellingTest(unittest.TestCase):
+    def test_words_that_carry_a_question_name_no_subject(self) -> None:
+        for question, wanted in (
+            ("나무소프트에서 무슨 일을 했어?", ["나무소프트"]), ("환불 관련해서 알려 줘", ["환불"]), ("what did I do at Namusoft?", ["namusoft"]),
+            ("할 일 목록", ["목록"]), ("일은 있어?", []), ("하네스 일정", ["하네스", "일정"]), ("건물 있는 곳", ["건물", "곳"]),
+        ):
+            with self.subTest(question):
+                self.assertEqual(telling(content_words(question)), wanted)
 
 
 class JudgeTest(unittest.TestCase):
@@ -46,7 +56,19 @@ class JudgeTest(unittest.TestCase):
         return self.judged([f"w{i}" for i in range(max(words, len(held)))], total, holders, {"a", "b"})
 
     def test_one_rare_word_is_enough_and_one_common_word_is_not(self) -> None:
-        self.assertEqual(self.fit(1000, (3, {"a"}), (600, {"b"}), words=5), {"a"})
+        self.assertEqual(self.fit(1000, (3, {"a"}), words=5), {"a"})
+        self.assertEqual(self.fit(1000, (600, {"b"}), words=5), set())
+
+    def test_of_a_longer_question_one_word_is_weak_when_the_kb_knows_others(self) -> None:
+        self.assertEqual(self.fit(1000, (3, {"a"}), (600, {"b"}), words=5), set())
+        self.assertEqual(self.weak, {"a": ["w0"], "b": ["w1"]})
+        self.assertEqual(self.judged(["x", "y", "z"], 1000, {"x": [(3, {"a"})], "y": [(3, set())]}, {"a"}, both=False), {"a"})
+
+    def test_less_than_half_of_what_the_kb_knows_is_weak(self) -> None:
+        held = {"p": [(3, {"a", "b"})], "q": [(3, {"a", "b"})], "r": [(3, {"a"})], "s": [(3, {"a"})], "t": [(3, {"a"})]}
+        self.assertEqual(self.judged(list("pqrst"), 1000, held, {"a", "b"}), {"a"})
+        self.assertEqual(self.weak, {"b": ["p", "q"]})
+        self.assertEqual(self.judged(list("pqrst"), 1000, held, {"a", "b"}, {"b"}), {"a", "b"})  # a concept names it
 
     def test_a_row_with_every_word_is_kept_however_common(self) -> None:
         self.assertEqual(self.fit(1000, (900, {"a", "b"})), {"a", "b"})

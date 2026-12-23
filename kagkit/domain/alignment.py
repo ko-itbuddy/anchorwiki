@@ -76,6 +76,13 @@ _ASKING = frozenset(
     "수 것 거 게 데 때 좀 저 제 이 그 이거 그거 이번 그런 이런 다 더 또 안 못 알려줘 알려주세요 알고 싶어요 싶은데 궁금해요 보통 대체 혹시 "
     "the a an is are do does how what where when who why which can to of in for".split()
 )
+# Words that only carry a question: they say nothing of its subject, unless no other word stands in the KB (`할 일 목록`).
+_CARRYING = re.compile(
+    "일들?[을이은도만]?|했[가-힣]*|됐[가-힣]*|돼[가-힣]*|있[가-힣]*|없[가-힣]*|알려[가-힣]*|하던|하고|하는지|되어|되고|줘요?|주세요|지금|건"
+    "|관련[된해]?|관련해서|대[해한]|대해서|내용"
+    "|did|done|i|we|you|me|my|our|it|this|that|there|was|were|has|have|had|been|at|on|by|with|from|about|and|or|tell|show|happened"
+)
+PART = 0.5  # a row that holds less of what the KB knows of a longer question is weak
 ENOUGH = 1.5  # what a row must hold of the question, see `fitting`
 OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
 RULE_WEIGHT = 0.1  # a row whose name holds one of the words
@@ -184,6 +191,24 @@ def content_words(question: str) -> list[str]:
     return list(dict.fromkeys(t.stem for t in _tokens(question) if t.raw not in _ASKING and t.stem not in _ASKING))
 
 
+def telling(words: list[str]) -> list[str]:
+    """Those of the content words that can name a subject."""
+    return [w for w in words if not _CARRYING.fullmatch(w)]
+
+
+def held_words(
+    words: list[str], total: int, holders: Mapping[str, Sequence[tuple[int, Collection[str]]]]
+) -> dict[str, dict[str, float]]:
+    """Row -> the words it holds, each with its weight: the rarer, the more. The rarest way that fits a row counts."""
+    held: dict[str, dict[str, float]] = {}
+    for word in words:
+        for count, holding in holders.get(word, ()):
+            for key in holding:
+                mine = held.setdefault(key, {})
+                mine[word] = max(mine.get(word, 0.0), math.log(1 + total / (count + 0.5)))
+    return held
+
+
 def judge(
     words: list[str],
     total: int,
@@ -204,27 +229,30 @@ def judge(
     Of a question of two words the rare one says little about which one is meant: in a KB about one
     subject that subject is the common word. So when no row holds both, each row that holds one is
     weak, unless a concept of the question names it: then somebody has said what the word means.
-    `both=False` leaves that rule out: a lead is not part of the answer and says itself what led to it.
+    Of a longer question a row is weak too when it holds less than half (`PART`) of what the KB knows of it,
+    or one word only while the KB knows others: a name that a row lacks is then said, whatever else it holds.
+    `both=False` leaves these two rules out: a lead is not part of the answer and says itself what led to it.
     """
     if not total:
         return {}, {}
     small = 0.8 * math.log(1 + total / 1.5)
     enough, alone = min(ENOUGH, small), min(ALONE if len(words) >= LONGER else ENOUGH, small)
-    held: dict[str, dict[str, float]] = {}
-    for word in words:
-        for count, holding in holders.get(word, ()):
-            for key in holding:
-                mine = held.setdefault(key, {})
-                mine[word] = max(mine.get(word, 0.0), math.log(1 + total / (count + 0.5)))
+    held = held_words(words, total, holders)
+    much = {key: sum(mine.values()) for key, mine in held.items()}
     strong: dict[str, float] = {}
     weak: dict[str, list[str]] = {}
     if both and 1 < len(words) < LONGER and not any(len(held.get(key, ())) == len(words) for key in ids):
-        strong = {key: much for key in ids if key in named and (much := sum(held.get(key, {}).values())) >= alone}
+        strong = {key: much[key] for key in ids if key in named and much.get(key, 0.0) >= alone}
         return strong, {key: list(held.get(key, ())) for key in ids if key not in strong and (key in held or key in named)}
+    known = {w: max((math.log(1 + total / (count + 0.5)) for count, _ in holders.get(w, ()) if count), default=0.0) for w in words}
     for key in ids:
         mine = held.get(key, {})
-        weight = sum(mine.values())
-        if mine and (len(mine) == len(words) or weight >= (enough if len(mine) > 1 else alone)):
+        weight = much.get(key, 0.0)
+        part = both and len(words) >= LONGER and 0 < len(mine) < len(words) and key not in named and (
+            weight < PART * sum(known.values()) or len(mine) == 1 and any(known[w] for w in words if w not in mine))
+        if part:
+            weak[key] = list(mine)
+        elif mine and (len(mine) == len(words) or weight >= (enough if len(mine) > 1 else alone)):
             strong[key] = weight
         elif key in named or weight >= enough:
             weak[key] = list(mine)
