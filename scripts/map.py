@@ -64,6 +64,7 @@ from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
@@ -279,7 +280,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
 
 def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: int, after: str) -> int:
     rows = ctx.codec.read(str(ctx.dump_dir))
-    known = {str(s["name"]) for s in rows.table("source")}
+    known = {str(s["name"]) for s in own_sources(rows.table("source"))}
     if wrong := [x for x in only if x not in known] + ([reason] if reason and reason not in ctx.pack.gap_reasons else []):
         print(f"FAIL map unknown source or reason: {', '.join(wrong)}", file=sys.stderr)
         return 2

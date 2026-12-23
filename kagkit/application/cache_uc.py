@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Anchor, Source
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceCache, WorkspaceFS
 
@@ -20,16 +21,8 @@ def prune_cache_for_kb(
 ) -> int:
     rows = codec.read(dump_dir)
     src_map: dict[str, Source] = {}
-    for raw in rows.table("source"):
-        loc = str(raw["location"])
-        resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-        src_map[str(raw["name"])] = Source(
-            name=str(raw["name"]),
-            kind=str(raw["kind"]),
-            location=resolved,
-            main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-            settings_json=str(raw["settings_json"]),
-        )
+    for raw in own_sources(rows.table("source")):
+        src_map[str(raw["name"])] = resolve_source(raw, kb_dir, fs)
 
     def _is_servable(src_name: str, kind: str, anchor_json: str) -> bool:
         src = src_map.get(src_name)

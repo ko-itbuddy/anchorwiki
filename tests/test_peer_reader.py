@@ -34,6 +34,7 @@ class ReaderCase(NamingCase):
     def setUp(self) -> None:
         super().setUp()
         self.shop = self.new_kb("shop", "--name", "shop")
+        self.ids = {"shop": read_identity(self.shop).id}
         self.dumps = self.shop / "dumps"
         self.write(self.shop, self.content())
         self.ok(peers, "add", str(self.shop))
@@ -50,7 +51,7 @@ class ReaderCase(NamingCase):
         return rows
 
     def read(self, name: str = "shop") -> PeerReading:
-        return PeerFolders().read(name)
+        return PeerFolders().read(self.ids.get(name, name))
 
     def sha(self, item: str = RULE) -> str:
         return self.read().items[item].sha256
@@ -81,7 +82,7 @@ class TestReading(ReaderCase):
         rows, _ = self.write(self.shop, Rows.empty())
         node = rows.get("node", (RULE,))
         evidence = [e for e in rows.table("evidence") if e["row_key"] == f"node:{RULE}"]
-        self.assertEqual(item, PeerItem(RULE, "policy_rule", node["label"], node["summary"], "{}", "heuristic", "", False, compute_row_sha256("node", node, evidence)))
+        self.assertEqual(item, PeerItem(RULE, "policy_rule", node["label"], node["summary"], "{}", "heuristic", "", False, compute_row_sha256("node", node, evidence), tuple(evidence)))
 
     def test_nothing_is_left_there_and_nothing_is_touched(self) -> None:
         shutil.rmtree(self.shop / ".state", ignore_errors=True)
@@ -105,9 +106,9 @@ class TestReading(ReaderCase):
     def test_it_is_read_once(self) -> None:
         """All answers of one command speak of the same moment."""
         folders = PeerFolders()
-        first = folders.read("shop")
+        first = folders.read(self.ids["shop"])
         self.write(self.shop, self.one(label="another label"))
-        self.assertIs(folders.read("shop"), first)
+        self.assertIs(folders.read(self.ids["shop"]), first)
         self.assertNotEqual(self.read().items[RULE].sha256, first.items[RULE].sha256)
 
     def one(self, **more: str) -> Rows:
@@ -184,7 +185,7 @@ class TestNotRead(ReaderCase):
 
     def test_who_is_not_on_the_list(self) -> None:
         reading = self.read("store")
-        self.assertEqual((reading.peer.name, dict(reading.items)), ("store", {}))
+        self.assertEqual((reading.peer.id, dict(reading.items)), ("store", {}))
         self.assertIn("not on your list", reading.peer.problem)
         list_file().write_text("[shop", encoding="utf-8")
         self.not_read("your list")

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
@@ -42,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL add_source names that begin with kb. are kept for other knowledge bases; choose another name", file=sys.stderr)
         return 1
 
-    if args.kind not in ctx.pack.evidence_kinds:
+    if args.kind not in ctx.pack.evidence_kinds or args.kind in (PEER_KIND, PEER_EVIDENCE):  # those are for link.py
         print(
             f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}",
             file=sys.stderr,

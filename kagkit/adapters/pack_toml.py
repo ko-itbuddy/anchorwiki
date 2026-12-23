@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.domain.links import with_links
 from kagkit.domain.pack_schema import (
     ChunkerRule,
     EvidenceKindSpec,
@@ -184,7 +185,7 @@ class TomlPackLoader:
         )
         has_eval = (examples_dir / "eval.json").is_file()
 
-        return Pack(
+        return with_links(Pack(
             name=str(pack_toml.get("name", "")),
             version=str(pack_toml.get("version", "")),
             description_ko=str(pack_toml.get("description_ko", "")),
@@ -205,7 +206,7 @@ class TomlPackLoader:
             has_eval=has_eval,
             raw_fingerprint=_compute_pack_fingerprint(pack_dir),
             gap_reasons={str(k): str(v) for k, v in types_toml.get("gap_reasons", {}).items()},
-        )
+        ))
 
     def scaffold(self, name: str, dest: str) -> None:
         base = Path(dest)

@@ -106,8 +106,8 @@ class PeerGuard(Protocol):
 class PeerKB(Protocol):
     """Other KBs, to be read only: nothing there is changed by it."""
 
-    def read(self, name: str) -> PeerReading:
-        """The KB that the user of this machine listed under `name`. What cannot be read is a `problem`, never an error."""
+    def read(self, kb_id: str) -> PeerReading:
+        """The KB with this id, wherever it lies on this machine. What cannot be read is a `problem`, never an error."""
         ...
 
 

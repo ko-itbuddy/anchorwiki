@@ -109,6 +109,23 @@ def read_list() -> tuple[ListedKB, ...]:
     return tuple(found)
 
 
+def place_of(kb_id: str) -> ListedKB | str:
+    """Where a KB lies on this machine and whether the user trusts it, or why that is not known.
+
+    Every reader of another KB asks here and nowhere else, by the id: how the place is known may change.
+    """
+    try:
+        listed = read_list()
+    except ValueError:
+        return "your list of knowledge bases cannot be used; run: uv run scripts/peers.py list"
+    return next((kb for kb in listed if kb.id == kb_id), "it is not on your list of knowledge bases on this machine")
+
+
+def id_of(name: str) -> str:
+    """The id of the KB that the user calls by this name, "" when there is none. For what a person types."""
+    return next((kb.id for kb in read_list() if kb.name == name), "")
+
+
 class PeersOfThisMachine:
     """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
 

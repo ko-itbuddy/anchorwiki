@@ -8,8 +8,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.code_rows import analyze_source, extract_code_rows, resolve_source
+from kagkit.application.code_rows import analyze_source, extract_code_rows
 from kagkit.application.locking import locks_dumps
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
@@ -598,7 +599,7 @@ def migrate_ids(
             return IdMigration(False, 1, (*pending, "apply pack migrations first: migrate.py without --ids"))
         current: set[tuple[str, str]] = set()
         sources: dict[str, Source] = {}
-        for raw in rows.table("source"):
+        for raw in own_sources(rows.table("source")):
             spec = pack.evidence_kinds.get(str(raw["kind"]))
             if (spec.adapter if spec else raw["kind"]) == "code":
                 current.add((raw["name"], raw["location"]))

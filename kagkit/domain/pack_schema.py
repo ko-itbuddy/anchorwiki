@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND
 from kagkit.domain.model import CORE_CONCEPT_RELS
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
@@ -227,7 +228,7 @@ def lint_pack(pack: Pack) -> list[str]:
     if not pack.evidence_kinds:
         errors.append("evidence.toml defines zero evidence kinds (empty input)")
     for ekey, espec in sorted(pack.evidence_kinds.items()):
-        if espec.adapter not in VALID_EVIDENCE_ADAPTERS:
+        if espec.adapter not in VALID_EVIDENCE_ADAPTERS and ekey not in (PEER_KIND, PEER_EVIDENCE):  # those are built in
             errors.append(f"evidence kind {ekey!r} has unknown adapter {espec.adapter!r}")
         for nt in espec.node_types:
             if nt != "*":

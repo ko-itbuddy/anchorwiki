@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from kagkit.domain.disclosure import STAND_IN, Peer
 from kagkit.domain.model import Drift, DriftStatus, Rows
@@ -26,6 +27,7 @@ class PeerItem:
     doubt: str  # why its own reviews do not back a stated `confirmed`, or ""
     refuted: bool
     sha256: str
+    evidence: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,8 @@ class PeerReading:
 
     peer: Peer
     items: Mapping[str, PeerItem] = field(default_factory=dict)
+    sources: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # as that KB registered them
+    newest: str = ""  # the latest time it wrote down for a row, by its clock
     whole: bool = True  # every node that its evidence and reviews name is there
 
 
@@ -50,7 +54,7 @@ def items_of(rows: Rows) -> tuple[dict[str, PeerItem], bool]:
             id=str(row["id"]), type=str(row["type"]), label=str(row["label"]), summary=str(row["summary"] or ""),
             attrs_json=str(row["attrs_json"] or "{}"), claimed=str(row["confidence"]), doubt=doubts.get(key, ""),
             refuted=key in verdicts and verdicts[key]["verdict"] == "refuted",
-            sha256=compute_row_sha256("node", row, evidence.get(key, [])),
+            sha256=compute_row_sha256("node", row, evidence.get(key, [])), evidence=tuple(evidence.get(key, [])),
         )
         for key, row in nodes.items()
         if row["type"] not in _BOOKKEEPING and not str(row["id"]).startswith(STAND_IN)

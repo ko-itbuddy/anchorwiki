@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.sources import own_sources
 from kagkit.domain.redaction import Refusal, refusal_for
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
@@ -35,7 +36,7 @@ def resolve_source_dir(
     fs: WorkspaceFS, codec: DumpCodec, kb_dir: str, dump_dir: str, source_name: str
 ) -> str:
     rows = codec.read(dump_dir)
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         if str(raw["name"]) == source_name:
             return fs.resolve_path(kb_dir, str(raw["location"]))
     raise KeyError(f"source not registered in KB: {source_name!r}")
@@ -223,7 +224,7 @@ def lint_kb_units(
     seen_ids: dict[tuple[str, str], str] = {}
     scanned = 0
 
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         sname = str(raw["name"])
         if source_name and sname != source_name:
             continue

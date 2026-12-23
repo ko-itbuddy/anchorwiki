@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
@@ -15,11 +15,14 @@ from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note
 from kagkit.application.query_uc import QueryOutcome, execute_query
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.links_uc import view_links
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
 from kagkit.domain.logical_form import QueryPlan
+from kagkit.domain.links import Link, without_links
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
@@ -76,6 +79,7 @@ class CheckedView:
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
+    links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
 
 
 @dataclass(frozen=True)
@@ -98,7 +102,7 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    names = [str(s["name"]) for s in codec.read_table(dump_dir, "source")]
+    names = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source"))]
     if not needs_fetch(names, load_fetch_stamp(fs, kb_dir), clock.now(), mode, ttl_seconds):
         return [], []
     outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
@@ -152,19 +156,6 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str)
         return "", ""
 
 
-def _source_of(raw: dict, kb_dir: str, fs: WorkspaceFS) -> Source:
-    location = str(raw["location"])
-    if not location.startswith(("http://", "https://")):
-        location = fs.resolve_path(kb_dir, location)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=location,
-        main_branch=str(raw["main_branch"]) if raw.get("main_branch") is not None else None,
-        settings_json=str(raw.get("settings_json") or "{}"),
-    )
-
-
 def _adapter_name(pack: Pack, kind: str) -> str:
     spec = pack.evidence_kinds.get(kind)
     return spec.adapter if spec else kind
@@ -208,7 +199,7 @@ def open_view(
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
-        named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")}
+        named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))}
         kept = cache.restore(
             view_key(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program),
             lambda meta: all(
@@ -227,13 +218,16 @@ def open_view(
                 frozenset(kept["by_person"]),
                 kept["addresses"],
                 kept["decisions"],
+                [Link(**link) for link in kept["links"]],
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
     dump = codec.load(dump_dir)
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
-    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in dump.rows.table("source")}
+    sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
+    # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
+    links, passed = view_links(peers.readable(dump.rows) if peers else dump.rows)
     used = {(str(e["source"]), _adapter_name(pack, str(e["kind"]))) for e in dump.rows.table("evidence")}
     used |= {(n, _adapter_name(pack, sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
 
@@ -251,7 +245,7 @@ def open_view(
         rules = hashlib.sha256(json.dumps([pack.raw_fingerprint, cache.program]).encode("utf-8")).hexdigest()
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
-    stored = peers.readable(dump.rows) if peers else dump.rows
+    stored = without_links(peers.readable(dump.rows) if peers else dump.rows)
     view, errors = build_view(
         fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
@@ -283,12 +277,13 @@ def open_view(
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
-                "by_person": sorted(view.by_person),
+                "by_person": sorted(view.by_person | passed),
                 "addresses": view.addresses,
                 "decisions": view.decisions,
+                "links": [asdict(link) for link in links],
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions), []
+    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links), []
 
 
 def build_view(
@@ -324,7 +319,7 @@ def build_view(
         )
         errors.extend(outcome.errors)
 
-    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
+    sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
@@ -393,7 +388,7 @@ def build_view(
         for _, _, kind, record in items
         if (name := _adapter_name(pack, kind)) in evidence_adapters and str(record["source"]) in sources
     ]
-    view.same = group(keyed, {str(s["name"]): s for s in rows.table("source")})
+    view.same = group(keyed, {str(s["name"]): s for s in own_sources(rows.table("source"))})
     if proven is not None:
         kept = still_same(proven, view.same, sources, evidence_adapters, states or {})
         view.carried = {key: proven.parts[key] for key in kept}
@@ -549,7 +544,7 @@ def query_view(
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
-    named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
+    named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
     matched = _noticed([_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]

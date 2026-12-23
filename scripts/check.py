@@ -58,6 +58,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         server_versions=pinned_versions(),
         unreached=unreached,
         peers=ctx.peers,
+        folders=ctx.folders,
     )
 
 
@@ -71,7 +72,7 @@ def check_kb(ctx: KBContext, gate: str | None = None) -> int:
 
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C18.")
+    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C19.")
     parser.add_argument("--kb", default="kb", help="KB directory")
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     args = parser.parse_args(argv)

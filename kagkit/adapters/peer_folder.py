@@ -12,15 +12,20 @@ import stat
 import time
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from kagkit.adapters.codec.sqldump import rows_in
-from kagkit.adapters.peers import read_list
+from kagkit.adapters.peers import place_of
 from kagkit.domain.disclosure import Peer
-from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows
+from kagkit.domain.model import DUMP_FORMATS, Rows
 from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
+from kagkit.domain.row_time import newest_of
 
-TABLES = ("node", "evidence", "review")  # what an item is made of
+TABLES = ("node", "evidence", "review", "source")  # what an item is made of, and where its evidence lies
+TIMES = "row_time"
+READ_SIDE = frozenset({TIMES, "note"})  # the tables beside the rows whose meaning is known here
+_ITEMS = TABLES[:3]
 MAX_SETTINGS = 64 * 1024
 MAX_DUMPS = 256 * 1024 * 1024  # all files that are read of one KB
 EMPTY = "its dumps are empty: no item is recorded there"
@@ -38,20 +43,11 @@ class PeerFolders:
     def __init__(self) -> None:
         self._read: dict[str, PeerReading] = {}
 
-    def read(self, name: str) -> PeerReading:
-        if name not in self._read:
-            self._read[name] = _reading(name)
-        return self._read[name]
-
-
-def _reading(name: str) -> PeerReading:
-    try:
-        entry = next((kb for kb in read_list() if kb.name == name), None)
-    except ValueError:
-        return PeerReading(Peer(name, "", problem="your list of knowledge bases cannot be used; run: uv run scripts/peers.py list"))
-    if entry is None:
-        return PeerReading(Peer(name, "", problem="it is not on your list of knowledge bases on this machine"))
-    return read_folder(entry)
+    def read(self, kb_id: str) -> PeerReading:
+        if kb_id not in self._read:
+            place = place_of(kb_id)
+            self._read[kb_id] = PeerReading(Peer("", kb_id, problem=place)) if isinstance(place, str) else read_folder(place)
+        return self._read[kb_id]
 
 
 def read_folder(entry: ListedKB) -> PeerReading:
@@ -60,9 +56,13 @@ def read_folder(entry: ListedKB) -> PeerReading:
         kb = Path(entry.path).resolve()
         if not kb.is_dir():
             raise _NotRead("its folder is not there")
-        who = _settings(kb, entry)
-        items, whole = items_of(Rows(_tables(kb)))
-        return PeerReading(Peer(entry.name, entry.id, who.visibility, path=entry.path), items, whole)
+        who, known = _settings(kb, entry)
+        tables = _tables(kb, known)
+        times = tables.pop(TIMES, [])
+        rows = Rows({table: tables[table] for table in TABLES})
+        items, whole = items_of(rows)
+        peer = Peer(entry.name, entry.id, who.visibility, path=entry.path)
+        return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, newest_of(times), whole)
     except _NotRead as exc:
         problem = str(exc)
     except Exception as exc:  # noqa: BLE001  # whatever a file made go wrong, it was not read; its words stay out
@@ -70,7 +70,8 @@ def read_folder(entry: ListedKB) -> PeerReading:
     return PeerReading(Peer(entry.name, entry.id, who.visibility, problem, entry.path))
 
 
-def _settings(kb: Path, entry: ListedKB) -> Identity:
+def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:
+    """Who it is, and the tables of its format."""
     try:
         data = tomllib.loads(_bytes_of(kb, "kb.toml", MAX_SETTINGS).decode("utf-8"))
     except (ValueError, RecursionError):
@@ -80,38 +81,40 @@ def _settings(kb: Path, entry: ListedKB) -> Identity:
     who = identity_of(data.get("kb"))
     if who.id != entry.id:
         raise _NotRead("another KB lies in its folder now (the id differs)")
-    if data.get("codec", "sqldump") not in tuple(DUMP_FORMATS):
+    codec = data.get("codec", "sqldump")
+    if not isinstance(codec, str) or codec not in DUMP_FORMATS:
         raise _NotRead(_NEWER)
-    return who
+    return who, DUMP_FORMATS[codec]
 
 
-def _tables(kb: Path) -> dict[str, list[dict[str, object]]]:
-    files = _settled(kb)
-    if not any(files.values()):
+def _tables(kb: Path, known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
+    files = _settled(kb, known)
+    if not any(files[table] for table in _ITEMS):
         raise _NotRead(EMPTY)
     try:
-        return rows_in(files)
+        return rows_in(files, known)
     except ValueError as exc:  # names a table and a line, never what stands there
         raise _NotRead(f"its dumps are not what AnchorWiki writes: {exc}") from None
 
 
-def _settled(kb: Path) -> dict[str, bytes]:
+def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
-    if any(path.suffix == ".sql" and path.stem not in TABLE_SPECS for path in _listed(dumps)):
+    if any(path.suffix == ".sql" and path.stem not in known for path in _listed(dumps)):
         raise _NotRead(_NEWER)
+    wanted = [*TABLES, *([TIMES] if TIMES in known else [])]
     waits = False
     for attempt in range(_TRIES):
         if attempt:
             time.sleep(_PAUSE)
-        before = _marks(dumps)
+        before = _marks(dumps, wanted)
         if waits := _write_waits(kb):
             continue
         files, left = {}, MAX_DUMPS
-        for table in TABLES:
+        for table in wanted:
             files[table] = _bytes_of(dumps, f"{table}.sql", left)
             left -= len(files[table])
-        if _marks(dumps) == before and not _write_waits(kb):
+        if _marks(dumps, wanted) == before and not _write_waits(kb):
             return files
     raise _NotRead(
         "a write there is not finished; the next command in that KB finishes it" if waits else "it is being written at this moment"
@@ -129,10 +132,10 @@ def _listed(folder: Path) -> list[Path]:
         raise _NotRead(f"its folder {folder.name} cannot be read ({type(exc).__name__})") from None
 
 
-def _marks(folder: Path) -> list[tuple[int, int, int] | None]:
+def _marks(folder: Path, tables: list[str]) -> list[tuple[int, int, int] | None]:
     """Changes when one of the files is replaced or written."""
     found: list[tuple[int, int, int] | None] = []
-    for table in TABLES:
+    for table in tables:
         try:
             now = os.lstat(folder / f"{table}.sql")
             found.append((now.st_ino, now.st_size, now.st_mtime_ns))
