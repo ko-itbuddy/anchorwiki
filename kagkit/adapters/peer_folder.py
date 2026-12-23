@@ -12,6 +12,7 @@ import os
 import stat
 import time
 import tomllib
+from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from kagkit.domain.model import DUMP_FORMATS, Rows
 from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
 from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
-from kagkit.domain.row_time import newest_of
+from kagkit.domain.row_time import as_text, newest_of
 
 TABLES = ("node", "evidence", "review", "source")  # what an item is made of, and where its evidence lies
 TIMES = "row_time"
@@ -89,8 +90,9 @@ def read_folder(entry: ListedKB) -> PeerReading:
         items, whole = items_of(rows)
         whole = whole and bool(items)  # without any, only what is said to be deleted is known to be gone
         peer = Peer(entry.name, entry.id, who.visibility, path=entry.path, listed=bool(entry.name))
-        return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, max(newest_of(times), deletions.newest()), whole, deletions,
-                           _moved_ids(kb))
+        now = as_text(datetime.now(timezone.utc))
+        return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, min(max(newest_of(times), deletions.newest()), now), now,
+                           whole, deletions, _moved_ids(kb))
     except _NotRead as exc:
         problem = str(exc)
     except Exception as exc:  # noqa: BLE001  # whatever a file made go wrong, it was not read; its words stay out

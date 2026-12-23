@@ -174,6 +174,22 @@ def address_of(item: PeerItem, others: Iterable[PeerItem] = ()) -> str:
     return plain
 
 
+ID_LIMIT = 300
+
+
+def unfit(item_id: str) -> str:
+    """Why an item of another KB cannot be linked. Its id goes into keys, messages and commands of this one, as it is."""
+    if len(item_id) > ID_LIMIT:
+        return f"its id is longer than {ID_LIMIT} characters"
+    return "" if item_id.isprintable() else "its id has characters that cannot be shown"
+
+
+def older_copy(link: Link, reading: PeerReading) -> bool:
+    """The copy read here is of before the link. A stored time that is still to come was never true and says nothing."""
+    known = link.newest and (not reading.read_at or link.newest <= reading.read_at)
+    return bool(known) and reading.newest < link.newest
+
+
 def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     """(status, why), from what lies on this machine.
 
@@ -188,7 +204,7 @@ def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     if not reading.peer.listed and drift.status != DriftStatus.UNCHECKED:
         found = "it says the same in" if drift.status == DriftStatus.SAME else "it differs in"
         return DriftStatus.UNCHECKED.value, f"{found} a copy on this computer that is not on your list; if that is the right one: uv run scripts/peers.py list --copies"
-    if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and link.newest and reading.newest < link.newest:
+    if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and older_copy(link, reading):
         return DriftStatus.UNCHECKED.value, "the copy on this machine is older than the one that was linked; bring it up to date"
     return drift.status.value, drift.detail
 
@@ -238,11 +254,16 @@ _SHOWN = {
 }
 
 
+def _in_quotes(name: str) -> str:
+    """A name between our quotes, in Markdown: it cannot end them, and it brings no picture, link or tag."""
+    return name.replace('"', "'").replace("![", "!\\[").replace("](", "]\\(").replace("<", "\\<")
+
+
 def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[str]:
     """One list entry for each link. What stands in quotes are words of the other KB."""
     lines = []
     for link in links:
-        kb, name, before = link["kb"], link["name"], link["name_when_linked"]
+        kb, name, before = link["kb"], _in_quotes(link["name"]), _in_quotes(link["name_when_linked"])
         now = called("", link.get("kb_now", ""))
         lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}**{now} `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
         said = _SHOWN[link["status"]] + (f": {link['detail']}" if link["detail"] and link["status"] != "same" else "")

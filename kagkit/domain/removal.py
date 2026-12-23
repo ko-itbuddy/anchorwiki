@@ -402,6 +402,10 @@ class Deletions:
                 told.append(f"two branches {'deleted' if n % 2 else 'restored'} it independently of each other (round {n})")
         return told
 
+    def purged_keys(self) -> list[str]:
+        """Keys as they stand in the lines of a purge. They are all that such a line says, and it says that for good."""
+        return sorted({str(e.line["row_key"]) for entries in self.entries.values() for e in entries if e.line["purged_at"]})
+
     def held(self) -> Iterator[Held]:
         """Every text in the lines, as rows, line by line: what is deleted is still private and still in the file.
 

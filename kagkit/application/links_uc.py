@@ -12,7 +12,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.removal_uc import Removal, delete_rows
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND, PEER_SOURCE, STAND_IN, claims
-from kagkit.domain.links import RELATIONS, Link, address_of, called, link_rows, links_of, named_by, quoted, stand_in, state_of
+from kagkit.domain.links import RELATIONS, Link, address_of, called, link_rows, links_of, named_by, quoted, stand_in, state_of, unfit
 from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple, way_to_times
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerItem, PeerReading
@@ -180,6 +180,8 @@ def add_link(
         return ApplyResult(ok=False, error=f"{reading.peer.name} is this KB itself")
     if (item := reading.items.get(item_id)) is None:
         return ApplyResult(ok=False, error=f"{reading.peer.name} has no item {item_id!r}; look for it with: uv run scripts/link.py find {reading.peer.name} <words>")
+    if why := unfit(item_id):
+        return ApplyResult(ok=False, error=f"this item of {reading.peer.name} cannot be linked: {why}")
     if item.refuted:
         return ApplyResult(ok=False, error=f"{item_id!r} was refuted in {reading.peer.name}")
     rows = codec.read(dump_dir)

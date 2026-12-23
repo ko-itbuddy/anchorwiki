@@ -521,7 +521,7 @@ def run_checks(
 
     # C18: nothing here tells of another KB what this one may not say
     if peers is not None:
-        broken, looked, cut = peers.check(rows, in_deletions)
+        broken, looked, cut = peers.check(rows, in_deletions, deletions.purged_keys())
         more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
