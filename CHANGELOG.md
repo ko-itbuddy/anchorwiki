@@ -10,7 +10,7 @@
 
 **모르는 사람이 만든 KB를 열어 본다면 바로 올리세요.** 나와 우리 팀만 고치는 KB를 쓴다면 해당하지 않습니다.
 
-- **화면에 나온 명령:** AnchorWiki는 다음에 할 일을 복사해서 쓸 수 있는 명령으로 보여 줍니다. KB를 만든 사람이 KB에 적은 이름을 꾸며, 그 줄에 자기 명령을 끼워 넣을 수 있었습니다. 줄을 터미널에 붙여 넣거나 에이전트가 대신 실행하면 끼워 넣은 명령도 내 컴퓨터에서 실행됩니다. 화면에 나오는 것만으로는 실행되지 않습니다. 이제 KB에서 온 id와 이름, 파일 경로, 폴더 이름을 따옴표로 감싸 글자로만 읽히게 합니다. 명령을 만드는 곳을 찾아 모두 고쳤고, 빠뜨리면 실패하는 테스트를 더했습니다. PowerShell용 따옴표는 글자로만 시험했고 PowerShell에서 실행해 보지는 않았습니다.
+- **화면에 나온 명령:** AnchorWiki는 다음에 할 일을 복사해서 쓸 수 있는 명령으로 보여 줍니다. KB를 만든 사람이 KB에 적은 이름을 꾸며, 그 줄에 자기 명령을 끼워 넣을 수 있었습니다. 줄을 터미널에 붙여 넣거나 에이전트가 대신 실행하면 끼워 넣은 명령도 내 컴퓨터에서 실행됩니다. 화면에 나오는 것만으로는 실행되지 않습니다. 이제 KB에서 온 id와 이름, 파일 경로, 폴더 이름을 따옴표로 감싸 글자로만 읽히게 합니다. 명령을 만드는 곳을 찾아 고쳤고, 새로 생기는 곳을 대부분 찾아내는 테스트를 더했습니다. PowerShell용 따옴표는 글자로만 시험했고 PowerShell에서 실행해 보지는 않았습니다.
 - **스킬이 시키는 명령:** 에이전트는 이제 id와 이름을 작은따옴표로 감쌉니다. 따옴표나 `$`처럼 셸이 다르게 읽는 글자가 들어 있으면 명령에 넣지 않고 사용자에게 보여 줍니다. 에이전트가 따르는 지침이라서, 프로그램이 막아 주는 것은 아닙니다.
 - **답에 나오는 표시:** KB의 설정 파일이 "미확인" 표시를 다른 말로 바꿔, 확인되지 않은 내용을 사람이 확인한 것처럼 보이게 할 수 있었습니다. 이제 이 표시는 KB의 설정에서 읽지 않습니다.
 - **답에 나오는 근거 표:** 원본 링크를 꾸며 표에 가짜 커밋과 가짜 문장을 넣을 수 있었습니다. 이제 정상적인 웹 주소일 때만 링크로 보여 줍니다.
@@ -32,7 +32,7 @@ This release fixes security problems that can appear when you open a KB made by 
 
 **Upgrade now if you open KBs made by people you do not know.** It does not concern you if only you and your team change the KB.
 
-- **Printed commands:** AnchorWiki shows the next step as a command to copy. Whoever made the KB could craft a name in it so that a command of their own ended up in that line. Pasting the line into a terminal, or letting an agent run it, ran that command on your computer too. Showing it on the screen alone runs nothing. Ids, names, file paths and folder names that come from a KB are now quoted, so that they are read as plain text. The places that make commands were looked for and repaired, and a new test fails when one is missed. The quotes for PowerShell were tested as text only, not run in PowerShell.
+- **Printed commands:** AnchorWiki shows the next step as a command to copy. Whoever made the KB could craft a name in it so that a command of their own ended up in that line. Pasting the line into a terminal, or letting an agent run it, ran that command on your computer too. Showing it on the screen alone runs nothing. Ids, names, file paths and folder names that come from a KB are now quoted, so that they are read as plain text. The places that make commands were looked for and repaired, and a new test finds most places added later. The quotes for PowerShell were tested as text only, not run in PowerShell.
 - **Commands in the skills:** agents now put ids and names in single quotes. One that holds quotes, `$` or another character that a shell reads in its own way is shown to you instead of going into a command. This is an instruction that the agent follows, not something the program enforces.
 - **The mark in an answer:** the settings file of a KB could reword the mark for unconfirmed content, so that it looked confirmed by a person. The mark is no longer read from the settings of a KB.
 - **The table of evidence:** a crafted link to the original could put a false commit and a false sentence into the table. It is now shown as a link only when it is an ordinary web address.
