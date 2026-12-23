@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
@@ -68,6 +69,19 @@ class TestRemovedTextIsCleared(unittest.TestCase):
 
     def as_an_older_version_left_it(self) -> None:
         shutil.rmtree(self.cache / "cleared", ignore_errors=True)
+
+    def test_a_part_that_was_read_before_does_not_bring_the_word_back(self) -> None:
+        begun = json.loads(self.ok(answer, "door word", "--in-parts", "--format", "json"))["reading"]["id"]
+        self.assertIn(WORD, self.ok(answer, "door word", "--in-parts", "--of", begun, "--part", "1"))
+        self.write(WITHOUT)
+        self.ok(ingest)
+        self.ok(build)
+        for more in (("--part", "1"), ("--read", "1: abc+")):
+            code, said = run(answer, "door word", "--in-parts", "--of", begun, *more, "--kb", str(self.kb))
+            self.assertEqual(code, 1, said)
+            self.assertIn("begin again with --in-parts", said)
+            self.assertNotIn(WORD, said)
+        self.assertEqual(self.holding(self.cache), [])
 
     def test_the_word_is_there_before(self) -> None:
         where = " ".join(self.holding())
