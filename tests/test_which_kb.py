@@ -129,8 +129,9 @@ class TestFolderOrName(_Settings):
 
     def test_a_list_that_cannot_be_used_does_not_stop_a_folder(self) -> None:
         self.kb("work/kb")
-        list_file().parent.mkdir(exist_ok=True)
+        list_file().parent.mkdir(mode=0o700, exist_ok=True)
         list_file().write_text("not toml", encoding="utf-8")
+        list_file().chmod(0o600)  # as the program makes both, whatever the umask is
         self.go(self.top / "work")
         self.assertEqual((choose("kb", False), choose(None, False)), ("kb", "kb"))
         self.assertIn("cannot be read", str(self.refused("shop")))
