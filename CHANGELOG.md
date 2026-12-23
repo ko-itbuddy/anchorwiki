@@ -38,7 +38,7 @@
 1. 모두 KB에 적어 둔 내용을 푸시합니다. 5단계가 끝날 때까지 KB에 새로 기록하지 않습니다.
 2. 모두 AnchorWiki 폴더에서 `git pull`을 실행하고 에이전트를 새로 시작합니다. Codex를 쓰면 바뀐 훅을 다시 승인합니다. 이제 uv가 없는 컴퓨터에서는 가드 훅이 에이전트의 도구 호출을 모두 막으니, uv가 있는지 확인하세요.
 
-   Claude Code에 플러그인으로 설치했다면 지우고 다시 설치합니다. 0.2.0이 나오기 전에 받은 플러그인도 번호가 0.2.0이라, 업데이트 명령은 이미 최신이라고 답하고 바꾸지 않습니다.
+   Claude Code에 플러그인으로 설치했다면 지우고 다시 설치합니다. 0.2.0이 나오기 전에 받은 플러그인도 번호가 0.2.0일 수 있습니다. 그러면 업데이트 명령은 이미 최신이라고 답하고 바꾸지 않습니다.
 
    ```bash
    claude plugin marketplace update anchorwiki-marketplace
@@ -117,7 +117,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
 1. Everyone pushes what they recorded in the KB. Nobody records anything new until step 5 is done.
 2. Everyone runs `git pull` in the AnchorWiki folder and restarts the agent. Codex users approve the changed hooks again. On a computer without uv the guard hook now blocks every tool call of the agent, so make sure uv is installed.
 
-   If you installed the plugin in Claude Code, uninstall it and install it again. A plugin that you got before the release is also called 0.2.0, so the update command says it is already at the latest version and changes nothing.
+   If you installed the plugin in Claude Code, uninstall it and install it again. A plugin that you got before the release may also be called 0.2.0. Then the update command says it is already at the latest version and changes nothing.
 
    ```bash
    claude plugin marketplace update anchorwiki-marketplace
