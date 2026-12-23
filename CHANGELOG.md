@@ -6,9 +6,13 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+- **나눠 읽기:** 질문에 맞는 문단이 많으면 잘라 내지 않고 조각으로 나눠 모두 읽습니다. `answer.py --in-parts`가 문단을 나누고, `ask` 스킬이 조각마다 `kb-reader`에 맡깁니다. 답에는 조각 몇 개 중 몇 개를 읽었는지 나옵니다. 질문의 낱말이 하나도 없는 문단은 읽지 않습니다. 방법은 [참고 문서](docs/reference.md#많은-문단을-나눠-읽기)에 있습니다.
+
 ### 0.3.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+- **Reading in parts:** when many passages fit a question, they are cut into parts and all of them are read. `answer.py --in-parts` makes the parts, and the skill `ask` gives each one to a `kb-reader`. The answer says how many of the parts were read. Passages without any word of the question are not read. See the [reference](docs/reference.md#많은-문단을-나눠-읽기) (Korean).
 
 ## 0.3.1
 

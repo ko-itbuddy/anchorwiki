@@ -30,7 +30,8 @@ READS_CODE = guard.READS_CODE_RE  # the guard and this test mean the same by "re
 MAP_STEP = "scripts/map.py"
 # The reviewer gets one row picked by the review queue and reads only its evidence, so the queue is its static step.
 # The same holds for everyday words: the reviewer gets one row with its words.
-OTHER_STATIC_STEP = {"review": "scripts/review.py next", "build-terms": "scripts/words.py --kb <dir> --review"}
+# A question: answer.py finds and cuts the passages, and a reader gets one part of them.
+OTHER_STATIC_STEP = {"ask": "scripts/answer.py", "review": "scripts/review.py next", "build-terms": "scripts/words.py --kb <dir> --review"}
 
 STARTS_AGENT = re.compile(
     r"\bkb-(?:reader|writer|reviewer)\b|\bsub-?agents?\b|\bopen-space\b"
