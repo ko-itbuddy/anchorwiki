@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit import __version__  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 
 MAX_CHARS = 125_000  # GitHub refuses a longer release text
@@ -54,6 +55,7 @@ def release_notes(changelog: str, version: str, commit: str) -> str:
     return text
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write the release text of one version from CHANGELOG.md.")
     parser.add_argument("version", help="X.Y.Z, without v")

@@ -28,6 +28,7 @@ from kagkit.application.skill_budget_uc import (  # noqa: E402
     compute_skill_budget,
     plan_skill_profile,
 )
+from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
 
@@ -99,6 +100,7 @@ def _apply_profile(root: Path, profile: str) -> None:
         raise RuntimeError("; ".join(res.diffs))
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure and trim startup skill context via skillshare-compatible .skillignore profiles."

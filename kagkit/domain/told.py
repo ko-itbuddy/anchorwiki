@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from kagkit.domain.redaction import holds_value
 from kagkit.domain.shell_words import in_powershell, quoted
 
 # Characters that are printed and that nobody sees, and the marks of Markdown that vanish from a rendered word.
@@ -66,7 +67,7 @@ def to_copy(option: str, value: str, instead: str) -> str:
     Some copy the marks too, and a shell runs what stands between backticks: a backtick in the value would end
     that, inside quotes as well, and the rest of the value would run. A line end would end the piece of code.
     """
-    if "`" in value or not value.isprintable():
+    if "`" in value or not value.isprintable() or holds_value(value):
         return instead
     return f"`{option} {quoted(value)}`{in_powershell(value)}"
 
@@ -76,6 +77,8 @@ def option_in_text(option: str, value: str, instead: str) -> str:
 
     A backtick alone does nothing there, and without marks round it the command is right for a shell.
     """
+    if holds_value(value):
+        return instead
     said = f"{option} {quoted(value)}{in_powershell(value)}"
     bare = said.replace("`", "")
     return said if inert(bare) == bare else to_copy(option, value, instead)

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -73,6 +74,7 @@ def _modes_payload() -> dict[str, object]:
     }
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify or bootstrap AnchorWiki in one command.")
     parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and example KB.")

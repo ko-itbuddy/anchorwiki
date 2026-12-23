@@ -20,6 +20,7 @@
 - **읽을 수 없는 폴더:** 소스 하나를 읽을 수 없어도 다른 소스로 답하고, 전에 읽은 문단은 지우지 않습니다. 윗 폴더를 열 권한이 없을 때, 폴더의 목록을 볼 수 없을 때, 디스크가 빠져 폴더가 비었을 때가 그렇습니다. `update.py`는 읽지 못한 소스의 이름을 알려 주고 종료코드 4로 끝납니다. 파일을 정말 다 지웠다면 그 폴더에 빈 파일이라도 하나 두고 `update.py`를 실행하세요. 그러면 문단도 없어집니다([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 - **`ingest.py`와 `update.py`의 종료 코드:** 전에 글이 있던 소스에 이제 글이 하나도 없으면 5로 끝납니다. 전에는 글 일부를 받지 않았을 때와 똑같이 1이라 스크립트가 구별할 수 없었습니다. `ingest.py`는 전의 문단을 두고, `update.py`는 빼면서 몇 개인지 알려 줍니다. 남은 글이 없어 보여도, 읽지 못한 파일이나 아직 내려받지 않은 파일이 있으면 빼지 않습니다. 코드의 뜻은 [참고 문서](docs/reference.md#ingestpy와-updatepy의-종료-코드)에 있습니다([#65](https://github.com/ko-itbuddy/anchorwiki/issues/65)).
 - **보호 장치가 아는 도구 이름:** 덤프 파일과 키 파일을 지키는 보호 장치가 에이전트의 도구 이름을 더 많이 압니다.
+- **키 가리기:** 지식 베이스에 GitHub 토큰처럼 모양으로 알아볼 수 있는 키가 들어 있으면 이제 모든 명령의 출력에서 가립니다. 항목의 id, 소스와 지식 베이스의 이름, 묶음에 대한 답, 연결된 지식 베이스의 항목, 오류 메시지에서도 가립니다. `caller_`나 한글 바로 뒤에 붙은 키도 찾습니다. 그런 이름은 복사해서 쓰는 명령에도 넣지 않습니다.
 
 ### 0.4.2 in English
 
@@ -39,6 +40,7 @@ This version is not released yet. Changes are written here as they are merged.
 - **Folders that cannot be read:** when one source cannot be read, the others are still answered from and the passages read before stay. This is so when a folder above is closed, when the folder does not allow listing, and when it is empty because a disk is not connected. `update.py` names the source and ends with exit code 4. If all its files were deleted for good, put any file there, an empty one too, and run `update.py`: then the passages go ([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 - **Exit codes of `ingest.py` and `update.py`:** when a source that gave text gives none any more, they end with 5. Before it was 1, the same as for a text that was refused, and a script could not tell them apart. `ingest.py` keeps the old passages; `update.py` takes them out and says how many. Even when no text seems to be left, nothing is taken out while a file could not be read or is not downloaded yet ([#65](https://github.com/ko-itbuddy/anchorwiki/issues/65)).
 - **Names of tools that the guard knows:** the guard that protects dump files and files of keys covers more tool names of the agents.
+- **Masked keys:** a key that a knowledge base holds and that is known by its form, such as a GitHub token, is now masked in the output of every command, also in ids of items, names of sources and knowledge bases, answers about groups, items of linked knowledge bases and error messages. A key right behind `caller_` or a Korean word is found too. Commands that are printed for copying leave such a name out.
 
 ## 0.4.1
 

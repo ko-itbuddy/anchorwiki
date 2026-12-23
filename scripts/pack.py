@@ -11,9 +11,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create or lint a domain pack.")
     sub = parser.add_subparsers(dest="cmd", required=True)

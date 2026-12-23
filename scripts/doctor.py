@@ -56,7 +56,8 @@ from kagkit.domain.versions_fit import (  # noqa: E402
     summary,
 )
 from scripts import lsp  # noqa: E402
-from scripts._wiring import _open, make_codec, plain_output, resolve_pack_path  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
+from scripts._wiring import _open, make_codec, resolve_pack_path  # noqa: E402
 
 _MANIFESTS = (
     ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",

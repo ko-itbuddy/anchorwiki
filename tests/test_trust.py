@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -30,6 +31,11 @@ from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
 
+class Screen(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
 class Typed(io.StringIO):
     def isatty(self) -> bool:
         return True
@@ -53,7 +59,7 @@ class TestTrust(Case):
         return self.list.read_text(encoding="utf-8").splitlines() if self.list.exists() else []
 
     def answer(self, *typed: str, args: tuple[str, ...] = (), stdin: io.StringIO | None = None) -> tuple[int, str]:
-        out = io.StringIO()
+        out = Screen()
         given = stdin or Typed("".join(f"{x}\n" for x in typed))
         with mock.patch.object(sys, "stdin", given), redirect_stdout(out), redirect_stderr(out):
             code = trust.main(["--kb", str(self.kb), *args])
@@ -183,6 +189,21 @@ class TestTrust(Case):
         self.assertNotIn("\x1b", said)
         git(self.user, "config", "odd.name", "a\\x1b[2Kb\\nc")  # the same as typed text
         self.assertRegex(self.answer("n")[1], r"(?m)odd\.name = a\\x1b\[2Kb\\nc$")
+
+    def test_nothing_in_a_setting_hides_the_rest_of_it(self) -> None:
+        """Whoever says yes has read all of it: what looks like a key could else cover a command behind it."""
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", self.answer("n")[1])
+        before = self.lines()
+        with mock.patch.object(Screen, "isatty", lambda _: False):  # a person types, and what is shown goes into a file
+            code, said = self.answer("y", "y")
+        self.assertEqual((code, said.count("[y/N]"), self.lines()), (4, 0, before), said)
+        self.assertNotRegex(said, f"{key}|start-this")
+        self.assertIn("a part of this is hidden", said)
+        done = self.cli("query", "words")
+        self.assertNotRegex(done.stdout + done.stderr, f"{key}|start-this")
 
     def test_a_login_is_in_no_message_and_hides_no_program(self) -> None:
         """What can start something is in full on the terminal; no other command prints a value."""
@@ -365,6 +386,31 @@ class TestTrust(Case):
         os.close(theirs)
         self.assertEqual((done.returncode, len(self.lines())), (0, 3), done.stdout + done.stderr)
         self.assertEqual(trust_list.accepted().count(str(self.user)), 1)
+
+    @unittest.skipUnless(sys.platform != "win32", "needs a terminal of its own")
+    def test_a_real_terminal_shows_the_whole_question(self) -> None:
+        import pty
+
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        before = self.lines()
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        ours, theirs = pty.openpty()
+        os.write(ours, b"n\n")
+        with subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)], stdin=theirs, stdout=theirs, stderr=theirs,
+        ) as run:
+            os.close(theirs)
+            said = b""
+            with contextlib.suppress(OSError):  # Linux says so at the end
+                while piece := os.read(ours, 4096):
+                    said += piece
+            code = run.wait(timeout=60)
+        os.close(ours)
+        shown = said.decode("utf-8", "replace").replace("\r\n", "\n")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", shown)
+        self.assertLess(shown.index("start-this"), shown.index("[y/N]"))
+        self.assertEqual((code, self.lines()), (4, before), shown)
 
 
 if __name__ == "__main__":

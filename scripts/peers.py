@@ -39,6 +39,7 @@ from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.domain.row_time import shown as local  # noqa: E402
 from kagkit.domain.told import told  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
@@ -157,6 +158,7 @@ def _find(folders: list[str], stop: str | None) -> int:
     return 4 if refused else 0
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The names of knowledge bases, and your own list of them.")
     commands = parser.add_subparsers(dest="command", required=True)
