@@ -13,12 +13,12 @@ description: Delete or restore facts, and who did. "이거 지워 줘", "지운 
    - One detail is wrong: `record` the right one; delete the wrong row only if nothing in it is true.
    - It should never have been there, or nobody needs it: delete.
 2. **Find the row.** `uv run scripts/query.py --kb <dir> "<words>"` prints the ids. The key is `node:<id>`, or `edge:<from>|<relation>|<to>` for a relation. More than one fits: show them and ask which.
-3. **Preview**, always first: `uv run scripts/delete.py '<key>' --reason "<why>" --kb <dir>`. No reason was said: ask for it, do not make one up. Tell the user in plain words what goes and how many relations, reviews and everyday words go with it. A decision that would be in force again is named: ask whether that is right, then add `--reinstates <id>` with the id alone, without `node:`.
+3. **Preview**, always first: `uv run scripts/delete.py '<key>' --reason "<why>" --kb <dir>`. No reason was said: ask for it, do not make one up. Tell the user in plain words what goes and how many relations, reviews and everyday words go with it. A decision that would be in force again is named: ask whether that is right, then add `--reinstates <id>` with the id alone, without `node:`. `--apply would be refused` (exit 1): say the cause that it names and preview again once it is settled; do not try `--apply`.
 4. **Wait for the yes to this preview.** "지워 줘" at the beginning is not that yes: the user has not seen what goes with it. Then the same command with `--apply`. Say that it can be brought back, and that the original document or code is unchanged: its text can still be found.
 
 **Bring back:** `uv run scripts/delete.py --list --kb <dir>` shows the deletions, the newest first, with key, name and reason; `--limit N` for more than 20. Preview with `uv run scripts/restore.py '<key>' --kb <dir>`, name what does not come back and why (`stays deleted:`), wait for the yes, then `--apply`. After `add to the command:` put those keys into the same command and preview again. What came back is unconfirmed again, whatever it was before: say so and offer `review`.
 
-**Who, when, why:** the same list. Its time is UTC: give it in the user's time zone. The name is that of whoever committed the deletion; `unknown or not committed yet`: say just that.
+**Who, when, why:** the same list. The name is that of whoever committed the deletion; `unknown or not committed yet`: say just that.
 
 **For good (`--purge`):** never suggest it. Only when the user asks that the text itself be gone, and only for a deleted row. Say before the yes: it can never be restored, and the text stays in the git history and in every copy that somebody has pulled; removing it there means rewriting the history of all copies, which AnchorWiki does not do. A password or token has to be made invalid, whatever is deleted.
 
