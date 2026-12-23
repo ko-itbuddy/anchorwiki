@@ -59,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "next":
         rows = ctx.codec.read(str(ctx.dump_dir))
+        if ctx.peers:  # nothing of a KB that this one may not name any more; C18 of check.py says which rows do
+            rows = ctx.peers.readable(rows)
         only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
         item = next_review_item(rows, only)
         if item is None:

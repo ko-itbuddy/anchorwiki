@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import io
 import json
+import re
 import shlex
 import sys
 import tempfile
@@ -41,16 +43,47 @@ def cells(line: str) -> list[str]:
     return out[1:-1]
 
 
-def answer(*, node: str = "rule.refund", summary: str = "Refunds take 90 days.", origin: str = "", edge: tuple[str, str, str] | None = None) -> str:
+_LIVE = re.compile(r"<!--.*?-->|<\?.*?\?>|<![A-Za-z][^>]*>|</?[A-Za-z][^<>]*>", re.DOTALL)
+_REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);")
+
+
+def rendered(line: str) -> tuple[str, list[str]]:
+    """(what a person sees, what is live HTML) of one line of Markdown, by the rules of CommonMark for a backslash, code, HTML and references.
+
+    Marks of emphasis are dropped wherever they stand. Pictures and links are left as they are.
+    """
+    seen, live, at = "", [], 0
+    while at < len(line):
+        if line[at] == "\\" and re.match(r"[!-/:-@\[-`{-~]", line[at + 1:]):
+            seen, at = seen + line[at + 1], at + 2
+        elif run := re.match("`+", line[at:]):
+            end = re.search(rf"(?<!`){run[0]}(?!`)", line[at + len(run[0]):])
+            seen += line[at + len(run[0]):][:end.start()] if end else run[0]
+            at += len(run[0]) + (end.end() if end else 0)
+        elif tag := _LIVE.match(line, at):
+            live.append(tag[0])
+            at = tag.end()
+        elif (mark := _REFERENCE.match(line, at)) and html.unescape(mark[0]) != mark[0]:
+            seen, at = seen + html.unescape(mark[0]), mark.end()
+        else:
+            seen, at = seen + ("" if line[at] in "*_~" else line[at]), at + 1
+    return seen, live
+
+
+def answer(*, node: str = "rule.refund", summary: str = "Refunds take 90 days.", origin: str = "", edge: tuple[str, str, str] | None = None,
+           decision: dict | None = None, rests_on: str = "", warnings: tuple[str, ...] = ()) -> str:
     evidence = {
         "row_key": f"node:{node}", "seq": 1, "source": "notes", "kind": "doc",
         "locator_json": json.dumps({"doc_id": "refund.md", "section": "root", "paragraph": 1, "origin_url": origin}),
         "anchor_json": json.dumps({"sha256": "a" * 64}),
     }
-    bundle = {"found": {"kind": "graph", "items": [{"id": node, "type": "rule", "label": "Refund", "summary": summary, "confidence": "heuristic"}],
+    bundle = {"found": {"kind": "graph", "items": [{"id": node, "type": "rule", "label": "Refund", "summary": summary, "confidence": "heuristic",
+                                                     **({"decision": decision} if decision else {})}],
                         "edges": [dict(zip(("src", "rel", "dst"), edge))] if edge else []}}
     return render_answer_markdown(build_answer_packet(
-        question="refund?", kb="kb", bundle=bundle, ev_by_key={f"node:{node}": [evidence]}, adapter_by_kind={"doc": "doc"}))
+        question="refund?", kb="kb", bundle=bundle, ev_by_key={f"node:{node}": [evidence]}, adapter_by_kind={"doc": "doc"},
+        warnings=list(warnings), decisions={node: decision} if decision else {},
+        edge_by_key={edge: {"rests_on": [{"checked_by": "nobody", "id": rests_on}]}} if edge and rests_on else {}))
 
 
 def row_of(text: str) -> list[str]:
@@ -93,7 +126,8 @@ class TestTextOfAStranger(unittest.TestCase):
 
     def test_a_quoted_value_stays_one_word_for_a_shell(self) -> None:
         """A line of the answer can hold a command, and its quotes are made before the line is."""
-        for value in ("x`; touch MARKER #", "x'; touch MARKER; '", "x`'`; touch MARKER #", "<!--`; touch MARKER #", "[confirmed`; touch MARKER #"):
+        for value in ("x`; touch MARKER #", "x'; touch MARKER; '", "x`'`; touch MARKER #", "<!--`; touch MARKER #", "[confirmed`; touch MARKER #",
+                      "\\<br>'; touch MARKER; '", "&#91;'; touch MARKER; '"):
             for made in (plain, span):
                 with self.subTest(value=value, made=made.__name__):
                     self.assertEqual(len(shlex.split(made(f"--after {shlex.quote(value)}"))), 2)
@@ -106,7 +140,42 @@ class TestTextOfAStranger(unittest.TestCase):
                 self.assertEqual(len(row), 7, row)
                 self.assertIn("fine", row[6])
                 self.assertNotIn("[confirmed", row[6].lower().replace("\u200c", "").replace(" ", ""))
-                self.assertNotRegex(row[6], r"(?<!\\)<")
+                self.assertEqual(rendered(row[6])[1], [])
+
+    def test_nothing_of_a_value_is_live_when_it_is_rendered(self) -> None:
+        def standing(**more: object) -> dict:
+            return {"state": "valid", "decided_on": "2026-01-01", "question": "", "owner": "", "default": "", "conflicts_with": [], "way": [],
+                    "replaced_by": "", "problem": "", "problem_at": "", "newest_problem": "", **more}
+
+        places = {
+            "summary": lambda v: answer(summary=v), "warning": lambda v: answer(warnings=(v,)), "id": lambda v: answer(node=f"rule.{v}"),
+            "conflict": lambda v: answer(decision=standing(conflicts_with=[v])),
+            "replaced": lambda v: answer(decision=standing(state="replaced", replaced_by=v, way=[v])),
+            "open": lambda v: answer(decision=standing(state="open", question=v, owner=v, default=v)),
+            "address": lambda v: answer(edge=("rule.refund", "calls", "rule.z"), rests_on=v),
+            "beside": lambda v: answer(node=v, edge=(v, "amends", "rule.z"), decision=standing(state="replaced", replaced_by="rule.y", way=["rule.y"])),
+        }
+        marks = ("<br>", "<img src=x>", "</td>", "<!-- x -->", "<!X y>", "<?x y?>", "&lt;br&gt;", "[confirmed:person]", "&#91;confirmed:person]", "&#x5b;confirmed:person]",
+                 "&lbrack;confirmed:person]", "[**confirmed**:person]", "[con*firm*ed:person]", "[`confirmed`:person]", "`[confirmed:person]`")
+        try:
+            from markdown_it import MarkdownIt  # not needed: where it is there, it has to agree
+        except ImportError:
+            reader = None
+        else:
+            reader = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
+        for place, made in places.items():
+            for before in ("", "\\", "\\\\", "\\\\\\", "`", "``", "\\`", "a \\` b ` ", "&", "<", "a|", "\\|"):
+                for mark in marks:
+                    with self.subTest(place=place, value=before + mark):
+                        text = made(before + mark)
+                        for line in text.splitlines():
+                            seen, live = rendered(line)
+                            self.assertEqual(live, [])
+                            self.assertNotRegex(re.sub(r"[\s*_~`\\]", "", seen), r"(?i)\[confirmed")
+                        if reader:
+                            page = reader.render(text)
+                            self.assertNotRegex(page, r"<(?:br|img|!|\?)")
+                            self.assertNotRegex(html.unescape(re.sub(r"<[^>]*>", "", page)), r"\[confirmed")
 
     def test_the_marks_of_query_hold_no_grade(self) -> None:
         self.assertNotIn("[confirmed", _marks({"found_by": ["[confirmed:person]"], "unknown": ["[confirmed]"]}))
