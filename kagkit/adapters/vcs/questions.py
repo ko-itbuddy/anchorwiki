@@ -8,7 +8,7 @@ from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import question_about
 from kagkit.adapters.vcs.inside import KB_FOLDERS, kb_link_question
-from kagkit.adapters.vcs.trust import Question, how_to_accept, may_read, outside_fact, spelled, trust_file
+from kagkit.adapters.vcs.trust import Question, how_to_accept, may_read, outside_fact, spelled, trust_file, written_by_others
 
 
 def linked_folders(kb_dir: Path) -> list[Question]:
@@ -52,4 +52,5 @@ def refusal(kb_dir: Path, questions: Sequence[Question]) -> str:
         how_to_accept(kb_dir),
         f"Or add the line below each one you accept to {trust_file()} yourself:",
         *(f"- {q.why}\n  {q.line or q.UNSHOWABLE}" for q in questions),
+        *([f"But {closed}"] if (closed := written_by_others()) else []),
     ))

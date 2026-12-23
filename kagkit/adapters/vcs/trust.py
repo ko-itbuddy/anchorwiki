@@ -24,6 +24,22 @@ def settings_dir() -> Path:
     return Path(base) if base else Path.home() / ".config" / "anchorwiki"
 
 
+def make_settings_dir() -> None:
+    """The folder of the user's own lists, for them alone whatever their umask is. One that is there
+    stays as it is: nobody knows who else was meant to write there."""
+    folder = settings_dir()
+    for place in (*reversed(folder.parents), folder):
+        if not place.exists():
+            place.mkdir(mode=0o700, exist_ok=True)
+
+
+def add_to_own(file: Path, text: str) -> None:
+    """Append to a file in that folder. A new one can be read and written by the user alone."""
+    make_settings_dir()
+    with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as out:
+        out.write(text)
+
+
 def trust_file() -> Path:
     return settings_dir() / "trusted-folders.txt"
 
@@ -79,6 +95,17 @@ def only_mine(path: Path) -> bool:
     return info.st_uid == os.getuid() and not stat.S_IMODE(info.st_mode) & 0o022
 
 
+def written_by_others() -> str:
+    """Why nothing in the list counts, "" when it does. A file made by hand may be open to the user's group."""
+    file = trust_file()
+    try:
+        if only_mine(file) and only_mine(file.parent):
+            return ""
+    except OSError:
+        return ""  # there is none, or it cannot be read: nothing to say about its writers
+    return f"others can write to {file} or its folder, so the list does not count: `chmod go-w` both"
+
+
 def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
     file = trust_file()
     try:
@@ -94,7 +121,8 @@ def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
     """The exact line to add. A name that cannot be shown truly is never offered."""
     if not _nameable(folder):
         return Question.UNSHOWABLE
-    return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}"
+    closed = f"\nBut {why}" if (why := written_by_others()) else ""
+    return f"To accept it, add this line to {trust_file()} yourself:\n  {_line(folder, facts)}{closed}"
 
 
 _BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
@@ -131,7 +159,6 @@ def remember(folder: Path, facts: Iterable[str]) -> None:
     if is_trusted(folder, facts) or not _nameable(folder):
         return
     file = trust_file()
-    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         there = file.read_bytes()
         cut = there[-1:] not in (b"", b"\n")  # the last line was pasted without an end
@@ -139,8 +166,7 @@ def remember(folder: Path, facts: Iterable[str]) -> None:
             return  # others can write to the list: what is added does not count either
     except FileNotFoundError:
         cut = False
-    with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as out:
-        out.write("\n" * cut + _line(folder, facts) + "\n")
+    add_to_own(file, "\n" * cut + _line(folder, facts) + "\n")
 
 
 _ACCEPTED = re.compile(r"[0-9a-f]{64} (.+)")

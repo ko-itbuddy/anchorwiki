@@ -19,7 +19,7 @@ from kagkit.adapters.codec.sqldump import parse_line, read_apart
 from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
-from kagkit.adapters.vcs.trust import only_mine, settings_dir, shown
+from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir, shown
 from kagkit.domain.disclosure import (
     KnownPeers,
     Peer,
@@ -307,7 +307,7 @@ def write_list(listed: Iterable[ListedKB]) -> None:
         for kb in sorted(listed, key=lambda kb: kb.name)
     )
     file = list_file()
-    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    make_settings_dir()
     _replace(file, text, mode=0o600)
 
 
