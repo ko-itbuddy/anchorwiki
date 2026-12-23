@@ -122,11 +122,11 @@ class CalledByNameTest(unittest.TestCase):
         ids = [f["id"] for f in self.packet("why do parcels weigh too much for the lift?")["facts"]]
         self.assertTrue(ids[0].startswith("fn.code/ww/"), ids[:3])
 
-    def test_relations_keep_their_limit_and_say_what_is_left_out(self) -> None:
+    def test_the_edges_keep_their_limit_and_the_list_of_relations_has_all(self) -> None:
         packet = self.packet("busy_hour_sum")
         self.assertEqual((len(packet["edges"]), packet["edges_left_out"]), (24, 6))
-        self.assertIn("관계 10건 더 있음", self.do(answer, "busy_hour_sum"))
-        self.assertIn("left out: 6 more relation(s)", self.do(query, "busy_hour_sum"))
+        self.assertIn("쓰는 곳 (`writes`): 30개 중 30개", self.do(answer, "busy_hour_sum"))
+        self.assertIn("writes, in: 30 of 30", self.do(query, "busy_hour_sum"))
 
     def test_a_name_that_no_row_has_changes_nothing(self) -> None:
         out = self.do(answer, "parcel_daily_info 테이블에 누가 써?", "--format", "json")

@@ -69,6 +69,7 @@ from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, j
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
+from kagkit.domain.relations import beside_its_type
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
@@ -107,6 +108,9 @@ class QueryOutcome:
     no_place: int = 0  # those of them that hold enough of the question
     called_left_out: int = 0  # rows of the very name asked for, beyond the limit
     edges_left_out: int = 0
+    called: dict[str, str] = field(default_factory=dict)  # row that is called just what the question names -> how it is written there
+    several: dict[str, str] = field(default_factory=dict)  # row of the answer whose name has several definitions in its file -> the sentence
+    body_at: int = 0  # the line of `rendered_text` where the rows begin
     stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
     only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
     spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
@@ -168,7 +172,7 @@ def _format_evidence_entry(
 
 
 
-def _graded(
+def graded(
     bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address],
     evidence: Mapping[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
@@ -419,7 +423,8 @@ def execute_query(
     left_out: set[str] = set()  # matches that are not shown
     called: set[str] = set()  # rows that are called just what the question names
     called_left_out: set[str] = set()
-    edges_left_out = 0
+    called_as: dict[str, str] = {}  # each of them, the best first -> how the question writes it
+    edges_left_out = edges_of_others = 0
     no_place: set[str] = set()  # those of them that hold enough of the question
 
     dated: dict[str, dict[str, str]] = {}
@@ -769,10 +774,15 @@ def execute_query(
             alone_asked = text.strip(" \t\n?!.,\"'`").lower()
             called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
                 use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept))}
+            # `order` in a sentence may be the table or just the word: beside the word of its type it is the table, and else such a row is
+            # looked at and stands where it fits.
+            everyday = {w.lower() for w in content_words(text)} if use_alignment else set()
+            called_so |= {nid for nid, node in node_by_id.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
+                text, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
+            if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
+                called_so = whole_id  # who asks for one of several by its full id wants that one
             called |= called_so
             typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
-            # `order` in a sentence may be the table or just the word: such a row is looked at, and stands where it fits.
-            everyday = {w.lower() for w in content_words(text)} if use_alignment else set()
             for nid in [i for i, node in node_by_id.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
                 typed.setdefault(nid, min(typed.values(), default=1.0))
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
@@ -789,6 +799,7 @@ def execute_query(
                 strong = {**{i: much for i, much in strong.items() if i not in without}, **dict.fromkeys(called_so, firmest)}
                 faint = {**{i: held for i, held in faint.items() if i not in called_so}, **{i: list(holding.get(i, ())) for i in without}}
                 answering = strong
+                keep |= called_so  # an everyday word beside the word of its type may hold too little of the rest
             elif use_alignment and kept and (halves := two_sides(kept, telling(subject), holding, sorted(offered))):
                 # Nothing holds the name and the rest together: both are shown, marked, and neither shuts the other out.
                 weigh_of = {i: sum(holding[i].values()) for side in halves for i in side}
@@ -816,6 +827,8 @@ def execute_query(
             for key in answers:  # one search of the plan is enough
                 weak.pop(key, None)
             order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in called_so, nid not in strong, -scored[nid], nid))
+            for nid in (i for i in order if i in called_so):
+                called_as[nid] = next((kept[key].typed for key in kept if is_called(nid, str(node_by_id[nid]["label"]), key)), str(node_by_id[nid]["label"]))
             shown = [nid for nid in order if nid in strong]
             sides = faint if len(subject) < LONGER else {}
             shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))
@@ -895,6 +908,7 @@ def execute_query(
                 near = {i for e in edges if first & {e["src"], e["dst"]} for i in (e["src"], e["dst"])}
                 nodes.sort(key=lambda n: (n["id"] not in first, n["id"] not in near))
             edges_left_out += max(0, len(edges) - row_budget)
+            edges_of_others += max(0, len(edges) - max(row_budget, sum(1 for e in edges if first & {e["src"], e["dst"]})))
             out_graph: dict[str, Any] = {
                 "kind": "graph",
                 "items": in_order(nodes[:row_budget]),
@@ -1207,7 +1221,10 @@ def execute_query(
         lines.append(f"left out: {len(no_place)} more match(es) for which there was no place; --limit shows more")
     if called_left_out:
         lines.append(f"left out: {len(called_left_out)} more row(s) of the very name asked for; --limit shows more")
-    if edges_left_out:
+    direct = store.neighbours(list(called_as))[1] if called_as and plan is None else []  # `relations_uc` lists them all
+    if direct and edges_of_others:
+        lines.append(f"left out: {edges_of_others} more relation(s) of other rows")
+    elif edges_left_out and not direct:
         lines.append(f"left out: {edges_left_out} more relation(s)")
     if too_little := len(left_out - no_place):
         lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
@@ -1223,7 +1240,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
+    bundle = graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
     # Behind the answer, which is complete by now: where unreviewed everyday words lead. A plan that filters asked for other rows.
     shown_ids = {n["id"] for d in seeds for n in d["items"]}
     behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
@@ -1231,13 +1248,13 @@ def execute_query(
         key=lambda nid: (not is_in_force(nid) or place(known.get(nid)) > 1, -leads[nid][0], nid),
     )
     in_answer = {n["id"] for d in bundle.values() if d.get("kind") in ("nodes", "graph") for n in d["items"]}  # there beside another row
-    led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
+    led_rows = graded(mask_tree({"leads": {"kind": "nodes", "items": [
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
     ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
     listed_nodes = [n for v in (*bundle.values(), {"kind": "nodes", "items": led_rows}) if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     listed_edges = [e for v in bundle.values() for e in (v.get("items", []) if v.get("kind") == "edges" else v.get("edges", []))]
     several, several_unread = names_with_several(
-        [str(n["id"]) for n in listed_nodes] + [str(e["dst"]) for e in listed_edges],
+        [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))],
         node_by_id, rows, pack, src_map, evidence_adapters, ev_by_key)
     for item, end in (*((n, "id") for n in listed_nodes), *((e, "dst") for e in listed_edges)):
         if item[end] in several:
@@ -1277,17 +1294,23 @@ def execute_query(
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
         return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{inert(_marks(n, said) + marks.get(rk, ''))}"
 
+    body_at = len(lines)
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
         items = vdata.get("items", [])
-        if kind in ("nodes", "graph"):
+        if direct and kind == "graph":
+            lines.append(f"[{vname}] {len(items)} node(s) in all: those related to what was named are listed above")
+        elif kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
             # What holds, what is open, what is no longer in force: among the answers and among the weak rows each.
             parts: dict[tuple[bool, int], list[dict[str, Any]]] = defaultdict(list)
             for n in items[:20]:
                 parts[bool(n.get("weak")), place(known.get(n["id"]))].append(n)
-            under_open = False
+            under_open = apart_from_name = False
             for (faint, stands), group in sorted(parts.items(), key=lambda part: part[0]):
+                if faint and direct and not apart_from_name:
+                    lines.append("  these only share words with the question:")
+                    apart_from_name = True
                 if stands == 1:
                     lines.append(f"  not decided yet: {len(group)}, no basis for a statement of fact")
                 elif under_open:  # so that nobody reads these as open
@@ -1355,6 +1378,9 @@ def execute_query(
         no_place=len(no_place),
         called_left_out=len(called_left_out),
         edges_left_out=edges_left_out,
+        called=called_as,
+        several=several,
+        body_at=body_at,
         stands=word_places,
         spelled=spelled,
         only_parts=only_parts,
