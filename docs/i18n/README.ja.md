@@ -138,7 +138,11 @@ RAG、CAG との違いは[比較文書](../rag-vs-cag-vs-kag.md)にまとめて�
 
 ## ライセンス
 
-- **[MIT License with Anthropic Commercial Exception](../../LICENSE)** — Anthropic, PBC とその関連会社を除くすべての人が、MIT ライセンスで無料で使えます。Anthropic, PBC とその関連会社には有償の商用ライセンスが必要です。
+- このリポジトリのライセンス: **[Elastic License 2.0](../../LICENSE)**。仕事や会社での利用も含めて、無料で使用、変更、再配布できます。ソースは公開されていますが、オープンソースライセンスではありません。正確な条件は `LICENSE` ファイルに従います。
+  - **クラウドサービスとしての提供は不可:** AnchorWiki をホスティングサービスやマネージドサービスとして他の人に提供するには、有償のライセンスが必要です。GitHub で [ko-itbuddy](https://github.com/ko-itbuddy) にお問い合わせください。
+  - **他の人に渡す場合:** ライセンスを添え、著作権表示とライセンス表示をそのまま残します。変更した場合は、そのことを書きます。
+  - **Anthropic, PBC とその関連会社:** これまでどおり、有償のライセンスが必要です。
+  - 0.2.0 から適用されます。それより前に公開したものには、以前の条件がそのまま適用されます。
 - 併せて使うツールのライセンス: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)

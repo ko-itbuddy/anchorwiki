@@ -19,6 +19,10 @@
 - 허락한 뒤에 KB나 소스 폴더를 옮기거나, 허락한 설정을 바꾸면 다시 묻습니다.
 - 알려진 방법을 하나씩 막고 시험했습니다. 아무 폴더나 열어도 된다는 뜻은 아닙니다. 모르는 사람이 준 KB는 어디서 왔는지, 어떤 소스와 서버를 가리키는지 먼저 살펴보세요. Windows에서는 이 시험의 일부만 돌고, 실제 git-lfs로는 시험하지 않았습니다.
 
+### 라이선스가 바뀝니다
+
+0.2.0부터 Elastic License 2.0을 씁니다. 전처럼 회사에서도 무료로 쓰고, 고치고, 다른 사람에게 줄 수 있습니다. 달라진 점은 클라우드 서비스입니다. AnchorWiki를 다른 사람에게 호스팅 서비스나 관리형 서비스로 제공하려면 이제 유료 라이선스가 필요하고, GitHub에서 [ko-itbuddy](https://github.com/ko-itbuddy)에게 문의하면 됩니다. 다른 사람에게 줄 때는 라이선스를 함께 주고, 저작권과 라이선스 표시를 그대로 두고, 고쳤다면 고쳤다고 적어야 합니다. Anthropic, PBC와 그 계열사는 전처럼 유료 라이선스가 필요합니다. 0.1.0을 비롯해 이 변경 전에 공개한 것에는 이전 조건이 그대로 적용됩니다. 전체 내용은 [LICENSE](LICENSE)에 있습니다.
+
 ### 새로워진 점
 
 - **코드 지도:** 화면의 요청이 어느 서버의 어느 함수로 가고 어느 테이블을 읽고 쓰는지 이어 줍니다. 저장소가 서로 달라도 됩니다. 이름이 같다는 이유만으로는 잇지 않고, 확실하지 않으면 이유와 함께 빈 곳으로 남깁니다.
@@ -107,6 +111,10 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - A KB that names sources or packs outside its own repository and the folder that holds the KB has to be accepted once on each computer. **Such a KB stops with exit code 4 on the first run after the upgrade.** It then shows everything it needs at once; accept it with the same `trust.py` command. Sources you add with `add_source.py` do not ask.
 - If you move the KB or a source folder, or change an accepted setting, it asks again.
 - Known ways were closed and tested one by one. This does not make every folder safe to open: look at where a stranger's KB comes from and which sources and servers it names. On Windows only part of these tests run, and the real git-lfs was not tried.
+
+**The license changes**
+
+From 0.2.0 on, AnchorWiki is under the Elastic License 2.0. As before you may use it, change it and pass it on free of charge, also in companies. New is the rule on cloud services: offering AnchorWiki to others as a hosted or managed service now needs a paid license; ask [ko-itbuddy](https://github.com/ko-itbuddy) on GitHub. Whoever passes it on gives the license along, leaves the copyright and license notices in, and says so if it was changed. Anthropic, PBC and its affiliates need a paid license, as before. Version 0.1.0 and everything else published before this change stay under the old terms. The full text is in [LICENSE](LICENSE).
 
 **What is new**
 
