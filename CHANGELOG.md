@@ -1,5 +1,19 @@
 # 변경 기록 (Changelog)
 
+## 0.4.1
+
+[English](#041-in-english)
+
+### 고친 점
+
+- **`#`이 길게 이어진 줄:** 주석의 구분선처럼 `#`이 수십 개 이어진 줄이 있으면 그 파일을 읽는 명령이 끝나지 않았습니다. 이제 바로 읽습니다. 비밀번호와 키는 전과 똑같이 찾아냅니다. 0.1.0부터 0.4.0까지 모든 버전에 있던 문제입니다([#75](https://github.com/ko-itbuddy/anchorwiki/issues/75)).
+
+### 0.4.1 in English
+
+#### Fixed
+
+- **Long lines of `#`:** a line with some dozens of `#`, such as a ruler in a comment, kept the command that read the file running without end. Such a file is now read at once. Passwords and keys are found exactly as before. All versions from 0.1.0 to 0.4.0 have this fault ([#75](https://github.com/ko-itbuddy/anchorwiki/issues/75)).
+
 ## 0.4.0
 
 [English](#040-in-english)
