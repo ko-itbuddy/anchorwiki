@@ -105,6 +105,7 @@ class ReuseTest(_KeptCase):
             changed = self.ok("query", "window")
             self.assertIn("[Changed originals]", changed)
             self.assertIn("twenty", changed)
+        (self.notes / "other.md").write_text("# Other\n\nThis file stays.\n", encoding="utf-8")  # an emptied folder counts as away
         guide.unlink()
         self.assertIn("gone: 1 item(s)", self.ok("query", "window"))
 
