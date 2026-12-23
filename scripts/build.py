@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.build_uc import build_kb  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
 
@@ -37,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         for err in res.errors or []:
             print(f"FAIL build {err}", file=sys.stderr)
         return 1
+    tell_cleared(ctx, "build")
     counts = res.counts or {}
     print(
         f"ok build store={ctx.cfg.store} fp={res.fingerprint[:12]} "

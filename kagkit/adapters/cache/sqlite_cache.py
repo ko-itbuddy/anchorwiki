@@ -60,6 +60,7 @@ class SqliteSourceCache:
         self._ensure_dir_mode()
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA secure_delete=ON")  # a dropped text is overwritten, not only marked as free
         self._ensure_file_mode()
         return conn
 
@@ -308,6 +309,7 @@ class SqliteSourceCache:
             count = int(conn.execute("SELECT COUNT(*) AS c FROM cache_entry").fetchone()["c"])
             conn.execute("DELETE FROM cache_entry")
             conn.commit()
+            conn.execute("VACUUM")  # older versions left dropped texts in the free pages
             return count
         finally:
             conn.close()

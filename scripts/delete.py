@@ -15,13 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
+from scripts._copies import clear_copies  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records  # noqa: E402
 
 OUT_OF_REACH = (
@@ -32,15 +31,13 @@ OUT_OF_REACH = (
 
 def forget_copies(ctx: KBContext, built: bool) -> int:
     """Clears what this computer keeps of the KB beside its dumps; the store was built anew just before."""
-    left = []
-    if not FolderViewCache(default_cache_dir() / "views", ctx.kb_dir, ctx.kb_dir).forget():
-        left.append("the kept answers in the cache folder of this user")
+    left = [f"{what} in the cache folder of this user" for what in clear_copies(ctx, always=True)[1]]
     if not built:
         left.append("the search database of this KB: run build.py")
     if left:
         print(f"FAIL delete the text may still be in {' and '.join(left)}", file=sys.stderr)
         return 1
-    print("cleared on this computer: the dumps, the search database and the kept answers")
+    print("cleared on this computer: the dumps, the search database, the kept answers and the kept excerpts")
     return 0
 
 

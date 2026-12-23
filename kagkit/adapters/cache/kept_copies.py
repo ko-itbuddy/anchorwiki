@@ -1,0 +1,65 @@
+"""Texts of a knowledge base that this computer keeps beside it: the kept answers and the excerpts."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
+from kagkit.adapters.cache.view_cache import FolderViewCache
+
+ANSWERS, EXCERPTS = "the kept answers", "the kept excerpts"
+
+
+class KeptCopies:
+    """Remembers for which state of the KB the copies were last cleared, so that the same state keeps them.
+
+    Without such a note (an older version, a new computer) nobody knows what they hold, and they are cleared.
+    """
+
+    def __init__(self, base: Path, kb_dir: Path) -> None:
+        self.base, self.kb_dir = base, kb_dir.resolve()
+        self._views = FolderViewCache(base / "views", self.kb_dir, self.kb_dir)
+        self._note = base / "cleared" / self._views.kept.name
+
+    def cleared_for(self, state: str) -> bool:
+        try:
+            return self._note.read_text(encoding="utf-8") == _digest(state)
+        except (OSError, UnicodeError):
+            return False
+
+    def clear(self, state: str) -> tuple[list[str], list[str]]:
+        """(what held something and is empty now, what could not be cleared). Only a whole success is remembered."""
+        done, left = [], []
+        had = self._views.kept.exists()
+        if not self._views.forget():
+            left.append(ANSWERS)
+        elif had:
+            done.append(ANSWERS)
+        try:
+            # One file for all KBs of the user; what another one loses is read again from its originals.
+            if (self.base / "cache.db").exists() and SqliteSourceCache(self.base).purge():
+                done.append(EXCERPTS)
+        except (OSError, sqlite3.Error):
+            left.append(EXCERPTS)
+        if not left:
+            self._remember(state)
+        return done, left
+
+    def _remember(self, state: str) -> None:
+        """A failure only means that the next command clears once more."""
+        try:
+            self._note.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            handle, fresh = tempfile.mkstemp(prefix="new-", dir=self._note.parent)
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write(_digest(state))
+            os.replace(fresh, self._note)
+        except OSError:
+            pass
+
+
+def _digest(state: str) -> str:
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()

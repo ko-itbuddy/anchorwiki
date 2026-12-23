@@ -35,6 +35,8 @@ class IngestOutcome:
     errors: list[str]
     refused: tuple[Refusal, ...] = ()
     unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file) -> why
+    gone: int = 0  # texts that stood in the rows before and do not any more
+    held: tuple[str, ...] = ()  # reviewed passages that no original has any more, and that stay
     without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
     lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay
 
@@ -332,13 +334,13 @@ def chunk_rows(
     # and review history would dangle. It reads as changed and is filtered at search.
     reviewed = _reviewed_chunk_ids(rows)
     new_ids = {c["chunk_id"] for c in new_chunks}
-    kept_chunks += [
+    held = [
         c
         for c in rows.table("chunk")
         if c["source"] in affected_sources and c["chunk_id"] in reviewed and c["chunk_id"] not in new_ids
     ]
     rows = rows.copy()
-    rows.set_table("chunk", kept_chunks + new_chunks)
+    rows.set_table("chunk", kept_chunks + held + new_chunks)
     # Keep only valid chunk_node references.
     valid_cids = {c["chunk_id"] for c in rows.table("chunk")}
     kept_cn = [cn for cn in rows.table("chunk_node") if cn["chunk_id"] in valid_cids]
@@ -348,7 +350,8 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), lost=lost)
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), lost=lost,
+                              held=tuple(str(c["chunk_id"]) for c in held))
 
 
 @locks_dumps
@@ -387,4 +390,6 @@ def ingest_sources(
                 chunks_written=outcome.chunks_written - sum(r.table == "chunk" for r in late),
                 refused=outcome.refused + late,
             )
+        before, now = ({str(c["text"]) for c in r.table("chunk")} for r in (stored, rows))
+        outcome = replace(outcome, gone=len(before - now))
     return outcome

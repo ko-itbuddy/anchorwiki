@@ -71,6 +71,7 @@ from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -258,6 +259,7 @@ class Update:
             for (source, file), why in res.unread.items():
                 self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)
+        tell_cleared(ctx, "ingest", sum(r.gone for r in done), [key for r in done for key in r.held])
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 
     def _read(self, names: Iterable[str]) -> str:
@@ -356,6 +358,7 @@ class Update:
             if not res.ok:
                 raise Unsound("; ".join(res.errors or []) or "the database was not built")
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
+        tell_cleared(ctx, "build")
         states = self._states({}, "build")
         failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
