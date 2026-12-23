@@ -405,7 +405,7 @@ def _came_with_git(origin: str, cwd: Path, repository: list[Path]) -> bool:
     Only exactly that file of the git that runs here is the computer's own, and never one that lies
     in the repository. What the repository includes keeps the scope of the repository."""
     kind, _, name = origin.partition(":")
-    if kind != "file" or not os.path.isabs(name):
+    if kind != "file" or not os.path.isabs(name) or name.endswith((" ", ".")):  # Windows drops these from a name
         return False
     own = git_facts.once(("git-own-settings",), lambda: _settings_beside_git(cwd))
     if own is None or Path(name).resolve() != own.resolve():

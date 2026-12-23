@@ -59,7 +59,10 @@ When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds
 - **한 번에 업데이트:** `update.py` 하나가 새 커밋 확인부터 검사까지 합니다. 바뀐 것만 다시 읽고, 저장소 하나를 읽지 못해도 나머지는 업데이트합니다.
 - **누가 확인했는지 표시:** 도구가 찾은 것, AI가 검토한 것, 사람이 확인한 것을 답에서 구분합니다. 검토에서 틀렸다고 판정된 내용은 답에 나오지 않습니다.
 - **검색:** 붙여 쓴 한국어 속의 낱말도 찾습니다. 사람들이 평소에 쓰는 말을 적어 두면 그 말로도 찾고, 검토를 통과한 말만 답에 씁니다. 맞는 내용이 없으면 관계없는 내용 대신 없다고 알려 줍니다. KB에 없는 것을 물어도 비슷한 내용이 나올 때가 많으니 인용된 원문이 질문에 답하는지는 읽어 봐야 합니다. 바뀐 것이 없으면 지난 검사 결과를 그대로 활용해 답이 빨리 나옵니다. 같은 질문에는 실행할 때마다 같은 발췌가 같은 순서로 나옵니다. `---` 같은 구분선은 이제 답에 나오지 않습니다. 두 낱말로 물었는데 둘을 함께 담은 내용이 없으면, 낱말마다 찾은 행을 보여 주고 어느 낱말이 있고 없는지 표시합니다. "그 회사에서 무슨 일을 했어?"처럼 문장으로 물으면 `일`, `했어` 같은 말이 아니라 이름으로 찾습니다. 질문의 일부만 담은 행에는 어느 낱말이 맞았는지 적고, 조금만 맞으면 `[weak]`를 붙입니다. 제목에만 낱말이 있는 문단은 제목마다 하나만 나옵니다.
+- **문서와 코드를 함께 물을 때:** 코드를 읽힌 KB에서도 질문에 맞는 문서 구절을 최대 세 개까지 함께 보여 줍니다. 0.1.0에서는 코드를 읽히고 나면 답에 함수만 나오고 문서 구절이 사라졌습니다.
 - **날짜:** 근거로 든 원본이 마지막으로 바뀐 날과 그 내용을 KB에 적은 날을 답에서 함께 보여 줍니다. 정확히 알 수 없으면 그렇다고 적습니다.
+- **날짜와 조건으로 찾기:** 위키에 적은 날과 마지막으로 바뀐 날, 종류, 소스, 확정 여부로 거를 수 있습니다. 질문 없이 목록만 볼 수도 있습니다.
+- **지우기와 되살리기:** 사실을 지우면 딸린 관계와 근거도 함께 빠지고, 되살리면 함께 돌아옵니다. 되살린 사실은 다시 검토해야 합니다. 지운 때와 이유는 남습니다. 지우기와 날짜로 찾기는 날짜를 저장하는 KB에서만 됩니다. 새 KB는 처음부터 저장하고, 0.1.0에서 만든 KB는 `migrate.py --times`로 옮겨야 합니다. 옮긴 뒤에는 KB를 함께 쓰는 사람이 모두 0.2.0이어야 합니다.
 - **결정:** 정해진 것, 아직 정하지 않은 것, 새 결정으로 바뀐 것을 구분해 적고 답에서도 따로 보여 줍니다. 옛 결정이 검색되면 그것을 바꾼 새 결정을 함께 보여 줍니다.
 - **새 KB의 검사 결과:** 갓 만든 KB를 `update.py`로 맞추면, 검사할 내용이 아직 없는 항목은 실패가 아니라 `NOT YET`으로 나옵니다. `check.py`를 직접 실행하면 전처럼 `empty input` 실패로 나옵니다. 문서만 넣은 KB와 코드만 넣은 KB도 같습니다. 등록한 소스에서 아무것도 읽지 못했으면 그 소스 이름과 함께 실패합니다.
 - **명령 여러 개를 동시에:** 한 컴퓨터에서 같은 저장소를 읽는 명령을 여러 개 동시에 실행해도 서로 방해하지 않습니다. KB를 최신으로 맞추는 일은 전처럼 한 번에 한 사람만 하세요.
@@ -84,7 +87,7 @@ When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds
    ```
 
    Codex 플러그인은 `codex plugin marketplace upgrade anchorwiki-marketplace`로 새것을 받습니다.
-3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **대부분은 여기서 처음으로 질문을 받습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 바로 끝납니다. 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트가 대신 답하려 하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽은 아닙니다.
+3. 모두 터미널 창에서 `uv run scripts/trust.py --kb <dir>`를 실행합니다. **허락할 것이 있을 때만 묻습니다.** KB가 자기 저장소 밖의 폴더를 읽거나 소스 폴더에 배포 키 같은 설정이 있으면, 컴퓨터마다 한 번 허락해야 합니다. 하나씩 보여 주는 폴더가 아는 폴더인지 보고 `y`로 답하세요. 허락할 것이 없으면 묻지 않고 바로 끝나고, 다음 단계도 그대로 됩니다. 허락할 것이 있는데 이 단계를 건너뛰면 다음 명령이 종료코드 4로 멈추고 같은 명령을 알려 줍니다. 에이전트가 대신 답하려 하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽은 아닙니다.
 4. 한 사람이 최신 KB를 받아 옮기고 업데이트합니다. 첫 명령은 바뀔 내용만 보여 줍니다.
 
    ```bash
@@ -99,6 +102,7 @@ When you upgrade from 0.2.0: a command that needs a KB, gets no `--kb` and finds
    - 지도를 그리려면 언어 서버가 필요합니다. 없으면 무엇을 설치할지 알려 주고, 지도를 뺀 나머지는 업데이트합니다. 지도가 필요 없으면 `update.py`에 `--no-map`을 붙이세요.
    - 결과가 이상하면 커밋하지 말고 되돌리세요. KB 저장소에서 `git checkout -- .`을 실행하고, 새로 생긴 `id-migration-*.json` 파일을 지웁니다. 0.1.0으로 돌아가면 `build.py`를 한 번 실행합니다.
 5. 같은 사람이 바뀐 KB를 커밋하고 푸시합니다. `id-migration-*.json` 파일도 함께 커밋하세요. 어떤 id가 무엇으로 바뀌었는지 적혀 있어, 다른 브랜치의 옛 행을 옮기고 나중에 `held` 행을 고를 때 씁니다. 다른 사람은 받은 뒤 바로 질문할 수 있습니다. `check.py`를 쓰려면 먼저 `build.py`를 한 번 실행합니다.
+   - 다른 사람도 각자 `uv run scripts/push_check.py --on --kb <dir>`를 한 번 실행하세요. KB를 공개 저장소로 push 하지 못하게 막는 기능은 컴퓨터마다 켜야 합니다. 4단계를 한 사람은 `update.py`가 이미 켰습니다.
    - 0.1.0에서 `kb.db`나 `.state` 폴더를 커밋했다면 이때 git에서만 뺍니다. 각자의 컴퓨터에서 다시 만드는 파일입니다. KB 폴더의 `.gitignore`에 `.state/`, `kb.db`, `kb.db-*`를 한 줄씩 적고, KB 폴더에서 `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'`를 실행한 뒤 함께 커밋하세요. 이 명령은 터미널에서 직접 실행합니다. 에이전트가 실행하면 가드 훅이 막습니다. 다른 사람의 `git pull`이 이 파일들 때문에 멈추면, 그 사람은 KB 폴더에서 멈춘 파일마다 `git checkout -- <파일>`을 실행하고 다시 받습니다.
 
 확정한 행과 용어는 확정된 채로 옮겨지고, 사람이 확인했다는 기록이 없으므로 `[confirmed:model]`로 표시됩니다. `held`로 나온 행은 다릅니다. 확정했던 것도 미확인이 되고, `--resolve`로 옮긴 뒤 다시 검토해야 확정됩니다. 옮긴 KB를 0.1.0으로 읽으면 `unknown codec adapter`로 멈춥니다. 이 오류가 나온 사람은 AnchorWiki를 올리세요.
@@ -144,7 +148,10 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **One command to update:** `update.py` does everything from looking for new commits to the checks. It reads only what changed, and one repository that cannot be read does not hold up the others.
 - **Who checked it:** answers tell apart what a tool found, what an AI reviewed and what a person confirmed. What a review found wrong no longer appears in answers.
 - **Search:** finds words inside Korean compounds written without spaces. You can record the everyday words people use, and it finds rows by them too; only words that passed a review count in an answer. When nothing fits, it says so instead of showing unrelated rows. Similar rows often appear even when the KB does not hold what you ask for, so read whether the cited original answers your question. When nothing changed, the last check is used again, so answers come faster. The same question gives the same excerpts in the same order in every run. Rules such as `---` no longer appear in answers. When you ask with two words and nothing holds both, you see rows for each word, marked with the words they hold and lack. A whole sentence such as "what did I do at that company?" is searched by the name in it, not by words like `did`. A row that holds only a part of the question says which words it holds, and is marked `[weak]` when that is a small part. Paragraphs found only by their heading give one row for each heading.
+- **Documents beside code:** in a KB whose code has been read, answers also show up to three passages of documents that fit the question. In 0.1.0 the passages vanished from answers once the code was read, and only functions were shown.
 - **Dates:** answers show when the cited original last changed and when the row was written into the KB. What cannot be known exactly is marked so.
+- **Finding by date and other filters:** you can filter by the day a row was written into the KB or last changed, by type, by source and by whether it is confirmed. You can also list rows without asking a question.
+- **Deleting and restoring:** deleting a fact takes its relations and evidence with it, and restoring brings them back. A restored fact needs a new review. When and why it was deleted stays on record. Deleting and searching by date work only in a KB that stores dates. A new KB does so from the start; one made with 0.1.0 has to be moved with `migrate.py --times`, and after that everyone who shares it needs 0.2.0.
 - **Decisions:** what is decided, what is still open and what a newer decision replaced are recorded apart and shown apart. When an old decision is found, the one that replaced it is shown with it.
 - **Checks on a new KB:** in `update.py` a check that has nothing to look at yet shows `NOT YET` instead of a failure. `check.py` run by itself still calls it a failure, with `empty input`. This also holds for a KB with documents only or code only. When nothing could be read from a registered source, the check fails and names that source.
 - **Several commands at once:** several commands that read the same repository can run at the same time on one computer without stopping each other. Updating the KB is still for one person at a time.
@@ -153,7 +160,7 @@ Earlier versions trusted the git settings of a folder you got as an archive or f
 - **Room for links between KBs:** links from one KB to another come in the next version. A KB in which that version has stored even one link cannot be opened with 0.2.0: every command says that AnchorWiki has to be updated, and stops without changing anything.
 - **Guides:** a new README, a [guide page per task](docs/guide/en/start-a-team-kb.md) and a bookshop example to practise with.
 
-**Upgrading from 0.1.0**
+#### Upgrading from 0.1.0
 
 Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder.
 
@@ -169,7 +176,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    ```
 
    For the Codex plugin, `codex plugin marketplace upgrade anchorwiki-marketplace` gets the new one.
-3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **For most people this is the first thing they are asked.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command ends at once. If you skip this step, the next command stops with exit code 4 and names the same command. The guard hook refuses the command when your agent runs it. That is a hurdle against mistakes, no wall.
+3. Everyone runs `uv run scripts/trust.py --kb <dir>` in a terminal window. **It asks only when there is something to accept.** When the KB reads folders outside its own repository, or a source folder has settings such as a deploy key, you accept them once on each computer. Look whether you know each folder it shows and answer `y`. If nothing needs it, the command asks nothing and ends at once, and the next step works as it is. If something needs it and you skip this step, the next command stops with exit code 4 and names the same command. The guard hook refuses the command when your agent runs it. That is a hurdle against mistakes, no wall.
 4. One person gets the latest KB, migrates it and brings it up to date. The first command only shows what would change.
 
    ```bash
@@ -184,6 +191,7 @@ Run every command in the AnchorWiki folder. `<dir>` is the path of the KB folder
    - Drawing the map needs language servers. If one is missing, the command says what to install and updates everything except the map. Add `--no-map` to `update.py` if you do not need the map.
    - If the result looks wrong, do not commit it but go back: run `git checkout -- .` in the KB repository and delete the new `id-migration-*.json` files. If you return to 0.1.0, run `build.py` once.
 5. The same person commits and pushes the changed KB, together with the `id-migration-*.json` files. They say which id became which, and are needed to move old rows from other branches and to choose for `held` rows later. The others pull it and can ask right away. Before using `check.py` they run `build.py` once.
+   - The others also run `uv run scripts/push_check.py --on --kb <dir>` once each. What keeps a KB from being pushed to a public repository has to be put in on every computer. For the person of step 4, `update.py` has done it.
    - If `kb.db` or the `.state` folder was committed under 0.1.0, take it out of git now; every computer makes these files itself. Write `.state/`, `kb.db` and `kb.db-*` on a line each into `.gitignore` of the KB folder, run `git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'` in the KB folder and commit that too. Run it yourself in a terminal: the guard hook refuses it to an agent. If someone's `git pull` stops because of these files, they run `git checkout -- <file>` in the KB folder for each file it names and pull again.
 
 Confirmed rows and terms stay confirmed. There is no record that a person checked them, so they are shown as `[confirmed:model]`. Rows listed as `held` are different: even a confirmed one becomes unconfirmed, and after `--resolve` it needs a new review. Version 0.1.0 stops on a migrated KB with `unknown codec adapter`; whoever sees that has to upgrade AnchorWiki.

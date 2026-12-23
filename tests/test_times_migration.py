@@ -28,6 +28,7 @@ from kagkit.domain.row_time import COMMIT_DATE, SINCE, precision, times_of  # no
 from kagkit.domain.source_date import EXACT, UNKNOWN  # noqa: E402
 from scripts import migrate  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
+from folders import remove_tree  # noqa: E402
 from test_record_dates import key, node, proof  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
@@ -162,7 +163,7 @@ class TimesMigrationTest(unittest.TestCase):
         now, first = "2026-05-01T00:00:00Z", DAY.format("2021-01-01")
         for day in ("", "2026-06-01"):  # what was written is not committed, or it is
             with self.subTest(day):
-                shutil.rmtree(self.repo)
+                remove_tree(self.repo)
                 self.setUp()
                 self.three_rows()
                 self.stopped()
@@ -179,7 +180,7 @@ class TimesMigrationTest(unittest.TestCase):
 
     def test_a_second_run_has_nothing_to_do_also_when_the_history_told_nothing(self) -> None:
         self.write([node()], [proof()])
-        shutil.rmtree(self.repo / ".git")
+        remove_tree(self.repo / ".git")
         git(self.repo, "init", "-q", "-b", "main")
         self.commit("2021-01-01")  # all of it came with the first commit
         shallow = self.repo.parent / "shallow"
