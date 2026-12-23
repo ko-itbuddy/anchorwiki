@@ -33,9 +33,15 @@ _PRIVATE_KEY = re.compile(
     r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)",
     re.DOTALL,
 )
+# A key may also be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs. There a name of plain
+# words is likelier, as in `test_sk-learn-classifier`: a key whose rest may be words has to hold a digit or mix its letters.
+_MIXED = r"(?:\d|[a-z][A-Z]|[A-Z][a-z])"
+_TOKEN_START = (
+    r"(?:\b|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
+    r"(?!(?:sk-|glpat-|figd_|pypi-|ATATT)(?![A-Za-z0-9_-]*" + _MIXED + r")|xox[abprs]-(?![A-Za-z0-9-]*" + _MIXED + r")))"
+)
 _TOKEN = re.compile(
-    # Not `\b`: a key may be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs.
-    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    _TOKEN_START + r"(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
     r"|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}"
     r"|figd_[A-Za-z0-9_-]{20,}|ATATT[A-Za-z0-9_=-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"

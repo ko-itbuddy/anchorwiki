@@ -155,6 +155,15 @@ class MaskOutputTest(unittest.TestCase):
         for before in ("caller_", "x ", "키", "", "a\n", "a\\n", "::", "("):
             self.assertEqual(mask_output(f"{before}{INVENTED}"), before + MASK)
 
+    def test_plain_words_behind_an_underscore_are_no_key(self) -> None:
+        for text in ("test_sk-learn-classifier-of-orders", "docs_sk-SK_introduction-to-orders-and-refunds.md", "fn.shop/desk_sk-order-close-and-refund-days.py",
+                     "주문sk-order-close-and-refund-days", "x_xoxb-old-robot-channel", "x_xoxb-old-robot-channel_2026", "a\\nsk-order-close-and-refund-days"):
+            self.assertEqual(mask_output(text), text)
+            self.assertEqual(quoted(text, False).strip("'"), text)
+        for key in (INVENTED, IN_NAME, "xo" + "xb-" + "1234-a1B2c3D4", "glp" + "at-" + "aBcD" * 6, "sk" + "-" + "order" * 5):
+            for before in ("caller_", "주문", "a\\n") if key[-5:] != "order" else ("", " ", "/"):  # a plain start asks for no more than it did
+                self.assertEqual(mask_output(before + key), before + MASK)
+
     def test_names_stay(self) -> None:
         for text in ("task-risk-assessment-of-the-long-winter-night", "def reset(password: str, token: str) -> None:", "password = load_password(user)",
                      "fn.app/a.py::caller_one", "sha256:" + "0f" * 32, "https://example.invalid/a@b"):
