@@ -6,16 +6,26 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 새로워진 점
+
+- **함께 쓰면 좋은 도구:** 요청마다 AI 모델을 골라 주는 플러그인 JAO를 README에 소개했습니다. 키를 넣으면 무엇이 외부로 나가는지도 적었습니다([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
 ### 고친 점
 
+- **조사가 붙은 이름:** `answer.py --validate-file --against`로 답을 검사할 때, `decision.refund-days에`처럼 이름 뒤에 조사가 바로 붙으면 그 이름을 찾지 못했습니다. 그래서 아직 정하지 않은 결정을 정해진 것처럼 쓴 답이 통과했습니다. 이제 찾아냅니다([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
 - **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
 
+#### New
+
+- **A tool that goes well with it:** the README introduces JAO, a plugin that picks the AI model for each request. It also says what leaves your computer when you set a key ([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
 #### Fixed
 
+- **Names with a Korean particle:** when `answer.py --validate-file --against` checked an answer, it missed a name with a particle right behind it, as in `decision.refund-days에`. An answer that stated an open decision as settled could pass. Such names are now found ([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
 - **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
 
 ## 0.4.1

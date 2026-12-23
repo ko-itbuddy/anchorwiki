@@ -20,6 +20,7 @@ from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
+from kagkit.domain.names import is_written_in
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
@@ -903,7 +904,7 @@ _LOCATOR_RE = re.compile(
     r"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+|[^\s`]+#[^\s`:]+:\d+|figma:[^/\s`]+/[^\s`]+|confluence:\d+|jira:[A-Z][A-Z0-9_]*-\d+|unit:[A-Za-z0-9_.-]+|제\d+조)"
 )
 _EXTERNAL_FIGMA_RE = re.compile(r"\bfigma:([A-Za-z0-9_-]+)/[^\s`|)]+", re.IGNORECASE)
-_EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)\b", re.IGNORECASE)
+_EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)(?![A-Za-z0-9_])", re.IGNORECASE)
 _EXTERNAL_REF_RE = re.compile(r"\b(?:figma:|confluence:|jira:)", re.IGNORECASE)
 _HTTP_LINK_RE = re.compile(r"https?://\S+")
 
@@ -963,8 +964,8 @@ def validate_ai_response_against_packet(
     facts_by_id = {str(f.get("id")): f for key in ("leads", "facts") for f in packet_data.get(key) or []}
     for nid, fact in facts_by_id.items():
         state = (fact.get("decision") or {}).get("state")
-        about = "\n".join(line for line in md_text.splitlines() if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line))
-        if about and state == OPEN and not re.search(r"\bopen\b|undecided|not decided|미정|정해지지 않|정하지 않", about):
+        about = "\n".join(line for line in md_text.splitlines() if is_written_in(nid, line))
+        if about and state == OPEN and not re.search(r"(?<![A-Za-z0-9_])open(?![A-Za-z0-9_])|undecided|not decided|미정|정해지지 않|정하지 않", about):
             errors.append(f"decision {nid!r} is not taken yet; say so where it is cited, it is no basis for a statement of fact")
         if about and state == REPLACED and not re.search(r"replaced|대체|바뀌기 전|예전|옛", about):
             errors.append(f"decision {nid!r} was replaced by {fact['decision']['replaced_by']!r}; say so where it is cited")
@@ -982,7 +983,7 @@ def validate_ai_response_against_packet(
         if link.get("usable") or nid in facts_by_id:
             continue
         for line in md_text.splitlines():
-            if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line) and not re.search(
+            if is_written_in(nid, line) and not re.search(
                 r"미확인|확인하지 (?:못|않)|바뀌|바뀜|없음|없어|사라|사실로 쓰지|not checked|not looked at|changed|gone|not there|unverified", line, re.IGNORECASE
             ):
                 errors.append(f"{nid!r} of {link.get('kb')} is {link.get('status')!r} and no basis for a statement of fact; say so where it is cited")

@@ -215,6 +215,20 @@ erDiagram
 
 Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본을 읽습니다. Figma, Confluence, Jira에서 가져오는 연결 부품도 들어 있습니다. 다른 도구를 연결하는 방법은 [자세한 설정과 규격](docs/reference.md#다른-도구-연결하기)에 있습니다.
 
+## 함께 쓰면 좋은 도구
+
+[JAO](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration)는 요청을 보고 어느 AI 모델에 얼마나 깊이 맡길지 정하는 Claude Code 플러그인입니다. MIT 라이선스로 공개돼 있습니다. AnchorWiki는 답의 근거를 찾고, JAO는 그 일을 할 모델을 고릅니다. 맡은 일이 달라서 함께 쓸 수 있습니다. Claude Code에서 이렇게 설치합니다.
+
+```
+/plugin install jao-orchestrator --marketplace ysu7120-lab/Jev-Agent-auto-Orchestration
+```
+
+AnchorWiki는 JAO 없이도 똑같이 동작하며, JAO를 저절로 설치하지 않습니다.
+
+- **키 없이 쓸 때:** JAO는 TypeSafe에 아무것도 보내지 않습니다. Claude Code에 들어 있는 분류기를 쓰며, 권하거나 생각의 깊이를 올리기만 합니다. 회사 자료를 다룬다면 이렇게 쓰세요.
+- **TypeSafe 키를 넣을 때:** 요청 문장과 직전 요청 몇 개(각각 160자까지)가 TypeSafe 서버로 갑니다. "그렇게 해" 같은 짧은 승인에는 AI가 바로 앞에 한 답의 끝 300자도 함께 갑니다. 그 답에는 지식 베이스의 내용이 들어 있을 수 있습니다. 따로 켜는 기능은 더 많이 보냅니다. 전체 목록은 [JAO의 설명](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration/blob/main/plugins/jao-orchestrator/README.md#privacy)에 있습니다.
+- **확인한 것:** AnchorWiki 0.4.0과 JAO 0.13.0을 키 없이 함께 켜고 `examples/shop`에 물었습니다. 같은 질문에는 JAO가 있든 없든 같은 근거가 나왔고, `kb-reader`가 쓰는 모델도 바뀌지 않았습니다. 키를 넣은 상태는 확인하지 않았습니다.
+
 ## 더 읽을 것
 
 - [자세한 설정과 규격](docs/reference.md): 에이전트별 파일과 모델, 동기화 설정, 테이블 구조, Figma·Confluence·Jira
