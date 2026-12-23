@@ -46,6 +46,33 @@ class TellingTest(unittest.TestCase):
                 self.assertEqual(telling(content_words(question)), wanted)
 
 
+    def test_a_name_that_begins_like_such_a_word_is_a_name(self) -> None:
+        for name in ("없는회사", "있는그대로", "알려줌컴퍼니", "했다상회", "됐나요식당", "돼지고기", "돼지", "있다컴퍼니", "없음연구소", "있어빌리티"):
+            for particle in ("에서", "에게", "은", ""):
+                with self.subTest(name + particle):
+                    self.assertTrue(telling(content_words(f"{name}{particle} 무슨 일을 했어?")))
+
+    def test_the_forms_of_these_words_name_nothing(self) -> None:
+        for word in (
+            "있나요 있어 있어요 있는 있는지 있는데 있었는데 있었던 있을까요 있다고 있으면 있으니까 있습니까 있던가요 있으세요 있으신가요 있다가 있거든요 있잖아요 있음 있기 있네요 있죠 있는데도 "
+            "있는거 있는것은 있을때 있었을까 있었다면 있었습니다 있더라고요 있을지도 있었는지를 있는가 있도록 있게 "
+            "없어 없는 없이 없나요 없던걸로 없으면 없었던 없어서 없다면 없습니다만 없애는 없앴어 없어진 없어졌어요 없을텐데 없냐고 "
+            "했어 했어요 했나요 했는지 했던 했더라 했지 했다고 했는데요 했었지 했을까 했습니까 했으면 했다가 했을때 했더니 했네 했고 했니 했음 "
+            "됐어요 됐는데 됐나 됐다 됐을까요 됐으면 됐는지 됐던 됐습니다 돼 돼요 돼서 돼도 돼야 돼야만 돼야지 돼있어 돼있는 돼있나요 돼버렸어 "
+            "알려 알려줘 알려줘요 알려주세요 알려줄래 알려줄래요 알려주실래요 알려주시겠어요 알려주는 알려주고 알려줬어 알려준 알려진 알려졌어 알려달라고 알려드려요 알려주나요 알려주면 알려줌 알려줬던"
+        ).split():
+            with self.subTest(word):
+                self.assertEqual(telling(content_words(word)), [])
+
+    def test_a_noun_before_such_a_particle_is_a_name_however_it_ends(self) -> None:
+        for question, wanted in (
+            ("하나투어에서 무슨 일을 했어?", ["하나투어"]), ("하나투어에서는 뭐 했어", ["하나투어"]), ("하늘여행사로부터 온 메일", []), ("모두의마을에게 보낸 것", ["모두의마을"]),
+            ("푸른은행에서 무슨 일을 했어?", ["푸른은행"]), ("있는그대로에서 무슨 일을 했어?", ["있는그대로"]), ("없는회사에서 무슨 일을 했어?", ["없는회사"]),
+            ("알려줌컴퍼니에서 뭐 했어?", ["알려줌컴퍼니"]), ("어디에서 하나요", []), ("그쪽에서 언제 해요", []), ("들어오면 알려 줘", []), ("있는데에서 봤어", []),
+        ):
+            with self.subTest(question):
+                self.assertEqual(names_in(question), wanted)
+
     def test_what_looks_like_a_name(self) -> None:
         for question, wanted in (
             ("가나다상사 환불 기간은 며칠이야?", ["가나다상사"]), ("별빛상회에서 무슨 일이 있었는지 알려 줘", ["별빛상회"]), ("카카오페이로 되나요", ["카카오페이"]),
