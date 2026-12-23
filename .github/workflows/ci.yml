@@ -1,10 +1,10 @@
 # A pull request: sign-off and one Linux job. By hand before a release: Windows. A push starts nothing:
-# whoever pushes to main has run tests/verify.py. The steps are in .github/actions/verify.
+# whoever pushes to next has run tests/verify.py, and main only gets commits that passed for a release. The steps are in .github/actions/verify.
 name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [next]
   workflow_dispatch:
 
 permissions:

@@ -1,6 +1,6 @@
 # 오픈소스 및 외부 도구 라이선스 정책
 
-`anchorwiki` 자체의 라이선스는 루트 [`LICENSE`](LICENSE)(**MIT License with Anthropic Commercial Exception**)를 따릅니다.
+`anchorwiki` 자체의 라이선스는 루트 [`LICENSE`](LICENSE)(**Elastic License 2.0**, Anthropic 관련 조항 포함)를 따릅니다.
 
 ## 1. 런타임 코어 의존성 (내장/번들: 0개)
 

@@ -382,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("commit", nargs="?", help="default: HEAD; with --files the work folder as it is")
     parser.add_argument("--files", nargs="+", metavar="NAME", help="only these test files, such as test_guard, and no checks")
     parser.add_argument("--private-words", type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
-    parser.add_argument("--base", default="origin/main", help="what is already public, for --private-words (default: origin/main)")
+    parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
     args = parser.parse_args(argv)
