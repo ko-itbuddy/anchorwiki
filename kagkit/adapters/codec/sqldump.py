@@ -517,13 +517,13 @@ class SqlDumpCodec:
                 changed["row_time.sql"] = contents["row_time"]
         self._replace(base, changed)
 
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
-        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
+        """For `migrate.py --times` alone: gives the rows without times those that the history tells (None = nobody read it)."""
         with self.locked(dump_dir):
             state = self.load(dump_dir)
-            if state.times:
+            if SINCE in state.times:
                 raise ValueError("this KB has times already")
-            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, known))})
+            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
 
     def _replace(self, base: Path, changed: Mapping[str, bytes]) -> None:
         # All-or-nothing: stage every file, commit with one rename, then move them into place.

@@ -72,7 +72,7 @@ class DumpCodec(Protocol):
         """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]]) -> None:
+    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
         """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
         ...
 

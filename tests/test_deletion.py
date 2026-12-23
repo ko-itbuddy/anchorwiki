@@ -194,7 +194,7 @@ class TestCommands(_KB):
 
     def test_a_preview_that_apply_would_refuse_says_so(self) -> None:
         old = self.tmp / "older" / "kb"
-        self.assertEqual(run(init.main, "--pack", "packs/code-repo", "--kb", str(old))[0], 0)
+        self.assertEqual(run(init.main, "--pack", "packs/code-repo", "--codec", "sqldump-2", "--kb", str(old))[0], 0)
         codec = make_codec("sqldump-2", clock=self.clock)
         rows = codec.read(str(old / "dumps"))
         rows.set_table("node", [node("x")])

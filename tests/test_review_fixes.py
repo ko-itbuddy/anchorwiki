@@ -220,7 +220,7 @@ class InitTest(_Case):
         # A newer program gave the KB a table this one does not know: starting over must not half happen.
         (kb / "dumps" / "from_later.sql").write_text("", encoding="utf-8")
         config = (kb / "kb.toml").read_text(encoding="utf-8")
-        (kb / "kb.toml").write_text(config.replace('"sqldump-2"', '"sqldump-9"'), encoding="utf-8")
+        (kb / "kb.toml").write_text(config.replace('"sqldump-3"', '"sqldump-9"'), encoding="utf-8")
         before = files()
         self.assertEqual(init("--force"), 1)
         self.assertEqual(files(), before)
