@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from kagkit.domain.model import (
     JSON_COLUMNS,
     MODEL,
     PERSON,
+    REFUTED,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     Rows,
@@ -113,6 +115,18 @@ def compute_row_sha256(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def refuted_by_person(reviews: Iterable[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:
+    """The review with which a person refuted this row as it stands, unless a person has said otherwise since."""
+    said = [r for r in reviews if r["row_sha256"] == row_sha256 and r["reviewer_checklist_version"] == PERSON]
+    last = max(said, key=lambda r: int(r["round"]), default=None)
+    return last if last is not None and last["verdict"] == REFUTED else None
+
+
+def deciding(reviews: Collection[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:
+    """Which review of one row counts: the latest, but what a person refuted stays refuted while the row says the same."""
+    return refuted_by_person(reviews, row_sha256) or max(reviews, key=lambda r: int(r["round"]), default=None)
+
+
 def checked_by_person(rows: Rows) -> frozenset[str]:
     """Keys of the rows that a person passed as they are now; a model may have reviewed them too."""
     current = latest_verdicts(rows)
@@ -144,45 +158,52 @@ def node_verdicts(rows: Rows) -> list[tuple[str, str]]:
     )
 
 
-def latest_verdicts(rows: Rows) -> dict[str, dict[str, Any]]:
-    """Row key -> its latest review, when that was given to the row and evidence as they are now."""
+def latest_verdicts(rows: Rows) -> dict[str, Mapping[str, Any]]:
+    """Row key -> the review that counts (`deciding`), when it was given to the row and evidence as they are now."""
     evidence: dict[str, list[dict[str, Any]]] = {}
     for item in rows.table("evidence"):
         evidence.setdefault(str(item["row_key"]), []).append(item)
-    found: dict[str, dict[str, Any]] = {}
-    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
-        found[str(review["row_key"])] = review
+    found: dict[str, list[dict[str, Any]]] = {}
+    for review in rows.table("review"):
+        found.setdefault(str(review["row_key"]), []).append(review)
     current = {}
     by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
-    for key, review in found.items():
+    for key, reviews in found.items():
         table, pk = parse_row_key(key)
         if table not in by_key:
             by_key[table] = rows.by_key(table)
         row = by_key[table].get(pk)
-        if row is not None and review["row_sha256"] == compute_row_sha256(table, row, evidence.get(key, [])):
+        if row is None:
+            continue
+        now = compute_row_sha256(table, row, evidence.get(key, []))
+        review = deciding(reviews, now)
+        if review is not None and review["row_sha256"] == now:
             current[key] = review
     return current
 
 
 def confirmed_problems(rows: Rows) -> dict[str, str]:
-    """Row key -> why a `confirmed` row is not backed by its latest review (C9)."""
+    """Row key -> why a `confirmed` row is not backed by the review that counts (C9)."""
     evidence: dict[str, list[dict[str, Any]]] = {}
     for item in rows.table("evidence"):
         evidence.setdefault(str(item["row_key"]), []).append(item)
-    latest: dict[str, dict[str, Any]] = {}
-    for review in sorted(rows.table("review"), key=lambda r: int(r["round"])):
-        latest[str(review["row_key"])] = review
+    reviews: dict[str, list[dict[str, Any]]] = {}
+    for review in rows.table("review"):
+        reviews.setdefault(str(review["row_key"]), []).append(review)
     problems: dict[str, str] = {}
     for table in sorted(REVIEWABLE_TABLES):
         for row in rows.table(table):
             if row.get("confidence") != "confirmed":
                 continue
             key = row_key_for_row(table, row)
-            last = latest.get(key)
+            now = compute_row_sha256(table, row, evidence.get(key, []))
+            last = deciding(reviews.get(key, []), now)
             if last is None:
                 problems[key] = "missing review"
+            elif refuted_by_person(reviews[key], now):
+                problems[key] = "a person refuted it"
             elif last["verdict"] != "pass":
                 problems[key] = f"latest verdict is {last['verdict']!r}"
-            elif last["row_sha256"] != compute_row_sha256(table, row, evidence.get(key, [])):
+            elif last["row_sha256"] != now:
                 problems[key] = "row_sha256 mismatch"
     return problems

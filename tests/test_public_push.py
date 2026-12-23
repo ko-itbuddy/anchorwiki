@@ -279,6 +279,23 @@ class TestJudging(PushCase):
         self.assertEqual(code, 3, out)
         self.assertIn("지식/a b/", out)
 
+    @unittest.skipIf(os.name == "nt", "a link needs a right of its own on Windows")
+    def test_a_kb_whose_dumps_is_a_link_is_found(self) -> None:
+        self.new_kb()
+        (self.kb / "dumps").rename(self.kb / "rows")
+        (self.tmp / "elsewhere").mkdir()
+        for leads_to in ("rows", str(self.tmp / "elsewhere"), "nowhere"):
+            with self.subTest(leads_to):
+                (self.kb / "dumps").unlink(missing_ok=True)
+                (self.kb / "dumps").symlink_to(leads_to)
+                code, out = self.push(f"{self.url}/open", self.commit())
+                self.assertEqual(code, 3, out)
+                self.assertIn("kb/", out)
+                self.assertEqual(push_hook.kbs_in_checkout(self.repo), [self.kb])
+        toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace("[kb]", '[kb]\nvisibility = "public"'), encoding="utf-8")
+        self.assertEqual(self.push(f"{self.url}/open", self.commit()), (0, ""))
+
     def test_not_known_stops_until_a_person_has_answered(self) -> None:
         self.new_kb()
         sha, address = self.commit(), f"{self.url}/broken"
