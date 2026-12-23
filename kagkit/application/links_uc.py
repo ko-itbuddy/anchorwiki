@@ -77,13 +77,13 @@ def look(link: Link, reading: PeerReading, opened: OpenOriginals) -> dict[str, A
         "name": (quoted(item.label) if item else "") or link.name, "name_when_linked": link.name,
         "url": address_of(item, reading.items.values()) if item else link.url,
         "kb_now": _name_now(link, reading), "status": status, "detail": why, "usable": False, "confidence": link.confidence,
-        "as_of": link.newest,
+        "as_of": link.newest, "waits_for_review": link.waits,
     }
     if item:
         out |= {"says": quoted(item.summary), "claimed": item.claimed, "claim_doubt": item.doubt}
     if status == DriftStatus.SAME.value and item:
         out["detail"] = originals_problem(item, reading, opened(link.kb_id))
-        out["usable"] = not out["detail"]
+        out["usable"] = not out["detail"] and not link.waits
     return out
 
 
@@ -137,7 +137,7 @@ class Kept:
     branch: str | None = None  # "" = the one the server gives by itself
 
 
-def _with_place(known: Mapping[str, Any], kept: Kept) -> dict[str, Any]:
+def with_place(known: Mapping[str, Any], kept: Kept) -> dict[str, Any]:
     """What is stored stays: teammates write the address of one repository in different ways."""
     out = dict(known)
     if kept.given or "addresses" not in known or kept.address and not known["addresses"]:
@@ -147,7 +147,7 @@ def _with_place(known: Mapping[str, Any], kept: Kept) -> dict[str, Any]:
     return out
 
 
-def _name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tuple[str, str]:
+def name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tuple[str, str]:
     """(the name of the other KB in this one, why there is none). Its id says which KB it is, never its name."""
     said, now = {name: who[0] for name, who in claims(rows.table("source")).items()}, reading.peer.name
     if mine := sorted(name for name, kb_id in said.items() if kb_id == reading.peer.id):
@@ -186,16 +186,18 @@ def add_link(
     mine = rows.get("node", (node,))
     if mine is None or node.startswith(STAND_IN) or mine["type"] == PEER_ITEM:
         return ApplyResult(ok=False, error=f"this KB has no row {node!r}")
-    here, problem = _name_here(rows, reading, name, item_id)
+    here, problem = name_here(rows, reading, name, item_id)
     if problem:
         return ApplyResult(ok=False, error=problem)
     made = link_rows(node, rel, reading, item, name=here)
     # The row of the other KB may hold more than is said here, by a later version: that stays.
     given, known = made["source"][0], rows.get("source", row_pk_tuple("source", made["source"][0]))
     before = json.loads(known["settings_json"]) if known else {}
-    given["settings_json"] = canonical_json({**_with_place(before, kept), **json.loads(given["settings_json"])})
+    given["settings_json"] = canonical_json({**with_place(before, kept), **json.loads(given["settings_json"])})
     old = rows.get("edge", row_pk_tuple("edge", made["edge"][0]))
-    if old is not None:  # who claimed it and the reviews stay; a new content of the item ends them by its hash
+    # Who claimed it and the reviews stay; a new content of the item ends them by its hash. What only a scan found
+    # and nobody reviewed becomes the claim of whoever adds it.
+    if old is not None and not (old["origin"] == made["node"][0]["origin"] and old["confidence"] != "confirmed"):
         made["edge"][0]["origin"] = old["origin"]
         cited = rows.get("evidence", row_pk_tuple("evidence", made["evidence"][1]))
         if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256 and before == json.loads(given["settings_json"]):

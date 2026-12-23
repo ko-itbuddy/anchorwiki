@@ -76,7 +76,13 @@ class Link:
     newest: str  # the newest time in the other KB then, "" when it keeps none
     kb_id: str
     confidence: str
+    origin: str = ""
     named_id: str = ""  # the id that `kb` stands for in the sources now; another one when two KBs were mixed up
+
+    @property
+    def waits(self) -> bool:
+        """Found by `link.py scan`: nobody claims it, so it counts only once a review has passed it."""
+        return self.origin == "extract" and self.confidence != "confirmed"
 
     @property
     def mixed_up(self) -> bool:
@@ -115,7 +121,7 @@ def links_of(rows: Rows, refuted: Collection[str] = ()) -> list[Link]:
             node=str(edge["src"]), rel=str(edge["rel"]), kb=kb, item=str(attrs.get("item", "")),
             item_type=str(attrs.get("item_type", "")), name=str(there["label"]), url=str(attrs.get("url") or ""),
             sha256=str(anchor.get("sha256", "")), newest=str(anchor.get("revision", "")),
-            kb_id=str(attrs.get("kb_id") or ids.get(kb, "")), confidence=str(edge["confidence"]), named_id=ids.get(kb, ""),
+            kb_id=str(attrs.get("kb_id") or ids.get(kb, "")), confidence=str(edge["confidence"]), origin=str(edge["origin"]), named_id=ids.get(kb, ""),
         ))
     return found
 
@@ -141,7 +147,7 @@ def link_rows(
     attrs = {"kb": kb, "kb_id": reading.peer.id, "item": item.id, "item_type": quoted(item.type, 60)}
     if url := address_of(item, reading.items.values()):
         attrs["url"] = url
-    edge = {"src": node, "rel": rel, "dst": there, **(tool if by_tool else {"origin": "agent", "confidence": "heuristic"})}
+    edge = {"src": node, "rel": rel, "dst": there, "origin": "extract" if by_tool else "agent", "confidence": "heuristic"}
     anchor = {"sha256": item.sha256, **({"revision": reading.newest} if reading.newest else {})}
     cited = {"seq": 1, "kind": PEER_EVIDENCE, "source": PEER_SOURCE + kb, "locator_json": canonical_json({"item": item.id}), "anchor_json": canonical_json(anchor)}
     return {
@@ -240,7 +246,9 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
         now = called("", link.get("kb_now", ""))
         lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}**{now} `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
         said = _SHOWN[link["status"]] + (f": {link['detail']}" if link["detail"] and link["status"] != "same" else "")
-        if link["status"] == "same":
+        if link["status"] == "same" and link.get("waits_for_review"):
+            said += ". 도구가 같은 키로 찾은 연결이고 아직 검토 전입니다 (found by an equal key, not reviewed). 사실로 쓰지 마세요"
+        elif link["status"] == "same":
             said += (
                 f", 근거도 이 컴퓨터에서 확인됨 (its evidence holds). {kb} 의 말로만 인용하세요" if link["usable"]
                 else f". 근거는 이 컴퓨터에서 확인하지 않음 (its evidence was not checked): {link['detail']}. 사실로 쓰지 마세요"

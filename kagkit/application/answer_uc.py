@@ -149,7 +149,7 @@ def produce_answer(
     links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     if links and qres.result == NOTHING:
         warnings.append(ONLY_THERE)
-    if unfit := sum(1 for link in links if link["status"] in ("changed", "gone")):
+    if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
         warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{rk}`")
