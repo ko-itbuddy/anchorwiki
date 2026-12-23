@@ -420,7 +420,8 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         if not args.type:  # not the projects, whose name may be one of the words
             given += ["--type", ",".join([*HEADINGS, "option"])]
         with _only_with(args.words, ctx.pack.max_rows) as plan:
-            left = max(len(_page(kb, [*given, *plan])["facts"]) - limit, 0)
+            fits = _page(kb, [*given, *plan])["facts"]
+        left = max(len(fits) - limit, 0)
         out = io.StringIO()
         with _only_with(args.words, limit) as plan, contextlib.redirect_stdout(out):
             code = answer_script.main([*given, *plan, *more, "--", args.words], asked=True)
@@ -431,7 +432,7 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
             said = json.dumps(packet, ensure_ascii=False, indent=2) + "\n"
         print(said, end="")
         if left:
-            print(f"{left} more: --limit {limit + left}", file=sys.stderr if args.json else sys.stdout)
+            print(f"{left} more: --limit {len(fits)}", file=sys.stderr if args.json else sys.stdout)
         return code
     return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True)
 
