@@ -57,10 +57,12 @@ class StrangerHoldsLinksTest(LinkCase):
     def everything_said(self) -> dict[str, tuple[int, str]]:
         kb = ("--kb", str(self.plan))
         run(build, *kb)
-        return {
-            "list": run(link, "list", *kb), "check": run(check, *kb), "query": run(query, "환불 정책", *kb),
+        said = {  # the answer reads the sources first; without that, query.py only says so
             "answer": run(answer, "환불 정책", *kb), "json": run(answer, "환불 정책", *kb, "--format", "json"),
+            "query": run(query, "환불 정책", *kb), "list": run(link, "list", *kb), "check": run(check, *kb),
         }
+        self.assertNotIn("run fetch.py first", said["query"][1])
+        return said
 
     def each_field(self) -> Iterator[tuple[str, dict[str, tuple[int, str]]]]:
         self.link()
