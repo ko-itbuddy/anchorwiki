@@ -106,7 +106,7 @@ class OnlyAPersonTest(LinkCase):
                 shutil.copytree(ROOT / "packs" / "policy-docs", folder, dirs_exist_ok=True)
                 text = (ROOT / "packs" / "policy-docs" / "pack.toml").read_text(encoding="utf-8")
                 (folder / "pack.toml").write_text(text.replace('checklist_version = "1"', f"checklist_version = {json.dumps(name)}"), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "checklist_version"):
+                with self.assertRaisesRegex(ValueError, "checklist_version.*Write another value"):
                     TomlPackLoader().load(str(folder))
         self.ok(words, "--row", POLICY, "--add", "money back", *self.at)
         waits = json.loads(self.ok(words, "--review", *self.at))
@@ -174,9 +174,11 @@ class OnlyAPersonTest(LinkCase):
         files = {p.name: p.read_bytes() for p in Path(self.dumps).glob("*.sql")}
         packet = json.loads(self.ok(answer, "refund", "--format", "json", *self.at))
         self.assertNotIn(POLICY, {f["id"] for f in packet["facts"] if f["confidence"] == "confirmed"})
-        self.assertEqual(confirmed_problems(self.rows())[key], "a person refuted it")
+        self.assertIn("a person refuted it: record it again as 'heuristic'", confirmed_problems(self.rows())[key])
         self.assertEqual({p.name: p.read_bytes() for p in Path(self.dumps).glob("*.sql")}, files)
         self.assertEqual(run(promote, key, *self.at)[0], 1)
+        self.ok(record, "node", "--json", json.dumps({**row, "confidence": "heuristic"}), *self.at)  # what the check says to do
+        self.assertEqual(confirmed_problems(self.rows()), {})
 
     def test_no_command_that_writes_brings_one(self) -> None:
         there = {p.stem for p in (ROOT / "scripts").glob("*.py") if not p.stem.startswith("_")}

@@ -188,7 +188,7 @@ def reserved_names(pack: Pack) -> list[str]:
     ]
 
 
-CHECKLIST_OF_A_PERSON = f"checklist_version in pack.toml may not be {PERSON!r}: a review that says so is one that a person gave"
+CHECKLIST_OF_A_PERSON = f"checklist_version in pack.toml may not be {PERSON!r}: a review that says so is one that a person gave. Write another value there, for example \"1\""
 
 
 def lint_pack(pack: Pack) -> list[str]:
