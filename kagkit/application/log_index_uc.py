@@ -137,9 +137,15 @@ def _wanted(rows: Rows, lines: list[Line], source: dict[str, Any], evidence: dic
         return key in stored and compute_row_sha256(item.table, stored[key], evidence.get(key, [])) == compute_row_sha256(
             item.table, item.row, list(item.evidence))
 
-    known = [d for d in draw(lines, name, kind, cited=cited) if d.table == "node" and same(d)]
-    lifted = {d.row["id"] for d in known if d.key in by_person}
-    refuted = {d.row["id"] for d in known if d.key in verdicts and verdicts[d.key]["verdict"] == "refuted"}
+    lifted: set[str] = set()
+    refuted: set[str] = set()
+    for _ in range(len(lines) + 2):  # what a confirmed line corrects says something else by that, and so on down a chain
+        known = [d for d in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited) if d.table == "node" and same(d)]
+        now = {d.row["id"] for d in known if d.key in by_person}, {
+            d.row["id"] for d in known if d.key in verdicts and verdicts[d.key]["verdict"] == "refuted"}
+        if now == (lifted, refuted):
+            break
+        lifted, refuted = now
     result = []
     for item in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited):
         if same(item):
