@@ -3,21 +3,24 @@ name: record
 description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남겨", "note this fact".
 ---
 
-**First look whether the working folder has `scripts/answer.py`.** If not, do nothing else and ask nothing else. Tell the person in one sentence, in their language: the plugin does not work alone, it needs a clone of https://github.com/ko-itbuddy/anchorwiki, and the agent has to be started in that folder. Do not search other folders for the scripts and do not clone it yourself.
+**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
 
 # record
 
 1. Never edit `kb/**/dumps/*` or `kb.db*` directly.
-2. Call `uv run scripts/record.py <table> --kb <dir> --json '{...}' --evidence '<place>'` with `confidence: "heuristic"` and `origin: "agent"`.
+2. Call `anc record <table> --kb <dir> --json '{...}' --evidence '<place>'` with `confidence: "heuristic"` and `origin: "agent"`.
    A place is `<source>:<path>:<line>` or `<source>:<path>:<first>-<last>` in code, `<source>:<document>:<heading>` in a document. Repeat `--evidence` for more than one.
-   A rule from a document, as a whole: `record.py node --kb <dir> --json '{"id": "rule.<short-name>", "type": "policy_rule", "label": "<name>", "summary": "<the fact in one sentence>", "attrs_json": {"doc_id": "<document>"}, "origin": "agent", "confidence": "heuristic"}' --evidence '<source>:<document>:<heading>'`. A row of another type has the same seven fields; the types and what `attrs_json` holds stand in `types.toml` of the pack.
+   A rule from a document, as a whole: `anc record node --kb <dir> --json '{"id": "rule.<short-name>", "type": "policy_rule", "label": "<name>", "summary": "<the fact in one sentence>", "attrs_json": {"doc_id": "<document>"}, "origin": "agent", "confidence": "heuristic"}' --evidence '<source>:<document>:<heading>'`. A row of another type has the same seven fields; the types and what `attrs_json` holds stand in `types.toml` of the pack.
    A relation that tools draw (`calls`, `imports`, `requests`, `routes`) is refused unless `--gap "<gap id>"` names the open gap it fills: use the `map` skill for those.
 3. A decision is a node of type `decision` with a state in `attrs_json`. Name the **role** that decides, never a person. When the user did not say one of the fields, ask; do not make it up.
    - Not decided yet: `{"state": "open", "question": "...", "owner": "<role that decides>", "default": "<what is used until then, or none>"}`.
    - Decided: `{"state": "valid", "decided_on": "YYYY-MM-DD", "decided_by": "<role>"}`, with `--evidence` of the passage that states it. From minutes or a note, give the place as `{"kind": "minutes", "source": "...", "locator_json": {"doc_id": "...", "section": "<heading> > <heading below it>", "paragraph": 1}}` (`minutes` or `note`): of two decisions that contradict each other, minutes are shown first and notes last. A proposal or an opinion in the text is not a decision.
    - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
-4. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
-5. Verify with `uv run scripts/check.py --kb <dir>`. On a new KB `empty input` (C3, C7 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
+4. Rebuild with `anc build --kb <dir>` if needed.
+5. Verify with `anc check --kb <dir>`. On a new KB `empty input` (C3, C7 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
 6. A fact that is wrong and has no right one to replace it: the `delete` skill.
 7. Hand the row to `review` before treating it as `confirmed`.
 
@@ -25,10 +28,10 @@ description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남�
 
 "이거 팀 위키의 그 항목이랑 이어 줘": the link is a row of this knowledge base; the other one is read and never changed. Relations inside one knowledge base are step 2, and calls between screens and APIs the `map` skill.
 
-1. The other one is on the user's list: `uv run scripts/peers.py list`. If not, ask where its folder is, then `uv run scripts/peers.py add <folder>`. Never add `--trust` yourself: it says that the user or their team writes it, so ask.
-2. Find both items: this one with a normal question, that one with `uv run scripts/link.py find <name> <words>`. Several fit: show them and ask. None: say so and link nothing.
-3. `uv run scripts/link.py add '<id here>' <name> '<id there>' --kb <dir>`, with `--rel same_as` only when both state the same thing; without it the link means "see also". Pass on every `note:` line: who will see the name of the item, and that teammates need an address (`--address`, from the user, never a guess).
+1. The other one is on the user's list: `anc peers list`. If not, ask where its folder is, then `anc peers add <folder>`. Never add `--trust` yourself: it says that the user or their team writes it, so ask.
+2. Find both items: this one with a normal question, that one with `anc link find <name> <words>`. Several fit: show them and ask. None: say so and link nothing.
+3. `anc link add '<id here>' <name> '<id there>' --kb <dir>`, with `--rel same_as` only when both state the same thing; without it the link means "see also". Pass on every `note:` line: who will see the name of the item, and that teammates need an address (`--address`, from the user, never a guess).
    - Refused because this knowledge base is public or of unknown visibility: show the message and stop. Do not change the visibility.
    - Refused because the name is taken here: ask what to call the other one, then `--as <name>`.
-4. `uv run scripts/build.py --kb <dir>`, then hand the link to `review` like any row.
-5. Take one away: `uv run scripts/link.py remove '<id here>' <name> '<id there>' --reason "<why>" --kb <dir>`. The command it prints for taking the names out for good is the user's decision.
+4. `anc build --kb <dir>`, then hand the link to `review` like any row.
+5. Take one away: `anc link remove '<id here>' <name> '<id there>' --reason "<why>" --kb <dir>`. The command it prints for taking the names out for good is the user's decision.

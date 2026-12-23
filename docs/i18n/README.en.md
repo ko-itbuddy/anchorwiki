@@ -31,7 +31,7 @@ The example knowledge base is in Korean; the question in the last command means 
 
 `install.py --verify` only checks the runtime environment and the examples. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
 
-Open your AI agent in this `anchorwiki` folder too. In 0.2.0 the plugin does not work on its own.
+Open your AI agent in this `anchorwiki` folder too and you can ask right away. To use it in other folders, [install the plugin](../reference.md#플러그인으로-설치하기) (Korean).
 
 `examples/shop` is a made-up online shop. The last command shows a table and original text like the following. Other related rows appear too; only the top two rows are copied here, with fewer columns.
 

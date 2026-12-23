@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
 from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
@@ -47,16 +49,38 @@ class TestProjection(unittest.TestCase):
             text = ClaudeProjection().render(agent_src)[places[0]]
             self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
 
-    def test_only_the_skills_of_the_plugin_say_that_it_needs_a_clone(self) -> None:
+    def test_the_texts_of_the_plugin_run_commands_that_work_in_any_folder(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
-        skills = {p: t for proj in make_projections() for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
-        said = {p for p, t in skills.items() if "needs a clone of" in t}
-        self.assertEqual(said, {p for p in skills if p.startswith("skills/")})
-        self.assertGreater(len(said), 10)
-        for path in said:
-            _, head, body = skills[path].split("---\n", 2)
-            self.assertIn("\ndescription: ", head, path)
-            self.assertTrue(body.lstrip().startswith("**First look whether"), path)
+        plugin = {p: t for p, t in PluginProjection().render(agent_src).items() if p.endswith(".md")}
+        self.assertGreater(len(plugin), 15)
+        known = {p.stem for p in (ROOT / "scripts").glob("[a-z]*.py")} | {"install", "uninstall", "list", "doctor", "default", "setup"}
+        for path, text in plugin.items():
+            with self.subTest(path):
+                body = text.replace(AGENT_START, "").replace(SKILL_START, "").replace(RULES_START, "")
+                self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
+                self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
+                self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
+                self.assertEqual(text.count(AGENT_START), int(path.startswith("agents/")))
+        self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
+
+    def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        clone = {p: t for proj in make_projections() if not isinstance(proj, PluginProjection) for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
+        self.assertGreater(len(clone), 30)
+        for path, text in clone.items():
+            self.assertNotIn("is short for", text, path)
+
+    def test_the_rules_of_the_plugin_leave_out_what_holds_in_a_clone_only(self) -> None:
+        rules = PluginProjection().render(LocalFS(ROOT).load_agent_src())["rules/AGENTS.md"]
+        self.assertNotIn("agent-src", rules)
+        self.assertNotIn("Stay in this folder", rules)
+        self.assertEqual(re.findall(r"(?m)^(\d)\. ", rules), list("123456"))
+
+    def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
+        agent_src = dict(LocalFS(ROOT).load_agent_src())
+        agent_src["instructions.md"] = agent_src["instructions.md"].replace("8. Stay in this folder.", "8. Stay here.")
+        with self.assertRaisesRegex(ValueError, "instructions.md no longer holds"):
+            PluginProjection().render(agent_src)
 
     def test_agy_rule_has_always_on_trigger_and_named_hook_group(self) -> None:
         fs = LocalFS(ROOT)
