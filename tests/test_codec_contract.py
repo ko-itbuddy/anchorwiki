@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import hashlib
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain import model, redaction  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows  # noqa: E402
+from scripts._wiring import make_codec  # noqa: E402
 
 
 def _make_codecs() -> list[object]:
-    return [SqlDumpCodec()]
+    return [make_codec(name) for name in DUMP_FORMATS]
 
 
 class TestCodecContract(unittest.TestCase):
@@ -90,6 +95,101 @@ class TestCodecContract(unittest.TestCase):
                 empty_dir = Path(tmp) / "empty"
                 empty_dir.mkdir()
                 self.assertEqual(codec.check_format(str(empty_dir)), ["empty input"])
+
+
+# What a program that knows only this format reads and writes. It never changes.
+SQLDUMP_2 = ("source node edge evidence chunk chunk_node concept concept_rel term node_concept review schema_migration").split()
+
+
+class TestTablesOfAFormat(unittest.TestCase):
+    """A table that comes with a newer format does not touch the KBs of an older one."""
+
+    def setUp(self) -> None:
+        self.dumps = Path(self.enterContext(tempfile.TemporaryDirectory())) / "dumps"
+        self.rows = Rows.empty()
+        self.rows.upsert("source", {"name": "s1", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
+        for name in ("sqldump", "sqldump-2"):
+            make_codec(name).write(str(self.dumps), self.rows)
+
+    def content(self) -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in self.dumps.iterdir()}
+
+    def with_a_newer_format(self) -> None:
+        """This program as it will be when a later format has the table `memo`."""
+        self.enterContext(mock.patch.dict(TABLE_SPECS, memo=(("subject", "reason"), ("subject",))))
+        for module in (model, redaction):
+            self.enterContext(mock.patch.object(module, "TABLE_ORDER", (*SQLDUMP_2, "memo")))
+        self.enterContext(mock.patch.dict(DUMP_FORMATS, {"sqldump-new": (*SQLDUMP_2, "memo")}))
+
+    def test_the_older_formats_have_the_tables_they_always_had(self) -> None:
+        for name in ("sqldump", "sqldump-2"):
+            self.assertEqual(list(DUMP_FORMATS[name]), SQLDUMP_2, name)
+
+    def test_an_older_kb_keeps_its_files_and_its_fingerprint(self) -> None:
+        before = self.content()
+        self.assertEqual(set(before), {f"{table}.sql" for table in SQLDUMP_2})
+        said = hashlib.sha256(b"sqldump\n" + b"".join(t.encode() + b"\0" + before[f"{t}.sql"] + b"\0" for t in SQLDUMP_2)).hexdigest()
+        self.with_a_newer_format()
+        for name in ("sqldump", "sqldump-2"):
+            codec = make_codec(name)
+            self.assertEqual(codec.fingerprint(str(self.dumps)), said, name)
+            self.assertEqual(codec.load(str(self.dumps)).fingerprint, said, name)
+            codec.write(str(self.dumps), codec.read(str(self.dumps)))
+            self.assertEqual(self.content(), before, name)
+
+    def test_an_older_format_refuses_what_it_has_no_table_for(self) -> None:
+        before = self.content()
+        self.with_a_newer_format()
+        self.rows = make_codec("sqldump-new").read(str(self.dumps))
+        self.rows.upsert("memo", {"subject": "a", "reason": "private words"})
+        with self.assertRaisesRegex(ValueError, "no table for memo") as caught:
+            make_codec("sqldump-2").write(str(self.dumps), self.rows)
+        self.assertNotIn("private words", str(caught.exception))
+        self.assertEqual(self.content(), before)
+        make_codec("sqldump-new").write(str(self.dumps), self.rows)
+        self.assertIn("memo.sql", self.content())
+        for read in (lambda c: c.read(str(self.dumps)), lambda c: c.read_table(str(self.dumps), "node"), lambda c: c.read_table(str(self.dumps), "memo")):
+            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql"):
+                read(make_codec("sqldump-2"))
+        self.assertEqual(make_codec("sqldump-new").read_table(str(self.dumps), "memo"), self.rows.table("memo"))
+
+    def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
+        self.with_a_newer_format()
+        text = """INSERT INTO "memo" ("subject", "reason") VALUES ('a', 'b');\n"""
+        journal = self.dumps.parent / ".state" / "dumps-journal"
+        journal.mkdir()
+        (journal / "memo.sql").write_text(text, encoding="utf-8")
+        (journal / "COMMIT").write_text("memo.sql", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not what this program writes"):
+            make_codec("sqldump-2").read(str(self.dumps))
+        self.assertTrue((journal / "memo.sql").exists())
+        self.assertEqual(make_codec("sqldump-new").read(str(self.dumps)).table("memo"), [{"subject": "a", "reason": "b"}])
+        self.assertFalse(journal.exists())
+
+
+class OlderKBsStayAsTheyAre(unittest.TestCase):
+    def test_a_write_changes_no_byte_and_the_fingerprint_is_the_old_one(self) -> None:
+        """Programs of 0.1.0 and 0.2.0 meet in one KB: the format with times must not reach the others."""
+        tables = (
+            "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review",
+            "schema_migration",
+        )
+        for name in ("shop", "town-library"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                dumps = Path(tmp) / "dumps"
+                shutil.copytree(ROOT / "examples" / name / "kb" / "dumps", dumps)
+                before = {p.name: p.read_bytes() for p in dumps.iterdir()}
+                codec = SqlDumpCodec()
+                rows = codec.read(str(dumps))
+                changed = {**rows.table("node")[0], "summary": "another"}
+                codec.write(str(dumps), Rows({**rows.to_dict(), "node": [changed, *rows.table("node")[1:]]}))
+                codec.write(str(dumps), rows)
+                self.assertEqual({p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in dumps.iterdir()},
+                                 {name: data.replace(b"\r\n", b"\n") for name, data in before.items()})
+                told = hashlib.sha256(b"sqldump\n")
+                for table in tables:
+                    told.update(table.encode() + b"\0" + before.get(f"{table}.sql", b"").replace(b"\r\n", b"\n") + b"\0")
+                self.assertEqual(codec.fingerprint(str(dumps)), told.hexdigest())
 
 
 if __name__ == "__main__":

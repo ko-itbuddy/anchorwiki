@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -17,12 +18,18 @@ for folder in (str(ROOT), str(ROOT / "tests")):
 
 from test_id_migration import _KB, CODE, _Case, commit, git, snapshot  # noqa: E402
 
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, migrate_ids, still_held  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.migrate_uc import IdMigration, _new_table, migrate_ids, still_held  # noqa: E402
+from kagkit.domain.model import SIDE_SPECS  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
 from scripts import migrate as migrate_cli  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
+    make_codec,
     make_definition_reader,
     make_evidence_adapters,
     make_vcs_by_kind,
@@ -245,6 +252,89 @@ class TestUpgradeChoices(_Case):
             fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, kb_dir=str(kb.dir), dump_dir=kb.dumps,
         ) if r.name == "C2_migrations")
         self.assertEqual((c2.ok, c2.detail), (True, "1 (held=3: rows that wait for a choice)"))
+
+
+class TestTablesTellTheirOrder(_Case):
+    def test_each_names_those_before_it_and_a_way_back_hides_none(self) -> None:
+        folder = self.tmp / "tables"
+        folder.mkdir()
+        fs = LocalFS(ROOT)
+        names = []
+        for fingerprint in ("aa", "bb", "aa", "bb"):  # there, back, and both again: the dumps are the same as before
+            path, after = _new_table(fs, str(folder), fingerprint)
+            self.assertEqual(after, sorted(names))
+            fs.write_json(path, {"after": after})
+            names.append(Path(path).name)
+        self.assertEqual(names, ["id-migration-aa.json", "id-migration-bb.json", "id-migration-aa-2.json", "id-migration-bb-2.json"])
+        # The dumps were taken back from git and the same run made again: nothing came after it.
+        self.assertEqual(Path(_new_table(fs, str(folder), "bb")[0]).name, "id-migration-bb-2.json")
+
+    def test_a_run_writes_it(self) -> None:
+        kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
+        (kb.dir / "id-migration-00.json").write_text("{}", encoding="utf-8")  # of a program that did not say it
+        self.assertTrue(kb.migrate().ok)
+        told = {p.name: json.loads(p.read_text(encoding="utf-8")).get("after") for p in kb.dir.glob("id-migration-*.json")}
+        self.assertEqual(told.pop("id-migration-00.json"), None)
+        self.assertEqual(list(told.values()), [["id-migration-00.json"]])
+
+
+class TestTimesGoAlong(_Case):
+    """In a KB with times, rows that a merge brought under old ids keep theirs when they move."""
+
+    EARLY, LATE = "2026-01-02T03:04:05Z", "2026-02-02T03:04:05Z"
+
+    def kb(self) -> _Java:
+        kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
+        self.assertTrue(kb.fs.replace_text(str(kb.dir / "kb.toml"), (kb.dir / "kb.toml").read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"')) is None)
+        kb.codec = make_codec("sqldump-3", clock=FixedClock(datetime(2026, 5, 1, tzinfo=timezone.utc)))
+        return kb
+
+    def stamped(self, kb: _Java, at: dict[str, str]) -> None:
+        head = ", ".join(f'"{c}"' for c in SIDE_SPECS["row_time"][0])
+        rows = kb.rows()
+        cites = evidence_by_key(rows)
+        said = {k: said_by(t, r, cites.get(k, ())) for t in ("node", "edge") for r in rows.table(t) for k in [row_key_for_row(t, r)]}
+        Path(kb.dumps, "row_time.sql").write_text("".join(
+            f"""INSERT INTO "row_time" ({head}) VALUES ('{key}', '{when}', '{when}', '{said[key]}');\n""" for key, when in sorted(at.items())
+        ), encoding="utf-8")
+
+    def times(self, kb: _Java) -> dict[str, tuple[str, str]]:
+        state = kb.codec.load(kb.dumps)
+        found = times_of(state.rows, state.times)
+        return {k: (t["created_at"], t["updated_at"]) for k, t in found.items() if k.startswith(("node:fn", "edge:fn"))}
+
+    def test_ids(self) -> None:
+        kb = self.kb()
+        self.stamped(kb, {f"node:{PLACE}": self.EARLY, f"node:{SEND}": self.LATE, CALL: self.LATE})
+        done = kb.migrate()
+        self.assertEqual((done.ok, done.held), (True, {}), done.errors)
+        self.assertEqual(self.times(kb), {
+            f"node:{NEW_PLACE}": (self.EARLY, self.EARLY), f"node:{NEW_SEND}": (self.LATE, self.LATE), NEW_CALL: (self.LATE, self.LATE),
+        })
+        self.assertIn('codec = "sqldump-3"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
+        rows = kb.rows()  # another branch still has the call under its old name
+        rows.set_table("edge", [dict(e, src=PLACE) for e in rows.table("edge")])
+        rows.set_table("evidence", [dict(e, row_key=e["row_key"].replace(NEW_CALL, f"edge:{PLACE}|calls|{NEW_SEND}")) for e in rows.table("evidence")])
+        with mock.patch("kagkit.adapters.codec.sqldump.check_referential_integrity", lambda _: []):
+            kb.codec.write(kb.dumps, rows)
+        self.stamped(kb, {f"node:{NEW_PLACE}": self.EARLY, f"node:{NEW_SEND}": self.EARLY, f"edge:{PLACE}|calls|{NEW_SEND}": self.LATE})
+        done = kb.migrate()
+        self.assertTrue(done.ok, done.errors)
+        self.assertEqual(self.times(kb)[NEW_CALL], (self.LATE, self.LATE))
+
+    def test_a_moved_file(self) -> None:
+        kb = self.kb()
+        self.assertTrue(kb.migrate().ok)
+        self.stamped(kb, {f"node:{NEW_PLACE}": self.EARLY, f"node:{NEW_SEND}": self.LATE, NEW_CALL: self.EARLY})
+        moved = NEW_SEND.replace("src/", "lib/")
+        kb.function(moved, "lib/Notifier.java", 3)  # as extraction or the map draws it after the move
+        done = kb.migrate(resolve_paths=(("api", "src/Notifier.java", "lib/Notifier.java"),))
+        self.assertTrue(done.ok, done.errors)
+        self.assertEqual(self.times(kb), {
+            f"node:{NEW_PLACE}": (self.EARLY, self.EARLY),
+            f"node:{moved}": (self.LATE, "2026-05-01T00:00:00Z"),
+            f"edge:{NEW_PLACE}|calls|{moved}": (self.EARLY, self.EARLY),
+        })
 
 
 def _context(kb: _Java) -> object:

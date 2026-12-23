@@ -82,6 +82,27 @@ TABLE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 
 TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
 
+# The tables of each dump format, by the name in kb.toml. A table that is new in TABLE_SPECS must
+# not reach the files, the fingerprint or the journal of a KB that other programs still read by an
+# older format: it belongs to a format of its own.
+_TABLES_2: tuple[str, ...] = (
+    "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
+)
+# What the dumps say about rows. These tables are no part of `Rows`: nobody can hand one to a write,
+# and the rows themselves keep their bytes. Git may keep the lines of both sides of a merge
+# (`merge=union`), so there can be several for one key, in any order.
+SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "row_time": (("row_key", "created_at", "updated_at", "said"), ("row_key",)),
+    "note": (("kind", "subject", "reason", "noticed_at"), ("kind", "subject")),
+    "deleted_row": (  # see domain/removal.py
+        ("row_key", "n", "deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "moves", "content"),
+        ("row_key", "n"),
+    ),
+}
+DUMP_FORMATS: dict[str, tuple[str, ...]] = {
+    "sqldump": _TABLES_2, "sqldump-2": _TABLES_2, "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
+}
+
 # Tables that carry a confidence column and can be reviewed/promoted.
 REVIEWABLE_TABLES: frozenset[str] = frozenset(
     {"node", "edge", "chunk_node", "concept", "concept_rel", "term", "node_concept"}
@@ -91,7 +112,7 @@ JSON_COLUMNS: frozenset[str] = frozenset(
     {"settings_json", "attrs_json", "locator_json", "anchor_json"}
 )
 
-INT_COLUMNS: frozenset[str] = frozenset({"seq", "round"})
+INT_COLUMNS: frozenset[str] = frozenset({"seq", "round", "n"})
 
 
 def canonical_json(value: Any) -> str:
@@ -530,6 +551,10 @@ class DumpState:
     rows: Rows
     fingerprint: str
     format_errors: list[str]
+    times: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # row key -> its lines of `row_time`
+    notes: dict[str, str] = field(default_factory=dict)  # cited text -> when its change was first noticed
+    deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
+    beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
 
 
 @dataclass(frozen=True)

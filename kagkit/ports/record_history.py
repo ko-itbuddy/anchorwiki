@@ -33,17 +33,14 @@ class RecordHistory(Protocol):
         """
         ...
 
-    def continues(self, commit: str) -> bool:
-        """Does everything after this commit build on the dumps as they were in it?"""
+    def uncommitted(self) -> bool:
+        """Do the dumps differ from the latest commit? False without a repository."""
         ...
 
-    def now(self, wanted: dict[str, set[str]]) -> Iterator[DumpLine]:
+    def now(self) -> Iterator[DumpLine]:
         """The lines of the dumps as they are now, committed or not, in the form of `changes`."""
         ...
 
-    def changes(self, since: str = "", wanted: dict[str, set[str]] | None = None) -> Iterator[DumpChange]:
-        """Every change after the commit `since`, or ever, parents first; the last one leads to the latest commit.
-
-        `wanted` (table -> values of the first column) leaves out the lines of other rows.
-        """
+    def changes(self) -> Iterator[DumpChange]:
+        """Every change ever, parents first; the last one leads to the latest commit."""
         ...

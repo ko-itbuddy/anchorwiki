@@ -1,10 +1,11 @@
-"""Verification checks C1-C18. Every check fails on empty input; C15 to C18 may have nothing to check."""
+"""Verification checks C1-C19. Every check fails on empty input; C15 to C19 may have nothing to check."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 import json
 from typing import Any
 
@@ -14,6 +15,7 @@ from kagkit.application.migrate_uc import check_migrations, listed_held, listed_
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
+from kagkit.application.times_check_uc import times_and_deletions
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
@@ -150,6 +152,7 @@ def run_checks(
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
     peers: PeerGuard | None = None,
+    now: datetime | None = None,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
     unreached = unreached or {}
@@ -172,6 +175,8 @@ def run_checks(
 
     dumps = codec.load(dump_dir)
     rows = dumps.rows
+    deletions = codec.settled(dumps)
+    in_deletions = list(deletions.held())  # C14 and C18 look at what is deleted as well, it is in the files
 
     # C2: Migrations
     mig_errs = check_migrations(rows, pack)
@@ -448,7 +453,7 @@ def run_checks(
         results.append(CheckResult("C13_layers", True, str(mod_count)))
 
     # C14: no sensitive value is stored in the dumps or the committed web snapshots
-    places = stored_values(rows)
+    places = stored_values(rows, in_deletions)
     snap_dir = fs.join_path(kb_dir, "snapshots")
     for path in fs.list_files(snap_dir, "*.txt") + fs.list_files(snap_dir, "*.md"):
         name = path.replace("\\", "/").rsplit("/", 1)[-1]
@@ -518,8 +523,10 @@ def run_checks(
 
     # C18: nothing here tells of another KB what this one may not say
     if peers is not None:
-        broken, looked, cut = peers.check(rows)
+        broken, looked, cut = peers.check(rows, in_deletions)
         more = f"; +{len(broken) - 5} more" if len(broken) > 5 else ""
         results.append(CheckResult("C18_other_kbs", not broken, "; ".join(broken[:5]) + more if broken else looked, warning=cut))
 
+    # C19: deletions and times agree with the rows
+    results.append(CheckResult("C19_times_and_deletions", *times_and_deletions(fs, codec, dumps, dump_dir, now)))
     return results

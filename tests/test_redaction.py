@@ -218,8 +218,8 @@ class TestWritePaths(unittest.TestCase):
         entry = Refusal("node", "node:x", "s1", "m.py:5", "assignment")
         real = SqlDumpCodec.write
 
-        def write(codec, dump_dir, rows):
-            real(codec, dump_dir, rows)
+        def write(codec, dump_dir, rows, **more):
+            real(codec, dump_dir, rows, **more)
             return (entry,)
 
         def run(main, *args: str) -> None:

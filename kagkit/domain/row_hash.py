@@ -18,7 +18,7 @@ from kagkit.domain.model import (
 
 KEY_SEP = "|"
 OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
-_VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha"})
+_VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at"})
 _VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph"})
 
 
@@ -65,12 +65,7 @@ def _said_by_row(row: dict[str, Any]) -> dict[str, Any]:
 
 def _said_by_evidence(ev: dict[str, Any]) -> dict[str, Any]:
     """What a piece of evidence says: not where the same text stands by now."""
-    loc_obj = json.loads(canonical_json(ev["locator_json"]))
-    anc_obj = json.loads(canonical_json(ev["anchor_json"]))
-    if isinstance(anc_obj, dict) and anc_obj.get("sha256"):
-        anc_obj = {k: v for k, v in anc_obj.items() if k not in _VOLATILE_ANCHOR_KEYS}
-        if isinstance(loc_obj, dict):
-            loc_obj = {k: v for k, v in loc_obj.items() if k not in _VOLATILE_LOCATOR_KEYS}
+    loc_obj, anc_obj = _cited(ev["locator_json"], ev["anchor_json"])
     return {
         "row_key": ev["row_key"],
         "seq": int(ev["seq"]),
@@ -79,6 +74,22 @@ def _said_by_evidence(ev: dict[str, Any]) -> dict[str, Any]:
         "locator_json": loc_obj,
         "anchor_json": anc_obj,
     }
+
+
+def _cited(locator_json: str, anchor_json: str) -> tuple[Any, Any]:
+    loc_obj = json.loads(canonical_json(locator_json))
+    anc_obj = json.loads(canonical_json(anchor_json))
+    if isinstance(anc_obj, dict) and anc_obj.get("sha256"):
+        anc_obj = {k: v for k, v in anc_obj.items() if k not in _VOLATILE_ANCHOR_KEYS}
+        if isinstance(loc_obj, dict):
+            loc_obj = {k: v for k, v in loc_obj.items() if k not in _VOLATILE_LOCATOR_KEYS}
+    return loc_obj, anc_obj
+
+
+def cited_subject(source: str, locator_json: str, anchor_json: str) -> str:
+    """What a `stale` note is about: one text at one place, whichever rows cite it and in whatever order."""
+    said = canonical_json(list(_cited(locator_json, anchor_json)))
+    return f"{source}{KEY_SEP}{hashlib.sha256(said.encode('utf-8')).hexdigest()}"
 
 
 def content_key(table: str, row: dict[str, Any]) -> str:
