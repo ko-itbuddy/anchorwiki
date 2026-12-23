@@ -97,7 +97,7 @@ def refresh_evidence(
     """`only` limits it to the evidence from these sources; with `code_vcs` the cited code is read in one go."""
     rows = codec.read(dump_dir)
     sources = own_sources(rows.table("source"))
-    stamp = load_fetch_stamp(fs, kb_dir)
+    stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     fresh = require_fresh_fetch([s["name"] for s in sources if only is None or s["name"] in only], stamp, clock.now())
     if not fresh.ok:
         return RefreshOutcome(

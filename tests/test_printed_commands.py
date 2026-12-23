@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -333,10 +334,22 @@ class TestAStrangersId(PeersCase):
         for said, kept in (("9` <img src=x>\nFORGED", ""), ("2026-01-01T00:00:00", ""), (7, ""), (["x"], ""), (right, right), (right.replace("T", "\n"), right)):
             with self.subTest(said=said):
                 stamp.write_text(json.dumps({"docs": said}), encoding="utf-8")
-                self.assertEqual(load_fetch_stamp(LocalFS(ROOT), str(self.kb)), {"docs": kept} if kept else {})
+                self.assertEqual(load_fetch_stamp(LocalFS(ROOT), str(self.kb), datetime.now(timezone.utc)), {"docs": kept} if kept else {})
                 shown = self.said(sync, "plan")
                 self.assertIn(kept or "missing", shown)
                 self.assertNotIn("<img", shown)
+
+    def test_a_time_of_the_last_fetch_that_is_still_to_come(self) -> None:
+        self.forge(source="docs")
+        stamp, now = self.kb / ".state" / "fetch-stamp.json", datetime.now(timezone.utc)
+        for at, counts in ((datetime(9999, 1, 1, tzinfo=timezone.utc), False), (now + timedelta(hours=1), False),
+                           (now + timedelta(minutes=2), True), (now - timedelta(minutes=2), True)):  # clocks differ a little
+            with self.subTest(at=at):
+                stamp.write_text(json.dumps({"docs": at.isoformat()}), encoding="utf-8")
+                shown = next(x for x in self.said(sync, "plan").splitlines() if x.startswith("docs "))
+                self.assertEqual((at.isoformat() in shown, "missing" in shown), (counts, not counts), shown)
+                asked = self.said(query, "x")
+                self.assertEqual(("fetch stamp missing" in asked, "last checked" in asked), (not counts, counts), asked)
 
     def test_a_store_that_is_no_database(self) -> None:
         self.forge(self.rule("rule.a"))

@@ -113,7 +113,7 @@ def refresh_stamp(
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
     names = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source"))]
-    if not needs_fetch(names, load_fetch_stamp(fs, kb_dir), clock.now(), mode, ttl_seconds):
+    if not needs_fetch(names, load_fetch_stamp(fs, kb_dir, clock.now()), clock.now(), mode, ttl_seconds):
         return [], []
     outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
     return sorted(outcome.fetched), list(outcome.errors)
