@@ -71,7 +71,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
@@ -274,8 +274,8 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         request = " ".join(str(g[k]) for k in ("method", "path", "base", "raw") if g.get(k))
         candidates = ", ".join(json.loads(g["candidates"])) if g.get("candidates") else ""
         print(
-            f"  [{g['reason']}] {g['at']} {request} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
-            + (f" candidates: {candidates}" if candidates else "")
+            f"  [{g['reason']}] {told(one_line(g['at']))} {told(one_line(request))} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
+            + (f" candidates: {told(one_line(candidates))}" if candidates else "")
         )
         print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
     return 0

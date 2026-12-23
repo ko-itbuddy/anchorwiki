@@ -15,9 +15,8 @@ from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, re
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
-from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.shown_groups import GroupList, list_of
-from kagkit.domain.told import cell, cell_code, to_copy, told
+from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
 from scripts._wiring import KBContext, make_records
 
 
@@ -102,12 +101,12 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
     zone = _zone(args, ctx)
     lines = [f"[deleted] {len(found.items)} of {found.total} deletion(s), the newest first{''.join(f'; {a}' for a in found.asked)}"]
     for one in found.items:
-        label, more = f": {one['label']}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
-        lines.append(f"  - {told(one['row_key'])}{told(label)} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {told(one['reason']) if one['reason'] else 'none is kept'}")
+        label, more = f": {in_text(one['label'])}" if one["label"] else "", f", {one['with_it']} row(s) went with it" if one["with_it"] else ""
+        lines.append(f"  - {in_text(one['row_key'])}{label} — {shown(one['deleted_at'], zone) if one['deleted_at'] else 'unknown day'}; {one['state']}{more}; reason: {in_text(one['reason']) if one['reason'] else 'none is kept'}")
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
-        lines.append(f"next page: --after {quoted(found.next)}{in_powershell(found.next)}")
+        lines.append(f"next page: {option_in_text('--after', found.next, NEXT_IN_JSON)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
 
 

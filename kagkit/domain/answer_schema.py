@@ -21,7 +21,7 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
-from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, inert, original, plain, to_copy, told_in_json, web_address
+from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, inert, plain, quotation, starts_line, to_copy, told_in_json, web_address
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -610,10 +610,10 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
             since = f", first noticed {day}"
         lines.append(f"- `{_code(s['id'])}` **`{_code(s['locator'])}`** (`{_code(s['source'])}`, {status}{since})")
         lines.append("  - 기록 당시 (recorded):")
-        lines.extend(f"    > {original(ln)}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])
+        lines.extend(quotation(s["recorded"], 6, "    ") if s["recorded"] else ["    (저장된 원문 없음)"])
         version = f" {_cell(s['current_version'])}" if s["current_version"] else ""
         lines.append(f"  - 현재 (current{version}):")
-        lines.extend(f"    > {original(ln)}" for ln in (s["current"] or "(could not check: 지금 원문을 읽지 못함)").splitlines()[:6])
+        lines.extend(quotation(s["current"], 6, "    ") if s["current"] else ["    (could not check: 지금 원문을 읽지 못함)"])
     return [" ".join(line.splitlines()) for line in lines]
 
 
@@ -738,8 +738,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             if ev.excerpt and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
-                for eln in ev.excerpt.splitlines()[:6]:
-                    lines.append(f"  > {original(eln)}")
+                lines.extend(quotation(ev.excerpt, 6, "  "))
             elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
@@ -762,7 +761,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
     if packet.warnings:
         for w in packet.warnings:
-            lines.append(f"- {original(plain(w))}")
+            lines.append(f"- {starts_line(w)}")
     elif not has_any:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
     else:
