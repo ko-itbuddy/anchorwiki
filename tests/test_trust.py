@@ -23,7 +23,8 @@ for place in (str(ROOT), str(ROOT / "tests")):
 from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import LINE, Case  # noqa: E402
 
-from kagkit.adapters.vcs import trust as trust_list  # noqa: E402
+from kagkit.adapters.peers import write_list  # noqa: E402
+from kagkit.adapters.vcs import git_env, trust as trust_list  # noqa: E402
 from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
@@ -284,6 +285,44 @@ class TestTrust(Case):
         code, said = self.answer("y")
         self.assertEqual(code, 1, said)
         self.assertIn("others can write", said)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "needs file modes")
+    def test_what_the_program_makes_is_for_the_user_alone(self) -> None:
+        """A umask of 0002, as some systems give it, opens new files to the group."""
+        for umask in (0o002, 0o022, 0):
+            with self.subTest(oct(umask)):
+                home = self.tmp / f"home{umask}"
+                folder = home / ".config" / "anchorwiki"
+                before = os.umask(umask)
+                try:
+                    with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(folder)):
+                        self.assertEqual(self.answer("y", "y", "y")[0], 0)
+                        git_env.add_to_own(folder / "contacted-hosts.txt", "h.invalid /x\n")
+                        write_list([])
+                        self.assertEqual(self.answer(args=("--remove", str(self.outside / "one")))[0], 0)
+                        self.assertEqual(self.answer("y")[0], 0)
+                finally:
+                    os.umask(before)
+                self.assertEqual({p.name: oct(p.stat().st_mode & 0o777) for p in (home, *home.rglob("*"))}, {
+                    home.name: "0o700", ".config": "0o700", "anchorwiki": "0o700", "trusted-folders.txt": "0o600",
+                    "contacted-hosts.txt": "0o600", "knowledge-bases.toml": "0o600"})
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "needs file modes")
+    def test_a_line_added_by_hand_to_an_open_list(self) -> None:
+        """The message says why it did not help, and what helps."""
+        folder, facts = self.outside / "one", ["a=b"]
+        self.list.write_text(trust_list.how_to_trust(folder, facts).splitlines()[1].strip() + "\n", encoding="utf-8")
+        self.list.chmod(0o600)
+        self.assertTrue(trust_list.is_trusted(folder, facts))
+        for place, opened, closed in ((self.list, 0o664, 0o600), (self.list.parent, 0o775, 0o700)):
+            with self.subTest(place.name):
+                place.chmod(opened)
+                self.assertFalse(trust_list.is_trusted(folder, facts))
+                self.assertIn("chmod go-w", trust_list.how_to_trust(folder, facts))
+                self.assertIn("chmod go-w", self.cli("query", "words").stderr)
+                place.chmod(closed)
+                self.assertTrue(trust_list.is_trusted(folder, facts))
+                self.assertNotIn("chmod", trust_list.how_to_trust(folder, facts))
 
     @unittest.skipUnless(sys.platform != "win32", "needs a terminal of its own")
     def test_in_a_real_terminal_and_through_anc(self) -> None:

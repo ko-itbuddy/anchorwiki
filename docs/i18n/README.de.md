@@ -29,7 +29,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 Die Beispiel-Wissensbasis ist auf Koreanisch; die Frage im letzten Befehl bedeutet „Wo wird die Erstattungsfrist geprüft?“
 
-`install.py --verify` prüft nur die Laufzeitumgebung und die Beispiele. Es installiert nichts und ändert keine Agenteneinstellungen.
+`install.py --verify` prüft nur die Laufzeitumgebung und die Beispiele. Abgesehen vom Ordner `.venv`, den uv in diesem Ordner anlegt, installiert es nichts, und es ändert keine Agenteneinstellungen.
 
 Öffne auch deinen KI-Agenten in diesem Ordner `anchorwiki`. In 0.2.0 funktioniert das Plugin nicht für sich allein.
 

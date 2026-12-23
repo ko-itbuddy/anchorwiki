@@ -34,10 +34,11 @@ from kagkit.adapters.seen_kbs import (  # noqa: E402
     set_search_folders,
 )
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.domain.peers import VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.domain.row_time import shown as local  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
+from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
 def _name(args: argparse.Namespace) -> str:
@@ -193,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
             write_list(left)
             done = args.name
         else:
+            if args.command == "name" and args.visibility == PUBLIC != read_identity(kb := Path(args.kb).resolve()).visibility:
+                if not (answer := may_declare_public(kb)):
+                    return refused_public("peers name:", answer)
             done = _name(args) if args.command == "name" else _add(args)
     except (OSError, ValueError) as exc:
         print(f"FAIL peers {args.command}: {exc}", file=sys.stderr)

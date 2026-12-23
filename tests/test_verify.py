@@ -151,10 +151,10 @@ class TestVerify(unittest.TestCase):
         repo, place, cache = root / "repo", root / "place", root / "cache"
         place.mkdir()
 
-        def commit(result: str) -> None:
+        def commit(result: str, more: str = "") -> None:
             for name, text in (
                 ("tests/test_small.py", "import tempfile, unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n"
-                                        f"        tempfile.mkdtemp()\n        self.assertEqual({result!r}, 'good')\n"),
+                                        f"        tempfile.mkdtemp()\n        self.assertEqual({result!r}, 'good')\n{more}"),
                 ("scripts/fine.py", ""), (".github/actions/verify/action.yml", "      run: |\n        uv run scripts/fine.py --all\n"),
             ):
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -196,6 +196,12 @@ class TestVerify(unittest.TestCase):
             code, said = run()
             self.assertEqual(code, 0, said)
             self.assertIn("tests=1/1", said)
+            commit("good", "        import sys; print('Ran 1 test in 0.1s', file=sys.stderr)\n")
+            code, said = run()
+            self.assertEqual(code, 1, said)
+            self.assertIn("1 tests are known and 2 ran", said)
+            self.assertIn("test_small.py: 1 known, 2 ran", said)
+            self.assertEqual(len(list(cache.rglob("*test_small.py.log"))), 1)
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_an_unknown_commit_ends_with_2(self) -> None:

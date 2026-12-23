@@ -13,7 +13,7 @@ from pathlib import Path
 
 from kagkit.adapters.peers import read_identity, read_list, replace_file
 from kagkit.adapters.seen_kbs import seen_or_searched
-from kagkit.adapters.vcs.trust import in_powershell, only_mine, quoted, settings_dir, shown
+from kagkit.adapters.vcs.trust import in_powershell, make_settings_dir, only_mine, quoted, settings_dir, shown
 from kagkit.domain.peers import ListedKB, problem_with
 
 ASK = "say which KB: --kb <folder or name>"
@@ -73,7 +73,7 @@ def write_defaults(new: Defaults) -> None:
         lines.append(f"default = {json.dumps(new.everywhere)}")
     lines += ["", "[here]", *(f"{json.dumps(folder, ensure_ascii=False)} = {json.dumps(name)}" for folder, name in sorted(new.here.items()))]
     file = defaults_file()
-    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    make_settings_dir()
     replace_file(file, "\n".join(lines) + "\n", mode=0o600)
 
 

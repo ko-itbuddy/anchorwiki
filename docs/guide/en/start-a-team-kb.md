@@ -86,12 +86,14 @@ git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Start the team wiki"
 ```
 
-Make an empty repository on the Git server your team uses and push to its address.
+Make an empty **private** repository on the Git server your team uses and push to its address.
 
 ```bash
 git -C ../team-wiki remote add origin <team repository address>
 git -C ../team-wiki push -u origin main
 ```
+
+If the repository is public, AnchorWiki stops the push and says what to do. `init.py` has put this check in; on a team member's computer it comes with the first run of `update.py`. The push also stops when nobody can find out whether the repository is public. If you know that it is private, run the command from the message once in a terminal and answer it. The check is on by default. To switch it off, run `uv run scripts/push_check.py --off --kb ../team-wiki/kb` in a terminal; it is then off only for you on this computer and stays on for your team. [The reference](../../reference.md#공개-저장소에-올라가지-않게-막기) (Korean) says what this cannot stop: a clone without the check, files uploaded on the web page, a repository made public later, and a knowledge base that is only in the history.
 
 What team members need to prepare is in [Join an existing team knowledge base](#join-an-existing-team-knowledge-base).
 

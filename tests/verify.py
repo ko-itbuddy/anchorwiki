@@ -290,23 +290,26 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
             pool.shutdown(wait=False, cancel_futures=True)
             raise
 
-    ran = skipped = 0
-    for _, _, log in test_results:
+    ran_in, skipped = dict.fromkeys(names, 0), 0
+    for file, _, log in test_results:
         text = log.read_text(encoding="utf-8", errors="replace")
-        ran += sum(int(n) for n in re.findall(r"^Ran (\d+) tests? in ", text, re.M))
+        ran_in[file] += sum(int(n) for n in re.findall(r"^Ran (\d+) tests? in ", text, re.M))
         skipped += sum(int(n) for n in re.findall(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", text, re.M))
-    known = sum(len(tests) for tests in names.values())
+    known, ran = sum(len(tests) for tests in names.values()), sum(ran_in.values())
+    miscounted = [file for file, tests in names.items() if ran_in[file] != len(tests)]
     bad = 0
-    kept = keep_logs([log for _, code, log in results if code])
+    kept = keep_logs([log for name, code, log in results if code or name in miscounted])
     for name, code, log in results:
         if code:
             bad += 1
             print(f"FAIL {name} exit={code} log={kept / log.name}")
             for line in re.findall(r"^(?:FAIL|ERROR)\b.*$", log.read_text(encoding="utf-8", errors="replace"), re.M)[:10]:
                 print(f"     {line[:300]}")
-    if ran != known:
+    if miscounted:
         bad += 1
-        print(f"FAIL {known} tests are known and {ran} ran")
+        print(f"FAIL {known} tests are known and {ran} ran; the logs of these files are in {kept}")
+        for file in miscounted:
+            print(f"     {file}: {len(names[file])} known, {ran_in[file]} ran")
     private = "private=not-compared"
     if words:
         plain = ["git", "-c", "core.quotePath=false"]  # a Korean file name as it is

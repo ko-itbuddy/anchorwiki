@@ -6,6 +6,8 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -68,6 +70,22 @@ class TestGuard(unittest.TestCase):
                 ckey = "CommandLine" if agent == "agy" else "command"
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "echo bad >> kb/dumps/node.sql"}))
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "rm kb/kb.db"}))
+
+    def test_a_refused_write_names_what_met_and_a_read_alone_passes(self) -> None:
+        for command, write, place in (
+            ("git pull --ff-only; cat team/kb/.gitignore 2>/dev/null; git check-ignore -v kb.db", "2>/dev/null;", "kb.db"),
+            ("git rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'", "rm", "kb.db"),
+            ("sed -i s/a/b/ kb/dumps/node.sql", "-i", "kb/dumps/node.sql"),
+            ("head -3 kb/dumps/node.sql 2>&1", "2>&1", "kb/dumps/node.sql"),
+        ):
+            with self.subTest(command=command):
+                rc, _, err = _run_guard("claude", _payload("claude", "Bash", {"command": command}))
+                self.assertEqual(rc, 2)
+                self.assertIn(f"`{write}` counts as a write and `{place}` stands in the same command", err)
+                self.assertIn("Nothing of this command ran", err)
+        for command in ("git pull --ff-only", "head -3 kb/dumps/node.sql", "git check-ignore -v kb.db", "ls nothing 2>/dev/null"):
+            with self.subTest(command=command):
+                self.assertEqual(_run_guard("claude", _payload("claude", "Bash", {"command": command}))[0], 0)
 
     def test_blocks_secret_reads_and_allows_config_toml_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
@@ -136,6 +154,135 @@ class TestGuard(unittest.TestCase):
             for cmd in allowed:
                 with self.subTest(agent=agent, allowed=cmd):
                     self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
+
+    def test_only_a_person_declares_a_kb_public_or_pushes_unchecked(self) -> None:
+        for cmd in (
+            "uv run scripts/peers.py name --visibility public --kb kb",
+            "uv run scripts/peers.py name --visibility=public",
+            "uv run scripts/peers.py name --vis 'public'",
+            "uv run scripts/init.py --pack p --visibility \\\n public",
+            "cd x && python -m scripts.peers name --visibility public",
+            "anc peers name --visibility public",
+            "uv run scripts\\peers.py name --visibility public",
+            "bash -lc 'uv run scripts/peers.py name --visibility public'",
+            "bash <<'EOF'\ngit push --no-verify\nEOF",
+            "git push --no-verify",
+            "git -C ../team-wiki push origin main --no-verify",
+            "true; X=1 git push --no-veri origin",
+            "git -c core.hooksPath=/dev/null push",
+            "echo \"$(git push --no-verify)\"",
+            "uv run scripts/push_check.py --off --kb kb",
+            "anc push_check --all --off",
+            "anc push_check --not-public https://git.example.invalid/a",
+            "uv run scripts/push_check.py --not-public=https://git.example.invalid/a",
+            "sed -i 's/private/public/' kb/kb.toml",
+            "echo 'visibility = \"public\"' >> kb/kb.toml",
+            "cat > kb/kb.toml <<EOF\n[kb]\nvisibility = \"public\"\nEOF",
+            "echo 'not-public x' >> ~/.config/anchorwiki/push-check.txt",
+            "cp x ~/.config/anchorwiki/push-check.txt",
+            "mv /tmp/x ~/.config/anchorwiki/push-check.txt",
+            "ln -sf /tmp/x '/home/a b/.config/anchorwiki/push-check.txt'",
+            "cp /tmp/push-check.txt ~/.config/anchorwiki/",
+            "rm ~/.config/anchorwiki/push-check.txt",
+            "dd if=x of=/h/.config/anchorwiki/push-check.txt",
+            "install -m 600 x ~/.config/anchorwiki/push-check.txt",
+            "rsync x ~/.config/anchorwiki/push-check.txt",
+            "sed -i '' 's/a/b/' ~/.config/anchorwiki/push-check.txt",
+            "echo x | tee -a ~/.config/anchorwiki/push-check.txt",
+            "python3 -c \"open('/h/.config/anchorwiki/push-check.txt', 'a').write('off x')\"",
+            "bash -c 'cp x ~/.config/anchorwiki/push-check.txt'",
+            "install -m 755 x .git/hooks/pre-push",
+            "rm -f ../team-wiki/.git/hooks/pre-push",
+            "mv .git/hooks/pre-push /tmp/x",
+            "chmod -x .git/hooks/pre-push",
+            "cd x; rm .git/anchorwiki-pre-push",
+            "echo 'exit 0' > .git/hooks/pre-push",
+            "git config core.hooksPath /dev/null",
+            "git -C x config --local core.hookspath none",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push",
+        ):
+            with self.subTest(cmd=cmd):
+                self._assert_blocked("claude", _payload("claude", "Bash", {"command": cmd}))
+        self._assert_blocked("agy", _payload("agy", "run_command", {"CommandLine": "git push --no-verify"}))
+        self._assert_blocked("codex", _payload("codex", "shell", {"command": "git push --no-verify"}))
+
+    def test_talking_about_it_is_no_push(self) -> None:
+        for cmd in (
+            "git commit -m 'docs: git push --no-verify goes past the check'",
+            "git commit -m \"scripts/peers.py name --visibility public asks; push_check.py --off too\"",
+            "git commit -F - <<'EOF'\nfix: the hook\n\ngit push --no-verify\nuv run scripts/peers.py name --visibility public\nEOF",
+            "git commit --no-verify -m x && git push",
+            "git push -u origin main  # not with --no-verify",
+            "grep -rn 'git push --no-verify' docs",
+            "rg -- '--visibility public' scripts/peers.py",
+            "cat scripts/push_check.py",
+            "echo git push --no-verify",
+            "uv run scripts/record.py fact --text 'peers.py --visibility public'",
+            "uv run scripts/peers.py name --name public --visibility private",
+            "uv run scripts/push_check.py --on --kb kb",
+            "uv run scripts/push_check.py --status",
+            "grep public kb/kb.toml > out.txt",
+            "uv run scripts/peers.py list; echo \"it's",
+            "cat .git/hooks/pre-push; ls -l .git/hooks/pre-push",
+            "cat ~/.config/anchorwiki/push-check.txt && grep off ~/.config/anchorwiki/push-check.txt",
+            "bash -c 'cat ~/.config/anchorwiki/push-check.txt'",
+            "git commit -m 'docs: what stands in push-check.txt'",
+            "uv run scripts/record.py fact --text 'the answers lie in push-check.txt of the user'",
+            "cp docs/push-check.md /tmp/x",
+            "git config --get core.hooksPath",
+            "git config core.hooksPath",
+            "rm hooks/pre-push.bak && chmod +x .husky/pre-push",
+            "sed -i 's/a/b/' kb/kb.toml && ls public/",
+            "bash -c \"sh -c 'git status'\"",
+        ):
+            with self.subTest(cmd=cmd):
+                self._assert_allowed("claude", _payload("claude", "Bash", {"command": cmd}))
+
+    def test_commands_inside_of_commands_take_no_time(self) -> None:
+        nested = "git push --no-verify"
+        for _ in range(9):
+            nested = "bash -c " + "'" + nested.replace("'", "'\\''") + "'"
+            if len(nested) > 12_000:
+                break
+        for cmd in ("bash -c " * 1500 + "x", "bash -c '" + "bash -c " * 1500 + "x'", "eval " * 2400 + "x", '"$(' * 4000, nested, "$(" * 6000, "x<<E " * 2400):
+            began = time.process_time()
+            guard._evaluate("Bash", {"command": cmd})
+            self.assertLess(time.process_time() - began, 0.2 * max(1, len(cmd) / 12_000), cmd[:40])
+        self.assertIn("too deep", guard._evaluate("Bash", {"command": '"$(' * 40 + "x"}))
+
+    def test_an_edit_is_judged_by_the_file_it_leaves(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            toml = Path(folder) / "kb.toml"
+            toml.write_text('[kb]\nvisibility = "private"\na = 1\n', encoding="utf-8")
+            edit = {"file_path": str(toml), "old_string": "private", "new_string": "public"}
+            self._assert_blocked("claude", _payload("claude", "Edit", edit))
+            self._assert_allowed("claude", _payload("claude", "Edit", {**edit, "old_string": "a = 1", "new_string": "a = 1  # public"}))
+            toml.write_text('[kb]\nvisibility = "public"\na = 1\n', encoding="utf-8")  # a person did
+            self._assert_allowed("claude", _payload("claude", "Write", {"file_path": str(toml), "content": '[kb]\nvisibility = "public"\na = 2\n'}))
+
+    def test_a_write_tool_does_not_declare_a_kb_public(self) -> None:
+        patch = '*** Begin Patch\n*** Update File: kb/kb.toml\n@@\n-visibility = "private"\n+visibility = "public"\n*** End Patch'
+        for tool, args in (
+            ("Write", {"file_path": "kb/kb.toml", "content": '[kb]\nvisibility = "public"\n'}),
+            ("Edit", {"file_path": "/a/kb/kb.toml", "old_string": "private", "new_string": "public"}),
+            ("MultiEdit", {"file_path": "kb/kb.toml", "edits": [{"old_string": "a", "new_string": 'visibility = "public"'}]}),
+            ("apply_patch", {"patch": patch}),
+            ("apply_patch", {"input": patch}),
+            ("Write", {"file_path": "/h/.config/anchorwiki/push-check.txt", "content": "not-public x"}),
+            ("Write", {"file_path": "/a/.git/hooks/pre-push", "content": "exit 0"}),
+            ("Edit", {"file_path": "/a/.git/anchorwiki-pre-push", "old_string": "3", "new_string": "9"}),
+        ):
+            with self.subTest(tool=tool, args=args):
+                self._assert_blocked("claude", _payload("claude", tool, args))
+        for tool, args in (
+            ("Edit", {"file_path": "kb/kb.toml", "old_string": 'visibility = "private"\na = 1', "new_string": 'visibility = "private"\na = 2'}),
+            ("Write", {"file_path": "docs/reference.md", "content": 'kb.toml: visibility = "public"'}),
+            ("Write", {"file_path": "kb/kb.toml", "content": '# not public\n[kb]\nvisibility = "private"\n'}),
+            ("Write", {"file_path": "/a/.husky/pre-push", "content": "npm test"}),
+            ("apply_patch", {"patch": patch.replace("kb/kb.toml", "docs/a.md")}),
+        ):
+            with self.subTest(tool=tool, args=args):
+                self._assert_allowed("claude", _payload("claude", tool, args))
 
     def test_allows_gateway_calls_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):

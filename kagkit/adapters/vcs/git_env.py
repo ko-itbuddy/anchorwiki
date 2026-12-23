@@ -27,7 +27,7 @@ from typing import IO, Any
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
-from kagkit.adapters.vcs.trust import Question, how_to_trust, is_trusted, settings_dir, shown, spelled
+from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
 from kagkit.domain.model import UntrustedRepositoryError
 
 _REDIRECT_VARS = (
@@ -587,8 +587,6 @@ def _tell_new_hosts(repo: _Repository) -> None:
         print(f"NOTE first contact with {host}: the git settings in {folder} name this address", file=sys.stderr, flush=True)
     if fresh:
         try:
-            seen.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            with seen.open("a", encoding="utf-8") as out:
-                out.write("".join(f"{line}\n" for line in fresh))
+            add_to_own(seen, "".join(f"{line}\n" for line in fresh))
         except OSError:
             pass  # it is said again next time

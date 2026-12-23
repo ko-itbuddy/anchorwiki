@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, spelled, take_back, trust_file  # noqa: E402
+from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, what_is_open  # noqa: E402
 
 
@@ -53,7 +53,7 @@ def _ask(kb_dir: Path) -> int:
                 continue
             remember(question.folder, question.facts)
             if not is_trusted(question.folder, question.facts):
-                raise ValueError(f"others can write to {trust_file()} or its folder, so the list does not count: `chmod go-w` both")
+                raise ValueError(written_by_others() or f"{trust_file()} does not hold what was written to it")
             print("ok accepted")
     print()
     if left:

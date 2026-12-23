@@ -29,7 +29,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 La base de conocimiento de ejemplo está en coreano; la pregunta del último comando significa «¿Dónde se comprueba el plazo de reembolso?».
 
-`install.py --verify` solo comprueba el entorno de ejecución y los ejemplos. No instala nada ni cambia la configuración de ningún agente.
+`install.py --verify` solo comprueba el entorno de ejecución y los ejemplos. Aparte del `.venv` que uv crea en esta carpeta, no instala nada, y no cambia la configuración de ningún agente.
 
 Abre también tu agente de IA en esta carpeta `anchorwiki`. En la versión 0.2.0 el plugin no funciona por sí solo.
 

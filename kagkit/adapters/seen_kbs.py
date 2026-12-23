@@ -22,7 +22,7 @@ from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
-from kagkit.adapters.vcs.trust import only_mine, settings_dir
+from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from kagkit.domain.peers import Identity, identity_of
 
 RAN, FOUND, BESIDE = "ran", "found", "beside"  # a command ran in it, a search met it, it lies beside such a one
@@ -190,7 +190,7 @@ def search_folders() -> list[str]:
 
 def set_search_folders(folders: list[str]) -> None:
     file = search_file()
-    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    make_settings_dir()
     replace_file(file, "".join(f"{folder}\n" for folder in folders), mode=0o600)
 
 
