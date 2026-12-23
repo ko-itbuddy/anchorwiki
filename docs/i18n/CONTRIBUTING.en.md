@@ -60,7 +60,7 @@ Commit, then run:
 uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
-It runs the tests that belong to your change and looks at the sign-off, generated files and private data. Below each `MISSING` line stands how to repair it. You do not have to run all tests; CI does it on Linux.
+It runs the tests that belong to your change and looks at the sign-off, generated files, tokens and keys. It cannot see names of companies or customers and internal addresses: look for those yourself. Below each `MISSING` line stands how to repair it. You do not have to run all tests; CI does it on Linux.
 
 To run chosen test files yourself, also with changes that are not committed (macOS and Linux):
 

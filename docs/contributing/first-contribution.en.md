@@ -63,7 +63,7 @@ git config user.email "<mail address>"
 uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
-It looks at the name of the branch, the newest `next`, the sign-off, private data, and the tests that belong to the changed files. It repairs nothing and sends nothing. Below each `MISSING` line, `->` says how to repair it. Repair until the last line says `READY`.
+It looks at the name of the branch, the newest `next`, the sign-off, tokens and keys, and the tests that belong to the changed files. It repairs nothing and sends nothing. It cannot see names of companies or customers and internal addresses: look for those yourself with `git diff upstream/next...HEAD`. Below each `MISSING` line, `->` says how to repair it. Repair until the last line says `READY`.
 
 You can open a pull request before everything is done. Say in it what is still missing.
 

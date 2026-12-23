@@ -103,7 +103,7 @@ class ReadyTest(unittest.TestCase):
     def test_code_without_a_test(self) -> None:
         self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")
         self.commit("feat(grouper): group by calls", "-s")
-        self.assertIn("the code changed and no test did", self.said(1))
+        self.assertIn("note    the code changed and no test did", self.said(0))
 
     def test_the_repair_of_the_sign_off_works(self) -> None:
         self.good()
@@ -129,12 +129,45 @@ class ReadyTest(unittest.TestCase):
 
     def test_names_of_branches(self) -> None:
         self.good()
-        for name in ("main", "next", ""):
-            self.assertIn("it needs a branch of its own", self.said(1, "--no-tests", f"--branch={name}"))
-        for name in ("feature/calls-graph", "feat/calls", "feat/group-v2", "feat/Group-Calls", "feat/a-b-c-d-e", "fix/calls-second", "-x"):
-            self.assertIn("wanted: feat/", self.said(1, "--no-tests", f"--branch={name}"))
+        for name in ("feature/calls-graph", "feat/calls", "feat/group-v2", "feat/Group-Calls", "feat/a-b-c-d-e", "fix/calls-second", "patch-1"):
+            self.git("branch", "-m", name)
+            self.assertIn("wanted: feat/", self.said(1, "--no-tests"))
         for name in ("feat/group-by-calls", "docs/say-more", "fix/stale-fetch", "perf/fewer-git-starts"):
-            self.said(0, "--no-tests", f"--branch={name}")
+            self.git("branch", "-m", name)
+            self.assertIn(f"ok      the branch is called {name}", self.said(0, "--no-tests"))
+        for name in ("patch-1", "main", "next", "-x"):  # the pull request is open: nobody can rename its branch
+            self.assertIn(f"note    the branch is called {name}, which does not follow the rule", self.said(0, "--no-tests", f"--branch={name}"))
+        self.git("switch", "-q", "--detach")
+        self.assertIn("the work is on no branch; it needs a branch of its own", self.said(1, "--no-tests"))
+
+    def test_what_lies_on_other_branches_is_not_looked_at(self) -> None:
+        self.write("scripts/security_audit.py", "import subprocess, sys\nsys.exit('found' if 'TOKEN' in subprocess.run(['git', 'log', '--all', '-p', '--format=%h', '--', 'notes.txt'], capture_output=True, text=True).stdout else 0)\n")
+        self.good()
+        self.git("tag", "-a", "-m", "old", "old")
+        self.git("switch", "-q", "-c", "feat/another-thing")
+        self.write("notes.txt", "TOKEN\n")
+        self.commit("feat: another thing", "-s")
+        self.said(1, "--no-tests")
+        self.git("tag", "-a", "-m", "mine", "mine")
+        self.git("switch", "-q", "feat/group-by-calls")
+        self.assertIn("Names of companies and customers and internal addresses only you can see", self.said(0, "--no-tests"))
+
+    def test_the_tests_do_not_see_the_git_settings_of_the_user(self) -> None:
+        self.good()
+        self.write("tests/test_calls.py", "import subprocess, unittest\nfrom kagkit.adapters.grouper.calls import NAME\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                   "        self.assertEqual(subprocess.run(['git', 'config', '--global', 'commit.gpgsign'], capture_output=True, text=True).stdout, '')\n")
+        self.commit("test: the settings", "-s")
+        settings = self.repo.parent / "settings-of-the-user"
+        settings.write_text("[commit]\n\tgpgsign = true\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(settings)}):
+            self.said(0)
+
+    def test_a_clone_with_a_part_of_the_history(self) -> None:
+        self.good()
+        part = self.repo.parent / "part"
+        self.git("clone", "-q", "--depth", "1", "--no-single-branch", self.repo.as_uri(), str(part))
+        with mock.patch.object(ready_for_pr, "ROOT", part):
+            self.assertIn("git fetch --unshallow", self.said(2, "--no-tests", "--next", "origin/next"))
 
     def test_no_commit_yet(self) -> None:
         self.assertIn("there is no commit on this branch yet", self.said(1, "--no-tests"))

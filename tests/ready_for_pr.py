@@ -1,7 +1,7 @@
 """Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
 It looks at what is committed: the name of the branch, the newest `next`, the sign-off of every commit, files that
-are generated or belong to the maintainers, private data, and the tests that belong to the changed files. Each line
+are generated or belong to the maintainers, tokens and keys, and the tests that belong to the changed files. Each line
 says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
 nothing; the only thing it asks the network for is the newest `next`.
 
@@ -59,10 +59,12 @@ def git(*args: str, cwd: Path | None = None, may_fail: bool = False) -> str:
 class Look:
     """What was seen, line by line, with the command that repairs it."""
 
-    def __init__(self, commit: str, next_: str, branch: str) -> None:
-        self.commit, self.next, self.branch = commit, next_, branch
+    def __init__(self, commit: str, next_: str, branch: str, open_already: bool = False) -> None:
+        self.commit, self.next, self.branch, self.open_already = commit, next_, branch, open_already
         self.lines: list[tuple[str, str, str]] = []
         self.start = git("merge-base", next_, commit, may_fail=True).strip()
+        if not self.start and git("rev-parse", "--is-shallow-repository").strip() == "true":
+            raise CannotLook(f"this clone holds only a part of the history. Run: git fetch --unshallow {REPO_URL}.git next")
         if not self.start:
             raise CannotLook("this branch and next have no commit in common; make a new branch from next, as docs/contributing/first-contribution.md says")
         # What the branch brings. A commit of next that was merged into it is not among them.
@@ -74,11 +76,13 @@ class Look:
     def name(self) -> None:
         if NAME.fullmatch(self.branch):
             self.say("ok", f"the branch is called {self.branch}")
+        elif self.open_already:  # GitHub itself calls an edit on the web page patch-1, and nobody can rename the branch of an open pull request
+            self.say("note", f"the branch is called {self.branch}, which does not follow the rule. Leave it: whoever merges writes a name that does into the message")
         elif self.branch in ("", "main", "next"):
             self.say("missing", f"the work is on {self.branch or 'no branch'}; it needs a branch of its own", "git switch -c feat/say-what-changes")
         else:
             self.say("missing", f"the branch is called {self.branch}; wanted: feat/, fix/, perf/ or docs/ and two to four English words in small letters that say what changes, no numbers",
-                     "git branch -m feat/say-what-changes   (is a pull request open already? then leave the name and say so there)")
+                     "git branch -m feat/say-what-changes   (is a pull request open already? then leave the name)")
 
     def newest(self) -> None:
         behind = int(git("rev-list", "--count", f"{self.commit}..{self.next}").strip())
@@ -129,14 +133,17 @@ class Look:
     def env(self) -> dict[str, str]:
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
         own = {"KAG_CONFIG_DIR": str(self.folder.parent / "settings"), "KAG_CACHE_DIR": str(self.folder.parent / "cache")}
+        own |= {"GIT_CONFIG_GLOBAL": str(self.folder.parent / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}  # a user who signs every commit is asked nothing
         return clean | own | {"PYTHONUTF8": "1", verify.RUNS: "1"}
 
     def copy(self, place: Path) -> None:
         """A clone of the commit. The examples read a branch main, and the address says whose repository it is."""
         self.folder = place / "copy"
-        git("clone", "--quiet", "--no-checkout", str(ROOT), str(self.folder), cwd=place)
+        git("clone", "--quiet", "--no-checkout", "--no-tags", str(ROOT), str(self.folder), cwd=place)
         git("checkout", "--quiet", "-B", "main", self.commit, cwd=self.folder)
-        git("remote", "set-url", "origin", f"{REPO_URL}.git", cwd=self.folder)
+        git("remote", "remove", "origin", cwd=self.folder)  # and with it the other branches: what lies there is not in this pull request
+        git("remote", "add", "origin", f"{REPO_URL}.git", cwd=self.folder)
+        (place / "gitconfig").touch()
 
     def tests(self, place: Path) -> None:
         run, left = tests_for(self.changed, self.folder / "tests")
@@ -164,7 +171,7 @@ class Look:
         if left:
             self.say("note", f"{len(left)} more test files name what you changed and run in the pull request only: {', '.join(left[:8])}" + (", ..." if len(left) > 8 else ""))
         if any(name.startswith(("kagkit/", "scripts/")) for name in self.changed) and not any(name.startswith("tests/test_") for name in self.changed):
-            self.say("missing", "the code changed and no test did", "add a test that fails without your change: tests/test_<what it is about>.py")
+            self.say("note", "the code changed and no test did; a reviewer asks for one, unless only a comment or a text changed", "add a test that fails without your change: tests/test_<what it is about>.py")
 
 
 def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
@@ -212,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-tests", action="store_true", help="look at everything but the tests")
     parser.add_argument("--next", metavar="REF", help="compare with this commit instead of fetching the newest next")
     parser.add_argument("--commit", default="HEAD", help="the last commit of the branch (default: HEAD)")
-    parser.add_argument("--branch", help="the name of the branch, where git does not know it, as in CI")
+    parser.add_argument("--branch", help="the name of the branch of a pull request that is open already, as in CI")
     args = parser.parse_args(argv)
     if os.environ.get(verify.RUNS):
         print("could not look: a script or test of this repository is running already and started this one", file=sys.stderr)
@@ -223,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         next_ = git("rev-parse", "--verify", f"{args.next}^{{commit}}").strip() if args.next else newest_next()
         commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}").strip()
-        look = Look(commit, next_, args.branch if args.branch is not None else git("branch", "--show-current").strip())
+        look = Look(commit, next_, args.branch if args.branch is not None else git("branch", "--show-current").strip(), args.branch is not None)
         look.name()
         look.newest()
         look.committed()
@@ -233,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
-            look.checked("no private data was found", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
+            look.checked("no token, key or file of secrets was found. Names of companies and customers and internal addresses only you can see: git diff " + look.start[:12] + "...HEAD", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
             if not args.no_tests:
                 look.tests(Path(folder).resolve())
     except CannotLook as why:
