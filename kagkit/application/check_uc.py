@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -45,6 +45,8 @@ from kagkit.ports.protocols import (
 )
 
 
+C3, C6 = "C3_inputs_present", "C6_referential_integrity"
+C7, C8 = "C7_evidence_current", "C8_evidence_servable"
 C9, C10 = "C9_confirmed_reviewed", "C10_no_isa_cycles"
 
 
@@ -104,6 +106,30 @@ def _source_obj(raw: dict[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
         main_branch=raw["main_branch"],
         settings_json=raw["settings_json"],
     )
+
+
+def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Collection[str] = ()) -> list[str]:
+    """What the registered sources should have given and did not. Only a source of text is expected to give chunks.
+
+    A code source without nodes is named by C15; here it counts when no code source gave any.
+    """
+    if not rows.table("source"):
+        return ["sources=0"]
+    kinds = pack.evidence_kinds if pack else {}
+    adapter = {str(s["name"]): kinds[s["kind"]].adapter if s["kind"] in kinds else str(s["kind"]) for s in rows.table("source")}
+    split = {rule.source_kind for rule in pack.chunkers} if pack else set()
+    chunked = {str(c["source"]) for c in rows.table("chunk")}
+    silent = [
+        str(s["name"]) for s in rows.table("source")
+        if adapter[s["name"]] != "code" and {s["kind"], adapter[s["name"]]} & split and s["name"] not in chunked and s["name"] not in unreached]
+    missing = [f"chunks=0 from {', '.join(silent)}"] if silent else []
+    code = [name for name, kind in adapter.items() if kind == "code"]
+    if rows.table("node"):
+        missing += ["evidence=0"] if not rows.table("evidence") else []
+        missing += ["term_rules=0"] if not term_rules else []
+    elif code:
+        missing.append(f"nodes=0 from {', '.join(code)}")
+    return missing
 
 
 def run_checks(
@@ -174,30 +200,17 @@ def run_checks(
     n_ev = len(rows.table("evidence"))
     term_rules = store.term_rules() if store is not None else []
     n_tr = len(term_rules)
-    missing_inputs: list[str] = []
-    if n_sources == 0:
-        missing_inputs.append("sources=0")
-    if n_nodes == 0:
-        missing_inputs.append("nodes=0")
-    if n_chunks == 0:
-        missing_inputs.append("chunks=0")
-    if n_ev == 0:
-        missing_inputs.append("evidence=0")
-    if n_tr == 0:
-        missing_inputs.append("term_rules=0")
-    if missing_inputs:
-        results.append(
-            CheckResult(
-                "C3_inputs_present",
-                False,
-                f"empty input ({', '.join(missing_inputs)}; expected on a new KB — clear with: "
-                "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules)",
-            )
-        )
+    missing = missing_inputs(rows, pack, n_tr, unreached)
+    if missing or not n_ev:
+        if missing and n_sources:
+            fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
+        else:
+            fix = ("expected on a new KB — clear with: "
+                   "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules")
+        why = "; ".join(missing) or "no fact with evidence is recorded yet"
+        results.append(CheckResult(C3, False, f"empty input ({why}; {fix})", empty=not missing))
     else:
-        results.append(
-            CheckResult("C3_inputs_present", True, f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_tr}")
-        )
+        results.append(CheckResult(C3, True, f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_tr}"))
 
     # C4: Store fresh
     expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
@@ -256,7 +269,10 @@ def run_checks(
                 CheckResult("C6_referential_integrity", False, "; ".join(fk_errs[:5]))
             )
         else:
-            results.append(CheckResult("C6_referential_integrity", True, str(n_ev)))
+            looked_at = n_ev + n_chunks + n_nodes
+            results.append(
+                CheckResult(C6, True, str(n_ev) if n_ev else f"0 (no evidence yet; chunks={n_chunks}, nodes={n_nodes})")
+                if looked_at else CheckResult(C6, False, "empty input (no row refers to another one yet)", empty=True))
 
     # C7 & C8: Evidence current & servable (enabled from Step 3)
     if enable_evidence_checks:
@@ -267,6 +283,7 @@ def run_checks(
                     "C7_evidence_current",
                     False,
                     "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
+                    empty=True,
                 )
             )
             results.append(
@@ -274,6 +291,7 @@ def run_checks(
                     "C8_evidence_servable",
                     False,
                     "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
+                    empty=True,
                 )
             )
         else:
@@ -488,7 +506,8 @@ def run_checks(
     detail = "; ".join(unpaired[:5]) or str(n_hand)
     if kept or any(p.endswith(FILLS_NO_GAP) and p.startswith("edge:") for p in unpaired):
         detail += (
-            ". Is a relation right: cite the line of the call (record.py edge --json '<the same row>' --evidence <source>:<path>:<line>),"
+            ". Is a relation right: cite the line of the call (record.py show --row '<this relation>' prints the row;"
+            " record.py edge --json '<that row>' --evidence <source>:<path>:<line>),"
             " then review.py add --verdict pass and promote.py; for a relation of a person (origin owner) cite the document that says so"
             " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:

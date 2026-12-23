@@ -132,6 +132,8 @@ def init_kb(
     ):
         raise ValueError(f"a knowledge base already exists at {kb_dir}")
     pack = pack_loader.load(pack_abs)
+    if fs.exists(existing):
+        codec.read(existing)  # the write below refuses what this format cannot read: find out before kb.toml changes
     fs.mkdir(kb_dir)
     dump_dir = fs.join_path(kb_dir, "dumps")
     fs.mkdir(dump_dir)

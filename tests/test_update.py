@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +22,7 @@ from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from scripts import add_source, build, check, extract, fetch, ingest, refresh, review, update  # noqa: E402
+from scripts import add_source, build, check, extract, fetch, ingest, init, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run_git  # noqa: E402
@@ -114,8 +115,8 @@ class TestUpdate(KbCase):
         relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
         review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
                       "reviewer_checklist_version": "2", "reviewed_at": "2026-01-05T00:00:00+00:00"}
-        for name, tables in (("relations", {"concept_rel": [relation]}), ("reviews", {"review": [review_row]})):
-            with self.subTest(name):
+        for lost, other, tables in ((C10, C9, {"concept_rel": [relation]}), (C9, C10, {"review": [review_row]})):
+            with self.subTest(lost):
                 rows = new.copy()
                 for table, held in tables.items():
                     rows.set_table(table, held)
@@ -124,7 +125,8 @@ class TestUpdate(KbCase):
                 codec.write(self.dumps, new)
                 commit(self.kb, {})
                 out, _ = self.update(code=1)
-                self.assertNotIn("NOT YET", out)
+                self.assertIn(f"FAIL {lost} empty input", out)
+                self.assertIn(f"NOT YET: {other}", out)
                 git(self.kb, "reset", "-q", "--hard", "HEAD~2")
         self.assertIn("NOT YET", self.update()[0])
 
@@ -134,20 +136,23 @@ class TestUpdate(KbCase):
         kept = codec.read(self.dumps)
         empty = {name: CheckResult(name, False, "empty input", empty=True) for name in (C9, C10)}
         key = row_key_for_row("node", next(n for n in kept.table("node") if n["type"] == "function"))
-        for verdict, waits in (("unresolved", {C9, C10}), ("pass", set())):
+        for verdict, waits in (("unresolved", {C9, C10}), ("pass", {C10})):
             with self.subTest(verdict):
                 codec.write(self.dumps, kept)
                 done = run(review.main, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
                 self.assertEqual(done[0], 0, done)
                 self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
-                out, _ = self.update(code=0 if waits else 1)
-                self.assertEqual("NOT YET" in out, bool(waits))
-        self.assertIn(f"FAIL {C10} empty input", out)  # it is shown as ever beside another failure
+                out, _ = self.update(code=0 if C9 in waits else 1)
+                self.assertEqual({name for name in (C9, C10) if f"NOT YET: {name}" in out}, waits)
+        self.assertIn(f"FAIL {C9} empty input", out)  # a review that passed is there, and no confirmed row
+        self.assertNotIn(f"FAIL {C10}", out)  # beside a failure, what has not begun is still no failure
+        self.assertRegex(self.step(out, "check"), "exit 1")
         rows = kept.copy()
         rows.set_table("concept_rel", [{"src": "a", "rel": "synonym", "dst": "b", "evidence": "", "confidence": "heuristic"}])
-        self.assertEqual(not_begun(rows, empty.values(), self.records()), {})  # relations, but no isA among them
+        self.assertEqual(set(not_begun(rows, empty.values(), self.records())), {C9})  # relations, but no isA among them
         self.assertEqual(set(not_begun(rows, [empty[C9]], self.records())), {C9})
-        self.assertEqual(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records()), {})
+        self.assertEqual(
+            set(not_begun(kept, [*empty.values(), CheckResult("C7_evidence_current", False, "x")], self.records())), {C9, C10})
         self.assertEqual(not_begun(kept, [CheckResult(C10, False, "cycle: a")], self.records()), {})
         self.assertEqual(not_begun(kept, [CheckResult("C3_inputs_present", False, "empty input", empty=True)], self.records()), {})
 
@@ -382,6 +387,62 @@ class TestUpdate(KbCase):
     def test_a_kb_without_sources(self) -> None:
         SqlDumpCodec().write(self.dumps, SqlDumpCodec().read(self.dumps).empty())
         self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
+
+
+class TestBeginnings(unittest.TestCase):
+    """A KB of documents, of code, and of a folder that gives nothing: the first update of each."""
+
+    def begin(self, name: str, kind: str, files: dict[str, str]) -> tuple[Path, int, str]:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(tmp / "cache"), KAG_CONFIG_DIR=str(tmp / "settings")))
+        source = tmp / name
+        source.mkdir()
+        git(source, "init", "-b", "main")
+        commit(source, files)
+        kb = tmp / "wiki" / "kb"
+        for main, args in ((init.main, ("--pack", "packs/code-repo")), (add_source.main, (name, str(source), "--kind", kind))):
+            done = run(main, *args, "--kb", str(kb))
+            self.assertEqual(done[0], 0, done)
+        return kb, *self.again(kb)
+
+    def again(self, kb: Path) -> tuple[int, str]:
+        code, out, err = run(update.main, "--kb", str(kb), "--no-map")
+        return code, out + err
+
+    def test_documents_only(self) -> None:
+        kb, code, out = self.begin("rules", "doc", {"a.md": "# Rules\n\n## Return\n\nTwo weeks.\n"})
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("FAIL", out)
+        for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable", C9, C10):
+            self.assertIn(f"NOT YET: {name}", out)
+        self.assertEqual(run(check.main, "--kb", str(kb))[0], 1)  # check.py stays as it is
+        git(kb.parent, "init", "-b", "main")
+        (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
+        codec, dumps = SqlDumpCodec(), str(kb / "dumps")
+        new = codec.read(dumps)
+        rows = new.copy()
+        rows.set_table("evidence", [{"row_key": "concept:x", "seq": 1, "kind": "doc", "source": "rules", "locator_json": "{}", "anchor_json": "{}"}])
+        rows.set_table("concept", [*rows.table("concept"), {"key": "x", "phrase": "x", "confidence": "heuristic"}])
+        for state in (rows, new):  # there was evidence once
+            codec.write(dumps, state)
+            commit(kb.parent, {})
+        code, out = self.again(kb)
+        self.assertEqual(code, 1, out)
+        for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable"):
+            self.assertIn(f"FAIL {name} empty input", out)
+
+    def test_code_only(self) -> None:
+        _, code, out = self.begin("app", "code", {"a.py": "def go():\n    return 1\n"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok C3_inputs_present", out)
+
+    def test_a_source_that_gives_nothing_fails(self) -> None:
+        for name, kind, said in (("pictures", "doc", "chunks=0 from pictures"), ("tool", "code", "nodes=0 from tool")):
+            with self.subTest(name):
+                _, code, out = self.begin(name, kind, {"a.bin": "x"})
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, f"FAIL C3_inputs_present .*{said}")
+                self.assertNotIn("ok C6_referential_integrity", out)
 
 
 class TestOrigin(GitKBCase):
