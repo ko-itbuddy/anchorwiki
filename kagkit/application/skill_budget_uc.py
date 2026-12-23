@@ -7,11 +7,12 @@ from typing import Any
 
 PROFILES: dict[str, set[str] | None] = {
     "minimal": {"ask"},
-    "core": {"ask", "map", "record", "review", "refresh"},
+    "core": {"ask", "map", "record", "delete", "review", "refresh"},
     "connectors": {
         "ask",
         "map",
         "record",
+        "delete",
         "review",
         "refresh",
         "figma-read",

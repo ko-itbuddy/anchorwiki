@@ -88,9 +88,9 @@ class TestSkillTriggers(unittest.TestCase):
                 self.assertEqual(commands, [hint_command(agent)])
                 self.assertEqual(skill_hint.EVENTS[agent], event)
 
-    def test_profiles_with_the_basic_skills_include_map(self) -> None:
+    def test_profiles_with_the_basic_skills_include_map_and_delete(self) -> None:
         for name in ("core", "connectors"):
-            self.assertIn("map", PROFILES[name] or set())
+            self.assertLessEqual({"map", "record", "delete"}, PROFILES[name] or set())
 
     def test_hook_never_blocks(self) -> None:
         for raw in (b"", b"not json", b"[]", b"\xff", b'{"prompt": null}', b'{"prompt": "hello"}'):

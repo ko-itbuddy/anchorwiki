@@ -57,7 +57,22 @@ git -C ../team-wiki push
 
 이제 팀원은 `git -C ../team-wiki pull`로 받은 뒤 바로 물어보면 됩니다.
 
-브랜치를 합칠 때 원격 저장소의 병합 버튼이 `row_time.sql`이나 `note.sql`에서 충돌을 알리면, 내 컴퓨터에서 `git merge`로 합친 뒤 올리세요. 웹 편집기에서 한쪽만 고르면 다른 사람의 날짜가 사라집니다.
+### 병합 버튼이 충돌이라고 할 때
+
+브랜치를 합치는데 GitHub 같은 곳의 병합 버튼이 `deleted_row.sql`, `row_time.sql`, `note.sql`에서 충돌을 알리면 내 컴퓨터에서 합칩니다. 내 컴퓨터의 Git은 이 파일들을 양쪽 다 남기며 합칩니다.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <내 브랜치>
+git -C ../team-wiki merge origin/main
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki push
+```
+
+올리고 나면 병합 버튼이 다시 눌립니다. 셋째 명령이 `node.sql` 같은 다른 파일에서 멈추면 두 사람이 같은 내용을 다르게 고친 것입니다. `git -C ../team-wiki merge --abort`로 되돌리고, 어느 쪽이 맞는지 그 사람과 먼저 정하세요.
+
+**웹 편집기에서 한쪽만 고르지 마세요.** 다른 사람이 지운 기록이 흔적 없이 사라져, 지운 내용을 되살릴 수도 없고 누가 왜 지웠는지도 알 수 없게 됩니다. 날짜도 함께 사라집니다.
 
 ## 자주 보는 메시지
 

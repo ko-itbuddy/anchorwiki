@@ -206,6 +206,6 @@ uv run scripts/collab.py send <target> "상태 요약 보고해줘" --wait
 ```bash
 uv run scripts/skill_share.py budget
 uv run scripts/skill_share.py profile minimal     # ask 만 활성
-uv run scripts/skill_share.py profile connectors  # ask, map, record, review, refresh, figma-read, confluence-read, jira-read, collab-space
+uv run scripts/skill_share.py profile connectors  # ask, map, record, delete, review, refresh, figma-read, confluence-read, jira-read, collab-space
 uv run scripts/skill_share.py profile all         # 전체 스킬 활성
 ```

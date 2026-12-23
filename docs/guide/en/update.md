@@ -57,7 +57,22 @@ git -C ../team-wiki push
 
 Now team members only need to get it with `git -C ../team-wiki pull` and can ask right away.
 
-When you merge branches and the merge button of the remote reports a conflict in `row_time.sql` or `note.sql`, merge with `git merge` on your computer and push. Picking one side in the web editor loses the dates of the other person.
+### When the merge button reports a conflict
+
+If the merge button of GitHub or a similar service reports a conflict in `deleted_row.sql`, `row_time.sql` or `note.sql`, merge on your own computer. Git on your computer keeps both sides of these files.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <your branch>
+git -C ../team-wiki merge origin/main
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki push
+```
+
+After the push the merge button works again. If the third command stops at another file, such as `node.sql`, two people changed the same entry in different ways. Go back with `git -C ../team-wiki merge --abort` and first agree with that person which one is right.
+
+**Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: it could no longer be brought back, and nobody could see who deleted it and why. The dates would be lost too.
 
 ## Common messages
 
