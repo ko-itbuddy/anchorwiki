@@ -980,7 +980,8 @@ def execute_query(
                         if not cite_text:
                             try:
                                 full_text, cite_text = ad.read_full(src, loc, anc)
-                                if cache is not None and pol.allowed:
+                                # What the original does not say any more is shown, but not kept: it may have been a password.
+                                if cache is not None and pol.allowed and ad.is_current(src, loc, anc).status == DriftStatus.SAME:
                                     cache.put(
                                         cache_key,
                                         loc_path,

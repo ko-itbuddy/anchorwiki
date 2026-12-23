@@ -21,6 +21,7 @@
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
 - **git이 없는 컴퓨터:** git 저장소가 아닌 폴더의 원본이 바뀌었을 때, git이 없으면 답이 오류로 멈추던 것을 고쳤습니다. 이제 바뀐 내용을 그대로 보여 줍니다. 저장소 안의 원본은 git 없이 읽지 않고, git이 없다고 알려 줍니다.
 - **방금 읽은 원본:** 첫 답이 방금 읽은 원본을 `last checked never`라고 하던 것을 고쳤습니다.
+- **원본에서 지운 글:** 원본에서 지운 글이 이 컴퓨터의 캐시 폴더에 다음 답을 할 때까지, 또는 더 오래 남던 것을 고쳤습니다. 이제 `ingest.py`, `build.py`, `update.py`, `sync.py`가 바뀐 것이 있으면 보관해 둔 답과 발췌를 지우고, 그 뒤의 답도 원본에 없는 글은 캐시에 두지 않습니다. 옛 버전이 남긴 것은 첫 빌드 때 지워집니다. 다만 git의 기록에는 옛 글이 그대로 있고, 옛 커밋을 근거로 적은 행이 있으면 답이 그 글을 거기서 읽어 보여 줍니다. `map.py`가 보관하는 주소와 경로는 다음 `map.py`가 바꿉니다. 비밀번호였다면 꼭 바꾸세요.
 
 ### 0.3.1의 알려진 한계
 
@@ -45,6 +46,7 @@ This version is not released yet. Changes are written here as they are merged.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
 - **A computer without git:** when an original in a folder that is no git repository had changed and git was missing, an answer broke off with an error. It now shows the change. Originals in a repository are not read without git, and the message says that git is missing.
 - **Originals that were just read:** the first answer no longer says `last checked never` about originals that it has just read.
+- **Text that was taken out of an original:** it stayed in the cache folder of this computer until the next answer, or longer. When something has changed, `ingest.py`, `build.py`, `update.py` and `sync.py` now clear the kept answers and excerpts, and later answers keep no text there that its original does not hold any more. What older versions left goes with the first build. The history of git still holds the old text, and an answer reads it there and shows it while a row cites the old commit. Addresses and paths that `map.py` keeps are replaced by the next `map.py`. If it was a password, change it.
 
 Known limits of 0.3.1:
 

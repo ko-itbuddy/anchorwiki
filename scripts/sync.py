@@ -21,6 +21,7 @@ from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -89,6 +90,7 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
+    tell_cleared(ctx, "sync")
     payload = {
         "ok": res.ok,
         "mode": res.mode,

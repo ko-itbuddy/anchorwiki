@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"source {name!r}: no text was found in it. If there should be some, look at its folder and at the kind it was added with")
     for name, had in res.lost.items():
         print(f"FAIL ingest source {name!r} gave {had} piece(s) before and gives none now; they stay as they were. Look at its folder", file=sys.stderr)
+    tell_cleared(ctx, "ingest", res.gone, res.held)
     print(f"{'FAIL' if res.refused or res.lost else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
     return report_refused(res.refused) or int(bool(res.lost))
 
