@@ -2,36 +2,34 @@
 
 AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. AnchorWiki를 쓰기만 한다면 읽지 않아도 됩니다.
 
-사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 평소 작업은 `next`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 세 운영체제에서 검사를 통과한 버전만 받습니다.
+사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 평소 작업은 `next`에, 다음 버전에 넣을 것은 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 세 운영체제에서 검사를 통과한 버전만 받습니다.
 
 ## 누가 하나
 
 | 할 일 | 누가 |
 |---|---|
 | 버전 번호 바꾸기, 변경 기록 쓰기, 검사, 릴리스 글 만들기 (1~4단계) | 관리자나 관리자의 에이전트 |
-| 태그 붙이기, `main` 옮기기, 릴리스 공개 (5~6단계) | 저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다 |
+| 태그 붙이기, `main`과 `next` 옮기기, 릴리스 공개 (5~6단계) | 저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다 |
 | 공개한 릴리스의 표시 바꾸기, 저장소 설정과 `main`·`next` 보호 규칙 바꾸기 | 저장소 주인 |
 
-푸시한 태그를 옮기거나 지우지 않고, `main`과 `next`에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.
+푸시한 태그를 옮기거나 지우지 않고, `main`, `next`, `release/X.Y.Z`에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.
 
 어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
 
-## 처음 한 번: 0.2.1을 내면서 나누기
+## 버전을 시작하는 날
 
-지금까지는 `main` 하나에 모두 올렸습니다. 0.2.1부터 둘로 나눕니다. 저장소 주인이 차례대로 합니다.
+무엇을 하고 있는지 첫날부터 보이게 합니다.
 
-1. 0.2.1은 `main`에서 냅니다. 아래 1~6단계를 그대로 하되 `next`가 나오는 곳을 `main`으로 바꿔 읽고, `tests/verify.py`에는 `--base origin/main`을 붙입니다. `main`은 이미 그 커밋에 있으니 5단계에서 옮기지 않습니다.
-2. 태그를 붙인 커밋에서 `next`를 만듭니다.
+1. 마일스톤 `vX.Y.Z`를 만듭니다.
+2. 할 일을 체크 상자로 적은 이슈 하나를 만들어 고정합니다. 예: [0.3.1에서 고치는 것](https://github.com/ko-itbuddy/anchorwiki/issues/39)
+3. 최신 `next`에서 `release/X.Y.Z` 브랜치를 만듭니다. 작업 하나를 합칠 때마다 보안 점검을 하고 푸시합니다. 그때 이슈의 체크 상자도 표시합니다.
 
    ```bash
-   git fetch origin --tags
-   git push origin 'v0.2.1^{commit}:refs/heads/next'
+   uv run scripts/security_audit.py --include-git-history
+   git push origin HEAD:refs/heads/release/X.Y.Z
    ```
 
-3. GitHub 설정의 Rules에서 `main`에 걸린 규칙(강제 푸시와 삭제 막기)에 `next`도 더합니다. 기본 브랜치는 `main` 그대로 둡니다.
-4. 이제부터 이 페이지와 기여 가이드의 규칙대로 합니다. 열려 있는 PR은 대상을 `next`로 바꾸고, 이 절은 지웁니다.
-
-이미 설치한 사람은 할 일이 없습니다. 전처럼 `main`을 받으면 됩니다.
+그사이 `next`가 나아가면 `release/X.Y.Z`에 합칩니다. 그래야 버전을 낼 때 `next`를 같은 커밋으로 옮길 수 있습니다.
 
 ## 1. 번호를 정하고 바꾸기
 
@@ -57,14 +55,14 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 `packs/*/pack.toml`의 `version`은 팩의 번호라서 함께 올리지 않습니다.
 
-## 2. 검사하고 `next`에 푸시하기
+## 2. 검사하고 `release/X.Y.Z`에 푸시하기
 
-바꾼 것을 커밋하고, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
+최신 `next`를 합치고 바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
 uv run python tests/verify.py <커밋> --record <기록 폴더>
-git push origin HEAD:refs/heads/next
+git push origin HEAD:refs/heads/release/X.Y.Z
 ```
 
 이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다.
@@ -93,16 +91,16 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 2. Windows는 GitHub에서 돌립니다.
 
    ```bash
-   gh workflow run ci.yml --ref next
+   gh workflow run ci.yml --ref release/X.Y.Z
    gh run list --workflow ci.yml --commit <커밋> --json databaseId,event,status,conclusion
    gh run watch <번호> --exit-status
    ```
 
-   둘째 명령에 나온 `databaseId`를 셋째 명령의 `<번호>`에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 `next`가 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.
+   둘째 명령에 나온 `databaseId`를 셋째 명령의 `<번호>`에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 `release/X.Y.Z`가 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.
 
 하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 **세 곳을 모두** 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/SKILL.md#when-a-run-is-red)(영어)에 있습니다.
 
-쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref next`로 미리 볼 수 있습니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다. 태그를 붙이려면 Mac에서 만든 기록 두 개가 필요하므로 이것으로 대신하지는 못합니다.
+쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref release/X.Y.Z`로 미리 볼 수 있습니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다. 태그를 붙이려면 Mac에서 만든 기록 두 개가 필요하므로 이것으로 대신하지는 못합니다.
 
 ## 4. 릴리스 글 만들기
 
@@ -112,7 +110,7 @@ uv run scripts/release_notes.py X.Y.Z --commit <커밋> --out ../release-X.Y.Z.m
 
 `CHANGELOG.md`에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글 아래에는 커밋의 전체 번호와, 받은 사람이 그 번호와 압축 파일을 비교하는 방법이 붙습니다. 1단계의 번호가 `X.Y.Z`와 다르거나 `.dev0`이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 `CHANGELOG.md`를 고치고 2단계부터 다시 합니다.
 
-## 5. 태그를 붙이고 `main` 옮기기 (저장소 주인)
+## 5. 태그를 붙이고 `main`과 `next` 옮기기 (저장소 주인)
 
 태그는 두 가지가 끝난 뒤에 붙입니다. **새로 넣은 것 전부를 만들지 않은 사람이나 에이전트가 따로 살펴봤고, 릴리스를 바로 공개할 수 있어야 합니다.** 0.2.0은 태그를 먼저 푸시한 뒤에 보안 문제가 나와서, 공개하지 못하고 0.2.1로 다시 냈습니다.
 
@@ -123,7 +121,7 @@ PASS security reviewer
 OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 ```
 
-빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. 그사이 `next`가 나아갔어도 검사한 커밋에 붙습니다.
+빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. 그사이 `release/X.Y.Z`가 나아갔어도 검사한 커밋에 붙습니다.
 
 ```bash
 uv run python tests/check_release.py ready X.Y.Z <커밋> --notes ../release-X.Y.Z.md --records <기록 폴더> --private-words <비공개 낱말 파일>
@@ -135,13 +133,23 @@ git push origin refs/tags/vX.Y.Z
 
 기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.
 
-이제 `main`을 같은 커밋으로 옮깁니다. **이때부터 사용자가 새 버전을 받습니다.**
+이제 `main`과 `next`를 같은 커밋으로 옮깁니다. **이때부터 사용자가 새 버전을 받습니다.** 둘 중 하나라도 거절되면 둘 다 그대로 남습니다.
 
 ```bash
-git push origin <커밋>:refs/heads/main
+git push --atomic origin <커밋>:refs/heads/main <커밋>:refs/heads/next
 ```
 
-거절되면 `main`에 `next`에 없는 커밋이 있는 것입니다. 강제로 밀지 말고, `main`을 `next`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.
+거절되면 `main`이나 `next`에 이 커밋에 없는 것이 있습니다. 강제로 밀지 마세요.
+
+- `next`만 나아갔다면 `<커밋>:refs/heads/main`만 푸시하고, `main`을 `next`에 합칩니다.
+- `main`이 다르면 `main`을 `release/X.Y.Z`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.
+
+릴리스를 공개한 뒤 `release/X.Y.Z`를 지웁니다. 먼저 그 브랜치에 `main`에 없는 커밋이 없는지 봅니다. 첫 명령이 아무것도 출력하지 않아야 합니다.
+
+```bash
+git fetch origin && git log --oneline origin/main..origin/release/X.Y.Z
+git push origin --delete release/X.Y.Z
+```
 
 태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
 
@@ -163,8 +171,8 @@ gh release edit vX.Y.Z --draft=false --latest
 
 `next`에 아직 내지 않을 변경이 있는데 낸 버전을 바로 고쳐야 하면 `main`에서 시작합니다.
 
-1. `main`에서 `fix/<짧은 영어 이름>` 브랜치를 만들어 고치고 `PATCH`를 올립니다.
-2. 1~6단계를 그 브랜치로 합니다. `next`가 나오는 곳에는 그 브랜치 이름을 넣고, `tests/verify.py`에는 `--base origin/main`을 붙입니다. 세 운영체제를 모두 검사하는 것은 같습니다.
+1. `main`에서 `release/X.Y.Z` 브랜치를 만들어 고치고 `PATCH`를 올립니다. 이때만 `next`를 합치지 않습니다.
+2. 1~6단계를 그대로 하되 `tests/verify.py`에는 `--base origin/main`을 붙이고, 5단계에서는 `main`만 옮깁니다. 세 운영체제를 모두 검사하는 것은 같습니다.
 3. 낸 뒤 바로 `main`을 `next`에 합칩니다. 빠뜨리면 다음 버전에서 고친 것이 사라지고, `main`을 옮기는 명령도 거절됩니다.
 
 ## 잘못된 릴리스를 되돌릴 때

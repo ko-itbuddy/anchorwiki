@@ -27,11 +27,19 @@ What is not finished when a version comes out moves to the next one. A typo or a
 
 ## Branches
 
-- Two branches stay: `main` holds only released versions and is what users get. Daily work gathers on `next`.
+| Branch | What it holds |
+|---|---|
+| `main` | Released versions only. This is what users get |
+| `next` | Daily work. The base of every pull request |
+| `release/X.Y.Z` | What is being repaired or finished for the next version. It contains `next` and is pushed after every merged step. With the release it goes into `next` and `main` and is deleted |
+| `feat/`, `fix/`, `perf/`, `docs/` | One piece of work |
+
+- On the first day of a version the maintainers make its milestone, one pinned issue with check boxes ([example](https://github.com/ko-itbuddy/anchorwiki/issues/39)) and the branch `release/X.Y.Z`, so that everybody can see what is under way.
+- Contributors still branch from `next` and open their pull requests to `next`.
 - Work happens on a branch from the newest `next`, named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request goes to `next` and is merged when CI passes. One to `main` only gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
 - Whoever pushes to `next` runs the whole check once on macOS or Linux. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
-- `main` and `next` are never pushed by force.
+- `main`, `next` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
 
 ## Sign-off (DCO)
