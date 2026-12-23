@@ -42,6 +42,14 @@ class LocalFS:
     def is_dir(self, path: str) -> bool:
         return Path(path).is_dir()
 
+    def can_be_read(self, path: str) -> bool:
+        """A folder that can be listed, or a file that can be opened."""
+        try:
+            with os.scandir(path) if Path(path).is_dir() else open(path, "rb"):
+                return True
+        except OSError:
+            return False
+
     def mkdir(self, path: str) -> None:
         Path(path).mkdir(parents=True, exist_ok=True)
 
