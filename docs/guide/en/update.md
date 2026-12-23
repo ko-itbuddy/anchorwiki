@@ -85,15 +85,15 @@ git -C ../team-wiki commit -m "Delete again after a conflict"
 git -C ../team-wiki push -u origin <new branch>
 ```
 
-- The second command shows what was deleted, why and by whom. Delete again only what you had deleted. The third one lists all your commits that `main` does not have yet.
+- The second command shows what was deleted, why and by whom. Delete again only what you had deleted, with the key as the list shows it (it begins with `node:` or `edge:`). The third one lists all your commits that `main` does not have yet.
 - If you worked on `main` itself, run `git -C ../team-wiki branch -m main <old work>` and then `git -C ../team-wiki switch -c main origin/main` in place of the fourth command, and push with `git -C ../team-wiki push origin main`.
-- Changes other than deletions do not come along either. Make them again on the new branch with the same commands. If you had brought something back, use `restore.py 'node:<id>' --apply` instead of `delete.py`.
+- Changes other than deletions do not come along either. Make them again on the new branch with the same commands. If you had brought something back, use `uv run scripts/restore.py 'node:<id>' --kb ../team-wiki/kb --apply` instead of `delete.py`.
 - `is deleted already` means that the other person deleted the same thing. Nothing is left to do for it.
 - If the two of you wanted opposite things for the same entry, first agree which one is right.
 
 After the push, merge the new branch instead of the old one.
 
-**Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: it could no longer be brought back, and nobody could see who deleted it and why. The dates would be lost too.
+**Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 
 ## Common messages
 
