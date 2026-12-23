@@ -18,7 +18,7 @@ from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
-from kagkit.domain.told import address, plain, span
+from kagkit.domain.told import address, inert, plain, span
 
 
 _NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -560,7 +560,7 @@ def _row(text: str) -> str:
 
 
 def _cell_mark(fact: CitedFact) -> str:
-    return f" {_row(describe_decision(fact.decision))}" if fact.decision else ""
+    return f" {_row(inert(describe_decision(fact.decision)))}" if fact.decision else ""
 
 
 def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> list[str]:
@@ -667,7 +667,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
             undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
-            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}{undecided}")
+            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{extra}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
 
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
