@@ -295,8 +295,9 @@ def run_checks(
                 CheckResult(
                     "C7_evidence_current",
                     False,
-                    "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
-                    empty=True,
+                    "; ".join(f"source {name!r} was not checked: {why}" for name, why in unreached.items())
+                    or "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)",
+                    empty=not unreached,
                 )
             )
             results.append(

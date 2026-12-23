@@ -30,8 +30,9 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.folder_first import folder_first
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
-from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.fs import CLOSED, LocalFS, is_closed
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
@@ -50,7 +51,7 @@ from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.links_uc import Originals
-from kagkit.application.snapshot_uc import age_of_read, age_of_unread, snapshot_sources
+from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
@@ -78,18 +79,21 @@ class KBContext:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
+    def closed(self) -> dict[str, str]:
+        """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
+        at_origin = {name for name, _, _ in self.read}
+        return {
+            str(s["name"]): CLOSED for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+            if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+            and is_closed(Path(self.fs.resolve_path(str(self.kb_dir), str(s["location"]))))}
+
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
-        at_origin = {name for name, _, _ in self.read}
-        unread = [
-            str(s["name"]) for s in sources
-            if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
-            and not self.fs.can_be_read(self.fs.resolve_path(str(self.kb_dir), str(s["location"])))
-        ]
-        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now)
+        unread = folders_away(self.fs, sources, str(self.kb_dir), {name for name, _, _ in self.read})
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, self.closed())
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
@@ -398,7 +402,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
         adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
-    return adapters
+    return {kind: folder_first(adapter) for kind, adapter in adapters.items()}
 
 
 def make_code_analyzers(pack: Pack) -> dict[str, Any]:

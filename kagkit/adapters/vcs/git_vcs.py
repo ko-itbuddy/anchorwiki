@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO
 
+from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
@@ -129,8 +130,8 @@ class GitVersionControl:
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
         search_dir = loc if loc.is_dir() else loc.parent
-        if not search_dir.is_dir():
-            raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer)")
+        if not within_reach(search_dir):
+            raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
         try:
             known = repository_at(search_dir)
             cp = None if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])

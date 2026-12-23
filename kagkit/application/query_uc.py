@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.stated_links_uc import stated_links
@@ -503,7 +504,11 @@ def execute_query(
             seen_cites.add(c)
             citations.append(c)
 
+    # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
+    away = folders_away(fs, own_sources(rows.table("source")), kb_dir)
+
     def _check_fresh(src_names: list[str]) -> str | None:
+        src_names = [name for name in src_names if name not in away]
         if not src_names:
             return None
         stamp = load_fetch_stamp(fs, kb_dir, clock.now())

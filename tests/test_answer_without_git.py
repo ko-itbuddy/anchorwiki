@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs.git_env import git_env
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source, SourceUnreachableError
@@ -40,6 +41,10 @@ class TestAnswerWithoutGit(unittest.TestCase):
         code, said = run(script, *args)
         self.assertEqual(code, 0, said)
         return said
+
+    def looked_long_ago(self) -> None:
+        stamp = self.tmp / "kb" / ".state" / "fetch-stamp.json"
+        stamp.write_text(json.dumps(dict.fromkeys(json.loads(stamp.read_text("utf-8")), "2020-01-01T00:00:00+00:00")), encoding="utf-8")
 
     def without_git(self) -> None:
         (self.tmp / "empty").mkdir()
@@ -75,42 +80,61 @@ class TestAnswerWithoutGit(unittest.TestCase):
         with self.assertRaisesRegex(SourceUnreachableError, "lies in a repository"):
             GitVersionControl().versions(Source(name="notes", kind="doc", location=str(self.notes), main_branch=None, settings_json="{}"), "b.md")
 
-    def test_a_folder_that_is_away_is_unchecked_and_no_traceback(self) -> None:
-        """The folder itself or the one above it, with and without git, for a plain folder and one in a repository."""
-        above = self.tmp / "above"
-        above.mkdir()
-        (above / "other").mkdir()
-        (above / "other" / "c.md").write_text("# Delivery\n\nA delivery takes four days.\n", encoding="utf-8")
-        for name, place in (("other", "../above/other"), ("stays", "../stays")):
-            (self.tmp / "stays").mkdir(exist_ok=True)
-            (self.tmp / "stays" / "d.md").write_text("# Visit\n\nA visit takes an hour.\n", encoding="utf-8")
-            self.ok(add_source, name, place, "--kind", "doc", "--kb", self.kb)
+    def test_a_folder_that_is_away_leaves_the_others_answered(self) -> None:
+        """Away with the folder above it, away alone, or closed; looked at a moment ago or not; with and without git."""
+        for name, text in (("above/other", "A delivery takes four days."), ("closed", "A harbour has a crane."), ("stays", "A visit takes an hour.")):
+            (self.tmp / name).mkdir(parents=True)
+            (self.tmp / name / "c.md").write_text(f"# Rule\n\n{text}\n", encoding="utf-8")
+            self.ok(add_source, Path(name).name, f"../{name}", "--kind", "doc", "--kb", self.kb)
         self.ok(ingest, "--kb", self.kb)
         self.ok(build, "--kb", self.kb)
-        self.ok(answer, "refund", "--kb", self.kb)  # each source was looked at a moment ago
+        self.ok(answer, "refund", "--kb", self.kb)
         self.notes.rename(self.tmp / "notes-away")
-        above.rename(self.tmp / "above-away")
+        (self.tmp / "above").rename(self.tmp / "above-away")
+        away = ["notes", "other"]
+        if hasattr(os, "getuid") and os.getuid() != 0:
+            (self.tmp / "closed").chmod(0)
+            self.addCleanup((self.tmp / "closed").chmod, 0o755)
+            away.append("closed")
         for git_is_here in (True, False):
             if not git_is_here:
                 self.without_git()
-            for script in (answer, query):
-                for word in ("refund", "delivery", "visit"):
-                    with self.subTest(script=script.__name__, word=word, git=git_is_here):
-                        said = self.ok(script, word, "--kb", self.kb)
-                        self.assertNotIn("Traceback", said)
-                        unread = next(line for line in said.splitlines() if "notes" in line and "other" in line)
-                        self.assertNotIn("just now", unread.replace("stays from this machine, last checked just now", ""))
+            for long_ago in (False, True):
+                for script in (answer, query):
+                    if long_ago:
+                        self.looked_long_ago()
+                    with self.subTest(script=script.__name__, git=git_is_here, long_ago=long_ago):
+                        said = self.ok(script, "visit takes", "--sync", "auto", "--kb", self.kb)
+                        self.assertIn("A visit takes an hour.", said)
                         self.assertIn("stays from this machine, last checked just now", said)
+                        unread = next(line for line in said.splitlines() if "읽지 못한 원본" in line or "not read:" in line)
+                        for name in away:
+                            self.assertIn(f"{name}, ", unread)
+                            self.assertNotIn(f"{name} from this machine", said)
+                        self.assertNotIn("사라진", self.ok(answer, "refund delivery crane", "--kb", self.kb))
 
-    def test_a_folder_that_is_away_and_was_not_looked_at_before_is_named_in_one_line(self) -> None:
-        shutil.rmtree(self.tmp / "kb" / ".state", ignore_errors=True)
+    def test_only_what_nobody_can_read_counts_as_away(self) -> None:
+        """A folder that can still be entered may hide the .git that says whose state counts."""
+        if not hasattr(os, "getuid") or os.getuid() == 0:
+            self.skipTest("needs permissions that bind this user")
+        self.addCleanup(self.notes.chmod, 0o755)
+        for mode, here in ((0o755, True), (0o500, True), (0o400, True), (0o100, True), (0, False)):
+            self.notes.chmod(mode)
+            with self.subTest(mode=oct(mode)):
+                self.assertEqual(within_reach(self.notes), here)
+        self.assertFalse(within_reach(self.notes / "b.md"))
+        self.assertFalse(within_reach(self.tmp / "nowhere" / "at" / "all"))
+
+    def test_when_every_folder_is_away_nothing_is_called_checked_or_gone(self) -> None:
+        self.ok(answer, "refund", "--kb", self.kb)
         self.notes.rename(self.tmp / "notes-away")
         for script in (answer, query):
+            self.looked_long_ago()
             with self.subTest(script=script.__name__):
-                code, said = run(script, "refund", "--kb", self.kb)
-                self.assertEqual(code, 1)
-                self.assertEqual(len(said.strip().splitlines()), 1, said)
-                self.assertIn("source 'notes': source path missing", said)
+                said = self.ok(script, "refund", "--sync", "auto", "--kb", self.kb)
+                self.assertRegex(said, "(읽지 못한 원본|not read): notes, last read [0-9]+ days ago")
+                self.assertNotIn("last checked", said)
+                self.assertNotIn("사라진", said)
 
 
 if __name__ == "__main__":

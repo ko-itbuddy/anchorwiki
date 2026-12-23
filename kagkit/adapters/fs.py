@@ -20,6 +20,32 @@ from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
 
 
+CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
+
+
+def is_closed(place: Path) -> bool:
+    """True when this folder or file is there, or may be there, and the permissions keep this user out. It is not gone."""
+    try:
+        place.stat()
+    except PermissionError:  # a folder above is closed
+        return True
+    except (OSError, ValueError):
+        return False
+    return not within_reach(place)
+
+
+def within_reach(place: Path) -> bool:
+    """False when nothing in this folder or file can be read here: it is away, or neither listing nor entering it is allowed.
+
+    A folder that allows one of the two is within reach: what it hides may decide how the rest is to be read.
+    """
+    try:
+        place.stat()
+        return os.access(place, os.R_OK) or os.access(place, os.X_OK)
+    except (OSError, ValueError):
+        return False
+
+
 class LocalFS:
     def __init__(self, repo_root: Path | None = None, redirects: dict[str, str] | None = None) -> None:
         self.redirects = redirects or {}

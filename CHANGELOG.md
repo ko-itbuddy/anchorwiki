@@ -12,8 +12,8 @@
 
 ### 고친 점
 
-- **없는 폴더를 확인했다고 하지 않기:** 소스의 폴더가 없으면 답이 이제 그 소스를 방금 확인했다고 하지 않습니다. 읽지 못했다는 것과 마지막으로 읽은 때를 알려 줍니다.
-- **열 수 없는 폴더:** 이 컴퓨터에서 소스의 폴더를 열 권한이 없으면, 오류 메시지에 어느 소스인지 나옵니다. 이때 종료 코드는 1이 아니라 4입니다.
+- **없는 폴더:** 드라이브를 빼거나 폴더를 옮겨서 한 소스의 폴더가 없어도, 다른 소스에 대한 답이 나옵니다. 전에는 답 전체가 오류로 끝날 수 있었습니다. 답은 읽지 못한 소스와 마지막으로 읽은 때를 알려 주고, 그 소스의 기록을 사라진 것으로 세지 않고 확인하지 못한 것으로 보여 줍니다.
+- **열 수 없는 폴더:** git 저장소가 아닌 폴더에 읽을 권한이 전혀 없어도 다른 소스에 대한 답이 나옵니다. 답은 어느 소스에 권한이 없는지 알려 주고, `fetch.py`와 `check.py`는 실패로 끝납니다. 권한이 일부만 있으면 git 저장소인지 알 수 없어서 답을 멈추고 어느 소스인지 알려 줍니다. 이때 종료 코드는 1이 아니라 4입니다.
 - **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
 - **git이 없는 컴퓨터:** git 저장소가 아닌 폴더의 원본이 바뀌었을 때, git이 없으면 답이 오류로 멈추던 것을 고쳤습니다. 이제 바뀐 내용을 그대로 보여 줍니다. 저장소 안의 원본은 git 없이 읽지 않고, git이 없다고 알려 줍니다.
@@ -29,8 +29,8 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### Fixed
 
-- **A folder that is away is not called checked:** when the folder of a source is away, an answer no longer calls it checked just now. It says that the source could not be read and when it was last read.
-- **A folder that cannot be opened:** when this computer does not allow opening the folder of a source, the message names the source. The exit code is then 4 instead of 1.
+- **A folder that is away:** when the folder of one source is missing, because a drive is not connected or the folder was moved, questions about the other sources are answered. Before, the whole answer could end with an error. The answer names the source that could not be read and when it was last read, and shows its facts as not checked, not as gone.
+- **A folder that cannot be opened:** when this user may not read a folder at all, questions about the other sources are answered. The answer names the source and says that the permission is missing, and `fetch.py` and `check.py` fail. When only a part is allowed, nobody can say whether it is a git repository, so the answer stops and names the source. The exit code is then 4 instead of 1.
 - **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
 - **A computer without git:** when an original in a folder that is no git repository had changed and git was missing, an answer broke off with an error. It now shows the change. Originals in a repository are not read without git, and the message says that git is missing.
