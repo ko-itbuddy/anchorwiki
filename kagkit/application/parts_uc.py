@@ -19,7 +19,8 @@ from kagkit.domain.derived import is_searchable
 from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reading_parts import PASSAGES, Item, Reading, split
-from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.redaction import mask_tree, mask_values
+from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import as_text
 from kagkit.domain.source_date import IN_FORCE
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, WorkspaceFS
@@ -97,14 +98,16 @@ def collect(
 
 
 def _passage(chunk: Mapping[str, Any]) -> Item:
-    return Item(f"chunk:{chunk['chunk_id']}", str(chunk["text"]), chunk)
+    row = mask_tree(dict(chunk))  # before anything is made of it: a part, its id and the answer all come from the item
+    return Item(f"chunk:{chunk['chunk_id']}", str(row["text"]), row)
 
 
 def _fact(node: Mapping[str, Any], view: CheckedView) -> Item:
+    row = mask_tree(dict(node))
     decision = view.decisions.get(node["id"])
     state = [f"state: {not_in_force(decision) or decision['state']}"] if decision else []
-    about = ["written fact", str(node["type"]), *state, "confirmed" if node["confidence"] == "confirmed" else "nobody has reviewed it"]
-    return Item(format_row_key("node", (node["id"],)), "\n".join(filter(None, (str(node["label"] or ""), str(node["summary"] or "")))), node, ", ".join(about))
+    about = ["written fact", str(row["type"]), *state, "confirmed" if node["confidence"] == "confirmed" else "nobody has reviewed it"]
+    return Item(format_row_key("node", (node["id"],)), "\n".join(filter(None, (str(row["label"] or ""), str(row["summary"] or "")))), row, ", ".join(about))
 
 
 def _terms(question: str) -> dict[str, list[str]]:
@@ -138,8 +141,9 @@ def as_answer(
     """What a reader chose, as the rows of an answer: source, place, state and version come from here and not from the reader."""
     rows = view.current.load_all(without=("evidence",))
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
+    sources |= {mask_values(name): source for name, source in sources.items()}  # an item has the name as it may be shown
     chunks = [dict(i.row) for i in found if not i.is_fact]
-    ids = frozenset(str(i.row["id"]) for i in found if i.is_fact)
+    ids = frozenset(parse_row_key(i.key)[1][0] for i in found if i.is_fact)
     bundle: dict[str, Any] = {"read": {"kind": "chunks", "items": chunks}}
     if ids:  # listed as any answer lists them, so that a fact has the same marks here
         listed = query_view(fs, codec, clock, pack, dict(adapters), view, kb_dir=kb_dir, dump_dir=dump_dir, where=Where(ids=(ids,)), page=Page(limit=len(ids))).outcome

@@ -133,7 +133,7 @@ def _called(got: Collected) -> str:
 
 
 def _head(item: Item) -> str:
-    return _seen(told(item.about)) if item.is_fact else f"{told(item.row['source'])} {_title(item.row)}".rstrip()
+    return _seen(told(item.about)) if item.is_fact else f"{' '.join(_seen(told(item.row['source'])).split())} {_title(item.row)}".rstrip()
 
 
 def _title(chunk: Any) -> str:

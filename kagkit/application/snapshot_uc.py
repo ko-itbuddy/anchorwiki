@@ -9,6 +9,7 @@ from typing import Any
 
 from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.told import one_line
 from kagkit.ports.protocols import DumpCodec, SourceSnapshotter, WorkspaceFS
 
@@ -48,7 +49,7 @@ def age_of_read(
         f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
         for name in sorted(set(names) - known - set(unread))
     ]
-    return one_line("; ".join(parts))
+    return one_line(mask_values("; ".join(parts)))
 
 
 def folders_away(fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, at_origin: Collection[str] = ()) -> list[str]:
@@ -67,7 +68,7 @@ def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now:
         ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
         said = f"{name} ({closed[name]})" if closed and name in closed else name
         parts.append(f"{said}, last read {ago}" if ago else f"{said}, not known when it was last read")
-    return one_line("; ".join(parts))
+    return one_line(mask_values("; ".join(parts)))
 
 
 def snapshot_sources(

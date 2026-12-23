@@ -1202,7 +1202,7 @@ def execute_query(
         result = WEAK
         lines.append("RESULT weak: no row matches the filter, but there are passages of the originals, see above")
     elif empty:
-        result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
+        result, near = NOTHING, mask_tree(nearest(" ".join(searched), _known_words(rows)))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
             lines.append(f"  known words that look alike: {', '.join(map(in_text, near))}; ask again with one of them" if near

@@ -20,7 +20,8 @@ from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
-from kagkit.domain.relations import edges_in, ids_in, items_in, kind_was_found, lines_of_relations
+from kagkit.domain.redaction import mask_values
+from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
 from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
@@ -48,6 +49,10 @@ class EvidencePin:
     read_error: str = ""
     when: SourceDate = SourceDate()
     kb: str = ""  # the KB that has the row
+
+    def __post_init__(self) -> None:
+        for name in ("source", "locator", "stated_url", "origin_url", "read_error"):  # the rows themselves are masked where they are found
+            object.__setattr__(self, name, mask_values(getattr(self, name)))
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -408,8 +413,8 @@ def build_answer_packet(
             loc_obj = json.loads(str(ev0["locator_json"]))
             anc_obj = json.loads(str(ev0["anchor_json"]))
             loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-            info["source"] = str(ev0["source"])
-            info["locator"] = loc_s
+            info["source"] = mask_values(str(ev0["source"]))
+            info["locator"] = mask_values(loc_s)
             info["version"] = ver_s
             info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
@@ -657,6 +662,18 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
     return [" ".join(line.splitlines()) for line in lines]
 
 
+def facts_in_tables(packet: AnswerPacket) -> list[CitedFact]:
+    if not packet.relations:
+        return list(packet.facts)
+    return [f for f in packet.facts if f.id in packet.found or f.is_open or f.node_type == "chunk"]
+
+
+def shown_in_text(packet: AnswerPacket) -> set[str]:
+    """`chunk:<id>` or `node:<id>` of all that the text of this answer names as a row of its own."""
+    facts = (*facts_in_tables(packet), *packet.leads)
+    return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
+
+
 def render_answer_markdown(packet: AnswerPacket) -> str:
     now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
 
@@ -728,7 +745,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         *TABLE_HEAD,
     ]
     # Beside a name with a complete list: what the question found, and apart from it what only shares words. The list has the rows beside the name.
-    shown = [f for f in packet.facts if f.id in packet.found or f.is_open or f.node_type == "chunk"] if packet.relations else list(packet.facts)
+    shown = facts_in_tables(packet)
     word_matches = [f for f in shown if f.weak and not f.is_open] if packet.relations else []
     if not packet.facts:
         if has_any:

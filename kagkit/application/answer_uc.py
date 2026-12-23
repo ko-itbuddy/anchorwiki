@@ -17,13 +17,14 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK, content_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, shown_in_text
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED, DriftStatus
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import span, told
@@ -237,7 +238,7 @@ def produce_answer(
         synced_at=synced_at,
         store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
         sync_mode=sync_mode,
-        sync_fetched=fetched,
+        sync_fetched=mask_tree(fetched),
         stale=result.changed,
         unchecked=result.unchecked,
         gone=len({e["id"] for e in result.gone}),
@@ -247,7 +248,6 @@ def produce_answer(
     )
     packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
-        shown = {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in packet.facts}
-        if more := waiting(result.store, question, where, shown):
+        if more := waiting(result.store, question, where, shown_in_text(packet)):
             packet = replace(packet, parts=more.to_dict())
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)
