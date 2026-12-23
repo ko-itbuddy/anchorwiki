@@ -13,12 +13,13 @@ from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
-from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids
+from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -516,6 +517,28 @@ def _unapplied(planned: Rows, stored: Rows) -> list[str]:
     return [f"{table}:{'|'.join(map(str, pk))}" for table, pk in keys]
 
 
+def _keys_before(stored: Rows, placed: dict[str, str], rekey: Rekey, moved: dict[str, str]) -> dict[str, list[str]]:
+    """New row key -> the keys it had, so that the times of a row go along with it.
+
+    `placed`: absent old ids an earlier migration table explains; `moved`: ids of files that moved.
+    """
+    present = {str(n["id"]) for n in stored.table("node")}
+    placed = {old: new for old, new in placed.items() if old not in present}
+    found: dict[str, list[str]] = {}
+    for table in TIMED_TABLES:
+        for row in stored.table(table):
+            key = row_key_for_row(table, row)
+            now = renamed_key(key, placed)
+            what, to = rekey.fate.get(parse_row_key(now), ("mapped", now))
+            if what == "deleted":
+                continue
+            targets = to if what == "regenerated" else [to if what in ("mapped", "merged") and isinstance(to, str) else now]
+            for target in (renamed_key(t, moved) for t in targets):
+                if target != key:
+                    found.setdefault(target, []).append(key)
+    return found
+
+
 def _set_codec(fs: WorkspaceFS, kb_dir: str) -> None:
     path = fs.join_path(kb_dir, "kb.toml")
     text = fs.read_text(path)
@@ -567,7 +590,8 @@ def migrate_ids(
                 sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
         stored = rows
         stray, _ = pending_old_ids(rows, pack, listed_held(kb_fs, kb_dir), listed_reviews(kb_fs, kb_dir))
-        refs = translate(rows, pack, id_mapping(_tables(kb_fs, kb_dir)))
+        placed = id_mapping(_tables(kb_fs, kb_dir))
+        refs = translate(rows, pack, placed)
         if refs.unknown:
             message = (
                 f"rows point at old ids that no id-migration table places: {', '.join(refs.unknown)}; "
@@ -658,7 +682,7 @@ def migrate_ids(
             _set_codec(kb_fs, kb_dir)
             if changed:
                 try:
-                    refused = codec.write(dump_dir, final)
+                    refused = codec.write(dump_dir, final, moved=_keys_before(stored, placed, rekey, moved))
                 except ValueError as exc:
                     kb_fs.replace_text(config_path, config)
                     kb_fs.write_json(table_path, {"failed": True, "unapplied": [], "held": {}})
