@@ -7,6 +7,7 @@ import json
 from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
@@ -302,6 +303,7 @@ def execute_query(
     item_labels: dict[str, str] | None = None,
     superseded: Mapping[tuple[str, int], str] | None = None,
     with_dates: bool = False,
+    dates_of: Callable[[Collection[str], datetime], dict[str, RecordDate]] | None = None,
     drift: Mapping[Cited, str] | None = None,
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
@@ -1066,7 +1068,7 @@ def execute_query(
         stated = stated_links(shown, chunk_by_id.values(), drift or {})
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
-        written = codec.record_dates(dump_dir, listed, clock.now())
+        written = dates_of(listed, clock.now()) if dates_of else codec.record_dates(dump_dir, listed, clock.now())
 
     def written_at(key: str) -> str:
         return f"; {describe_record(written[key])}" if key in written else ""

@@ -101,6 +101,22 @@ def _reviewed_chunk_ids(rows: Rows) -> set[str]:
     return pinned
 
 
+def cut_mark(rows: Rows, name: str, state: str) -> str:
+    """All that decides what `chunk_rows` with `only_if_changed` makes of this source, for one pack and one program.
+
+    `state` stands for the content of the source. While the mark is the same, so is the outcome.
+    """
+    chunks = [c for c in rows.table("chunk") if c["source"] == name]
+    held = _reviewed_chunk_ids(rows)
+    parts = [
+        [s for s in rows.table("source") if s["name"] == name],
+        state,
+        sorted([str(c["chunk_id"]), str(c["locator_json"])] for c in chunks),
+        sorted(str(c["chunk_id"]) for c in chunks if c["chunk_id"] in held),
+    ]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def chunk_rows(
     fs: WorkspaceFS,
     pack: Pack,
