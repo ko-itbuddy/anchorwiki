@@ -124,9 +124,13 @@ Coming next are a desktop program (Rust) for viewing the knowledge map, more con
 
 RAG would fetch pieces that looked similar and make up something plausible from them. CAG, which puts all the material in at once, cost more as the material grew. I also disliked knowledge I had worked to collect being stored without a set format.
 
-Looking for a way led to KAG (Knowledge-Augmented Generation). Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
+As I looked for a way, studied it and tried several approaches, the result came to look a lot like KAG (Knowledge-Augmented Generation). So I took the strengths of KAG and added them to what the wiki does today.
 
-Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it. I want to keep reducing the tokens the AI uses as far as possible.
+Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
+
+Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it.
+
+From here on I plan to keep improving performance, and to keep reducing token use and hallucinations (the AI making up answers that are not true).
 
 How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
 
