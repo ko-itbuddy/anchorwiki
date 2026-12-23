@@ -355,15 +355,15 @@ class HookTest(_Folders):
     def test_nothing_is_written_beside_it(self) -> None:
         copy = self.top / "plugin" / "agent-src" / "hooks"
         copy.mkdir(parents=True)
-        for name in ("guard.py", "plugin_guard.py"):
+        for name in ("guard.py", "plugin_guard.py", "bounds.py"):
             shutil.copy(GUARD.with_name(name), copy / name)
         self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
-        self.assertEqual(sorted(p.name for p in (self.top / "plugin").rglob("*") if p.is_file()), ["guard.py", "plugin_guard.py"])
+        self.assertEqual(sorted(p.name for p in (self.top / "plugin").rglob("*") if p.is_file()), ["bounds.py", "guard.py", "plugin_guard.py"])
 
     def test_the_folder_of_the_plugin_may_have_a_space_and_a_dollar(self) -> None:
         copy = self.top / "a plug$in" / "agent-src" / "hooks"
         copy.mkdir(parents=True)
-        for name in ("guard.py", "plugin_guard.py"):
+        for name in ("guard.py", "plugin_guard.py", "bounds.py"):
             shutil.copy(GUARD.with_name(name), copy / name)
         self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
 

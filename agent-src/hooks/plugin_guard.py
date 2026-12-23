@@ -18,16 +18,16 @@ four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 from __future__ import annotations
 
 import fnmatch
-import glob
 import json
 import os
 import re
-import signal
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator, Sequence
 from itertools import islice, product
 from pathlib import Path
 from typing import Any
+
+import bounds  # beside this file
 
 REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does this in folders that are not ours
 
@@ -39,7 +39,6 @@ _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folde
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _WINDOWS = os.name == "nt"
-_SECONDS = 5.0  # of the 10 that the hook has; Python has to start too
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
@@ -48,6 +47,7 @@ _TRUST = "what a knowledge base may read on this computer is accepted by a perso
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
 _PUSH = "this would leave out the check that keeps a knowledge base out of a public repository; only a person decides that. Show the user what the check said"
+_TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
@@ -98,11 +98,12 @@ def _settings_dir() -> Path:
 def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
     """Why this file is not changed by hand. `whole`: a folder goes with all that is in it."""
     for place in _both_ways(path, cwd):
-        for folder in place.parents:
-            rest = place.relative_to(folder).parts
-            guarded = _same(rest[0], "dumps") or rest[0].lower().startswith("kb.db") or (
-                _same(rest[0], ".state") and (len(rest) == 1 and whole or _same(rest[-1], "jsonstore.json") and len(rest) == 2))
-            if guarded and _is_ours(folder):
+        parts = place.parts  # `relative_to` of Python 3.12 looks at all folders for each folder
+        for at in range(len(parts) - 1, 0, -1):
+            below = len(parts) - at
+            guarded = _same(parts[at], "dumps") or parts[at].lower().startswith("kb.db") or (
+                _same(parts[at], ".state") and (below == 1 and whole or _same(parts[-1], "jsonstore.json") and below == 2))
+            if guarded and _is_ours(folder := Path(*parts[:at])):
                 return _BY_HAND.format(place, folder)
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
@@ -492,10 +493,34 @@ class _Shell:
                     continue
                 name = os.path.basename(one)
                 if re.search(r"[*?\[]", folder):
-                    found += islice(glob.iglob(os.path.join(glob.escape(self.cwd), os.path.expanduser(one))), 50)
+                    found += self._starred(os.path.expanduser(one))
                 else:
                     found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", name)] if "," in name[name.find("{") + 1 : max(name.rfind("}"), 0)] and "{" in name else [one]
         return [one for one in dict.fromkeys(found) if not _too_long(one)]
+
+    def _starred(self, path: str) -> list[str]:
+        """The files that a path with a star in a folder names. A star can lead over the whole disk, so only so many names are looked at."""
+        path = _local(path) if self.windows else path
+        drive, rest = os.path.splitdrive(path)
+        parts, left = [part for part in rest.split("/") if part], 10 * _MOST_NAMES
+        if len(parts) > 100:
+            return []
+        places = [f"{drive}/" if rest.startswith("/") else os.path.join(self.cwd, drive)]
+        for part in parts:
+            if not re.search(r"[*?\[]", part):
+                places = [os.path.join(place, part) for place in places]
+                continue
+            fits, found = re.compile(fnmatch.translate(part), re.IGNORECASE if self.windows else 0).match, []
+            for place in places:
+                try:
+                    with os.scandir(place) as entries:
+                        names = [entry.name for entry in islice(entries, left)]
+                except (OSError, ValueError):
+                    continue
+                left -= len(names)
+                found += [os.path.join(place, name) for name in names if fits(name) and (self.windows or part[0] == "." or name[0] != ".")]
+            places = found[:1000]
+        return [place for place in places if os.path.lexists(place)][:50]
 
     def _opened(self, paths: list[str]) -> list[str]:
         """The paths, and for a star in the last part of one those of the names it takes along that are guarded."""
@@ -570,9 +595,12 @@ class _Shell:
             if _is_push_hook(path, self.cwd):
                 return _PUSH
             place = _both_ways(path, self.cwd)[-1]
-            if place.name == "kb.toml" and _is_ours(place.parent) and not _is_public(before := _text(place)) and (
-                _SAYS_PUBLIC.search(text) or _is_public(_substituted(name, rest, text, before))):
-                return _PUBLIC
+            if place.name == "kb.toml" and _is_ours(place.parent) and not _is_public(before := _text(place)):
+                try:
+                    if _SAYS_PUBLIC.search(text) or _is_public(_substituted(name, rest, text, before)):
+                        return _PUBLIC
+                except bounds.TooMuch:
+                    return _TOO_MUCH
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else [])]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
 
@@ -857,37 +885,31 @@ def _is_public(text: str) -> bool:
         import tomllib  # from Python 3.11 on
 
         table = tomllib.loads(text).get("kb")
-    except (ImportError, ValueError):
+    except (ImportError, ValueError, RecursionError):
         return _declares(text)
     return isinstance(table, dict) and table.get("visibility") == "public"
 
 
 _SED = re.compile(r"(?:^|(?<=[;{}/$,\d\s]))s([^\w\s\\;])((?:\\.|(?!\1)[^\\\n])*)\1((?:\\.|(?!\1)[^\\\n])*)\1(\w*)")
-_LONG_TO_TRY = re.compile(r"\)[*+{]|(?:[*+}].*){6}")  # a repeated group, or many repeats: such a pattern can take longer than a hook may
 _REPLACE = re.compile(r"""(-[ic]?replace|\.Replace)\s*\(?\s*(['"])(.*?)\2\s*,\s*(['"])(.*?)\4""", re.IGNORECASE)
+
+
+_MOST_READ = 10_000  # signs of a command that changes a kb.toml
 
 
 def _substituted(name: str, words: list[str], text: str, before: str) -> str:
     """The file after every `s/old/new/` of sed or perl and every `-replace 'old', 'new'` of PowerShell, whatever lines they are for."""
+    if sum(map(len, words)) > _MOST_READ or len(text) > _MOST_READ and re.search(r"replace", text, re.IGNORECASE):
+        raise bounds.TooMuch
     basic = name in ("sed", "gsed") and not any(re.match(r"-[a-zA-Z]*[Er]|--regexp-extended", word) for word in words)
     steps = [(old, new, "i" in flags.lower()) for word in words for _, old, new, flags in _SED.findall(word.replace(_LITERAL, "$"))] if name in ("sed", "gsed", "perl") else []
     if basic:  # there `(` is a letter and `\\(` begins a group
         steps = [(re.sub(r"\\?[(){}|+?]", lambda sign: sign[0][1:] or "\\" + sign[0], old), new, small) for old, new, small in steps]
     steps += [(re.escape(old) if how[0] == "." else old, new, how[0] != ".") for how, _, old, _, new in _REPLACE.findall(text)]
-    for old, new, small in steps:
-        if len(old) > 300 or _LONG_TO_TRY.search(old):
-            if "public" in new:
-                return '[kb]\nvisibility = "public"'
-            continue
-
-        def given(found: re.Match[str], new: str = new) -> str:
-            return re.sub(r"[\\$](\d)|\\(.)|&", lambda part: (found[int(part[1])] or "") if part[1] else part[2] or found[0], new)
-
-        try:
-            before = re.sub(old.replace("[:space:]", r"\s").replace("[:blank:]", r" \t"), given, before, flags=re.MULTILINE | (re.IGNORECASE if small else 0))
-        except (re.error, IndexError, RecursionError, OverflowError):
-            continue  # not read
-    return before
+    after, whole = bounds.followed(before, steps)
+    if not whole and any("public" in new for _, new, _ in steps):
+        return '[kb]\nvisibility = "public"'
+    return after
 
 
 def _edited(given: dict[str, Any], before: str) -> str | None:
@@ -896,12 +918,14 @@ def _edited(given: dict[str, Any], before: str) -> str | None:
         if isinstance(given.get(key), str):
             return given[key]
     edits = given.get("edits") or given.get("ReplacementChunks") or [given]
+    if isinstance(edits, list) and len(edits) > bounds.STEPS:
+        raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
         said = edit if isinstance(edit, dict) else {}
         old, new = said.get("old_string", said.get("TargetContent")), said.get("new_string", said.get("ReplacementContent"))
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
-        before = before.replace(old, new)  # when it stands there more than once, the tool changes all or none
+        before = bounds.swapped(before, old, new)  # when it stands there more than once, the tool changes all or none
     return before
 
 
@@ -913,7 +937,10 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
         return _PUSH
     place = _both_ways(path, cwd)[-1]
     if place.name == "kb.toml" and not _is_public(before := _text(place)):
-        after = _edited(given, before) if given else None
+        try:
+            after = _edited(given, before) if given else None
+        except bounds.TooMuch:
+            return _TOO_MUCH
         if _declares(added) if after is None else _is_public(after):
             return _PUBLIC
     return None
@@ -964,28 +991,6 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     return None
 
 
-class _Late(BaseException):
-    """No answer in time. No `except Exception` on the way takes it for an ordinary mistake."""
-
-
-def _in_time(work: Callable[[], Any]) -> Any:
-    """What `work` gives, or `_Late` after `_SECONDS`: a hook that takes 10 is ended, and the call would go on unjudged.
-    A signal also ends a search inside of `re`. Windows has none: there only the patterns keep the time."""
-    if not hasattr(signal, "setitimer"):
-        return work()
-
-    def ring(*_: object) -> None:
-        raise _Late
-
-    before = signal.signal(signal.SIGALRM, ring)
-    signal.setitimer(signal.ITIMER_REAL, _SECONDS)
-    try:
-        return work()
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, before)
-
-
 _OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|anchorwiki|pre-push|hookspath|--no-veri|\banc\b|(?:peers|init|review|trust|push_check)\.py|scripts\.\w", re.IGNORECASE)
 
 _BETWEEN_NAMES = re.compile(r"""\\\\|\\u[0-9a-fA-F]{4}|\\.|[\s"'`/;|&<>(){}\[\],=:@$]+""")  # in JSON as the hook gets it, where a line end is two signs
@@ -999,7 +1004,16 @@ def _names_ours(raw: str, folder: str) -> bool:
     return bool(_OURS.search(raw)) or any(name in raw for name in (*_LISTS, str(_settings_dir()))) or any(map(_is_ours, (place, *place.parents)))
 
 
-def decide(raw: str, folder: str) -> str | None:
+def _late(raw: str, folder: str) -> str | None:
+    """What is said of a call that was not judged in time. `cwd` of the call counts, when it can be read."""
+    try:
+        folder = os.path.join(folder, str(json.loads(raw).get("cwd") or ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return _TOO_LATE if _names_ours(raw, folder) else None
+
+
+def decide(raw: str, folder: str, args: Sequence[str] = ()) -> str | None:
     """`raw` is what the program hands to its hook, `folder` where the session is. Whatever goes wrong allows the call."""
     try:
         data = json.loads(raw)
@@ -1008,9 +1022,9 @@ def decide(raw: str, folder: str) -> str | None:
         if not isinstance(tool, str) or not isinstance(given, dict):
             return None
         folder = os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder
-        return _in_time(lambda: judge(tool, given, folder))
-    except _Late:
-        return _TOO_LATE if _names_ours(raw, folder) else None
+        return bounds.in_time(lambda: judge(tool, given, folder), [*args])
+    except bounds.Late:
+        return _late(raw, folder)
     except Exception:  # noqa: BLE001
         return None
 
@@ -1027,7 +1041,20 @@ def answer(agent: str, why: str | None) -> str:
 def main(argv: list[str]) -> int:
     said_of = dict(zip(argv, argv[1:]))  # the command goes into the folder of the plugin, so it names the one of the session
     agent, folder = said_of.get("--agent", "claude"), said_of.get("--folder") or os.getcwd()
-    said = answer(agent, decide(sys.stdin.buffer.read().decode("utf-8", errors="replace"), folder))
+    raw = sys.stdin.buffer.read()
+    text = raw.decode("utf-8", errors="replace")
+    try:
+        if bounds.needs_child(raw, argv):
+            code, out, _ = bounds.ask_child(raw, argv)
+            if code:
+                raise bounds.Late
+            sys.stdout.buffer.write(out)
+            sys.stdout.flush()
+            return 0
+        why = decide(text, folder, argv)
+    except bounds.Late:
+        why = _late(text, folder)
+    said = answer(agent, why)
     if said:
         sys.stdout.buffer.write(said.encode("utf-8") + b"\n")
         sys.stdout.flush()
