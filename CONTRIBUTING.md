@@ -40,7 +40,7 @@
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
 - 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
 - PR은 CI가 통과해야 합칩니다. `main`이나 `next`로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
-- 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. Windows, Linux, macOS 세 곳의 전체 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
+- 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 1.0.0 전에는 macOS에서, 1.0.0부터는 Windows, Linux, macOS에서 모두 통과해야 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
 - `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다.
 - `main`과 `release/X.Y.Z`에는 강제 푸시(force push)를 하지 않습니다.
