@@ -7,7 +7,7 @@
 ### 새로워진 점
 
 - **나눠 읽기:** 질문에 맞는 문단이나 적어 둔 사실이 많으면 잘라 내지 않고 조각으로 나눠 모두 읽습니다. `answer.py --in-parts`가 조각을 만들고, `ask` 스킬이 조각마다 `kb-reader`에 맡깁니다. 답에는 조각 몇 개 중 몇 개를 읽었는지 나옵니다. 질문의 낱말이 하나도 없는 것은 읽지 않습니다. 방법은 [참고 문서](docs/reference.md#많은-문단을-나눠-읽기)에 있습니다.
-- **호출로 묶기:** `kb.toml`에 `grouper = "by-calls"`를 적으면 서로 많이 부르는 함수끼리 묶습니다. 적지 않으면 지금처럼 묶지 않습니다. 방법은 [묶음 문서](docs/grouper.md)에 있습니다. [@ysu7120-lab](https://github.com/ysu7120-lab) 님이 만들었습니다([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
+- **호출로 묶기:** `kb.toml`에 `grouper = "by-calls"`를 적으면 서로 많이 부르는 함수끼리 묶습니다. Java와 Python 코드에서 됩니다. 적지 않으면 지금처럼 묶지 않습니다. 방법은 [묶음 문서](docs/grouper.md)에 있습니다. [@ysu7120-lab](https://github.com/ysu7120-lab) 님이 만들었습니다([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
 
 ### 고친 점
 
@@ -26,7 +26,7 @@
 #### New
 
 - **Reading in parts:** when many passages or written facts fit a question, they are cut into parts and all of them are read. `answer.py --in-parts` makes the parts, and the skill `ask` gives each one to a `kb-reader`. The answer says how many of the parts were read. What holds no word of the question is not read. See the [reference](docs/reference.md#많은-문단을-나눠-읽기) (Korean).
-- **Groups by calls:** `grouper = "by-calls"` in `kb.toml` puts functions that call each other much into one group. Without that line nothing is grouped, as before. See [groups](docs/grouper.md) (Korean). Made by [@ysu7120-lab](https://github.com/ysu7120-lab) ([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
+- **Groups by calls:** `grouper = "by-calls"` in `kb.toml` puts functions that call each other much into one group. It works for Java and Python code. Without that line nothing is grouped, as before. See [groups](docs/grouper.md) (Korean). Made by [@ysu7120-lab](https://github.com/ysu7120-lab) ([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
 
 #### Fixed
 
