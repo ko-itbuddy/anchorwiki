@@ -326,7 +326,7 @@ class DecisionKbTest(unittest.TestCase):
             (self.home / "plan.json").write_text(json.dumps({"question": "refund", "steps": steps}), encoding="utf-8")
             return json.loads(self.ok(answer, "--plan", str(self.home / "plan.json"), "--format", "json"))
 
-        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset()) -> tuple[dict, dict]:
+        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset(), both: bool = True) -> tuple[dict, dict]:
             return ({NEW: 1.0}, {}) if "fourteen" in words_ else ({}, {OLD: ["seven"]})
 
         with mock.patch.object(query_uc, "judge", side_effect=found):

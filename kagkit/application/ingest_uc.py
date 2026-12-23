@@ -17,6 +17,7 @@ from kagkit.domain.chunking import (
     chunk_paper_paragraphs,
     stable_chunk_id,
     chunk_web_sections,
+    says_something,
     glob_matches,
 )
 from kagkit.domain.model import Rows, Anchor, Locator, Source, canonical_json
@@ -159,7 +160,7 @@ def chunk_rows(
                     url = str(meta.get("url", url))
                 sha = _sha256_text(text)
                 name = "snapshots/" + fpath.replace("\\", "/").rsplit("/", 1)[-1]
-                split = chunk_web_sections(src.name, url, text)
+                split = [c for c in chunk_web_sections(src.name, url, text) if says_something(c.text)]
                 if find_values(url):
                     refused.append(Refusal("chunk", "chunk", src.name, f"{name}.meta.json:1", "url_credential"))
                     safe = []
@@ -224,6 +225,8 @@ def chunk_rows(
                 )
                 continue
 
+            # Left out here and not by the splitters: their numbers are part of citations, and a rule may be cited.
+            raw_chunks = [c for c in raw_chunks if says_something(c.text)]
             safe = _safe_chunks(src.name, rel, text, raw_chunks, refused)
             if len(safe) != len(raw_chunks):
                 refused_sources.add(src.name)

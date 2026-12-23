@@ -1,0 +1,37 @@
+"""Which of the passages that a search found are shown."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from kagkit.domain.derived import chunk_title
+
+
+def best_first(hits: Sequence[Mapping[str, Any]], strong: Mapping[str, float]) -> list[Mapping[str, Any]]:
+    """Those that hold most of the question, then the other strong ones; in each part a hit in the text before one in the heading alone."""
+    most = max((strong[hit["chunk_id"]] for hit in hits if hit["chunk_id"] in strong), default=0.0)
+
+    def place(hit: Mapping[str, Any]) -> tuple[bool, bool, bool]:
+        held = strong.get(hit["chunk_id"])
+        return held is None, held is None or held < most, bool(hit.get("by_title"))
+
+    return sorted(hits, key=place)
+
+
+def one_for_each_heading(hits: Sequence[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], dict[str, list[str]]]:
+    """Of the passages below one heading that only the heading brought, the one that says most, and the ids of the others by its id."""
+    below: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    for hit in hits:
+        if hit.get("by_title"):
+            place = json.loads(hit["locator_json"])
+            document = next((str(place[k]) for k in ("doc_id", "path", "url", "doi") if place.get(k)), "")
+            below.setdefault((hit["source"], document, chunk_title(dict(hit))), []).append(hit)
+    others: dict[str, list[str]] = {}
+    for found in below.values():
+        best = max(found, key=lambda hit: sum(ch.isalpha() for ch in hit["text"]))  # a date or a number alone says little
+        if len(found) > 1:
+            others[best["chunk_id"]] = [hit["chunk_id"] for hit in found if hit is not best]
+    dropped = {i for ids in others.values() for i in ids}
+    return [hit for hit in hits if hit["chunk_id"] not in dropped], others
