@@ -13,7 +13,7 @@ from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
-from kagkit.domain.model import Source, unsafe_relpath
+from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
@@ -129,10 +129,19 @@ class GitVersionControl:
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
         search_dir = loc if loc.is_dir() else loc.parent
-        if known := repository_at(search_dir):
+        try:
+            known = repository_at(search_dir)
+            cp = None if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])
+        except FileNotFoundError as exc:
+            if not search_dir.is_dir():
+                raise
+            # git itself is not here
+            if any((d / ".git").exists() for d in (search_dir, *search_dir.parents)):
+                raise SourceUnreachableError(f"source {src.name!r}: {exc}, and its folder lies in a repository") from exc
+            raise RuntimeError(f"not a git repository: {src.location} ({exc})") from exc
+        if known:
             repo_root = known.top.resolve()
         else:
-            cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
             if cp.returncode != 0:
                 raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
             repo_root = Path(cp.stdout.strip()).resolve()
