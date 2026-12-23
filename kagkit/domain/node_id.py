@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from kagkit.domain.model import Rows, canonical_json
@@ -158,6 +159,13 @@ def held_rows(rows: Rows, pack: Pack, listed_held: frozenset[str], copies: froze
         if names and rows.get(table, parts) is not None and not (table == "node" and names <= copies):
             kept.append(key)
     return kept
+
+
+def renamed_key(row_key: str, new_ids: Mapping[str, str]) -> str:
+    """The key of the same row after its nodes got `new_ids`."""
+    table, parts = parse_row_key(row_key)
+    at = NODE_POSITIONS.get(table, ())
+    return format_row_key(table, tuple(new_ids.get(p, p) if i in at else p for i, p in enumerate(parts)))
 
 
 def pending_old_ids(

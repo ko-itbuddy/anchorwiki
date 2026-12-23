@@ -13,12 +13,13 @@ from kagkit.application.locking import locks_dumps
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
-from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids
+from kagkit.domain.node_id import evidence_by_key, held_rows, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import MigrationSpec, Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -33,7 +34,7 @@ from kagkit.ports.protocols import (
 # Written to kb.toml by the id migration: 0.1.0 does not know it, so it stops instead of
 # extracting the old ids again. The dump format itself is unchanged.
 CURRENT_CODEC = "sqldump-2"
-OLDER_CODECS = frozenset({"sqldump"})
+CODECS = ("sqldump", "sqldump-2", "sqldump-3")  # oldest first
 
 
 @dataclass(frozen=True)
@@ -263,6 +264,21 @@ class IdMigration:
 
 def _tables(fs: WorkspaceFS, kb_dir: str) -> list[dict[str, Any]]:
     return [fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")]
+
+
+def _new_table(fs: WorkspaceFS, kb_dir: str, fingerprint: str) -> tuple[str, list[str]]:
+    """Path of the table of this run, and the names of those that were there before it.
+
+    The names follow the content of the dumps, so they tell no order. A run on the same dumps as an
+    earlier one takes the place of its table, unless other ids moved after that.
+    """
+    found = {re.split(r"[\\/]", path)[-1]: fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")}
+    followed = {name for table in found.values() for name in table.get("after", ())}
+    name, number = f"id-migration-{fingerprint}.json", 1
+    while name in followed:
+        number += 1
+        name = f"id-migration-{fingerprint}-{number}.json"
+    return fs.join_path(kb_dir, name), sorted(found.keys() - {name})
 
 
 def listed_held(fs: WorkspaceFS, kb_dir: str) -> frozenset[str]:
@@ -516,12 +532,34 @@ def _unapplied(planned: Rows, stored: Rows) -> list[str]:
     return [f"{table}:{'|'.join(map(str, pk))}" for table, pk in keys]
 
 
-def _set_codec(fs: WorkspaceFS, kb_dir: str) -> None:
+def _keys_before(stored: Rows, placed: dict[str, str], rekey: Rekey, moved: dict[str, str]) -> dict[str, list[str]]:
+    """New row key -> the keys it had, so that the times of a row go along with it.
+
+    `placed`: absent old ids an earlier migration table explains; `moved`: ids of files that moved.
+    """
+    present = {str(n["id"]) for n in stored.table("node")}
+    placed = {old: new for old, new in placed.items() if old not in present}
+    found: dict[str, list[str]] = {}
+    for table in TIMED_TABLES:
+        for row in stored.table(table):
+            key = row_key_for_row(table, row)
+            now = renamed_key(key, placed)
+            what, to = rekey.fate.get(parse_row_key(now), ("mapped", now))
+            if what == "deleted":
+                continue
+            targets = to if what == "regenerated" else [to if what in ("mapped", "merged") and isinstance(to, str) else now]
+            for target in (renamed_key(t, moved) for t in targets):
+                if target != key:
+                    found.setdefault(target, []).append(key)
+    return found
+
+
+def set_codec(fs: WorkspaceFS, kb_dir: str, name: str = CURRENT_CODEC) -> None:
     path = fs.join_path(kb_dir, "kb.toml")
     text = fs.read_text(path)
-    line = f'codec = "{CURRENT_CODEC}"'
+    line = f'codec = "{name}"'
     current = re.search(r"(?m)^codec[ \t]*=[ \t]*[\"']([^\"']*)", text)
-    if current and current[1] not in OLDER_CODECS:
+    if current and current[1] not in CODECS[: CODECS.index(name)]:
         return  # never back to an older format: an old program would then read a KB it does not know
     replaced, count = re.subn(r"(?m)^codec[ \t]*=.*$", line, text)
     if not count:
@@ -567,7 +605,8 @@ def migrate_ids(
                 sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
         stored = rows
         stray, _ = pending_old_ids(rows, pack, listed_held(kb_fs, kb_dir), listed_reviews(kb_fs, kb_dir))
-        refs = translate(rows, pack, id_mapping(_tables(kb_fs, kb_dir)))
+        placed = id_mapping(_tables(kb_fs, kb_dir))
+        refs = translate(rows, pack, placed)
         if refs.unknown:
             message = (
                 f"rows point at old ids that no id-migration table places: {', '.join(refs.unknown)}; "
@@ -634,13 +673,14 @@ def migrate_ids(
         deleted = tuple(
             f"{table}:{'|'.join(map(str, pk))}" for (table, pk), (what, _) in rekey.fate.items() if what == "deleted"
         ) + tuple(deleted_by_move)
-        table_path = ""
+        table_path, after = "", []
         if apply:
             if changed or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
-                table_path = kb_fs.join_path(kb_dir, f"id-migration-{codec.fingerprint(dump_dir)[:8]}.json")
+                table_path, after = _new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
                 kb_fs.write_json(
                     table_path,
                     {
+                        "after": after,
                         "outcomes": [
                             {"table": table, "key": list(pk), "outcome": what, "to": to}
                             for (table, pk), (what, to) in rekey.fate.items()
@@ -655,18 +695,18 @@ def migrate_ids(
                 )
             config_path = kb_fs.join_path(kb_dir, "kb.toml")
             config = kb_fs.read_text(config_path)
-            _set_codec(kb_fs, kb_dir)
+            set_codec(kb_fs, kb_dir)
             if changed:
                 try:
-                    refused = codec.write(dump_dir, final)
+                    refused = codec.write(dump_dir, final, moved=_keys_before(stored, placed, rekey, moved))
                 except ValueError as exc:
                     kb_fs.replace_text(config_path, config)
-                    kb_fs.write_json(table_path, {"failed": True, "unapplied": [], "held": {}})
+                    kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": [], "held": {}})
                     return IdMigration(False, 1, (f"dumps not written and kb.toml restored: {exc}",))
                 unapplied = _unapplied(final, codec.read(dump_dir))
                 if refused or unapplied:
                     # The table must not count anything as moved that did not arrive.
-                    kb_fs.write_json(table_path, {"failed": True, "unapplied": unapplied, "held": rekey.held})
+                    kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": unapplied, "held": rekey.held})
                     message = (
                         f"written dumps differ from the plan: {', '.join(unapplied)}; "
                         "restore dumps/ and kb.toml from git, fix the cause and rerun"

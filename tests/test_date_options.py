@@ -26,7 +26,7 @@ from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
-from kagkit.application.record_dates_uc import date_records  # noqa: E402
+from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.model import Anchor, Locator, Rows, Source, UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.source_date import IGNORE_LIST  # noqa: E402
 from test_record_dates import key, node, proof  # noqa: E402
@@ -111,8 +111,6 @@ SAFE_WITHOUT = {
     ("log", "--no-ext-diff"): _NO_PATCH,
     ("log", "--no-textconv"): _NO_PATCH,
     ("log", "--no-renames"): "only names are read, and a renamed file is shown by its new name",
-    ("rev-list", "--full-history"): "a commit it leaves out was undone on its own branch, before the merge",
-    ("rev-list", "-1"): "one commit is enough to know; more only take longer",
     ("setting", "color.diff=false"): "nothing coloured is read for a date",
     ("setting", "color.ui=false"): "nothing coloured is read for a date",
     ("setting", "core.fsmonitor=false"): _NOT_READ,
@@ -227,9 +225,12 @@ class Repositories:
         return found
 
     def records(self) -> dict[str, tuple[str, ...]]:
-        found = date_records([key(n) for n in "abcdz"], self.codec, GitDumpHistory(self.kb / "dumps"), NOW)
-        return {n: (r.recorded_at[:10], r.recorded_precision, r.first_recorded_at[:10], r.first_recorded_precision)
-                for n in "abcdz" for r in (found[key(n)],)}
+        try:
+            found = dates_of_all(self.codec.read(str(self.kb / "dumps")), self.codec, GitDumpHistory(self.kb / "dumps"))
+        except (RuntimeError, ValueError, KeyError) as exc:
+            return {"failed": (str(exc),)}  # the migration stops and says so
+        return {n: tuple(part for seen in (since, first) if seen for part in (seen.at[:10], "or_earlier" if seen.or_earlier else "exact"))
+                for n in "abcdz" for first, since in (found[key(n)],)}
 
 
 def without(command: str, option: str, seen: set[tuple[str, str]] | None = None):
@@ -288,10 +289,8 @@ class DateOptionsTest(unittest.TestCase):
     def test_every_option_was_looked_at(self) -> None:
         """A new option belongs in one of the two tables, with a trap or with a reason."""
         seen: set[tuple[str, str]] = set()
-        before_the_merge = git(self.all.kb, "rev-parse", "HEAD~2")
         with without("", "", seen):
             self.all.lines(), self.all.outdated(), self.all.records()
-            self.assertTrue(GitDumpHistory(self.all.kb / "dumps").continues(before_the_merge))
         self.assertEqual(seen, {k for k in {**DECIDES, **SAFE_WITHOUT} if k[0] != "variable"})
 
     @unittest.skipIf(os.name == "nt", "no file can have this name there")

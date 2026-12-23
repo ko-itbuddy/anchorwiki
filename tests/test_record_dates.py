@@ -1,8 +1,7 @@
-"""Since when a row says what it says, read from the history of the KB's own dumps."""
+"""Since when a row says what it says: stored with it, or read once from the history of the dumps."""
 
 from __future__ import annotations
 
-import ast
 import json
 import re
 import shutil
@@ -10,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,14 +18,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.cache.reading_cache import FolderReadings  # noqa: E402
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.application.record_dates_uc import date_records  # noqa: E402
+from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.source_date import IN_FUTURE  # noqa: E402
-from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean  # noqa: E402
+from kagkit.domain.source_date import IN_FUTURE, day_of  # noqa: E402
+from kagkit.domain.record_date import ELSEWHERE, NO_TIMES, NOT_STORED as NO_LINE, RecordDate, Seen, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
 from test_source_dates import git, rezone  # noqa: E402
@@ -69,10 +68,15 @@ class RecordDatesTest(unittest.TestCase):
         git(self.repo, "commit", "-qm", day, "--allow-empty", *args, at=f"{day}T12:00:00+09:00")
 
     @command_scope()  # as every command runs
-    def date(self, name: str = "a", kb: Path | None = None, kept: FolderReadings | None = None) -> str:
-        kb = kb or self.kb
-        found = date_records([key(name)], self.codec, GitDumpHistory(kb / "dumps"), datetime.now(timezone.utc), kept)[key(name)]
-        return describe_record(found).removeprefix("in this KB: ")
+    def date(self, name: str = "a", kb: Path | None = None) -> str:
+        dumps = (kb or self.kb) / "dumps"
+        first, since = dates_of_all(self.codec.read(str(dumps)), self.codec, GitDumpHistory(dumps))[key(name)]
+
+        def text(seen: Seen) -> str:
+            return f"{day_of(seen.at)}{' or earlier' if seen.or_earlier else ''}"
+
+        told = f"committed {text(since)}" if since else "not committed yet"
+        return told + (f", first committed {text(first)}" if first and (not since or day_of(first.at) != day_of(since.at)) else "")
 
     def test_only_what_the_row_says_moves_the_date(self) -> None:
         self.write([node()], [proof()], "2021-01-01")
@@ -113,10 +117,6 @@ class RecordDatesTest(unittest.TestCase):
         shutil.move(self.repo / "copy", self.kb / "dumps" / "old")
         self.commit("2022-01-01")
         self.assertEqual(self.date(), "committed 2021-01-01")
-
-    def test_a_date_in_the_future_is_no_fact(self) -> None:
-        self.write([node()], [proof()], "2099-01-01")
-        self.assertEqual(self.date(), f"date unknown ({IN_FUTURE})")
 
     def test_a_text_that_came_back_counts_from_its_return(self) -> None:
         self.write([node()], [proof()], "2021-01-01")
@@ -167,39 +167,6 @@ class RecordDatesTest(unittest.TestCase):
         self.write([node("b")], [proof("b")], "2022-01-01")
         self.assertEqual(self.date("b"), "committed 2022-01-01 or earlier")
 
-    def test_the_next_question_reads_only_new_commits(self) -> None:
-        kept = FolderReadings(self.repo.parent / "cache" / "kag" / "records", self.kb)
-        asked: list[str] = []
-
-        class Watched(GitDumpHistory):
-            def changes(self, since="", wanted=None):
-                asked.append(since)
-                return super().changes(since, wanted)
-
-        def date() -> str:
-            now = datetime.now(timezone.utc)
-            plain = date_records([key()], self.codec, GitDumpHistory(self.kb / "dumps"), now)
-            found = date_records([key()], self.codec, Watched(self.kb / "dumps"), now, kept)
-            self.assertEqual(found, plain)
-            return describe_record(found[key()]).removeprefix("in this KB: ")
-
-        self.write([node()], [proof()], "2021-01-01")
-        first = git(self.repo, "rev-parse", "HEAD")
-        self.assertEqual(date(), "committed 2021-01-01")
-        self.assertEqual(date(), "committed 2021-01-01")
-        self.assertEqual(asked, [""])
-        self.write([node(summary="two")], [proof()])
-        self.assertEqual(date(), "not committed yet, first committed 2021-01-01")
-        self.commit("2022-01-01")  # the dumps stay as they are: only the commit is new
-        self.assertEqual(date(), "committed 2022-01-01, first committed 2021-01-01")
-        self.assertEqual(asked, ["", first])
-        git(self.repo, "commit", "-q", "--amend", "-m", "again", at="2023-01-01T12:00:00Z")
-        self.assertEqual(date(), "committed 2023-01-01, first committed 2021-01-01")
-        self.assertEqual(asked, ["", first, ""])  # the kept commit left the history: everything again
-        for file in kept.kept.glob("*.json"):
-            file.write_text("damaged", encoding="utf-8")
-        self.assertEqual(date(), "committed 2023-01-01, first committed 2021-01-01")
-
     def test_merges(self) -> None:
         self.write([node()], [proof()], "2021-01-01")
         git(self.repo, "checkout", "-q", "-b", "side")
@@ -218,7 +185,6 @@ class RecordDatesTest(unittest.TestCase):
         self.assertEqual(self.date("b"), "committed 2022-01-01")  # not the day it was merged
 
     def test_a_change_undone_on_a_branch_does_not_touch_the_other(self) -> None:
-        kept = FolderReadings(self.repo.parent / "cache" / "kag" / "records", self.kb)
         self.write([node()], [proof()], "2021-01-01")
         git(self.repo, "checkout", "-q", "-b", "side")
         self.write([node(summary="two")], [proof()], "2022-01-01")
@@ -226,16 +192,12 @@ class RecordDatesTest(unittest.TestCase):
         git(self.repo, "checkout", "-q", "main")
         (self.repo / "other.txt").write_text("x", encoding="utf-8")
         self.commit("2023-01-01")
-        now, history = datetime.now(timezone.utc), GitDumpHistory(self.kb / "dumps")
-        self.assertEqual(date_records([key()], self.codec, history, now, kept)[key()].recorded_at[:4], "2021")
+        self.assertEqual(self.date(), "committed 2021-01-01")
         git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "side", at="2024-01-01T00:00:00Z")
         self.assertEqual(self.date("b"), "committed 2022-06-01")
-        # The branch began before the commit that was kept: a full reading gives the same.
-        asked = [key("a"), key("b")]
-        self.assertEqual(date_records(asked, self.codec, history, now, kept), date_records(asked, self.codec, history, now))
+        self.assertEqual(self.date(), "committed 2021-01-01")
 
     def test_the_first_commit_is_the_oldest_on_any_branch(self) -> None:
-        kept = FolderReadings(self.repo.parent / "cache", self.kb, "p")
         git(self.repo, "branch", "side")
         for name, older, newer in (("b", "side", "main"), ("c", "main", "side")):
             with self.subTest(older):
@@ -245,11 +207,9 @@ class RecordDatesTest(unittest.TestCase):
                     git(self.repo, "checkout", "-q", branch)
                     self.write([node(name)], [proof(name)], day)
                 git(self.repo, "checkout", "-q", "main")
-                self.date(name, kept=kept)  # read before the merge, and gone on from there
                 git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "side", at="2021-05-01T12:00:00Z")
                 self.write([node(name, summary="two")], [proof(name)], "2022-01-01")
-                wanted = "committed 2022-01-01, first committed 2021-02-01"
-                self.assertEqual((self.date(name), self.date(name, kept=kept)), (wanted, wanted))
+                self.assertEqual(self.date(name), "committed 2022-01-01, first committed 2021-02-01")
 
     def test_a_merge_with_a_slow_clock_did_not_bring_the_row_first(self) -> None:
         git(self.repo, "checkout", "-qb", "side")
@@ -267,62 +227,104 @@ class RecordDatesTest(unittest.TestCase):
         self.write([node()], [proof()], "2023-01-01")
         self.assertEqual(self.date(), "committed 2023-01-01 or earlier, first committed 2021-01-01")
 
-    def test_no_history_says_so(self) -> None:
-        with tempfile.TemporaryDirectory() as plain:
-            rows = Rows.empty()
-            rows.set_table("node", [node()])
-            self.codec.write(str(Path(plain) / "dumps"), rows)
-            self.assertEqual(self.date(kb=Path(plain)), "date unknown (not in git)")
-
-    def test_korean(self) -> None:
-        for when, text in (
-            (RecordDate("2024-01-01", "exact", "2024-01-01", "exact"), "위키에 2024-01-01 커밋"),
-            (RecordDate("2024-01-01", "exact", "2021-01-01", "or_earlier"), "위키에 2024-01-01 커밋, 처음은 2021-01-01 또는 그 이전"),
-            (RecordDate("2024-01-01", "or_earlier", "2024-01-01", "or_earlier"), "위키에 2024-01-01 또는 그 이전 커밋"),
-            (RecordDate(recorded_unknown_reason="not committed yet"), "위키에 날짜 알 수 없음 (아직 커밋 안 됨)"),
+    def test_it_is_told_in_words(self) -> None:
+        exact, commit, unknown = "exact", "commit_date", "unknown"
+        old, new = "2021-01-01T12:00:00Z", "2024-01-01T12:00:00Z"
+        for when, english, korean in (
+            (RecordDate(new, exact, new, exact), "since 2024-01-01", "2024-01-01 기록"),
+            (RecordDate(new, exact, old, commit), "since 2024-01-01, first written 2021-01-01 (commit date)", "2024-01-01 기록, 처음은 2021-01-01 커밋"),
+            (RecordDate(new, commit), "since 2024-01-01 (commit date)", "2024-01-01 커밋"),
+            (RecordDate("", unknown, old, exact, ELSEWHERE), f"date unknown ({ELSEWHERE}), first written 2021-01-01",
+             "날짜 알 수 없음 (이 프로그램 밖에서 바뀜), 처음은 2021-01-01"),
+            (RecordDate(), "date unknown", "날짜 알 수 없음"),
         ):
-            self.assertEqual(describe_record_korean(when), text)
+            self.assertEqual((describe_record(when), describe_record_korean(when)), (f"in this KB: {english}", f"위키에 {korean}"))
+
+
+class StoredDatesTest(unittest.TestCase):
+    """What an answer reads: the lines of the asked rows alone."""
+
+    NOW = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+
+    def setUp(self) -> None:
+        self.dumps = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "dumps")
+        self.clock = FixedClock(self.NOW)
+        self.codec = SqlDumpCodec("sqldump-3", clock=self.clock)
+        self.write(node(), node("b"))
+
+    def write(self, *nodes: dict) -> None:
+        rows = Rows.empty()
+        rows.set_table("source", [{"name": "s", "kind": "code", "location": "../s", "main_branch": "main", "settings_json": "{}"}])
+        rows.set_table("node", list(nodes))
+        rows.set_table("edge", [{"src": n["id"], "rel": "calls", "dst": n["id"], "origin": "map", "confidence": "heuristic"} for n in nodes])
+        rows.set_table("evidence", [proof(n["label"]) for n in nodes])
+        self.codec.write(self.dumps, rows)
+
+    def dates(self, *keys: str, days: int = 0) -> list[tuple[str, str, str]]:
+        found = self.codec.record_dates(self.dumps, keys, self.NOW + timedelta(days=days))
+        self.assertEqual(list(found), list(keys))
+        return [(w.recorded_at[:10], w.first_recorded_at[:10], w.recorded_unknown_reason) for w in found.values()]
+
+    def test_nodes_and_relations_have_their_own(self) -> None:
+        self.clock.set(self.NOW + timedelta(days=1))
+        self.write(node(summary="two"), node("b"))
+        edge = f"edge:{node()['id']}|calls|{node()['id']}"
+        self.assertEqual(self.dates(key(), key("b"), edge, key("none"), days=1), [
+            ("2026-05-02", "2026-05-01", ""), ("2026-05-01", "2026-05-01", ""), ("2026-05-01", "2026-05-01", ""), ("", "", NO_LINE),
+        ])
+
+    def test_what_was_changed_by_hand_and_what_is_in_the_future_has_no_date(self) -> None:
+        path = Path(self.dumps) / "node.sql"
+        path.write_text(path.read_text(encoding="utf-8").replace("'one'", "'by hand'", 1), encoding="utf-8")
+        self.assertEqual(self.dates(key()), [("", "2026-05-01", ELSEWHERE)])
+        self.assertEqual(self.dates(key("b"), days=-1), [("", "", IN_FUTURE)])
+
+    def test_a_kb_of_the_older_format_says_why(self) -> None:
+        old = str(Path(self.dumps).parent / "old")
+        codec = SqlDumpCodec()
+        codec.write(old, Rows.empty())
+        self.assertEqual(codec.record_dates(old, [key()], self.NOW)[key()], RecordDate(recorded_unknown_reason=NO_TIMES))
 
 
 class ShownTest(GitKBCase):
-    def test_query_and_answer_show_it(self) -> None:
-        self.kb = self.user / "kb"
-        (self.kb / "dumps").mkdir(parents=True)
+    def dated_kb(self) -> None:
         self._write_kb_toml(ROOT / "packs" / "code-repo")
+        config = self.kb / "kb.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"'), encoding="utf-8")
         self.register()
-        self.assertIn("; in this KB: not committed yet", self.ok("query", "apply_refund"))
-        git(self.user, "add", "-A")
-        git(self.user, "commit", "-qm", "kb", at="2025-06-07T00:00:00Z")
-        self.assertIn("; in this KB: committed 2025-06-07 or earlier", self.ok("query", "apply_refund"))
-        self.assertIn("위키에 2025-06-07 또는 그 이전 커밋", self.ok("answer", "apply_refund"))
+
+    def test_query_and_answer_show_it(self) -> None:
+        self.dated_kb()
+        self.assertRegex(self.ok("query", "apply_refund"), r"; in this KB: since \d{4}-\d\d-\d\d")
         packet = json.loads(self.ok("answer", "apply_refund", "--format", "json"))
         nodes = [f for f in packet["facts"] if f["type"] != "chunk"]
         self.assertTrue(nodes)
         self.assertTrue(packet["edges"])  # a relation in an answer carries more than what is stored
-        self.assertEqual({(f["recorded_at"][:10], f["recorded_precision"]) for f in nodes + packet["edges"]}, {("2025-06-07", "or_earlier")})
+        self.assertEqual({(f["recorded_precision"], f["first_recorded_precision"]) for f in nodes + packet["edges"]}, {("exact", "exact")})
         relations = [line for line in self.ok("answer", "apply_refund").splitlines() if "--> `" in line]
         self.assertTrue(relations)
         for line in relations:
-            self.assertIn("위키에 2025-06-07 또는 그 이전 커밋", line)
+            self.assertRegex(line, r"위키에 \d{4}-\d\d-\d\d 기록")
 
-    def test_a_lead_has_its_dates_too(self) -> None:
-        self.kb = self.user / "kb"
-        (self.kb / "dumps").mkdir(parents=True)
+    def test_a_kb_without_dates_says_so(self) -> None:
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         self.register()
-        codec = SqlDumpCodec()
+        self.assertIn(f"; in this KB: date unknown ({NO_TIMES})", self.ok("query", "apply_refund"))
+        self.assertIn("위키에 날짜 알 수 없음 (이 위키는 아직 날짜를 저장하지 않음)", self.ok("answer", "apply_refund"))
+
+    def test_a_lead_has_its_dates_too(self) -> None:
+        self.dated_kb()
+        codec = SqlDumpCodec("sqldump-3")
         rows = codec.read(str(self.kb / "dumps"))
         led_to = next(n["id"] for n in rows.table("node") if n["label"] == "apply_refund")
         said(rows, led_to, "sprocket")
         codec.write(str(self.kb / "dumps"), rows)
-        git(self.user, "add", "-A")
-        git(self.user, "commit", "-qm", "kb", at="2025-06-07T00:00:00Z")
         self.ok("build")
         packet = json.loads(self.ok("answer", "sprocket", "--format", "json"))
         self.assertEqual([f["id"] for f in packet["leads"]], [led_to])
-        self.assertEqual((packet["leads"][0]["recorded_at"][:10], packet["leads"][0]["recorded_precision"]), ("2025-06-07", "or_earlier"))
+        self.assertEqual(packet["leads"][0]["recorded_precision"], "exact")
         self.assertTrue(packet["leads"][0]["evidence"][0]["source_date"])
-        for command, dated in (("query", "in this KB: committed 2025-06-07 or earlier"), ("answer", "위키에 2025-06-07 또는 그 이전 커밋")):
+        for command, dated in (("query", "in this KB: since 20"), ("answer", "위키에 20")):
             line = next(x for x in self.ok(command, "sprocket").splitlines() if led_to in x)
             self.assertIn(dated, line)
 
@@ -356,31 +358,12 @@ class ShownTest(GitKBCase):
 
     def test_a_relation_without_evidence_has_its_date_too(self) -> None:
         edge = {"src": "a", "rel": "calls", "dst": "b"}
-        when = RecordDate("2025-06-07", "exact", "2024-01-02", "or_earlier")
+        when = RecordDate("2025-06-07", "exact", "2024-01-02", "commit_date")
         packet = build_answer_packet(
             question="q", kb="kb", bundle={"p": {"kind": "edges", "items": [edge]}}, ev_by_key={}, adapter_by_kind={}, edge_by_key={("a", "calls", "b"): edge},
             record_by_key={"edge:a|calls|b": when}, answered_at="2026-12-23T00:00:00+00:00")
         self.assertEqual(when.to_dict().items() - packet.edges[0].items(), set())
-        self.assertIn("`b` · 위키에 2025-06-07 커밋, 처음은 2024-01-02 또는 그 이전", render_answer_markdown(packet))
-
-
-class KeptReadingTest(unittest.TestCase):
-    def test_everything_the_reading_rests_on_decides_whether_it_is_still_valid(self) -> None:
-        from scripts._wiring import RECORD_READERS
-
-        # These find the commit, refuse to write, say who a KB is, or word a date; none of them reads the history.
-        others = {"kagkit/adapters/vcs/git_vcs.py", "kagkit/domain/redaction.py", "kagkit/domain/validator.py", "kagkit/domain/source_date.py",
-                  "kagkit/domain/disclosure.py", "kagkit/domain/peers.py",
-                  "kagkit/ports/protocols.py", "kagkit/ports/route_map.py",
-                  "kagkit/adapters/vcs/trust.py", "kagkit/adapters/vcs/inside.py", "kagkit/adapters/vcs/git_facts.py",
-                  "kagkit/adapters/vcs/all_settings.py"}
-        used = set(RECORD_READERS)
-        for file in RECORD_READERS:
-            for part in ast.walk(ast.parse((ROOT / file).read_text(encoding="utf-8"))):
-                if isinstance(part, ast.ImportFrom) and (part.module or "").startswith("kagkit"):
-                    place = str(part.module).replace(".", "/")
-                    used |= {f"{place}/{a.name}.py" for a in part.names} if (ROOT / place).is_dir() else {f"{place}.py"}
-        self.assertEqual(used - others, set(RECORD_READERS))
+        self.assertIn("`b` · 위키에 2025-06-07 기록, 처음은 2024-01-02 커밋", render_answer_markdown(packet))
 
 
 if __name__ == "__main__":

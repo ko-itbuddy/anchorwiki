@@ -92,6 +92,7 @@ class TestConnectors(unittest.TestCase):
             if "/nodes?" in url:
                 return {
                     "version": "9001",
+                    "lastModified": "2025-02-03T04:05:06Z",
                     "nodes": {
                         "12:34": {
                             "document": {
@@ -127,6 +128,7 @@ class TestConnectors(unittest.TestCase):
             spec = conn.sync_unit(target, source_name="ui-src", source_dir=str(src_dir), unit_id="refund-modal")
             self.assertEqual(spec.connector, "figma")
             self.assertEqual(spec.version, "9001")
+            self.assertIn("changed_at: 2025-02-03T04:05:06Z\n", (src_dir / "refund-modal.unit.md").read_text(encoding="utf-8"))
             self.assertTrue((src_dir / "refund-modal.unit.md").is_file())
             self.assertTrue(cache.resolve(spec.cached_image_rel).is_file())
             self.assertEqual(list(src_dir.rglob("*.png")), [])
@@ -147,7 +149,7 @@ class TestConnectors(unittest.TestCase):
                 return {"version": {"number": 7}}
             return {
                 "title": "배포 아키텍처",
-                "version": {"number": 7},
+                "version": {"number": 7, "when": "2025-03-04T05:06:07.000Z"},
                 "body": {
                     "storage": {
                         "value": '<p>무중단 배포 절차</p><ac:image><ri:attachment ri:filename="flow.png" /></ac:image>'
@@ -178,6 +180,7 @@ class TestConnectors(unittest.TestCase):
             self.assertEqual(conn.current_revision(target), "7")
             src_dir = root / "wiki-src"
             spec = conn.sync_unit(target, source_name="wiki-src", source_dir=str(src_dir))
+            self.assertEqual(spec.changed_at, "2025-03-04T05:06:07.000Z")
             self.assertEqual(spec.connector, "confluence")
             self.assertEqual(spec.unit_kind, "page")
             self.assertEqual(spec.version, "v7")

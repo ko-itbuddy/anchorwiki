@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +18,7 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, VersionControl, WorkspaceFS
 
 
@@ -62,6 +63,34 @@ def _downgrade_row(working: Any, row_key: str, downgraded: list[str]) -> None:
         pass
 
 
+class _Compared:
+    """Which cited texts still hold and which changed, of those whose original was read just now."""
+
+    def __init__(self, known: Collection[str]) -> None:
+        self.known = known  # texts whose change was noticed before
+        self.differs: set[str] = set()
+        self.holds: set[str] = set()
+
+    def saw(self, ev: dict[str, Any], differs: bool, git_knows: Callable[[], bool] = lambda: False) -> None:
+        subject = subject_of(ev)
+        if not differs:
+            self.holds.add(subject)
+        elif subject in self.known or not git_knows():
+            self.differs.add(subject)
+
+    def seen(self) -> Seen:
+        # Two sources can hold one text in the same place: what differs anywhere is noted.
+        return Seen(frozenset(self.differs), frozenset(self.holds - self.differs))
+
+
+def _dated_by_git(adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor) -> bool:
+    ask = getattr(adapter, "outdated_since", None)
+    try:
+        return bool(ask and ask(src, loc, anc))
+    except (RuntimeError, ValueError, OSError):
+        return False  # a folder outside git
+
+
 @locks_dumps
 def refresh_evidence(
     fs: WorkspaceFS,
@@ -95,6 +124,7 @@ def refresh_evidence(
 
     src_map = {s["name"]: _resolve_source(s, kb_dir, fs) for s in sources}
     working = rows.copy()
+    compared = _Compared(codec.notes(dump_dir)) if "note" in codec.tables else None
     moved = 0
     downgraded: list[str] = []
     superseded: list[str] = []
@@ -136,6 +166,9 @@ def refresh_evidence(
             }
             if anchored_revs == {str(cur_rev)}:
                 skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
+                if compared:
+                    for i in indices:
+                        compared.saw(ev_list[i], differs=False)
                 continue
 
             # Revision changed: fetch THIS doc once, re-split deterministically, diff block hashes.
@@ -144,15 +177,20 @@ def refresh_evidence(
                 raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))
                 new_chunks = chunk_markdown_sections(src_name, doc_id, raw_text)
                 sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
+                was_read = True
             except FileNotFoundError:
                 sha_to_loc = {}
+                was_read = False
 
             for i in indices:
                 ev = ev_list[i]
                 anc_obj = json.loads(ev["anchor_json"])
                 old_sha = str(anc_obj.get("sha256", ""))
                 section = json.loads(ev["locator_json"]).get("section")
-                if old_sha in sha_to_loc and sha_to_loc[old_sha].get("section") == section:
+                unchanged = old_sha in sha_to_loc and sha_to_loc[old_sha].get("section") == section
+                if compared and was_read:
+                    compared.saw(ev, differs=not unchanged)
+                if unchanged:
                     # Unchanged block hash: mechanically update revision/locator, keep confirmed!
                     new_loc = Locator(kind="doc", data=dict(sha_to_loc[old_sha]))
                     new_anc = Anchor(
@@ -191,6 +229,9 @@ def refresh_evidence(
         loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
         anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
         drift = adapter.is_current(src, loc, anc)
+        # Code is always in git. What is gone may only be missing on this machine: that gets no note.
+        if compared and adapter_name != "code" and drift.status in (DriftStatus.SAME, DriftStatus.MOVED, DriftStatus.CHANGED):
+            compared.saw(ev, drift.status == DriftStatus.CHANGED, lambda: _dated_by_git(adapter, src, loc, anc))
         if drift.status == DriftStatus.MOVED and drift.new_locator and drift.new_anchor:
             ev = dict(
                 ev,
@@ -205,7 +246,7 @@ def refresh_evidence(
         updated_ev.append(ev)
 
     working.set_table("evidence", updated_ev)
-    refused = codec.write(dump_dir, working)
+    refused = codec.write(dump_dir, working, seen=compared.seen() if compared else Seen())
     return RefreshOutcome(
         ok=True,
         exit_code=0,

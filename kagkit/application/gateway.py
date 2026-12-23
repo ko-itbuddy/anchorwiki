@@ -9,6 +9,7 @@ from typing import Any
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.model import (
+    DUMP_FORMATS,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     TOOL_CHECKED,
@@ -24,6 +25,8 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.validator import validate_touched
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
@@ -145,6 +148,10 @@ def init_kb(
     ignored = fs.read_text(ignore).splitlines() if fs.exists(ignore) else []
     if missing := [line for line in (".state/", "kb.db", "kb.db-*") if line not in ignored]:
         fs.write_text(ignore, "\n".join([*ignored, *missing]) + "\n")
+
+    if "row_time" in DUMP_FORMATS.get(codec_name, ()):
+        attributes = fs.join_path(dump_dir, ".gitattributes")
+        fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()
@@ -389,7 +396,9 @@ def record_row(
         return result
     # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
     by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
-    refused = codec.write(dump_dir, updated, by_hand)
+    # Cited just now: the text holds again, also when an earlier change of it was noted.
+    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited))
     if refused:
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
     return result

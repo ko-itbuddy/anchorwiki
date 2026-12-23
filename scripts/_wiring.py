@@ -23,7 +23,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.reading_cache import FolderReadings
-from kagkit.adapters.cache.view_cache import FolderViewCache, files_id, program_id
+from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
@@ -44,6 +44,7 @@ from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
+from kagkit.ports.protocols import Clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,26 +105,9 @@ def make_history() -> GitVersionControl:
     return GitVersionControl()
 
 
-# What was read of a KB's history stays valid while these stay the same (tests/test_record_dates.py
-# holds the list against the imports), so that an update of the program does not read it all again.
-RECORD_READERS = (
-    "kagkit/adapters/codec/sqldump.py",
-    "kagkit/adapters/vcs/commit_date.py",
-    "kagkit/adapters/vcs/dump_history.py",
-    "kagkit/adapters/vcs/git_env.py",
-    "kagkit/application/record_dates_uc.py",
-    "kagkit/domain/model.py",
-    "kagkit/domain/record_date.py",
-    "kagkit/domain/row_hash.py",
-    "kagkit/ports/record_history.py",
-)
-
-
-def make_records(cfg: KBConfig, kb_dir: Path, dump_dir: Path) -> dict[str, Any]:
-    """The history of the KB itself, and where what was read of it is kept."""
-    kept = None if cfg.cache == "null" else FolderReadings(
-        default_cache_dir() / "records", Path(kb_dir), files_id(RECORD_READERS))
-    return {"records": GitDumpHistory(dump_dir), "kept_records": kept}
+def make_records(dump_dir: Path) -> GitDumpHistory:
+    """The git history of the KB itself."""
+    return GitDumpHistory(dump_dir)
 
 
 def close_snapshots() -> None:
@@ -199,9 +183,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
     return decorate
 
 
-def make_codec(name: str, guard: Guard | None = None) -> Any:
+def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
     if name in DUMP_FORMATS:
-        return SqlDumpCodec(guard)
+        return SqlDumpCodec(name, guard, clock)
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
 
 
@@ -299,7 +283,9 @@ def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
     try:
         from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
 
-        adapters["design"] = DesignEvidenceAdapter()
+        config = kb_dir / "kb.toml" if kb_dir else None
+        dated = bool(config and config.is_file() and "note" in make_codec(LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)).codec).tables)
+        adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
     return adapters
@@ -410,7 +396,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
     peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
-    codec = make_codec(cfg.codec, peers.refuse)
+    codec = make_codec(cfg.codec, peers.refuse, clock)
     store = make_store(cfg.store, kb_dir)
     grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
