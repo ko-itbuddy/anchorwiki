@@ -147,6 +147,14 @@ def words_with(question: str, names: Sequence[Name]) -> list[str]:
     return list(dict.fromkeys([*out, *content_words(question[at:])]))
 
 
+def is_called(row_id: str, label: str, name: str) -> bool:
+    """Whether `name` (small letters) is the whole label of a row, its id, or the last part of its id."""
+    if label.lower() == name:
+        return True
+    end = row_id.lower()
+    return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", ".", "/", ":", "#")
+
+
 def joined_to(name: Name, typed: str) -> bool:
     """Whether these words of a question, which name a concept, hold the whole name."""
     return squeeze(name.typed).replace("_", "") in squeeze(typed).replace("_", "")

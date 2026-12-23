@@ -37,7 +37,8 @@ QUESTIONS = {
 
 SET = json.loads((ROOT / "tests/fixtures/docs_beside_code/questions.json").read_text(encoding="utf-8"))
 # What was reached: questions with an answer in (a document, the code); then unmarked wrong rows for these and for questions without an answer.
-REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 47, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
+# Of the 48 one is the file that holds `check_refund_window`: linked to the row that is asked for by name, so no longer called weak.
+REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 48, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
 
 
 class _DocsAndCode(unittest.TestCase):
@@ -107,6 +108,10 @@ class DocsBesideCodeTest(_DocsAndCode):
         facts = self.facts("쿠폰을 주문에 적용하는 함수 이름이 뭐야?")
         self.assertTrue(facts[0]["id"].endswith("::apply_coupon"), facts[0]["id"])
         self.assertIn("chunk", {f["type"] for f in facts if not f["weak"]})
+
+    def test_a_function_asked_for_by_name_is_no_weak_row_and_brings_only_what_is_linked_to_it(self) -> None:
+        firm = [f["id"].split("/")[-1] for f in self.facts("check_refund_window 는 뭘 부르지?") if not f["weak"]]
+        self.assertEqual(firm, ["refunds.py::check_refund_window", "refunds.py"])
 
     def test_the_sentence_is_shown_by_both_commands_although_functions_were_found(self) -> None:
         for question, sentence in QUESTIONS.items():
