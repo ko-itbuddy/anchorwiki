@@ -6,9 +6,17 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **키 가리기:** 지식 베이스에 GitHub 토큰처럼 모양으로 알아볼 수 있는 키가 들어 있으면 이제 모든 명령의 출력에서 가립니다. 항목의 id, 소스와 지식 베이스의 이름, 묶음에 대한 답, 연결된 지식 베이스의 항목, 오류 메시지에서도 가립니다. `caller_`나 한글 바로 뒤에 붙은 키도 찾습니다. 그런 이름은 복사해서 쓰는 명령에도 넣지 않습니다.
+
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **Masked keys:** a key that a knowledge base holds and that is known by its form, such as a GitHub token, is now masked in the output of every command, also in ids of items, names of sources and knowledge bases, answers about groups, items of linked knowledge bases and error messages. A key right behind `caller_` or a Korean word is found too. Commands that are printed for copying leave such a name out.
 
 ## 0.4.1
 
