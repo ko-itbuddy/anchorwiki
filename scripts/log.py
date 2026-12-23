@@ -192,7 +192,7 @@ def _tell(done: Indexed) -> int:
     for node in done.gone:
         print(
             f"note {node}: its line is not in the log any more. The row stays and is not shown as current; "
-            f"to take it out: delete.py 'node:{node}' --reason TEXT --apply")
+            f"to take it out{in_powershell('node:' + node)}: delete.py {quoted('node:' + node)} --reason TEXT --apply")
     for key in done.kept:
         print(f"note {key}: its line does not say this any more; the row stays, because it was reviewed")
     left = len(done.wrong) + len(done.unread) + len(done.refused)
