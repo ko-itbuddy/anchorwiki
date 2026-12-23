@@ -1,6 +1,6 @@
 {
   "name": "anchorwiki",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
   "contextFileName": "rules/AGENTS.md"
 }
