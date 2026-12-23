@@ -8,13 +8,13 @@ import sqlite3
 import time
 import unicodedata
 from collections import deque
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.bigram import alone, index_text, match_expr
+from kagkit.adapters.store.bigram import alone, index_text, match_expr, side_by_side
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
@@ -37,6 +37,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.passages import document_of
 from kagkit.domain.row_hash import node_verdicts
 from kagkit.domain.validator import generate_sqlite_ddl
 
@@ -439,7 +440,9 @@ class SqliteStore:
         if not expr:
             return []
         also, given = _where_sql(where)
-        if also:  # a passage is found for the rows it is linked to
+        if where.passages:
+            also, given = (f"AND c.source IN ({', '.join('?' for _ in where.sources)}) " if where.sources else ""), [*where.sources]
+        elif also:  # a passage is found for the rows it is linked to
             # Worked out once and not for each passage: in a KB of 129,000 rows that is 0.1 s and not 10.
             one = f"c.chunk_id IN (SELECT l.chunk_id FROM %s l JOIN node n ON n.id = l.node_id WHERE 1 {also})"
             also, given = f"AND ({one % 'chunk_node'} OR {one % 'chunk_node_rule'}) ", [*given, *given]
@@ -491,6 +494,30 @@ class SqliteStore:
                     count, holding = out.get(word, (0, set()))
                     out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out
+
+    def holding(self, parts: Sequence[str], written: Callable[[str], str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        if not self.db_path.is_file():
+            return out
+        with self._read() as conn:
+            for name, key in (("node_fts", "id"), ("chunk_fts", "chunk_id")):
+                found = {r[0]: r[1] for r in conn.execute(
+                    f"SELECT k.docid, k.{key} FROM {name} JOIN {name}_key k ON k.docid = {name}.rowid WHERE {name} MATCH ?", (side_by_side(parts),))}
+                for doc, text in self._texts(conn, name, list(found), False).items():
+                    if said := written(f"{found[doc]}\n{text}" if key == "id" else text):
+                        out[found[doc]] = said
+            # The path of a document is in no index.
+            has = " AND ".join("instr(lower(c.locator_json), ?)" for _ in parts)
+            for r in conn.execute(f"SELECT c.chunk_id, c.locator_json FROM chunk_fts_key k JOIN chunk c ON c.chunk_id = k.chunk_id WHERE {has}", list(parts)):
+                if r[0] not in out and (said := written(document_of(r[1]))):
+                    out[r[0]] = said
+        return out
+
+    def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            return [dict(r, score=0.0, by_title=False) for r in conn.execute(
+                "SELECT chunk_id, source, locator_json, anchor_json, parent_id, text FROM chunk WHERE chunk_id IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
+                (json.dumps(sorted(ids)),))]
 
     @staticmethod
     def _texts(conn: sqlite3.Connection, index: str, found: list[int], said: bool) -> dict[int, str]:

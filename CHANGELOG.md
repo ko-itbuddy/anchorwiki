@@ -8,13 +8,24 @@
 
 ### 새로워진 점
 
-- **더 빠른 답:** 질문에 더 빨리 답합니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인하고, git을 덜 실행합니다. 예제 상점에서는 질문 하나에 git을 54번 실행하던 것이 25번으로 줄었습니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+- **git을 덜 실행하는 답:** 질문 하나에 git을 실행하는 횟수가 절반쯤으로 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
 
 ### 고친 점
 
+- **조건을 붙인 검색:** `--source`나 `--updated-since` 같은 조건이 이제 문서의 원문 문단도 찾습니다. 행이 하나도 없는 지식 베이스에서도 됩니다. 조건으로 가릴 수 없는 문단이 있으면 결과는 `nothing`이 아니라 `weak`이고, 그런 문단이 몇 개인지 나옵니다.
+- **정확한 이름:** `AB-12`나 `Node.js` 같은 이름, 짧은 번호, 붙여 쓴 한국어 낱말은 그 부분들이 나란히 있을 때만 찾은 것으로 칩니다. 부분들이 여기저기 흩어져 있을 뿐이면 그 이름이 없다고 알려 줍니다. 질문과 다르게 적혀 있으면 어떻게 적혀 있는지도 나옵니다. `환불/취소`처럼 빗금으로 이은 두 낱말은 두 낱말로 찾습니다.
+- **문서의 순서:** 한 파일이 답을 다 차지하지 않습니다. 다른 파일이 자리를 얻을 때까지 한 파일은 세 자리까지만 쓰고, 그 파일에 맞는 것이 몇 개 더 있는지 알려 줍니다. 질문의 낱말이 한곳에 다 있지 않으면 어느 낱말이 어디에 있는지 나옵니다.
+- **없는 폴더:** 드라이브를 빼거나 폴더를 옮겨서 한 소스의 폴더가 없어도, 다른 소스에 대한 답이 나옵니다. 전에는 답 전체가 오류로 끝날 수 있었습니다. 답은 읽지 못한 소스와 마지막으로 읽은 때를 알려 주고, 그 소스의 기록을 사라진 것으로 세지 않고 확인하지 못한 것으로 보여 줍니다.
+- **열 수 없는 폴더:** git 저장소가 아닌 폴더에 읽을 권한이 전혀 없어도 다른 소스에 대한 답이 나옵니다. 답은 어느 소스에 권한이 없는지 알려 주고, `fetch.py`와 `check.py`는 실패로 끝납니다. 권한이 일부만 있으면 git 저장소인지 알 수 없어서 답을 멈추고 어느 소스인지 알려 줍니다. 이때 종료 코드는 1이 아니라 4입니다.
 - **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
 - **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
+- **git이 없는 컴퓨터:** git 저장소가 아닌 폴더의 원본이 바뀌었을 때, git이 없으면 답이 오류로 멈추던 것을 고쳤습니다. 이제 바뀐 내용을 그대로 보여 줍니다. 저장소 안의 원본은 git 없이 읽지 않고, git이 없다고 알려 줍니다.
+- **방금 읽은 원본:** 첫 답이 방금 읽은 원본을 `last checked never`라고 하던 것을 고쳤습니다.
 - **원본에서 지운 글:** 원본에서 지운 글이 이 컴퓨터의 캐시 폴더에 다음 답을 할 때까지, 또는 더 오래 남던 것을 고쳤습니다. 이제 `ingest.py`, `build.py`, `update.py`, `sync.py`가 바뀐 것이 있으면 보관해 둔 답과 발췌를 지우고, 그 뒤의 답도 원본에 없는 글은 캐시에 두지 않습니다. 옛 버전이 남긴 것은 첫 빌드 때 지워집니다. 다만 git의 기록에는 옛 글이 그대로 있고, 옛 커밋을 근거로 적은 행이 있으면 답이 그 글을 거기서 읽어 보여 줍니다. `map.py`가 보관하는 주소와 경로는 다음 `map.py`가 바꿉니다. 비밀번호였다면 꼭 바꾸세요.
+
+### 0.3.1의 알려진 한계
+
+- **저장소를 많이 연결할 때:** 질문할 때마다 연결된 git 저장소마다 한 번씩 새 커밋이 있는지 묻습니다. 저장소가 N개면 질문 하나에 N번 묻고, 여러 세션이 동시에 물으면 그만큼 늘어납니다. 서버가 요청이 너무 많다고 거절해도(429) 기다렸다가 다시 묻는 기능은 아직 없으니, 저장소를 많이 연결할 때는 주의하세요. 0.3.0도 같습니다.
 
 ### 0.3.1 in English
 
@@ -22,13 +33,24 @@ This version is not released yet. Changes are written here as they are merged.
 
 #### New
 
-- **Faster answers:** questions are answered faster. When several folders of one repository are read, its settings are examined once for all of them, and git is started less often: 25 times instead of 54 for one question to the example shop. No safety check was left out, and the answers are the same.
+- **Fewer git starts for an answer:** a question starts git about half as often. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
 
 #### Fixed
 
+- **Search with a filter:** a filter such as `--source` or `--updated-since` now finds passages of documents too, also in a knowledge base without rows. While there are passages that a filter cannot judge, the result is `weak` with their number, and not `nothing`.
+- **Exact names:** a name such as `AB-12` or `Node.js`, a short key or a Korean word written together counts as found only where its parts stand side by side. When they only stand here and there, the answer says that the name is not in this knowledge base. When the name is written in another way than in the question, the answer shows how. Two words joined by a slash, such as `refund/cancel`, are searched as two words.
+- **Order of documents:** one file no longer fills the whole answer. It takes three places until other files had theirs, and the answer says how many more of it fit. When no place holds all words of the question, the answer says which words stand where.
+- **A folder that is away:** when the folder of one source is missing, because a drive is not connected or the folder was moved, questions about the other sources are answered. Before, the whole answer could end with an error. The answer names the source that could not be read and when it was last read, and shows its facts as not checked, not as gone.
+- **A folder that cannot be opened:** when this user may not read a folder at all, questions about the other sources are answered. The answer names the source and says that the permission is missing, and `fetch.py` and `check.py` fail. When only a part is allowed, nobody can say whether it is a git repository, so the answer stops and names the source. The exit code is then 4 instead of 1.
 - **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
 - **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
+- **A computer without git:** when an original in a folder that is no git repository had changed and git was missing, an answer broke off with an error. It now shows the change. Originals in a repository are not read without git, and the message says that git is missing.
+- **Originals that were just read:** the first answer no longer says `last checked never` about originals that it has just read.
 - **Text that was taken out of an original:** it stayed in the cache folder of this computer until the next answer, or longer. When something has changed, `ingest.py`, `build.py`, `update.py` and `sync.py` now clear the kept answers and excerpts, and later answers keep no text there that its original does not hold any more. What older versions left goes with the first build. The history of git still holds the old text, and an answer reads it there and shows it while a row cites the old commit. Addresses and paths that `map.py` keeps are replaced by the next `map.py`. If it was a password, change it.
+
+Known limits of 0.3.1:
+
+- **Many repositories:** every question asks each connected git repository once for new commits, so N repositories mean N asks for one question, and several sessions at once multiply that. AnchorWiki does not yet wait when a server refuses because of too many requests (429), so take care before you connect many repositories. This holds for 0.3.0 too.
 
 ## 0.3.0
 

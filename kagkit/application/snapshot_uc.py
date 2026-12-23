@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
@@ -33,18 +34,39 @@ def _ago(then: str, now: datetime) -> str:
 
 
 def age_of_read(
-    read: Sequence[tuple[str, str, str]], stamp: Mapping[str, str] | None, names: Collection[str], now: datetime
+    read: Sequence[tuple[str, str, str]], stamp: Mapping[str, str] | None, names: Collection[str], now: datetime,
+    unread: Collection[str] = (),
 ) -> str:
     """One line: which commit of each source was read and how old it is, "" without sources.
 
     Sources of the KB's own repository and plain folders are read as they are on this machine.
+    `unread` could not be read and are left to `age_of_unread`.
     """
     parts = [f"{name}@{commit[:7]} committed {_ago(when, now)}" for name, commit, when in read]
     known = {name for name, _, _ in read}
     parts += [
         f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
-        for name in sorted(set(names) - known)
+        for name in sorted(set(names) - known - set(unread))
     ]
+    return one_line("; ".join(parts))
+
+
+def folders_away(fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, at_origin: Collection[str] = ()) -> list[str]:
+    """The sources whose folder cannot be read on this computer. `at_origin` were read from the state of their origin."""
+    return [
+        str(s["name"]) for s in sources
+        if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+        and not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"])))]
+
+
+def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None) -> str:
+    """One line: when each source that cannot be read now was last read, "" without such a source. `closed`: why, for those that are not gone."""
+    parts = []
+    for name in sorted(unread):
+        at = (stamp or {}).get(name)
+        ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
+        said = f"{name} ({closed[name]})" if closed and name in closed else name
+        parts.append(f"{said}, last read {ago}" if ago else f"{said}, not known when it was last read")
     return one_line("; ".join(parts))
 
 

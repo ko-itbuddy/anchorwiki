@@ -16,6 +16,7 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import NoReturn
 
+from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
@@ -35,6 +36,17 @@ _AT_ONCE = 6  # repositories asked at the same time; more could be refused by a 
 def _short(branch: str | None) -> str:
     """The remote branch a source names, "" for the default one."""
     return "" if branch in (None, "", "HEAD") else branch.removeprefix("origin/")
+
+
+def _there(path: Path) -> bool:
+    """As `exists`, which hides a missing permission in newer versions of Python and raises it in older ones."""
+    try:
+        path.stat()
+    except PermissionError:
+        raise
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 class GitWorktreeSnapshotter:
@@ -72,6 +84,16 @@ class GitWorktreeSnapshotter:
         )
 
     def _repo_root(self, name: str, location: Path) -> Path | None:
+        try:
+            return self._repo_of(name, location)
+        except PermissionError:
+            if not within_reach(location):  # nothing in it can be read, so nothing can be taken for the state of an origin
+                return None
+            # It may be a repository with an origin: nobody can say, so it is not read as a plain folder
+            raise SourceUnreachableError(f"source {name!r}: this computer does not allow opening its folder {str(location)!r}. Check the permissions of the folder") from None
+
+    def _repo_of(self, name: str, location: Path) -> Path | None:
+        _there(location)
         probe = location if location.is_dir() else location.parent
         while not probe.exists():
             probe = probe.parent
@@ -83,7 +105,7 @@ class GitWorktreeSnapshotter:
         cp = self._git(probe, "rev-parse", "--show-toplevel")
         if cp.returncode == 0:
             return Path(cp.stdout.strip()).resolve()
-        in_checkout = any((d / ".git").exists() for d in (probe, *probe.parents))
+        in_checkout = any(_there(d / ".git") for d in (probe, *probe.parents))
         if in_checkout:
             self._fail(name, f"git cannot open the repository: {cp.stderr.strip()}")
         return None

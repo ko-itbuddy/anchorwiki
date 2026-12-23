@@ -56,7 +56,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
         server_versions=pinned_versions(),
-        unreached=unreached,
+        unreached={**ctx.closed(), **(unreached or {})},
         peers=ctx.peers,
         now=ctx.clock.now(),
         grouper=ctx.cfg.grouper,

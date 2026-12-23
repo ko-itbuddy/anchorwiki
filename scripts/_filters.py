@@ -23,7 +23,7 @@ from scripts._wiring import KBContext, make_records
 def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("filters", "only rows that match are found; all options must hold, values joined by a comma are alternatives")
     group.add_argument("--type", metavar="T[,T]", default=None, help="Node types of the pack")
-    group.add_argument("--source", metavar="NAME[,NAME]", default=None, help="Rows with evidence in this source")
+    group.add_argument("--source", metavar="NAME[,NAME]", default=None, help="Rows with evidence in this source, and passages of it")
     group.add_argument("--confidence", metavar="GRADE", default=None, help=" | ".join(CONFIDENCE_VALUES))
     group.add_argument("--reviewed", metavar="HOW", default=None, help=f"The latest review that counts: {' | '.join(REVIEWED)}")
     group.add_argument("--state", metavar="STATE", default=None, help=f"Decisions, as they stand now: {' | '.join(STATES)}")
