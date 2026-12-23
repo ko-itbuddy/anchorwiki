@@ -2,34 +2,38 @@
 
 AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. AnchorWiki를 쓰기만 한다면 읽지 않아도 됩니다.
 
-사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 평소 작업은 `next`에, 다음 버전에 넣을 것은 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 세 운영체제에서 검사를 통과한 버전만 받습니다.
+사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 작업은 버전마다 하나씩 있는 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 세 운영체제에서 검사를 통과한 버전만 받습니다.
 
 ## 누가 하나
 
 | 할 일 | 누가 |
 |---|---|
 | 버전 번호 바꾸기, 변경 기록 쓰기, 검사, 릴리스 글 만들기 (1~4단계) | 관리자나 관리자의 에이전트 |
-| 태그 붙이기, `main`과 `next` 옮기기, 릴리스 공개 (5~6단계) | 저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다 |
+| 태그 붙이기, `main`과 `next` 옮기기, 릴리스 공개, 브랜치 지우기 (5~7단계) | 저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다 |
 | 공개한 릴리스의 표시 바꾸기, 저장소 설정과 `main`·`next` 보호 규칙 바꾸기 | 저장소 주인 |
 
 푸시한 태그를 옮기거나 지우지 않고, `main`, `next`, `release/X.Y.Z`에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.
 
+`next`에서는 더 작업하지 않습니다. 전에 받아 둔 사람을 위해 남겨 두고, 버전을 낼 때 `main`과 함께 옮기기만 합니다.
+
 어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
 
-## 버전을 시작하는 날
+## 반드시 보이는 곳에서 만들기
 
-무엇을 하고 있는지 첫날부터 보이게 합니다.
+**새 버전은 반드시 공개된 곳에서 만듭니다.** 버전을 시작하는 날, 이슈를 맡기기 전에 저장소 주인이나 관리자가 아래 세 가지를 만듭니다. 셋 중 하나라도 없으면 버전을 내지 않습니다.
 
-1. 마일스톤 `vX.Y.Z`를 만듭니다.
-2. 할 일을 체크 상자로 적은 이슈 하나를 만들어 고정합니다. 예: [0.3.1에서 고치는 것](https://github.com/ko-itbuddy/anchorwiki/issues/39)
-3. 최신 `next`에서 `release/X.Y.Z` 브랜치를 만듭니다. 작업 하나를 합칠 때마다 보안 점검을 하고 푸시합니다. 그때 이슈의 체크 상자도 표시합니다.
+1. 마일스톤 `vX.Y.Z`
+2. 할 일을 체크 상자로 적어 고정한 이슈. 제목에 `X.Y.Z`를 넣습니다. 예: [0.3.1에서 고치는 것](https://github.com/ko-itbuddy/anchorwiki/issues/39)
+3. `main`에서 만든 `release/X.Y.Z` 브랜치
 
-   ```bash
-   uv run scripts/security_audit.py --include-git-history
-   git push origin HEAD:refs/heads/release/X.Y.Z
-   ```
+관리자의 작업도 [기여 가이드](../CONTRIBUTING.md#작업은-이슈에서-시작합니다)의 순서대로 이슈, 댓글, 브랜치, PR로 합니다. 작업 하나를 합칠 때마다 고정한 이슈의 체크 상자를 표시합니다. PR을 GitHub에서 합치지 않고 컴퓨터에서 합쳤다면 그때마다 반드시 푸시합니다. 푸시한 것은 되돌릴 수 없으니 보안 점검을 먼저 합니다.
 
-그사이 `next`가 나아가면 `release/X.Y.Z`에 합칩니다. 그래야 버전을 낼 때 `next`를 같은 커밋으로 옮길 수 있습니다.
+```bash
+uv run scripts/security_audit.py --include-git-history
+git push origin HEAD:refs/heads/release/X.Y.Z
+```
+
+여러 버전이 함께 열려 있을 수 있습니다. 한 버전을 내면 `main`을 열려 있는 다른 `release/` 브랜치에 바로 합칩니다. 빠뜨리면 다음 버전에서 고친 것이 사라지고, `main`을 옮기는 명령도 거절됩니다.
 
 ## 1. 번호를 정하고 바꾸기
 
@@ -51,13 +55,13 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
    uv run python -m unittest tests.test_version tests.test_release_notes
    ```
 
-버전을 내기 전에 `next`의 번호를 먼저 올려 두려면 `X.Y.Z.dev0`으로 적습니다. Claude Code는 번호가 달라질 때만 플러그인을 바꾸므로, 표시 없이 `X.Y.Z`로 두면 그사이에 `next`에서 설치한 사람은 완성된 `X.Y.Z`를 업데이트로 받지 못합니다.
+버전을 내기 전에 `release/X.Y.Z`의 번호를 먼저 올려 두려면 `X.Y.Z.dev0`으로 적습니다. Claude Code는 번호가 달라질 때만 플러그인을 바꾸므로, 표시 없이 `X.Y.Z`로 두면 그사이에 그 브랜치에서 설치한 사람은 완성된 `X.Y.Z`를 업데이트로 받지 못합니다.
 
 `packs/*/pack.toml`의 `version`은 팩의 번호라서 함께 올리지 않습니다.
 
 ## 2. 검사하고 `release/X.Y.Z`에 푸시하기
 
-최신 `next`를 합치고 바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
+바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 모두 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
 
 ```bash
 uv run scripts/security_audit.py --include-git-history
@@ -139,17 +143,7 @@ git push origin refs/tags/vX.Y.Z
 git push --atomic origin <커밋>:refs/heads/main <커밋>:refs/heads/next
 ```
 
-거절되면 `main`이나 `next`에 이 커밋에 없는 것이 있습니다. 강제로 밀지 마세요.
-
-- `next`만 나아갔다면 `<커밋>:refs/heads/main`만 푸시하고, `main`을 `next`에 합칩니다.
-- `main`이 다르면 `main`을 `release/X.Y.Z`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.
-
-릴리스를 공개한 뒤 `release/X.Y.Z`를 지웁니다. 먼저 그 브랜치에 `main`에 없는 커밋이 없는지 봅니다. 첫 명령이 아무것도 출력하지 않아야 합니다.
-
-```bash
-git fetch origin && git log --oneline origin/main..origin/release/X.Y.Z
-git push origin --delete release/X.Y.Z
-```
+거절되면 `main`이나 `next`에 이 커밋에 없는 것이 있습니다. 강제로 밀지 말고, 그것을 `release/X.Y.Z`에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.
 
 태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.
 
@@ -167,13 +161,33 @@ gh release edit vX.Y.Z --draft=false --latest
 
 `gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. 압축 파일은 비교하고 보관하는 용도이고, 설치 방법은 그대로 `git clone`입니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
 
+## 7. 다른 버전에 합치고 브랜치 지우기
+
+1. 열려 있는 다른 `release/` 브랜치마다 `main`을 합치고, 보안 점검을 한 뒤 푸시합니다.
+2. 아직 끝나지 않은 이슈와 PR을 다음 버전으로 옮깁니다. **브랜치를 지우기 전에 해야 합니다.** 대상 브랜치를 지우면 GitHub가 열린 PR을 닫습니다.
+
+   ```bash
+   gh pr list --base release/X.Y.Z --state open
+   gh pr edit <번호> --base release/<다음 버전>
+   gh pr comment <번호> --body-file <알리는 글>
+   gh issue edit <이슈 번호> --milestone v<다음 버전>
+   ```
+
+   알리는 글에는 세 가지를 적습니다. `X.Y.Z`가 나왔고 PR의 대상이 `release/<다음 버전>`으로 바뀌었다는 것, 작업한 브랜치는 그대로라는 것, 새 브랜치를 합쳐 푸시하면 검사가 다시 시작된다는 것입니다. 합치는 명령은 [처음 기여하기](contributing/first-contribution.md#7-그다음)에 있습니다.
+3. 지울 브랜치에 `main`에 없는 커밋이나 열린 PR이 없는지 봅니다. 처음 세 명령이 아무것도 출력하지 않아야 지웁니다.
+
+   ```bash
+   git fetch origin
+   git log --oneline origin/main..origin/release/X.Y.Z
+   gh pr list --base release/X.Y.Z --state open
+   git push origin --delete release/X.Y.Z
+   ```
+
+4. 마일스톤을 닫고, 이슈의 고정을 풀고 닫습니다.
+
 ## 급하게 고칠 때
 
-`next`에 아직 내지 않을 변경이 있는데 낸 버전을 바로 고쳐야 하면 `main`에서 시작합니다.
-
-1. `main`에서 `release/X.Y.Z` 브랜치를 만들어 고치고 `PATCH`를 올립니다. 이때만 `next`를 합치지 않습니다.
-2. 1~6단계를 그대로 하되 `tests/verify.py`에는 `--base origin/main`을 붙이고, 5단계에서는 `main`만 옮깁니다. 세 운영체제를 모두 검사하는 것은 같습니다.
-3. 낸 뒤 바로 `main`을 `next`에 합칩니다. 빠뜨리면 다음 버전에서 고친 것이 사라지고, `main`을 옮기는 명령도 거절됩니다.
+순서는 같습니다. `main`에서 다음 `PATCH`의 `release/X.Y.Z`를 만들어 고치고 냅니다. 이미 열려 있는 다른 버전은 기다리지 않습니다. 낸 뒤 7단계에서 그 버전들에도 합칩니다.
 
 ## 잘못된 릴리스를 되돌릴 때
 

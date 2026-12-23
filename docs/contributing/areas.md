@@ -35,5 +35,6 @@ Every kind of work also brings a new test, `tests/test_<what it is about>.py`. A
 ## 관리자가 지키는 것 / What the maintainers keep to
 
 - 누군가 맡겠다고 한 이슈나 열린 PR이 고치는 폴더는, 이슈에 먼저 적지 않고는 고치지 않습니다. / A folder that a claimed issue or an open pull request touches is not changed without a word in the issue first.
-- `next`는 앞으로만 움직입니다. 강제로 푸시하지 않습니다. / `next` only moves forward and is never pushed by force.
-- `next`에 합친 것이 열린 PR과 충돌하면 그 PR에 알립니다. / When a merge into `next` collides with an open pull request, that pull request gets a word.
+- `release/X.Y.Z`는 앞으로만 움직입니다. 강제로 푸시하지 않습니다. / `release/X.Y.Z` only moves forward and is never pushed by force.
+- `release/X.Y.Z`에 합친 것이 열린 PR과 충돌하면 그 PR에 알립니다. / When a merge into `release/X.Y.Z` collides with an open pull request, that pull request gets a word.
+- 버전을 내면 남은 PR을 다음 `release/X.Y.Z`로 옮기고 그 PR에 알립니다. / With a release, open pull requests move to the next `release/X.Y.Z` and get a word.

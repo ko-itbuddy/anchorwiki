@@ -56,7 +56,7 @@ class TestWorkflows(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             events = re.findall(r"(?m)^  (\w+):", re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1))
             self.assertLessEqual(set(events), {"pull_request", "workflow_dispatch"}, path.name)
-            self.assertEqual(re.findall(r"branches: \[(.*?)\]", text), ["main"] if path.name == "wrong-base.yml" else ["next"] if "pull_request" in events else [], path.name)
+            self.assertEqual(re.findall(r"branches: \[(.*?)\]", text), ["main, next"] if path.name == "wrong-base.yml" else ['"release/**", next'] if "pull_request" in events else [], path.name)
             for job in re.split(r"(?m)^  (?=[\w-]+:$)", text.split("\njobs:\n")[1])[1:]:
                 only = re.search(r"(?m)^    if: github\.event_name == '(\w+)'$", job)
                 system = re.search(r"(?m)^    runs-on: (\w+)-latest$", job).group(1)
