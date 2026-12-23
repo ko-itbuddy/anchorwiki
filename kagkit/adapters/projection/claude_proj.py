@@ -31,11 +31,11 @@ class ClaudeProjection:
             )
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f".claude/{rel}"] = normalize_skill_frontmatter(content)
+                out[f".claude/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
             elif rel.startswith("maintainer/") and rel.endswith("/SKILL.md"):
                 # For work on this repository: not in the plugin bundles, and kept as written because
                 # `disable-model-invocation` keeps it out of every user's context.

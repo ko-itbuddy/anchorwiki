@@ -71,11 +71,11 @@ class GeminiProjection:
         out["gemini-extension.json"] = json.dumps(extension, indent=2, ensure_ascii=False) + "\n"
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f".gemini/{rel}"] = normalize_skill_frontmatter(content)
+                out[f".gemini/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])

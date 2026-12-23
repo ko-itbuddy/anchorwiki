@@ -1,0 +1,103 @@
+# 처음 기여하기
+
+[English](first-contribution.en.md)
+
+fork부터 draft PR까지의 순서입니다. 명령은 macOS, Linux, Windows(PowerShell)에서 같습니다. `<...>`는 자기 값으로 바꿉니다.
+
+AI와 함께 작업한다면 받은 폴더에서 AI를 열고 「12번 이슈를 해 보고 싶어」처럼 말하세요. Claude Code, Codex, Gemini CLI, Antigravity가 `contribute` 스킬을 읽고 이 순서를 따릅니다. 푸시와 PR은 AI가 먼저 물어본 뒤에 합니다.
+
+## 1. 준비
+
+- [git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/), GitHub 계정이 필요합니다. Python은 uv가 받아 옵니다.
+- [GitHub CLI](https://cli.github.com/)(`gh`)가 있으면 PR을 명령으로 열 수 있습니다. 없으면 웹에서 엽니다.
+
+## 2. 이슈 고르기
+
+1. [이슈 목록](https://github.com/ko-itbuddy/anchorwiki/issues)에서 고릅니다. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타나 작은 버그는 이슈 없이 해도 됩니다.
+2. 하겠다고 이슈에 댓글을 답니다. 같은 일을 두 사람이 하지 않게 하려는 것입니다.
+3. [어느 파일을 고치나](areas.md)에서 그 일에 속한 폴더를 봅니다. 다른 폴더도 고쳐야 하면 이슈에 먼저 적습니다.
+
+## 3. fork 하고 브랜치 만들기
+
+[저장소](https://github.com/ko-itbuddy/anchorwiki)에서 **Fork**를 누른 뒤 실행합니다.
+
+```bash
+git clone https://github.com/<내 계정>/anchorwiki.git
+cd anchorwiki
+git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
+git fetch upstream next
+git switch --no-track -c feat/<what-changes> upstream/next
+```
+
+브랜치 이름은 `feat/`, `fix/`, `perf/`, `docs/` 중 하나에 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 붙입니다. 예: `feat/group-by-calls`
+
+커밋에는 이름과 메일 주소가 들어가고 누구나 볼 수 있습니다. 쓸 값을 먼저 정합니다. 메일을 숨기려면 [GitHub 이메일 설정](https://github.com/settings/emails)에 나오는 `noreply` 주소를 씁니다.
+
+```bash
+git config user.name "<이름>"
+git config user.email "<메일 주소>"
+```
+
+## 4. 테스트부터 쓰고 고치기
+
+1. `tests/test_<무엇에 관한 것>.py`에 테스트를 씁니다. 첫 부분에 `import tests`를 넣습니다. 그래야 테스트가 내 설정을 건드리지 않습니다. 자료는 지어낸 것만 쓰고 네트워크에 접속하지 않습니다.
+2. 테스트가 예상한 이유로 실패하는지 봅니다.
+
+   ```bash
+   uv run python -m unittest discover -s tests -p test_<이름>.py
+   ```
+
+3. 테스트가 통과할 때까지 코드를 고칩니다.
+4. 작게 나누어 커밋합니다. `-s`는 [서명](../../CONTRIBUTING.md#서명dco)을 붙입니다.
+
+   ```bash
+   git add <고친 파일>
+   git commit -s -m "feat(grouper): group functions by their calls"
+   ```
+
+일의 종류마다 따로 볼 문서는 [어느 파일을 고치나](areas.md)에 있습니다. 묶음 알고리즘은 [묶음 알고리즘 끼우기](../grouper.md)를 봅니다.
+
+## 5. 올려도 되는지 확인하기
+
+```bash
+uv run --extra map --extra ddl python tests/ready_for_pr.py
+```
+
+브랜치 이름, 최신 `next`, 서명, 토큰과 키, 바꾼 파일과 관련된 테스트를 봅니다. 아무것도 고치거나 보내지 않습니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 `git diff upstream/next...HEAD`로 직접 살펴보세요. `MISSING` 줄 아래의 `->`에 고치는 방법이 나옵니다. 마지막 줄이 `READY`가 될 때까지 고칩니다.
+
+다 만들기 전에도 PR을 열 수 있습니다. 그때는 무엇이 남았는지 PR에 적습니다.
+
+## 6. draft PR 열기
+
+```bash
+git push -u origin HEAD
+gh pr create --repo ko-itbuddy/anchorwiki --base next --draft
+```
+
+`gh`가 없으면 푸시할 때 나온 주소를 웹에서 엽니다.
+
+1. **base**를 `main`에서 `next`로 바꿉니다.
+2. 양식을 채웁니다. 사용자에게 달라지는 점을 한 문장으로 적어 주세요. 관리자가 `CHANGELOG.md`에 옮깁니다.
+3. **Create draft pull request**를 고릅니다.
+
+## 7. 그다음
+
+- **검사:** 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다. `ready`는 5단계와 같은 것을 보고, `verify`는 Linux에서 모든 테스트를 돌립니다. 빨간색이면 기록을 읽고 고친 뒤 다시 푸시합니다.
+- **`next`가 바뀌었을 때:** 브랜치에 합치고 5단계를 다시 합니다. 충돌하면 두 쪽의 뜻을 모두 살립니다.
+
+  ```bash
+  git fetch upstream next
+  git merge --signoff FETCH_HEAD
+  ```
+
+- **다 됐을 때:** PR에서 **Ready for review**를 누릅니다.
+
+검토하는 사람은 다음을 봅니다.
+
+- 이슈에 적힌 「끝났다는 증거」가 있는지
+- 고친 것을 빼면 실패하는 테스트가 있는지
+- 맡은 폴더 밖을 고쳤다면 이슈에 이유가 있는지
+- 회사 데이터, 내부 주소, 비밀번호, 토큰이 없는지
+- 새 패키지를 더했다면 이슈에서 먼저 정했는지
+
+막히면 이슈나 PR에 실행한 명령과 나온 메시지를 적어 주세요. 올리기 전에 비공개 정보는 지웁니다.

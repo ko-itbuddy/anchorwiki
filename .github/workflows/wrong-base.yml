@@ -1,0 +1,24 @@
+# A pull request to main gets a sentence and not silence. It checks nothing out and may only read.
+name: wrong base
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  wrong-base:
+    name: wrong base
+    runs-on: ubuntu-latest
+    steps:
+      - name: Say where the pull request belongs
+        run: |
+          {
+            echo "이 PR의 대상 브랜치(base)가 main입니다. PR 제목 옆의 Edit를 눌러 base를 next로 바꾼 뒤 커밋을 하나 더 푸시하면 검사가 시작됩니다."
+            echo ""
+            echo "This pull request goes to main. Press Edit beside its title, change the base to next, and push one more commit: then the checks start."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error::Change the base of this pull request from main to next, then push one more commit."
+          exit 1

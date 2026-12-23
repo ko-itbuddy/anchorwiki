@@ -1,4 +1,8 @@
-## 변경 요약
+## 변경 요약 / What changes
+-
+
+## 사용자에게 달라지는 점 / One sentence for users
+<!-- 관리자가 CHANGELOG.md로 옮깁니다. A maintainer moves it into CHANGELOG.md. -->
 -
 
 ## 관련 유형
@@ -8,9 +12,7 @@
 - [ ] 플러그인 / 에이전트 투영 (`agent-src/`)
 
 ## PR 전 검증 (종료코드 0 확인)
-- [ ] 고친 것과 관련된 테스트: `uv run python -m unittest discover -s tests -p <테스트 파일>`
-- [ ] `uv run scripts/project.py --check`
-- [ ] `uv run scripts/security_audit.py --include-git-history`
+- [ ] `uv run --extra map --extra ddl python tests/ready_for_pr.py`의 마지막 줄이 `READY`입니다 / its last line says `READY`
 
 ## 확인
 - [ ] 이 PR의 대상 브랜치(base)가 `next`입니다

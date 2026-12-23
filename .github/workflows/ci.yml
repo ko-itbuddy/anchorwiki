@@ -1,4 +1,4 @@
-# A pull request: sign-off and one Linux job. By hand before a release: Windows. A push starts nothing:
+# A pull request: tests/ready_for_pr.py and one Linux job. By hand before a release: Windows. A push starts nothing:
 # whoever pushes to next has run tests/verify.py, and main only gets commits that passed for a release. The steps are in .github/actions/verify.
 name: CI
 
@@ -14,8 +14,9 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
-  dco:
-    name: dco
+  # The same words as on the contributor's own computer. The job beside it runs every test.
+  ready:
+    name: ready
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -23,20 +24,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require Signed-off-by on every PR commit
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          ignore-nothing-to-cache: "true"
+      - name: Sign-off, name of the branch, generated files, tokens and keys
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
-          missing=0
-          for sha in $commits; do
-            if ! git log -1 --format='%(trailers:key=Signed-off-by)' "$sha" | grep -q .; then
-              echo "missing Signed-off-by: $sha"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: uv run python tests/ready_for_pr.py --no-tests --next "$BASE_SHA" --commit "$HEAD_SHA" --branch="$BRANCH"
 
   verify:
     name: verify (ubuntu-latest)
