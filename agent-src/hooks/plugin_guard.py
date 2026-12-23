@@ -75,6 +75,11 @@ def _local(path: str) -> str:
     return path
 
 
+def _too_long(path: str) -> bool:
+    """No system opens such a path, and looking at each of its folders takes time."""
+    return len(path) > 4096 or any(len(part) > 255 for part in re.split(r"[/\\]", path))
+
+
 def _both_ways(path: str, cwd: str) -> list[Path]:
     """The file as it is written, and what it leads to through links."""
     path = _local(path) if _WINDOWS else path
@@ -480,11 +485,14 @@ class _Shell:
         for word in words:
             for one in self.spelled(word):
                 folder = os.path.dirname(one)
+                if len(one) > 4096:
+                    continue
+                name = os.path.basename(one)
                 if re.search(r"[*?\[]", folder):
                     found += islice(glob.iglob(os.path.join(glob.escape(self.cwd), os.path.expanduser(one))), 50)
                 else:
-                    found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", os.path.basename(one))] if re.search(r"\{.*,.*\}", os.path.basename(one)) else [one]
-        return found
+                    found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", name)] if "," in name[name.find("{") + 1 : max(name.rfind("}"), 0)] and "{" in name else [one]
+        return [one for one in dict.fromkeys(found) if not _too_long(one)]
 
     def _opened(self, paths: list[str]) -> list[str]:
         """The paths, and for a star in the last part of one those of the names it takes along that are guarded."""
@@ -864,7 +872,7 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
         steps = [(re.sub(r"\\?[(){}|+?]", lambda sign: sign[0][1:] or "\\" + sign[0], old), new, small) for old, new, small in steps]
     steps += [(re.escape(old) if how[0] == "." else old, new, how[0] != ".") for how, _, old, _, new in _REPLACE.findall(text)]
     for old, new, small in steps:
-        if _LONG_TO_TRY.search(old):
+        if len(old) > 300 or _LONG_TO_TRY.search(old):
             if "public" in new:
                 return '[kb]\nvisibility = "public"'
             continue
@@ -874,7 +882,7 @@ def _substituted(name: str, words: list[str], text: str, before: str) -> str:
 
         try:
             before = re.sub(old.replace("[:space:]", r"\s").replace("[:blank:]", r" \t"), given, before, flags=re.MULTILINE | (re.IGNORECASE if small else 0))
-        except (re.error, IndexError):
+        except (re.error, IndexError, RecursionError, OverflowError):
             continue  # not read
     return before
 
@@ -929,7 +937,7 @@ def _new_text(value: Any) -> str:
 
 def _paths(given: dict[str, Any]) -> list[str]:
     found = [given[key] for key in _PATH_KEYS if given.get(key)]
-    return [str(path) for one in found for path in (one if isinstance(one, list) else [one])]
+    return [str(path) for one in found for path in (one if isinstance(one, list) else [one]) if not _too_long(str(path))]
 
 
 def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
@@ -961,7 +969,8 @@ def decide(raw: str, folder: str) -> str | None:
         tool, given = call.get("name"), call.get("args")
         if not isinstance(tool, str) or not isinstance(given, dict):
             return None
-        return judge(tool, given, os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder)
+        folder = os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder
+        return judge(tool, given, folder)
     except Exception:  # noqa: BLE001
         return None
 

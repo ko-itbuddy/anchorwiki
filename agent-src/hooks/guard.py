@@ -86,13 +86,13 @@ _PROTECTED_WRITE_RE = re.compile(
     r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
 )
 _PROTECTED_WRITE_IN_CMD_RE = re.compile(
-    r"(?:^|[\s/'\"=])(?:(?:[^\s'\";]*/)?dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
+    r"(?:^|[\s/'\"=])(?:dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
 )
 _SHELL_WRITE_OP_RE = re.compile(
     r"(?:>>?|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|\binstall\b)"
 )
 # The same in PowerShell and cmd.exe. A short name counts only where a command begins: `del` and `move` are words too.
-_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)\s*"
+_BEGINS = r"(?:^|[;&|({\n]|\s[/-]c(?:ommand)?\s+[\"']?)[^\S\n]*"
 _POWERSHELL_WRITE_RE = re.compile(
     r"\b(?:(?:Set|Add|Clear)-Content|(?:Remove|Copy|Move|Rename|New|Clear|Set)-Item|Out-File|Tee-Object)\b"
     rf"|{_BEGINS}(?:del|erase|rd|ri|rmdir|sc|ac|clc|copy|cpi|move|mi|ren|rni|ni)\s", re.IGNORECASE)
@@ -471,7 +471,7 @@ def _whole(path: str) -> str:
 def _is_own_list(path: str) -> bool:
     """One of the user's lists, or a star that takes one along."""
     folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
-    return any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
+    return len(name) < 256 and any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
 
 
 def _changes_a_list(done: str, to: list[str], changed: set[str]) -> bool:
