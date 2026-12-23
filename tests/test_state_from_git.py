@@ -41,7 +41,7 @@ class Case(GitKBCase):
     def rows(label: str) -> Rows:
         rows = Rows.empty()
         rows.upsert("node", {
-            "id": "rule.a", "type": "policy_rule", "label": label, "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic",
+            "id": "rule.a", "type": "policy_rule", "label": label, "summary": "", "attrs_json": '{"doc_id": "a.md"}', "origin": "agent", "confidence": "heuristic",
         })
         return rows
 
@@ -151,6 +151,27 @@ class TestTrackedState(Case):
         refuse_foreign_state(self.kb)  # the state of another folder is not ours
         git(self.tmp, "add", "-f", "kb/.state")
         with self.assertRaisesRegex(ValueError, "git tracks files in"):
+            refuse_foreign_state(self.kb)
+
+    def test_without_any_git_folder_a_kb_is_built_and_asked_and_git_is_not(self) -> None:
+        self.assertFalse(any((folder / ".git").exists() for folder in (self.kb.resolve(), *self.kb.resolve().parents)))
+        with mock.patch.object(state_folder, "run_git", side_effect=AssertionError("asked")):
+            refuse_foreign_state(self.kb)
+        for command in (("build",), ("query", "--type", "policy_rule")):
+            cp = self.cli(*command)
+            self.assertEqual((cp.returncode, "git" in cp.stderr), (0, False), cp.stdout + cp.stderr)
+        self.assertIn("as reviewed", cp.stdout)
+
+    def test_an_empty_git_folder_is_no_repository(self) -> None:
+        (self.tmp / ".git").mkdir()
+        refuse_foreign_state(self.kb)
+        self.plant()
+        self.assertIn("an unfinished write waits", self.refused())  # who made it is not known, so a person is asked
+
+    def test_git_that_refuses_to_say_is_no_yes(self) -> None:
+        self.in_git("dumps")
+        said = b"fatal: detected dubious ownership in repository"
+        with mock.patch.object(state_folder, "run_git", return_value=subprocess.CompletedProcess([], 128, b"", said)), self.assertRaisesRegex(ValueError, "dubious ownership"):
             refuse_foreign_state(self.kb)
 
     def test_git_that_gives_no_answer_is_no_yes(self) -> None:
