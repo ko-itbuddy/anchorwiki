@@ -65,8 +65,28 @@ class TestProjection(unittest.TestCase):
                 self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
                 self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
                 self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
-                self.assertEqual(text.count(AGENT_START), int(path.startswith("agents/")))
+                self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/"))))
         self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
+
+    def test_the_agents_of_a_clone_and_of_the_plugin_have_the_same_model_in_claude_code(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        light = agent_src["models.toml"].replace('reader_model = "haiku"', 'reader_model = "another-light-model"', 1)
+        self.assertNotEqual(light, agent_src["models.toml"])
+        for models, reader in ((agent_src["models.toml"], "haiku"), (light, "another-light-model")):
+            src = {**agent_src, "models.toml": models}
+            clone, plugin = ClaudeProjection().render(src), PluginProjection().render(src)
+            listed = json.loads(plugin[".claude-plugin/plugin.json"])["agents"]
+            heads = {Path(p).name: plugin[p.removeprefix("./")].split("\n---\n")[0] for p in listed}
+            self.assertEqual(heads, {Path(p).name: t.split("\n---\n")[0] for p, t in clone.items() if p.startswith(".claude/agents/")})
+            self.assertIn(f"\nmodel: {reader}\n", heads["kb-reader.md"])
+
+    def test_the_agents_that_other_programs_read_name_no_model_of_claude(self) -> None:
+        """Gemini CLI takes `agents/` of the same folder and knows neither the models nor the fields of Claude Code."""
+        rendered = PluginProjection().render(LocalFS(ROOT).load_agent_src())
+        shared = [t.split("\n---\n")[0] for p, t in rendered.items() if p.startswith("agents/")]
+        self.assertEqual(len(shared), 3)
+        for head in shared:
+            self.assertEqual([line.split(":")[0] for line in head.splitlines()], ["---", "name", "description"])
 
     def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()

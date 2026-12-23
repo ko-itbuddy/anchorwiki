@@ -15,6 +15,18 @@ from kagkit.adapters.projection._frontmatter import (
 from kagkit.adapters.projection._hook_command import guard_command, hint_command
 
 
+def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
+    """The first lines of an agent for Claude Code, the same in a clone and in the plugin."""
+    name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
+    tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
+    if name == "kb-reader":
+        model = models["reader_model"]
+    else:
+        model = models["strong_model" if meta.get("model_tier", "fast") == "strong" else "fast_model"]
+    omit_line = "omitClaudeMd: true\n" if name in ("kb-reader", "kb-reviewer") else ""
+    return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\nmodel: {model}\n{omit_line}---\n\n"
+
+
 class ClaudeProjection:
     agent = "claude"
 
@@ -42,28 +54,7 @@ class ClaudeProjection:
                 out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = content.replace("\r\n", "\n")
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
-                name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
-                desc = meta.get("description", "")
-                may_write = meta.get("may_write", "false")
-                tier = meta.get("model_tier", "fast")
-                tools = "Read, Grep, Glob, Bash" if may_write in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
-                if name == "kb-reader":
-                    model = models["reader_model"]
-                elif tier == "strong":
-                    model = models["strong_model"]
-                else:
-                    model = models["fast_model"]
-                omit_line = "omitClaudeMd: true\n" if name in ("kb-reader", "kb-reviewer") else ""
-                out[f".claude/{rel}"] = (
-                    f"---\n"
-                    f"name: {name}\n"
-                    f"description: {desc}\n"
-                    f"tools: {tools}\n"
-                    f"model: {model}\n"
-                    f"{omit_line}"
-                    f"---\n\n"
-                    f"{body}\n"
-                )
+                out[f".claude/{rel}"] = f"{agent_head(rel, meta, models)}{body}\n"
 
         settings = {
             "model": models["default_model"],

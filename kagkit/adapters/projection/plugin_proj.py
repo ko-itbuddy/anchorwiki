@@ -2,7 +2,7 @@
 
 Each program copies only the folder of the plugin, and the skills need `scripts/`, `kagkit/` and `packs/`. So the
 plugin is the top of the repository, and what the programs look for there is generated here: `skills/`, `agents/`,
-`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `gemini-extension.json` comes from gemini_proj.py.
+`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `claude-agents/` is for Claude Code alone: its agents name a model. `gemini-extension.json` comes from gemini_proj.py.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ from kagkit.adapters.projection._frontmatter import (
     is_skill_ignored,
     normalize_skill_frontmatter,
     parse_frontmatter,
+    parse_models_toml_text,
     parse_skillignore,
 )
+from kagkit.adapters.projection.claude_proj import agent_head
 from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
@@ -124,6 +126,7 @@ class PluginProjection:
             "author": {"name": "ko-itbuddy"},
             "repository": REPO_URL,
             "license": "SEE LICENSE IN LICENSE",
+            "agents": [f"./claude-{rel}" for rel in sorted(agent_src) if rel.startswith("agents/") and rel.endswith(".md")],
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
 
@@ -168,6 +171,8 @@ class PluginProjection:
                 out[f"agents/{name}.md"] = (
                     f"---\nname: {name}\ndescription: {desc}\n---\n\n{AGENT_START}{body}\n"
                 )
+                models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
+                out[f"claude-{rel}"] = f"{agent_head(rel, meta, models)}{AGENT_START}{body}\n"
 
         return out
 

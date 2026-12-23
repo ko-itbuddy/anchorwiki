@@ -593,6 +593,11 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
 
+Claude Code에서는 저장소를 clone 해서 쓰든 플러그인으로 설치하든 같은 모델을 씁니다. 바꾸는 방법은 다릅니다.
+
+- **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
+- **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
+
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
 |---|---|---|---|---|---|
 | 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
