@@ -32,8 +32,8 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peer_folder import PeerFolders
-from kagkit.adapters.peers import PeersOfThisMachine, place_of
+from kagkit.adapters.peer_folder import PeerFolders, place_of
+from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory

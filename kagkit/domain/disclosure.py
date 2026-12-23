@@ -44,6 +44,7 @@ class Peer:
     visibility: str = ""
     problem: str = ""
     path: str = ""
+    listed: bool = True  # False: a copy that was only seen on this computer; nobody said that it is the one
 
 
 @dataclass(frozen=True)

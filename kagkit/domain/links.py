@@ -23,6 +23,10 @@ RELATIONS = (REFERS_TO, SAME_AS)
 ADAPTER = "kb"
 NAME_LIMIT = 200
 _ADDRESS = re.compile(r"(https?)://(?:[^/?#]*@)?([\w.-]+(?::\d+)?)(/[^?#]*)?(?:\?[^#]*)?(?:#(.*))?", re.IGNORECASE)
+# Where a repository can be fetched. A host without a dot is a short name of one computer or one network.
+_HOST = r"([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+)"
+_FETCHED = re.compile(rf"(https|ssh)://(?:[^/]*@)?{_HOST}(:\d+)?/([^?#]*)(?:[?#].*)?", re.IGNORECASE)
+_FETCHED_SHORT = re.compile(rf"(?:[^/:@\s]+@)?{_HOST}:([^?#]*)(?:[?#].*)?")
 _PLAIN_FRAGMENT = re.compile(r"[\w.:-]{1,100}")
 
 
@@ -30,13 +34,31 @@ def with_links(pack: Pack) -> Pack:
     """The pack with the built-in kinds. No pack has these names itself: the loader refuses it (`reserved_names`)."""
     if not (pack.node_types and pack.rels and pack.evidence_kinds):
         return pack  # its lint says what is missing
-    text = ("kb", "item", "item_type", "url")
-    external = NodeTypeSpec(PEER_ITEM, "다른 KB 의 항목", {k: FieldSpec(k, "text", k != "url") for k in text}, writer="tool-only")
+    text = ("kb", "kb_id", "item", "item_type", "url")
+    external = NodeTypeSpec(PEER_ITEM, "다른 KB 의 항목", {k: FieldSpec(k, "text", k not in ("url", "kb_id")) for k in text}, writer="tool-only")
     rels = {r: RelSpec(r, label, tuple(pack.node_types), (PEER_ITEM,), writer="tool-only") for r, label in ((REFERS_TO, "가리킴"), (SAME_AS, "같은 것"))}
     kinds = {k: EvidenceKindSpec(k, ADAPTER, (PEER_ITEM,)) for k in (PEER_KIND, PEER_EVIDENCE)}
     return replace(
         pack, node_types={**pack.node_types, PEER_ITEM: external}, rels={**pack.rels, **rels}, evidence_kinds={**pack.evidence_kinds, **kinds}
     )
+
+
+def stored_address(given: str) -> str:
+    """The address of a repository as a link keeps it: without user, password, question and token.
+
+    "" for all that is of no use to a teammate, a folder of this computer above all.
+    """
+    if long := _FETCHED.fullmatch(given):
+        scheme, host, port, path = long[1].lower(), long[2], long[3] or "", long[4]
+    elif short := _FETCHED_SHORT.fullmatch(given):
+        scheme, host, port, path = "ssh", short[1], "", short[2]
+    else:
+        return ""
+    path = path.strip("/").removesuffix(".git").rstrip("/")
+    # An `@` here may be the rest of a login that was not written as it should be.
+    if not path or not path.isprintable() or re.search(r"[\s@\\]", path) or {"", ".", ".."} & set(path.split("/")):
+        return ""
+    return f"{scheme}://{host.lower()}{port}/{path}"
 
 
 @dataclass(frozen=True)
@@ -54,6 +76,11 @@ class Link:
     newest: str  # the newest time in the other KB then, "" when it keeps none
     kb_id: str
     confidence: str
+    named_id: str = ""  # the id that `kb` stands for in the sources now; another one when two KBs were mixed up
+
+    @property
+    def mixed_up(self) -> bool:
+        return self.named_id not in ("", self.kb_id)
 
     @property
     def row_key(self) -> str:
@@ -87,8 +114,8 @@ def links_of(rows: Rows, refuted: Collection[str] = ()) -> list[Link]:
         found.append(Link(
             node=str(edge["src"]), rel=str(edge["rel"]), kb=kb, item=str(attrs.get("item", "")),
             item_type=str(attrs.get("item_type", "")), name=str(there["label"]), url=str(attrs.get("url") or ""),
-            sha256=str(anchor.get("sha256", "")), newest=str(anchor.get("revision", "")), kb_id=ids.get(kb, ""),
-            confidence=str(edge["confidence"]),
+            sha256=str(anchor.get("sha256", "")), newest=str(anchor.get("revision", "")),
+            kb_id=str(attrs.get("kb_id") or ids.get(kb, "")), confidence=str(edge["confidence"]), named_id=ids.get(kb, ""),
         ))
     return found
 
@@ -101,12 +128,17 @@ def _object(text: Any) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def link_rows(node: str, rel: str, reading: PeerReading, item: PeerItem, *, by_tool: bool = False) -> dict[str, list[dict[str, Any]]]:
-    """The rows of one link. The stand-in only repeats what was read, the relation is what somebody claims."""
-    kb = reading.peer.name
+def link_rows(
+    node: str, rel: str, reading: PeerReading, item: PeerItem, *, name: str = "", by_tool: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """The rows of one link. The stand-in only repeats what was read, the relation is what somebody claims.
+
+    `name`: what this KB calls the other one, whatever that calls itself.
+    """
+    kb = name or reading.peer.name
     there = stand_in(kb, item.id)
     tool = {"origin": "extract", "confidence": "tool-checked"}
-    attrs = {"kb": kb, "item": item.id, "item_type": quoted(item.type, 60)}
+    attrs = {"kb": kb, "kb_id": reading.peer.id, "item": item.id, "item_type": quoted(item.type, 60)}
     if url := address_of(item, reading.items.values()):
         attrs["url"] = url
     edge = {"src": node, "rel": rel, "dst": there, **(tool if by_tool else {"origin": "agent", "confidence": "heuristic"})}
@@ -146,13 +178,24 @@ def state_of(link: Link, reading: PeerReading) -> tuple[str, str]:
     """(status, why), from what lies on this machine.
 
     A clock may be wrong, so times only ever turn `changed` and `gone` into `unchecked`.
+    A copy that is not on the user's list may be old or planted, so it proves nothing.
     """
+    if link.mixed_up:
+        return DriftStatus.UNCHECKED.value, f"{link.kb} stands for another knowledge base here now than when this was linked"
     if not reading.peer.problem and link.kb_id != reading.peer.id:
         return DriftStatus.UNCHECKED.value, "another knowledge base has this name on your list now"
     drift = compared(reading, link.item, link.sha256)
+    if not reading.peer.listed and drift.status != DriftStatus.UNCHECKED:
+        found = "it says the same in" if drift.status == DriftStatus.SAME else "it differs in"
+        return DriftStatus.UNCHECKED.value, f"{found} a copy on this computer that is not on your list; if that is the right one: uv run scripts/peers.py list --copies"
     if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE) and link.newest and reading.newest < link.newest:
         return DriftStatus.UNCHECKED.value, "the copy on this machine is older than the one that was linked; bring it up to date"
     return drift.status.value, drift.detail
+
+
+def called(kb: str, now: str) -> str:
+    """The name of the other KB here, with the one it has now when that differs."""
+    return f"{kb} (now {now})" if now and now != kb else kb
 
 
 def named_by(words: Collection[str], links: Iterable[Link], all_of_them: bool) -> list[Link]:
@@ -177,7 +220,8 @@ def render_links(links: Iterable[Mapping[str, Any]], left_out: int = 0) -> list[
     lines = []
     for link in links:
         kb, name, before = link["kb"], link["name"], link["name_when_linked"]
-        lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}** `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
+        now = called("", link.get("kb_now", ""))
+        lines.append(f"- `{link['node']}` --`{link['rel']}`--> **{kb}**{now} `{quoted(link['item'])}` \"{name}\"{' ' + link['url'] if link['url'] else ''}")
         said = _SHOWN[link["status"]] + (f": {link['detail']}" if link["detail"] and link["status"] != "same" else "")
         if link["status"] == "same":
             said += (

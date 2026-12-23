@@ -244,7 +244,10 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 ```
 
 - 두 항목이 같은 것을 말하면 `add`에 `--rel same_as`를 붙입니다. 붙이지 않으면 `refers_to`(가리킴)입니다.
-- 답에는 연결된 항목의 이름과 상태가 함께 나옵니다. 상태는 `same`(그대로), `changed`(바뀜), `gone`(없어짐), `unchecked`(확인하지 못함)입니다. 상대 KB가 내 컴퓨터에 없으면 `unchecked`입니다.
+- 답에는 연결된 항목의 이름과 상태가 함께 나옵니다. 상태는 `same`(그대로), `changed`(바뀜), `gone`(없어짐), `unchecked`(확인하지 못함)입니다. 상대 KB가 내 컴퓨터에 없으면 `unchecked`입니다. 목록에 없는 복사본만 있을 때도 `unchecked`이고, 그 복사본의 내용이 같은지만 알려 줍니다.
+- 상대 KB의 이름이 나중에 바뀌어도 연결은 그대로입니다. 답과 목록에 `shop (now store)`처럼 두 이름이 함께 나옵니다.
+- 이름이 같은 다른 KB를 이으려 하면 `add`가 거절합니다. `--as shop-two`처럼 내 KB에서 부를 이름을 따로 정해 주세요.
+- 상대 KB의 저장소 주소도 함께 저장합니다. 팀원이 어디서 받을지 알 수 있게 하려는 것입니다. 사용자 이름, 비밀번호, 토큰은 빼고 저장하며 내 컴퓨터의 폴더는 저장하지 않습니다. 주소를 찾지 못했다고 나오면 `--address https://git.example.org/team/wiki`로 알려 주세요. 기본 브랜치가 아니면 `--branch`도 붙입니다.
 - 상대 항목이 바뀌거나 없어지면 `check.py`의 `C20_links`가 실패합니다. 내용을 확인한 뒤 `add`를 다시 실행하면 지금 내용으로 맞춰집니다.
 - 지운 연결은 다른 행처럼 `restore.py`로 되살립니다.
 

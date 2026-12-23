@@ -529,11 +529,16 @@ def run_checks(
 
     # C20: what the links lead to is still there and says what it said
     links = [] if folders is None else all_states(rows, folders)
-    lost = [f"{link.row_key} -> {link.kb}: {status} ({why})" for link, status, why in links if status in ("changed", "gone")]
-    unseen = [f"{link.row_key}: not looked at ({why})" for link, status, why in links if status == "unchecked"]
-    detail = "; ".join([*lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
+    mixed = [f"{x.link.row_key}: {x.why}" for x in links if x.link.mixed_up]
+    lost = [f"{x.link.row_key} -> {x.kb}: {x.status} ({x.why})" for x in links if x.status in ("changed", "gone")]
+    unseen = [f"{x.link.row_key}: not looked at ({x.why})" for x in links if x.status == "unchecked" and not x.link.mixed_up]
+    detail = "; ".join([*mixed[:5], *lost[:5], *unseen[:5]]) or (str(len(links)) if links else "no links to other knowledge bases")
     if lost:
         detail += ". Look at the item there, then link it again (link.py add) or take the link away (link.py remove)"
-    results.append(CheckResult("C20_links", not lost, detail, warning=bool(unseen)))
+    if mixed:
+        detail += (
+            ". Two knowledge bases got one name here, often by a merge. For each link: put the right one on your list (peers.py add), "
+            "link.py add <node> <its name on your list> <item> --as <a new name here>, then link.py remove <node> <the old name> <item> --reason <why>")
+    results.append(CheckResult("C20_links", not (lost or mixed), detail, warning=bool(unseen)))
 
     return results

@@ -103,6 +103,13 @@ DUMP_FORMATS: dict[str, tuple[str, ...]] = {
     "sqldump": _TABLES_2, "sqldump-2": _TABLES_2, "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
 }
 
+
+def way_to_times(stored_as: str) -> str:
+    """The commands that bring a KB of an older format to the one with times, in their order."""
+    ids = "uv run --extra map scripts/migrate.py --ids --apply --kb <dir>, then commit the KB, " if stored_as == "sqldump" else "commit the KB, "
+    return f"in this order: {ids}then uv run scripts/migrate.py --times --apply --kb <dir>, and commit again"
+
+
 # Tables that carry a confidence column and can be reviewed/promoted.
 REVIEWABLE_TABLES: frozenset[str] = frozenset(
     {"node", "edge", "chunk_node", "concept", "concept_rel", "term", "node_concept"}

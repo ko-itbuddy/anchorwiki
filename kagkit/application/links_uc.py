@@ -11,9 +11,9 @@ from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
 from kagkit.application.removal_uc import Removal, delete_rows
 from kagkit.application.sources import resolve_source
-from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND, STAND_IN
-from kagkit.domain.links import RELATIONS, Link, address_of, link_rows, links_of, named_by, quoted, stand_in, state_of
-from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND, PEER_SOURCE, STAND_IN, claims
+from kagkit.domain.links import RELATIONS, Link, address_of, called, link_rows, links_of, named_by, quoted, stand_in, state_of
+from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple, way_to_times
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerItem, PeerReading
 from kagkit.domain.redaction import mask_tree
@@ -63,6 +63,11 @@ def originals_problem(item: PeerItem, reading: PeerReading, opened: Originals | 
     return ""
 
 
+def _name_now(link: Link, reading: PeerReading) -> str:
+    """What the other KB is called on the user's list, when that is not the name it was linked by."""
+    return reading.peer.name if reading.peer.listed and not link.mixed_up and reading.peer.name != link.kb else ""
+
+
 def look(link: Link, reading: PeerReading, opened: OpenOriginals) -> dict[str, Any]:
     """What an answer says of one link. Only with `usable` may the item be used, as a word of that KB."""
     status, why = state_of(link, reading)
@@ -71,7 +76,7 @@ def look(link: Link, reading: PeerReading, opened: OpenOriginals) -> dict[str, A
         "node": link.node, "rel": link.rel, "kb": link.kb, "item": link.item, "type": quoted(item.type, 60) if item else link.item_type,
         "name": (quoted(item.label) if item else "") or link.name, "name_when_linked": link.name,
         "url": address_of(item, reading.items.values()) if item else link.url,
-        "status": status, "detail": why, "usable": False, "confidence": link.confidence,
+        "kb_now": _name_now(link, reading), "status": status, "detail": why, "usable": False, "confidence": link.confidence,
         "as_of": link.newest,
     }
     if item:
@@ -106,17 +111,67 @@ def links_for(
     return shown, len(chosen) - len(shown)
 
 
-def all_states(rows: Rows, peers: PeerKB) -> list[tuple[Link, str, str]]:
-    return [(link, *state_of(link, peers.read(link.kb_id))) for link in links_of(rows, refuted_rows(rows))]
+@dataclass(frozen=True)
+class LinkState:
+    link: Link
+    status: str
+    why: str
+    kb: str  # its name here, with the one of today when that differs
+
+
+def all_states(rows: Rows, peers: PeerKB) -> list[LinkState]:
+    found = []
+    for link in links_of(rows, refuted_rows(rows)):
+        reading = peers.read(link.kb_id)
+        found.append(LinkState(link, *state_of(link, reading), called(link.kb, _name_now(link, reading))))
+    return found
+
+
+@dataclass(frozen=True)
+class Kept:
+    """Where the other KB can be fetched. What a person gives goes before what its repository on this machine says."""
+
+    address: str = ""  # as `stored_address` writes it, never a folder of this machine
+    folder: str | None = None  # of the KB inside that repository; None = not known
+    given: tuple[str, ...] = ()
+    branch: str | None = None  # "" = the one the server gives by itself
+
+
+def _with_place(known: Mapping[str, Any], kept: Kept) -> dict[str, Any]:
+    """What is stored stays: teammates write the address of one repository in different ways."""
+    out = dict(known)
+    if kept.given or "addresses" not in known or kept.address and not known["addresses"]:
+        out |= {"addresses": list(kept.given) or [kept.address] * bool(kept.address), "folder": known.get("folder", "") if kept.folder is None else kept.folder}
+    if kept.branch is not None or "branch" not in known:
+        out["branch"] = kept.branch or ""
+    return out
+
+
+def _name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tuple[str, str]:
+    """(the name of the other KB in this one, why there is none). Its id says which KB it is, never its name."""
+    said, now = {name: who[0] for name, who in claims(rows.table("source")).items()}, reading.peer.name
+    if mine := sorted(name for name, kb_id in said.items() if kb_id == reading.peer.id):
+        name = next((x for x in mine if rows.get("node", (stand_in(x, item_id),))), mine[0])
+        return (name, "") if wanted in ("", name) else ("", f"this KB calls {now} {name} already: leave --as out")
+    name = wanted or now
+    if name in said:
+        return "", (
+            f"{name} stands for another knowledge base here: the one with the id {said[name] or 'that is not known'}, and {now} on your list "
+            f"has the id {reading.peer.id}. Give the new one a name of its own in this KB: --as <name>"
+        )
+    if rows.get("source", (PEER_SOURCE + name,)):
+        return "", f"this KB has a source {PEER_SOURCE + name}. Give the other knowledge base another name here: --as <name>"
+    return name, ""
 
 
 @locks_dumps
 def add_link(
     codec: DumpCodec, dump_dir: str, pack: Pack, reading: PeerReading, *, node: str, item_id: str, rel: str, itself: str = "",
+    name: str = "", kept: Kept = Kept(), stored_as: str = "",
 ) -> ApplyResult:
-    """Store a link, or bring an existing one up to what the item says now."""
+    """Store a link, or bring an existing one up to what the item says now. `name`: what a person wants to call the other KB here."""
     if "row_time" not in codec.tables:
-        return ApplyResult(ok=False, error="this KB has an older format that cannot hold links; run: uv run scripts/migrate.py --times --apply")
+        return ApplyResult(ok=False, error=f"this KB has an older format that cannot hold links; {way_to_times(stored_as)}")
     if rel not in RELATIONS:
         return ApplyResult(ok=False, error=f"the relation must be one of {', '.join(RELATIONS)}")
     if reading.peer.problem:
@@ -131,17 +186,20 @@ def add_link(
     mine = rows.get("node", (node,))
     if mine is None or node.startswith(STAND_IN) or mine["type"] == PEER_ITEM:
         return ApplyResult(ok=False, error=f"this KB has no row {node!r}")
-    made = link_rows(node, rel, reading, item)
+    here, problem = _name_here(rows, reading, name, item_id)
+    if problem:
+        return ApplyResult(ok=False, error=problem)
+    made = link_rows(node, rel, reading, item, name=here)
+    # The row of the other KB may hold more than is said here, by a later version: that stays.
+    given, known = made["source"][0], rows.get("source", row_pk_tuple("source", made["source"][0]))
+    before = json.loads(known["settings_json"]) if known else {}
+    given["settings_json"] = canonical_json({**_with_place(before, kept), **json.loads(given["settings_json"])})
     old = rows.get("edge", row_pk_tuple("edge", made["edge"][0]))
     if old is not None:  # who claimed it and the reviews stay; a new content of the item ends them by its hash
         made["edge"][0]["origin"] = old["origin"]
         cited = rows.get("evidence", row_pk_tuple("evidence", made["evidence"][1]))
-        if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256:
+        if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256 and before == json.loads(given["settings_json"]):
             return ApplyResult(ok=True, applied=0)
-    # The row of the other KB may hold more than is said here, such as where it can be cloned from: that stays.
-    if known := rows.get("source", row_pk_tuple("source", made["source"][0])):
-        given = made["source"][0]
-        given["settings_json"] = canonical_json({**json.loads(known["settings_json"]), **json.loads(given["settings_json"])})
     changes = [Change("upsert", table, row) for table, found in made.items() for row in found]
     updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
     if not result.ok:
@@ -155,10 +213,16 @@ def add_link(
 
 
 @locks_dumps
-def remove_link(codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, *, node: str, kb: str, item_id: str, reason: str) -> Removal:
-    """Delete the links between two items, as any relation is deleted. The stand-in stays: a restore needs both ends."""
-    there = stand_in(kb, item_id)
-    keys = [row_key_for_row("edge", e) for e in codec.read(dump_dir).table("edge") if e["src"] == node and e["dst"] == there]
+def remove_link(codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, *, node: str, kb: str, item_id: str, reason: str, kb_id: str = "") -> Removal:
+    """Delete the links between two items, as any relation is deleted. The stand-in stays: a restore needs both ends.
+
+    `kb`: the name of the other KB here. `kb_id`: the one that has this name on the user's list, when no link goes by it here.
+    """
+    rows = codec.read(dump_dir)
+    for name in dict.fromkeys([kb, *(x for x, who in claims(rows.table("source")).items() if kb_id and who[0] == kb_id)]):
+        there = stand_in(name, item_id)
+        if keys := [row_key_for_row("edge", e) for e in rows.table("edge") if e["src"] == node and e["dst"] == there]:
+            break
     if not keys:
         return Removal(False, f"no link from {node!r} to {item_id!r} of {kb}")
     return delete_rows(codec, dump_dir, pack, clock, keys, reason=reason, apply=True)

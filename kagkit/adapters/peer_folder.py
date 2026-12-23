@@ -16,7 +16,8 @@ from typing import Any
 
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import rows_in
-from kagkit.adapters.peers import place_of
+from kagkit.adapters.peers import read_list
+from kagkit.adapters.seen_kbs import seen
 from kagkit.domain.disclosure import Peer
 from kagkit.domain.model import DUMP_FORMATS, Rows
 from kagkit.domain.peer_items import PeerReading, items_of
@@ -36,6 +37,26 @@ _NEWER = "it was written by a newer version of AnchorWiki; update this one"
 
 class _NotRead(Exception):
     """The reason, in words of this program only."""
+
+
+def place_of(kb_id: str) -> ListedKB | str:
+    """Where a KB lies on this machine and whether the user trusts it, or why that is not known.
+
+    Every reader of another KB asks here and nowhere else, by the id. The user's list goes first. Without it
+    one copy that was seen here is read as data, with an empty name; among several nobody can tell the right one.
+    """
+    try:
+        listed = read_list()
+    except ValueError:
+        return "your list of knowledge bases cannot be used; run: uv run scripts/peers.py list"
+    if entry := next((kb for kb in listed if kb.id == kb_id), None):
+        return entry
+    copies = [kb for kb in seen() if kb.id == kb_id]
+    if len(copies) == 1:
+        return ListedKB("", copies[0].path, kb_id)
+    if copies:
+        return f"{len(copies)} copies of it are on this computer and none is on your list; see them: uv run scripts/peers.py list --copies"
+    return "it is not on your list of knowledge bases on this machine"
 
 
 class PeerFolders:
@@ -65,13 +86,13 @@ def read_folder(entry: ListedKB) -> PeerReading:
         rows = take_out(Rows({table: tables[table] for table in TABLES}), deletions.keys())[0]
         items, whole = items_of(rows)
         whole = whole and bool(items)  # without any, only what is said to be deleted is known to be gone
-        peer = Peer(entry.name, entry.id, who.visibility, path=entry.path)
+        peer = Peer(entry.name, entry.id, who.visibility, path=entry.path, listed=bool(entry.name))
         return PeerReading(peer, items, {str(s["name"]): s for s in rows.table("source")}, max(newest_of(times), deletions.newest()), whole, deletions)
     except _NotRead as exc:
         problem = str(exc)
     except Exception as exc:  # noqa: BLE001  # whatever a file made go wrong, it was not read; its words stay out
         problem = f"its files cannot be used ({type(exc).__name__})"
-    return PeerReading(Peer(entry.name, entry.id, who.visibility, problem, entry.path))
+    return PeerReading(Peer(entry.name, entry.id, who.visibility, problem, entry.path, bool(entry.name)))
 
 
 def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:
