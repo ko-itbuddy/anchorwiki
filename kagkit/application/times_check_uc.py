@@ -9,6 +9,7 @@ from kagkit.domain.model import DumpState
 from kagkit.domain.removal import LIVE, PURGED
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import MERGE_ATTRIBUTES, TIMED_TABLES, as_text, times_of
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import DumpCodec, WorkspaceFS
 
 _SLOW_CLOCK = timedelta(minutes=5)  # two computers never agree to the second
@@ -22,18 +23,18 @@ def _wrong(state: DumpState) -> list[str]:
         if known.status(key) == PURGED:
             found.append(f"{names or key} stands beside the purge mark of {key}: the next write destroys it and nothing restores it; copy what is wanted")
         else:
-            found.append(f"{names or key} stands beside the deletion of {key}: the next write moves it in; restore.py '{key}' keeps it")
+            found.append(f"{names or key} stands beside the deletion of {key}: the next write moves it in; restore.py {quoted(key)} keeps it{in_powershell(key)}")
     found += [f"{key} has text beside its purge mark: the next write destroys it" for key in known.unclean()]
     for key in known.revived(state.rows):
-        purge = f"uv run scripts/delete.py --purge '{key}' --apply"
+        purge = f"uv run scripts/delete.py --purge {quoted(key)} --apply{in_powershell(key)}"
         found.append(f"{key}: its older text was purged, and a branch that did not know it deleted or restored the row, so the text may be back. " + (
             f"Look at the row; {purge} settles it" if known.status(key) == LIVE else
-            f"To keep the row: uv run scripts/restore.py '{key}' --apply, look at its text, then {purge}. Without the restore the purge takes the row for good"))
+            f"To keep the row: uv run scripts/restore.py {quoted(key)} --apply{in_powershell(key)}, look at its text, then {purge}. Without the restore the purge takes the row for good"))
     for key in known.lost(state.rows):
         table, pk = parse_row_key(key)
         missing = [end for end in (pk[0], pk[2]) if state.rows.get("node", (end,)) is None] if table == "edge" else []
-        back = f"{missing[0]} is gone, so" if missing else f"restore.py '{key}' brings it back,"
-        found.append(f"{key} is in no live table and not deleted by its count: {back} delete.py '{key}' settles it")
+        back = f"{missing[0]} is gone, so" if missing else f"restore.py {quoted(key)} brings it back{in_powershell(key)},"
+        found.append(f"{key} is in no live table and not deleted by its count: {back} delete.py {quoted(key)} settles it{in_powershell(key)}")
     found += [
         f"{key}: updated_at is before created_at"
         for key, lines in sorted(state.times.items()) for line in lines

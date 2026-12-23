@@ -154,7 +154,7 @@ class TestCommands(_KB):
         self.delete(X)
         before = self.files()
         for rows, by_hand in ((rows_of("a g m x z"), ("node", ("x",))), (rows_of("a g m x z", "a>x"), ("edge", ("a", "imports", "x")))):
-            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-01-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py 'node:x'"):
+            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-01-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py node:x"):
                 self.put(rows, (by_hand,))
         self.assertEqual(self.files(), before)
         self.purge(X)
@@ -209,7 +209,7 @@ class TestCommands(_KB):
                    evidence=[proof("node:new"), proof("node:old"), proof(key_of("new>old", "replaces"))])
         code, out, err = run(delete.main, "node:new", "--reason", "why", "--kb", str(self.kb))
         self.assertEqual((code, "ok delete" in out, "would delete node:new" in out), (1, False, True))
-        self.assertIn("--apply would be refused: this brings old back into force; say so: --reinstates 'old'", err)
+        self.assertIn("--apply would be refused: this brings old back into force; say so: --reinstates old", err)
         self.assertEqual(run(delete.main, "node:new", "--reason", "why", "--reinstates", "old", "--kb", str(self.kb))[0], 0)
 
     def test_the_list_of_deletions(self) -> None:
@@ -239,7 +239,7 @@ class TestCommands(_KB):
         for table, row in (("node", node("x")), ("edge", edge("a>x"))):
             code, out, err = run(record.main, table, "--json", json.dumps({**row, "confidence": "heuristic"}), "--kb", str(self.kb))
             self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
-            self.assertIn("scripts/restore.py 'node:x'", err)
+            self.assertIn("scripts/restore.py node:x", err)
 
     def test_the_note_of_a_cited_text_goes_with_its_last_reader(self) -> None:
         """A note has no text and is worked out anew by the next refresh, so a deletion does not keep it."""
@@ -371,7 +371,7 @@ class TestCommands(_KB):
                    evidence=[proof("node:new"), proof("node:old"), proof(key_of("new>old", "replaces"))])
         before = self.files()
         out = delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why", apply=True)
-        self.assertIn("brings old back into force; say so: --reinstates 'old'", out.error)
+        self.assertIn("brings old back into force; say so: --reinstates old", out.error)
         wrong = delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why", reinstates=["none"], apply=True)
         self.assertEqual((wrong.ok, self.files()), (False, before))
         seen = self.done(delete_rows(self.codec, self.dumps, PACK, self.clock, ["node:new"], reason="why"))
@@ -561,7 +561,7 @@ class TestChecks(_KB):
         found = self.look("C19")
         self.assertEqual((found.ok, self.look("C6").ok), (False, True))
         self.assertIn(f"{key_of('a>x')} stands beside the deletion of node:x", found.detail)
-        self.assertIn("restore.py 'node:x' keeps it", found.detail)
+        self.assertIn("restore.py node:x keeps it", found.detail)
         self.draw(node("m", "another write"))
         self.assertTrue(self.look("C19").ok)
 
@@ -588,7 +588,7 @@ class TestChecks(_KB):
         self.restore(X)
         (Path(self.dumps) / "node.sql").write_bytes(without)
         found = self.look("C19")
-        self.assertIn("node:x is in no live table and not deleted by its count: restore.py 'node:x'", found.detail)
+        self.assertIn("node:x is in no live table and not deleted by its count: restore.py node:x", found.detail)
         self.delete(X)
         self.assertTrue(self.look("C19").ok)
 
@@ -815,10 +815,10 @@ class TestMerges(_KB):
         self.delete(X)
         for known in self.both(server=self.LINES):
             for _ in range(2):
-                self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+                self.assertIn(f"delete.py --purge {X} --apply", self.c19())
                 self.draw(node("m", "another write"))
             self.restore(X)
-            self.assertIn(f"delete.py --purge '{X}' --apply", self.c19())
+            self.assertIn(f"delete.py --purge {X} --apply", self.c19())
             self.purge(X)
             self.assertEqual((self.codec.read(self.dumps).get("node", ("x",))["summary"], self.c19()), ("clean", ""))
             self.assertFalse([n for n, data in self.files().items() if b"oldwords" in data])

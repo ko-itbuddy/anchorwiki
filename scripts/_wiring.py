@@ -51,7 +51,7 @@ from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import Clock
 
@@ -182,6 +182,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
                 return 4
+            except DumpFormatError as exc:
+                print(f"FAIL {command} {exc}", file=sys.stderr)
+                return 1
             finally:
                 close_snapshots()
                 if previous is not None:

@@ -394,9 +394,9 @@ class Update:
         if self.failures:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
         for failure in self.failures:
-            source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
+            source = "" if not failure.source or ", " in failure.source else f" --source {quoted(failure.source)}"
             shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
-            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir)}: uv run {shows}"
+            yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir, failure.source or 'kb')}: uv run {shows}"
         if said := already_public(ctx.kb_dir):
             yield said
         if not self.failures and "row_time" not in ctx.codec.tables and first_time(self.readings, "dates"):

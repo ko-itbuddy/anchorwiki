@@ -51,6 +51,7 @@ from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -207,7 +208,7 @@ def _as_path_text(found: TouchReport) -> str:
         lines.append("no table was found")
     if found.gaps:
         lines.append(f"open gaps on the way ({len(found.gaps)}): more tables may be involved")
-        lines += [f"  [{g.reason}] {g.what} at {g.at}\n    --gap '{g.id}'" for g in found.gaps]
+        lines += [f"  [{g.reason}] {g.what} at {g.at}\n    --gap {quoted(g.id)}{in_powershell(g.id)}" for g in found.gaps]
     return "\n".join(lines)
 
 

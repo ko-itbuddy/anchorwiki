@@ -15,6 +15,7 @@ from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, re
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.shown_groups import GroupList, list_of
 from scripts._wiring import KBContext, make_records
 
@@ -105,7 +106,7 @@ def deleted_text(found: DeletedList, args: argparse.Namespace, ctx: KBContext) -
     if found.undated:
         lines.append(f"{found.undated} more without a known day")
     if found.next:
-        lines.append(f"next page: --after '{found.next}'")
+        lines.append(f"next page: --after {quoted(found.next)}{in_powershell(found.next)}")
     return "\n".join(" ".join(line.splitlines()) for line in lines)  # a reason with a line end forges no line
 
 
@@ -126,7 +127,7 @@ def deleted_table(found: DeletedList, args: argparse.Namespace, ctx: KBContext) 
     if found.undated:
         lines += ["", f"지운 날을 몰라서 뺀 항목이 {found.undated}건 있습니다."]
     if found.next:
-        lines += ["", f"다음 쪽: `--after '{found.next}'`"]
+        lines += ["", f"다음 쪽: `--after {quoted(found.next)}`{in_powershell(found.next)}"]
     return "\n".join(lines)
 
 

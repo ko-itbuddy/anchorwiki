@@ -24,6 +24,7 @@ from kagkit.domain.addresses import rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -52,7 +53,7 @@ def _filter_lines(done: Filtered) -> list[str]:
     lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
-    return lines + ([f"다음 쪽: --after {done.next}"] if done.next else [])
+    return lines + ([f"다음 쪽: --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
 def produce_answer(

@@ -67,6 +67,7 @@ from kagkit.domain.passages import beside_rows, best_first, one_for_each_heading
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
@@ -1007,7 +1008,7 @@ def execute_query(
         lines.append(f"filter: {one.said} (matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
         if one.next:
-            lines.append(f"  next: --after {one.next}")
+            lines.append(f"  next: --after {quoted(one.next)}{in_powershell(one.next)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
     result, near = FOUND, []
     if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
