@@ -31,7 +31,7 @@ La base de conocimiento de ejemplo está en coreano; la pregunta del último com
 
 `install.py --verify` solo comprueba el entorno de ejecución y los ejemplos. Aparte del `.venv` que uv crea en esta carpeta, no instala nada, y no cambia la configuración de ningún agente.
 
-Abre también tu agente de IA en esta carpeta `anchorwiki`. En la versión 0.2.0 el plugin no funciona por sí solo.
+Abre también tu agente de IA en esta carpeta `anchorwiki`. Así puedes preguntar enseguida. Para usarlo en otras carpetas, [instala el plugin](../reference.md#플러그인으로-설치하기) (en coreano).
 
 `examples/shop` es una tienda en línea inventada. El último comando muestra una tabla y el texto original como los siguientes. También aparecen otras filas relacionadas; aquí solo se copian las dos primeras, con menos columnas.
 

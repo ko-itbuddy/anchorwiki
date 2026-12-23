@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters import parser_packages  # noqa: E402
 
 BROKEN = "#!/bin/sh\necho 'failed to open the cache' >&2\nexit 2\n"

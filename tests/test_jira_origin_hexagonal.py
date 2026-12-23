@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
 from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402

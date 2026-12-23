@@ -31,7 +31,7 @@ Die Beispiel-Wissensbasis ist auf Koreanisch; die Frage im letzten Befehl bedeut
 
 `install.py --verify` prüft nur die Laufzeitumgebung und die Beispiele. Abgesehen vom Ordner `.venv`, den uv in diesem Ordner anlegt, installiert es nichts, und es ändert keine Agenteneinstellungen.
 
-Öffne auch deinen KI-Agenten in diesem Ordner `anchorwiki`. In 0.2.0 funktioniert das Plugin nicht für sich allein.
+Öffne auch deinen KI-Agenten in diesem Ordner `anchorwiki`. Dann kannst du sofort fragen. Für andere Ordner [installiere das Plugin](../reference.md#플러그인으로-설치하기) (Koreanisch).
 
 `examples/shop` ist ein erfundener Onlineshop. Der letzte Befehl zeigt eine Tabelle und Originaltext wie im Folgenden. Es erscheinen auch weitere zugehörige Zeilen; hier sind nur die obersten zwei wiedergegeben, mit weniger Spalten.
 

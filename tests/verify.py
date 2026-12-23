@@ -268,6 +268,10 @@ def copy_changes(clone: Path) -> int:
     return len(names)
 
 
+def written_astray(places: list[Path]) -> list[Path]:
+    return sorted(file for place in places for file in place.rglob("*") if file.is_file())
+
+
 def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None) -> int:
     """An empty `commit` is the work folder as it is, for `chosen` files only."""
     start, processes = time.monotonic(), Processes()
@@ -278,7 +282,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
     env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
-    env |= {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings"), RUNS: "1"}
+    # Each test process makes settings and a cache of its own (tests/__init__.py). What stands in these two
+    # at the end was written by a test that did not, and without them it would be the user's.
+    nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
+    env |= {**nobodys, RUNS: "1"}
+    env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
     words = private_words(words_file, ROOT) if words_file else []
@@ -316,7 +324,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         done = []
         for number, command in enumerate(commands):
             log = logs / f"check-{number:02}.log"
-            done.append((command, processes.run([python, *command.split()], checks, env, log), log))
+            done.append((command, processes.run([python, *command.split()], checks, env_of_checks, log), log))
         return done
 
     with ThreadPoolExecutor(jobs + bool(commands)) as pool:
@@ -350,6 +358,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         print(f"FAIL {known} tests are known and {ran} ran; the logs of these files are in {kept}")
         for file in miscounted:
             print(f"     {file}: {len(names[file])} known, {ran_in[file]} ran")
+    if astray := written_astray([Path(place) for place in nobodys.values()]):
+        bad += 1
+        print("FAIL a test wrote into the settings or the cache of whoever runs it; each test file begins with `import tests`")
+        for file in astray[:20]:
+            print(f"     {file.relative_to(work)}: {file.read_bytes()[:200]!r}")
     private = "private=not-compared"
     if words:
         plain = ["git", "-c", "core.quotePath=false"]  # a Korean file name as it is

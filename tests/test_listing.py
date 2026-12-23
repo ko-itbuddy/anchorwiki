@@ -14,6 +14,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import json  # noqa: E402
 import shlex  # noqa: E402
 
+import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 import test_search_filters as shared  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402

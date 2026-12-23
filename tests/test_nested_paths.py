@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec

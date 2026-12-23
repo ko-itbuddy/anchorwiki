@@ -17,6 +17,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402

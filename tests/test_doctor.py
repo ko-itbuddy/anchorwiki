@@ -18,6 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.program import python_too_old, shim_target, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402

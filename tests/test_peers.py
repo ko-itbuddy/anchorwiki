@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_source import _whole

@@ -12,6 +12,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.application.stated_links_uc import stated_links  # noqa: E402
 from kagkit.domain.stated_link import link_of  # noqa: E402
 from scripts import answer, query  # noqa: E402

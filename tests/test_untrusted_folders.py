@@ -27,6 +27,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
     if place not in sys.path:
         sys.path.insert(0, place)
 
+import tests  # noqa: E402, F401 - settings of its own
 from folders import remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402

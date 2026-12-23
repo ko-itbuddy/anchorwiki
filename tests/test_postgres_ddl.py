@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import unittest
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema
 from kagkit.domain.db_schema import Table
 

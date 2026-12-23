@@ -13,6 +13,7 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from scripts import add_source  # noqa: E402
 from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402

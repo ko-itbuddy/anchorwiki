@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.proof import Host, Lines, body_of, calls_constructor, chain_of, host_of, missing_none_line, missing_receiver, names_host, plain_path, receivers_of  # noqa: E402
 
 

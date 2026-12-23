@@ -11,7 +11,26 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-**0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.** 플러그인에는 스킬과 에이전트 설명만 있고, 스킬이 실행하는 `scripts/`와 `kagkit/`, 원본 파일을 지키는 훅은 없습니다. Gemini CLI 확장은 저장소를 통째로 받지만 스킬이 잡히지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요. 그 폴더에서는 플러그인 없이도 스킬이 모두 보입니다.
+clone 한 폴더에서 에이전트를 열면 플러그인 없이도 스킬이 모두 보입니다.
+
+### 플러그인으로 설치하기
+
+플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다.
+
+```bash
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+```
+
+- 설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
+- 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
+- 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
+- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Gemini CLI와 Antigravity용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
 
 ## 다른 도구 연결하기
 
@@ -54,7 +73,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인으로 설치해 어느 폴더에서나 사용. [설치하는 방법](#플러그인으로-설치하기) | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
@@ -93,6 +112,7 @@ KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에
 uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
+uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 
 `y`라고 답한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.

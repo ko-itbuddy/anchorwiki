@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion

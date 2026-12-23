@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shlex
 import unittest
@@ -15,6 +16,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.drawn_again_uc import drawn_again
 from kagkit.domain import shell_words
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket
 from kagkit.domain.model import Rows
 from kagkit.domain.removal import Deletions
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -46,6 +48,11 @@ _OURS = {
     ("kagkit/application/query_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
     ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
     ("kagkit/application/update_uc.py", "value"),  # looked for in SQL
+    ("kagkit/adapters/which_kb.py", "name"),  # a name on the list of the user: letters, digits and "-" only
+    ("kagkit/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
+    ("kagkit/domain/versions_fit.py", "_STEP[codec]"), ("kagkit/domain/versions_fit.py", "same"), ("kagkit/domain/versions_fit.py", "shim.version"),
+    ("kagkit/domain/shown_groups.py", "asked"), ("kagkit/domain/shown_groups.py", "after"),  # what the user has just typed, in a message
+    ("scripts/_filters.py", "ctx.pack.max_rows"), ("scripts/trust.py", "'-missing' if args.remove_missing else ''"),
 }
 _SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}
 
@@ -216,8 +223,18 @@ class TestAStrangersId(PeersCase):
             self.holds(self.said(command, "--created-since", "7d", "--limit", "2"), "--after", BAD)
         for i in ("rule.a", BAD, "rule.z"):
             self.ok(delete, f"node:{i}", "--reason", "x", "--apply", "--kb", str(self.kb))
+        # the newest come first, and the clock may turn between two of them
+        self.put("deleted_row", re.sub(r"'20\d\d-\d\d-\d\dT[\d:]+Z'", "'2026-12-01T00:00:00Z'", self.text("deleted_row")))
         for command in (query, answer):
             self.holds(self.said(command, "--deleted", "--limit", "2"), "--after")
+
+    def test_a_lone_backtick_becomes_no_quote_in_a_command(self) -> None:
+        self.forge(*(self.rule(i) for i in ("rule.a", "rule.x`; touch PWNED #", "rule.z")))
+        self.ok(build, "--kb", str(self.kb))
+        for command in (query, answer):
+            line = next(x for x in self.said(command, "--created-since", "7d", "--limit", "2").splitlines() if "--after" in x)
+            words = shlex.split(line.partition("--after ")[2])
+            self.assertEqual((len(words), words[0].endswith("; touch PWNED #")), (1, True), line)
 
     def test_a_gap(self) -> None:
         reason = sorted(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")).gap_reasons)[0]
@@ -247,14 +264,34 @@ class TestAStrangersId(PeersCase):
         self.holds(said, "delete.py", f"node:{new}")
         self.holds(said, "--resolve-path", "s:a'; touch PWNED; '.py=b'; touch PWNED; '.py")
 
+    @unittest.skipIf(os.name == "nt", "a path there has backslashes, and this is for a POSIX shell")
     def test_the_schedules(self) -> None:
-        strange = self.tmp / "a'b $(touch PWNED) %h \"c"
+        strange = self.tmp / "a b $(touch PWNED) %h"
         made = json.loads(self.ok(sync, "schedule", "--kb", str(strange)))
         self.assertIn(str(strange), shlex.split(made["herdr_core"]))
         self.assertNotRegex(made["cron"], r"(?<!\\)%")
         self.assertIn(str(strange), shlex.split(made["cron"].replace("\\%", "%")))
-        self.assertIn('$$(touch PWNED) %%h \\"c"', made["linux_systemd_user_exec"])
-        self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / "a\nb")))
+        self.assertIn('$$(touch PWNED) %%h"', made["linux_systemd_user_exec"])
+        for name in ("a\nb", "a'b", 'a"b', "a\\b"):
+            self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / name)))
+
+    def test_the_schedules_of_a_windows_path(self) -> None:
+        with mock.patch.object(shell_words, "on_windows", True):
+            made = json.loads(self.ok(sync, "schedule", "--kb", "C:\\team wiki\\kb"))
+            self.assertIn("C:\\team wiki\\kb' --interval", made["herdr_core"])
+            self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", "C:\\a'b\\kb"))
+
+    def test_the_next_page_in_json(self) -> None:
+        for value, there in (("rule.x", True), ("rule.x y", True), (BAD, False), ('rule.x"', False), ("rule.x\\y", False)):
+            with self.subTest(value=value):
+                packet = AnswerPacket("", "kb", "", "", "", (), (), (), about=(f"{NEXT_PAGE} --after {quoted(value)}", "x"), filter=({"next": value},)).to_dict()
+                self.assertEqual(["--after" in line for line in packet["about"]], [there, False])
+                self.assertEqual(packet["filter"][0]["next"], value)
+        self.forge(*(self.rule(i) for i in ("rule.a", BAD, "rule.z")))
+        self.ok(build, "--kb", str(self.kb))
+        out = self.said(answer, "--created-since", "7d", "--limit", "2", "--format", "json")
+        self.assertIn(f"{NEXT_PAGE} filter", out)
+        self.assertNotIn("--after", out)
 
     def test_a_line_break_in_an_id_is_named_in_one_line(self) -> None:
         self.forge(self.rule("rule.PLACE"))

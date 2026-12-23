@@ -60,4 +60,4 @@ keywords: 환불, 결제, in review
 ```bash
 uv run scripts/sync.py config --kb kb
 ```
-`kag.yaml`(전체 기본값) 또는 `kb/kag.yaml`(특정 KB만 덮어쓰기)을 편집해 섹션 이름·최대 해상도·명명 규칙을 팀에 맞게 바꾸세요.
+`kag.yaml`(전체 기본값) 또는 `kb/kag.yaml`(특정 KB만 덮어쓰기)을 편집해 섹션 이름·최대 해상도·명명 규칙을 팀에 맞게 바꾸세요. `answer`의 `unverified_badge`·`require_locator`·`require_commit_or_version`은 루트 `kag.yaml`에서만 읽습니다. 받은 KB가 답의 표시를 바꾸지 못하게 하기 위해서입니다.
