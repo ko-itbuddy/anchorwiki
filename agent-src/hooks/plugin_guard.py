@@ -33,13 +33,13 @@ _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write_f
 _READ_TOOLS = frozenset({"Read", "Grep", "read_file", "view_file", "grep_search", "read_many_files", "NotebookRead"})
 _SHELL_TOOLS = frozenset({"Bash", "Monitor", "run_command", "shell", "exec_command", "run_shell_command", "local_shell"})
 _PATH_KEYS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "SearchPath", "dir_path", "paths")
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml"})
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
-_LIST = "{} holds what the user of this computer has chosen; change it with the command (anc peers, anc default), never by hand"
+_LIST = "{} holds what the user of this computer has chosen; it is changed with a command (anc peers, anc default; anc log init by the user alone), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
@@ -289,7 +289,7 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
     yield from done
 
 
-_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel|date \+[\"']?(?:%F|%Y-%m-%d)[\"']?)\))")
+_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel|date [\"']?\+[\"']?(?:%F|%Y-%m-%d)[\"']?)\))")
 _KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "spawn", "unbuffer", "sudo", "env", "nice", "timeout", "stdbuf"})
 _WITH_VALUE = {"sudo": {"-u", "-g", "-C", "-D"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "timeout": {"-k", "-s"}, "stdbuf": set()}
 _UV_VALUES = frozenset({
