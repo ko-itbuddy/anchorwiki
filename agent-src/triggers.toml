@@ -19,6 +19,8 @@ match = [
   # Not a bare "오래된": sorting by age or deleting old files is not about stale knowledge.
   "오래된 것 같", "오래된 거 같", "오래된 거 아니", "오래된 거 아냐", "오래된 듯", "오래된 내용", "오래된 정보",
   "이거 오래됐", "내용 오래됐", "문서 오래됐", "정보 오래됐", "답 오래됐",
+  # Links to another knowledge base: what was linked, and whether it still stands there.
+  "이어 둔 바뀌", "이어 둔 바뀐", "이어 둔 그대로", "연결해 둔 위키 바뀌", "연결해 둔 위키 그대로", "linked wiki changed", "links other wiki still", "linked item* changed",
   "outdated", "out of date", "stale", "bring up to date", "refresh sources", "refresh kb",
 ]
 
@@ -27,6 +29,9 @@ say = ["이 사실 적어 둬", "위키에 남겨", "note this fact"]
 match = [
   "사실 적어", "사실 기록", "사실 남겨", "위키에 남겨", "위키에 적어", "위키에 기록",
   "note fact", "record fact", "save fact", "write wiki down",
+  # A link to another knowledge base. Three words, since "다 연결" (map) also stands in "다른 위키 연결".
+  "다른 위키 연결", "다른 위키 이어", "팀 위키 연결", "팀 위키 이어", "다른 지식 베이스 연결", "다른 지식 베이스 이어", "다른 kb 연결", "다른 kb 이어",
+  "link other wiki", "link another wiki", "link other knowledge base", "link another knowledge base", "connect other wiki",
 ]
 
 [delete]

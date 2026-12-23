@@ -18,3 +18,15 @@ description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남�
 5. Verify with `uv run scripts/check.py --kb <dir>`. On a new KB `empty input` (C3, C7 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
 6. A fact that is wrong and has no right one to replace it: the `delete` skill.
 7. Hand the row to `review` before treating it as `confirmed`.
+
+## Link to an item of another knowledge base
+
+"이거 팀 위키의 그 항목이랑 이어 줘": the link is a row of this knowledge base; the other one is read and never changed. Relations inside one knowledge base are step 2, and calls between screens and APIs the `map` skill.
+
+1. The other one is on the user's list: `uv run scripts/peers.py list`. If not, ask where its folder is, then `uv run scripts/peers.py add <folder>`. Never add `--trust` yourself: it says that the user or their team writes it, so ask.
+2. Find both items: this one with a normal question, that one with `uv run scripts/link.py find <name> <words>`. Several fit: show them and ask. None: say so and link nothing.
+3. `uv run scripts/link.py add '<id here>' <name> '<id there>' --kb <dir>`, with `--rel same_as` only when both state the same thing; without it the link means "see also". Pass on every `note:` line: who will see the name of the item, and that teammates need an address (`--address`, from the user, never a guess).
+   - Refused because this knowledge base is public or of unknown visibility: show the message and stop. Do not change the visibility.
+   - Refused because the name is taken here: ask what to call the other one, then `--as <name>`.
+4. `uv run scripts/build.py --kb <dir>`, then hand the link to `review` like any row.
+5. Take one away: `uv run scripts/link.py remove '<id here>' <name> '<id there>' --reason "<why>" --kb <dir>`. The command it prints for taking the names out for good is the user's decision.
