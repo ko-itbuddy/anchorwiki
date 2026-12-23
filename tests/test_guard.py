@@ -137,6 +137,75 @@ class TestGuard(unittest.TestCase):
                 with self.subTest(agent=agent, allowed=cmd):
                     self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
 
+    def test_only_a_person_declares_a_kb_public_or_pushes_unchecked(self) -> None:
+        for cmd in (
+            "uv run scripts/peers.py name --visibility public --kb kb",
+            "uv run scripts/peers.py name --visibility=public",
+            "uv run scripts/peers.py name --vis 'public'",
+            "uv run scripts/init.py --pack p --visibility \\\n public",
+            "cd x && python -m scripts.peers name --visibility public",
+            "anc peers name --visibility public",
+            "uv run scripts\\peers.py name --visibility public",
+            "bash -lc 'uv run scripts/peers.py name --visibility public'",
+            "bash <<'EOF'\ngit push --no-verify\nEOF",
+            "git push --no-verify",
+            "git -C ../team-wiki push origin main --no-verify",
+            "true; X=1 git push --no-veri origin",
+            "git -c core.hooksPath=/dev/null push",
+            "echo \"$(git push --no-verify)\"",
+            "uv run scripts/push_check.py --remove --kb kb",
+            "anc push_check --not-public https://git.example.invalid/a",
+            "uv run scripts/push_check.py --not-public=https://git.example.invalid/a",
+            "sed -i 's/private/public/' kb/kb.toml",
+            "echo 'visibility = \"public\"' >> kb/kb.toml",
+            "cat > kb/kb.toml <<EOF\n[kb]\nvisibility = \"public\"\nEOF",
+            "echo 'not-public x' >> ~/.config/anchorwiki/push-check.txt",
+        ):
+            with self.subTest(cmd=cmd):
+                self._assert_blocked("claude", _payload("claude", "Bash", {"command": cmd}))
+        self._assert_blocked("agy", _payload("agy", "run_command", {"CommandLine": "git push --no-verify"}))
+        self._assert_blocked("codex", _payload("codex", "shell", {"command": "git push --no-verify"}))
+
+    def test_talking_about_it_is_no_push(self) -> None:
+        for cmd in (
+            "git commit -m 'docs: git push --no-verify goes past the check'",
+            "git commit -m \"scripts/peers.py name --visibility public asks; push_check.py --remove too\"",
+            "git commit -F - <<'EOF'\nfix: the hook\n\ngit push --no-verify\nuv run scripts/peers.py name --visibility public\nEOF",
+            "git commit --no-verify -m x && git push",
+            "git push -u origin main  # not with --no-verify",
+            "grep -rn 'git push --no-verify' docs",
+            "rg -- '--visibility public' scripts/peers.py",
+            "cat scripts/push_check.py",
+            "echo git push --no-verify",
+            "uv run scripts/record.py fact --text 'peers.py --visibility public'",
+            "uv run scripts/peers.py name --name public --visibility private",
+            "uv run scripts/push_check.py --install --kb kb",
+            "grep public kb/kb.toml > out.txt",
+            "uv run scripts/peers.py list; echo \"it's",
+        ):
+            with self.subTest(cmd=cmd):
+                self._assert_allowed("claude", _payload("claude", "Bash", {"command": cmd}))
+
+    def test_a_write_tool_does_not_declare_a_kb_public(self) -> None:
+        patch = '*** Begin Patch\n*** Update File: kb/kb.toml\n@@\n-visibility = "private"\n+visibility = "public"\n*** End Patch'
+        for tool, args in (
+            ("Write", {"file_path": "kb/kb.toml", "content": '[kb]\nvisibility = "public"\n'}),
+            ("Edit", {"file_path": "/a/kb/kb.toml", "old_string": "private", "new_string": "public"}),
+            ("MultiEdit", {"file_path": "kb/kb.toml", "edits": [{"old_string": "a", "new_string": 'visibility = "public"'}]}),
+            ("apply_patch", {"patch": patch}),
+            ("apply_patch", {"input": patch}),
+            ("Write", {"file_path": "/h/.config/anchorwiki/push-check.txt", "content": "not-public x"}),
+        ):
+            with self.subTest(tool=tool, args=args):
+                self._assert_blocked("claude", _payload("claude", tool, args))
+        for tool, args in (
+            ("Edit", {"file_path": "kb/kb.toml", "old_string": 'visibility = "private"\na = 1', "new_string": 'visibility = "private"\na = 2'}),
+            ("Write", {"file_path": "docs/reference.md", "content": 'kb.toml: visibility = "public"'}),
+            ("apply_patch", {"patch": patch.replace("kb/kb.toml", "docs/a.md")}),
+        ):
+            with self.subTest(tool=tool, args=args):
+                self._assert_allowed("claude", _payload("claude", tool, args))
+
     def test_allows_gateway_calls_all_agents(self) -> None:
         for agent in ("claude", "codex", "agy"):
             with self.subTest(agent=agent):

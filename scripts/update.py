@@ -23,6 +23,8 @@ When the KB needs something that you have not accepted on this machine, it says 
 anything, and scripts/trust.py asks you about all of it.
 A new KB has no confirmed row and no relation between concepts yet: these two checks are then shown as
 NOT YET with the next step, not as passed. check.py itself fails for them.
+It also puts in the check that stops a push of this KB to a public repository, where it is missing
+(scripts/push_check.py), and warns when the KB's own repository can be read by anyone already.
 Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched.
 """
 
@@ -77,6 +79,7 @@ from scripts._wiring import (  # noqa: E402
 )
 from scripts.check import check_results  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
+from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
 _PARSERS = ("tree_sitter", "sqlglot")
@@ -369,6 +372,8 @@ class Update:
             source = "" if not failure.source or ", " in failure.source else f" --source {failure.source}"
             shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
             yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir)}: uv run {shows}"
+        if said := already_public(ctx.kb_dir):
+            yield said
         if not self.failures and "row_time" not in ctx.codec.tables and first_time(self.readings, "dates"):
             yield (
                 "note, said once: this KB does not store when its rows were written and changed, so answers cannot say it."
@@ -444,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL update {exc}; nothing was changed", file=sys.stderr)
         return 1
     print(f"[load] ok, {time.monotonic() - started:.1f} s: sources read at their latest commit", flush=True)
+    keep_push_check(ctx.kb_dir)
     try:
         return run_steps(Update(ctx, args.full, args.no_map, unreached))
     except NeedsParsers:

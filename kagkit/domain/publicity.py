@@ -1,0 +1,151 @@
+"""Whether a push would bring a knowledge base into a repository that anyone can read."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.domain.peers import PUBLIC as DECLARED
+from kagkit.domain.peers import identity_of
+
+PUBLIC, NOT_PUBLIC, UNKNOWN = "public", "not public", "unknown"
+
+# The owner's choice: when nobody can tell whether the repository is public, the push stops until a person has said it is not.
+UNKNOWN_STOPS = True
+
+_HOST = r"(\[[0-9A-Fa-f:.]+\]|[^/:@?#\s\\\[\]]+)"
+# Everything up to the last `@` before the path is a login, also when a password holds an `@`.
+_URL = re.compile(rf"(https?|ssh|git|git\+ssh|ssh\+git)://(?:[^/]*@)?{_HOST}(?::(\d+))?(/[^?#]*)?", re.IGNORECASE | re.DOTALL)
+_SCP = re.compile(rf"(?:[^/:]*@)?{_HOST}:(.+)", re.DOTALL)
+_HELPER = re.compile(r"[A-Za-z0-9+.-]+::")
+_START = re.compile(r"[A-Za-z0-9+.-]+:(?://|:)")
+_GIT_ANSWER = "application/x-git-upload-pack-advertisement"
+
+
+@dataclass(frozen=True)
+class Address:
+    """Where a push goes, without login. `ask` is "" when it has no form that can be asked about."""
+
+    shown: str
+    ask: str = ""
+
+
+def address_of(pushed_to: str, windows: bool = False) -> Address | None:
+    """None = a folder on this computer. Git's own rules tell a folder from a server."""
+    if _HELPER.match(pushed_to):
+        return Address(_without_login(pushed_to))  # another program brings it somewhere
+    if "://" in pushed_to:
+        if pushed_to.lower().startswith("file://"):
+            return None
+        if not (found := _URL.fullmatch(pushed_to)):
+            return Address(_without_login(pushed_to))
+        scheme, host, port, path = found.groups()
+        web = scheme.lower().startswith("http")
+        return _web(scheme.lower() if web else "https", host + (f":{port}" if port and web else ""), path or "")
+    if windows and re.match(r"[A-Za-z]:[\\/]", pushed_to):
+        return None
+    before, colon, _ = pushed_to.partition(":")
+    if not colon or "/" in before or (windows and "\\" in before):
+        return None
+    if not (found := _SCP.fullmatch(pushed_to)):
+        return Address(_without_login(pushed_to))
+    return _web("https", found[1], "/" + found[2].lstrip("/"))
+
+
+def _web(scheme: str, host: str, path: str) -> Address:
+    address = _printable(f"{scheme}://{host.lower()}{path.rstrip('/')}")
+    return Address(address, address)
+
+
+def _without_login(text: str) -> str:
+    """For an address that cannot be read: a login can only stand before an `@`."""
+    start = found[0] if (found := _START.match(text)) else ""
+    return _printable(start + re.split(r"[?#]", text[len(start):].rsplit("@", 1)[-1])[0])
+
+
+def _printable(text: str) -> str:
+    return "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in text)
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What a server answered to a question without login. `status` 0 = there was no answer."""
+
+    status: int = 0
+    kind: str = ""
+    elsewhere: bool = False  # it led to another server, and not to a repository there
+    trouble: str = ""
+
+    def __str__(self) -> str:
+        if self.elsewhere:
+            return f"{self.status}, leads to another server"
+        return f"{self.status} {_printable(self.kind)[:60]}".strip() if self.status else self.trouble or "no answer"
+
+
+def verdict(seen: Seen) -> str:
+    """A wrong "not public" is the one answer that hurts, so only a clear refusal gives it."""
+    if seen.status == 200 and seen.kind.split(";")[0].strip().lower() == _GIT_ANSWER:
+        return PUBLIC
+    if seen.status in (401, 403, 404) or seen.elsewhere:
+        return NOT_PUBLIC
+    return UNKNOWN
+
+
+def kb_folders(files: Iterable[str]) -> list[str]:
+    """The folders with a `kb.toml` and a `dumps/` beside it; "" is the top of the repository."""
+    configs, with_dumps = [], set()
+    for name in files:
+        parts = name.split("/")
+        with_dumps.update("/".join(parts[:i]) for i, part in enumerate(parts[:-1]) if part == "dumps")
+        if parts[-1] == "kb.toml":
+            configs.append("/".join(parts[:-1]))
+    return [folder for folder in configs if folder in with_dumps]
+
+
+def is_declared(config: Mapping[str, Any] | None) -> bool:
+    """`config`: a kb.toml, None when it cannot be read. One with a mistake declares nothing."""
+    return config is not None and identity_of(config.get("kb")).visibility == DECLARED
+
+
+@dataclass(frozen=True)
+class Commands:
+    """The commands a person can go on with, ready to paste."""
+
+    declare: Sequence[str]
+    not_public: str
+
+
+def stop_text(address: Address, folders: Sequence[str], found: str, seen: Seen, commands: Commands) -> str:
+    """What the person at the terminal reads when a push was stopped, in both languages of the guide."""
+    names = ", ".join(f"{_printable(folder)}/" if folder else "./" for folder in folders)
+    declare = "\n".join(f"        {line}" for line in commands.declare)
+    if found == PUBLIC:
+        what_ko = f"{address.shown} 는 누구나 읽을 수 있는 공개 저장소인데, 지식 베이스 {names} 는 공개라고 적혀 있지 않습니다."
+        what_en = f"{address.shown} is a public repository, anyone can read it, and the knowledge base {names} is not declared public."
+        first_ko = "서비스에서 저장소를 비공개로 바꾸고 다시 push 하세요."
+        first_en = "make the repository private on the service, then push again."
+    else:
+        what_ko = f"{address.shown} 가 공개 저장소인지 알아내지 못했습니다({seen}). 지식 베이스 {names} 는 공개라고 적혀 있지 않습니다."
+        what_en = f"could not find out whether {address.shown} is a public repository ({seen}). The knowledge base {names} is not declared public."
+        first_ko = f"공개 저장소가 아닌 것을 알면 한 번만 답하세요. 다음부터는 묻지 않습니다:\n        {commands.not_public}"
+        first_en = f"if you know that it is not public, say so once; it is not asked again:\n        {commands.not_public}"
+    return f"""\
+AnchorWiki가 이 push를 멈췄습니다.
+무엇: {what_ko}
+왜:   한 번 공개된 것은 되돌릴 수 없습니다. 오늘의 내용뿐 아니라 이력 전체가 올라갑니다.
+할 일(하나만):
+      {first_ko}
+      누구나 읽어도 되는 내용이면 공개라고 적고 커밋한 뒤 다시 push 하세요:
+{declare}
+      이번 한 번만 알고 올리려면: git push --no-verify
+
+AnchorWiki stopped this push.
+What: {what_en}
+Why:  what was public once cannot be taken back; the whole history goes up, not only today's rows.
+Do one:
+      {first_en}
+      if anyone may read it, declare it public, commit, and push again:
+{declare}
+      this once and knowingly: git push --no-verify"""

@@ -17,7 +17,8 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown  # noqa: E402
-from kagkit.domain.peers import VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
 def _name(args: argparse.Namespace) -> str:
@@ -95,6 +96,9 @@ def main(argv: list[str] | None = None) -> int:
             write_list(left)
             done = args.name
         else:
+            if args.command == "name" and args.visibility == PUBLIC != read_identity(kb := Path(args.kb).resolve()).visibility:
+                if not (answer := may_declare_public(kb)):
+                    return refused_public("peers name:", answer)
             done = _name(args) if args.command == "name" else _add(args)
     except (OSError, ValueError) as exc:
         print(f"FAIL peers {args.command}: {exc}", file=sys.stderr)

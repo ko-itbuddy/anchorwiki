@@ -49,6 +49,8 @@ class PeersCase(unittest.TestCase):
         settings = mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")})
         settings.start()
         self.addCleanup(settings.stop)
+        for command in (init, peers):  # the person of these tests says yes; the question itself: test_public_push
+            self.enterContext(mock.patch.object(command, "may_declare_public", return_value=True))
 
     def new_kb(self, folder: str, *args: str) -> Path:
         kb = self.tmp / folder

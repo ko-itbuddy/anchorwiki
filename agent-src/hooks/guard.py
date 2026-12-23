@@ -7,8 +7,11 @@ Blocks:
    `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`,
    `.netrc`, `.npmrc`, `.pypirc`, and filenames containing `secret` or `credential`).
 
+3. Answers that only a person gives: declaring a knowledge base public, and leaving out or taking
+   away the check of a push (see `_said_by_a_person`).
+
 Reports, never blocks (see `judge_agent_start`):
-3. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
+4. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
    `guard.py --replay <file>` runs the same rule over recorded tool calls and counts its hits.
 
 Fails closed on unparsable input.
@@ -163,7 +166,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                     reason = _is_protected_write_path(pp)
                     if reason:
                         return reason
-        return None
+        return _written_for_a_person(target_paths, tool_input)
 
     if tool_name in _READ_TOOLS:
         for p in target_paths:
@@ -188,6 +191,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
                 "scripts/trust.py asks the user what a knowledge base may read on their machine; "
                 "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
             )
+        if why := _said_by_a_person(cmd):
+            return why
         # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
         has_write_op = bool(_SHELL_WRITE_OP_RE.search(cmd))
         has_read_op = bool(_SHELL_READ_OP_RE.search(cmd))
@@ -237,6 +242,210 @@ def _answers_for_the_user(command: str) -> bool:
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
     return False
+
+
+# --- What only a person says: that a KB may be read by anyone, and that a push goes on unchecked ---
+
+_REDIRECT = "\0>"  # no word of a command can be this
+_TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
+_ONLY_PUBLIC_BY_A_PERSON = (
+    "only a person declares a knowledge base public, because it cannot be taken back; ask the user to run it themselves in a "
+    "terminal window: uv run scripts/peers.py name --visibility public --kb <dir>"
+)
+_ONLY_PUSHED_BY_A_PERSON = (
+    "this would switch off the check that keeps a knowledge base out of a public repository; only a person decides that. "
+    "Show the user the message of the check and let them run the command themselves"
+)
+
+
+def _closing(text: str, start: int) -> int:
+    """The place of the `)` that ends what began before `start`."""
+    depth = 1
+    for i in range(start, len(text)):
+        depth += (text[i] == "(") - (text[i] == ")")
+        if not depth:
+            return i
+    return len(text)
+
+
+def _shell_commands(text: str) -> Iterator[list[str]]:
+    """The words of each command in a shell text. Quoted text stays one word, so talking about a command is
+    not taken for one; what a shell runs inside of it (`$(...)`, `sh -c '...'`, `<<EOF` for a shell) is."""
+    words: list[str] = []
+    word: str | None = None
+    inner: list[str] = []
+    ends: list[tuple[str, bool]] = []  # the here-documents that begin on the next line, and whether a shell reads them
+    i, size = 0, len(text)
+    while i <= size:
+        c = text[i] if i < size else "\n"
+        if c == "\\" and i + 1 < size:
+            after = text[i + 1]
+            if after != "\n":
+                word = (word or "") + (after if not after.isalnum() else "/" + after)  # `scripts\x.py` is a path on Windows
+            i += 2
+            continue
+        if c == "'":
+            end = text.find("'", i + 1)
+            end = size if end < 0 else end
+            word, i = (word or "") + text[i + 1:end], end + 1
+            continue
+        if c == '"':
+            word, i = word or "", i + 1
+            while i < size and text[i] != '"':
+                if text[i] == "\\" and i + 1 < size:
+                    word += text[i + 1] if text[i + 1] in '"\\$`' else text[i:i + 2]
+                    i += 2
+                elif text.startswith("$(", i) or text[i] == "`":
+                    begin = i + (2 if text[i] == "$" else 1)
+                    end = _closing(text, begin) if text[i] == "$" else text.find("`", begin)
+                    end = size if end < 0 else end
+                    inner.append(text[begin:end])
+                    word, i = word + text[i:end + 1], end + 1
+                else:
+                    word, i = word + text[i], i + 1
+            i += 1
+            continue
+        if text.startswith("<<", i) and not text.startswith("<<<", i) and (
+            found := re.compile(r"<<-?[ \t]*(['\"]?)([\w.-]+)\1").match(text, i)
+        ):
+            ends.append((found[2], any(_basename(w) in _SHELLS for w in words)))
+            i = found.end()
+            continue
+        if c == "#" and word is None:
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+            continue
+        if c in ";|&()`\n<> \t\r":
+            if word is not None:
+                words.append(word)
+                word = None
+            if c == ">":
+                words.append(_REDIRECT)
+                i += 1
+                while i < size and text[i] in ">&|":
+                    i += 1
+                continue
+            if c in ";|&()`\n" and words:
+                yield words
+                words = []
+            if c == "\n":
+                for name, for_a_shell in ends:
+                    closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i + 1)
+                    if for_a_shell:
+                        inner.append(text[i + 1:closed.start() if closed else size])
+                    i = closed.end() - 1 if closed else size
+                ends = []
+            i += 1
+            continue
+        word, i = (word or "") + c, i + 1
+    for part in inner:
+        yield from _shell_commands(part)
+
+
+def _started(words: list[str], name: str) -> list[str] | None:
+    """What is given to scripts/<name>.py when these words start it."""
+    for i, word in enumerate(words):
+        base = _basename(word)
+        if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
+            return words[i + 1:]
+        if base in ("anc", "anc.py", "anc.cmd") and words[i + 1:i + 2] == [name]:
+            return words[i + 2:]
+    return None
+
+
+def _says_public(given: list[str]) -> bool:
+    """`--visibility public`; argparse also takes the shortened option and `=`."""
+    pairs = [(*word.split("=", 1), "")[:2] if "=" in word else (word, after) for word, after in zip(given, [*given[1:], ""])]
+    return any(len(option) > 2 and "--visibility".startswith(option) and value == "public" for option, value in pairs)
+
+
+def _unchecked_push(words: list[str]) -> bool:
+    """`git push` that leaves its hook out."""
+    start = next((i for i, word in enumerate(words) if _basename(word) in ("git", "git.exe")), None)
+    if start is None:
+        return False
+    rest, no_hooks = words[start + 1:], False
+    while rest and rest[0].startswith("-"):
+        alone = "=" in rest[0] and rest[0].startswith("--") or rest[0] not in (
+            "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+        no_hooks |= "core.hookspath" in " ".join(rest[:1 if alone else 2]).lower()
+        rest = rest[1 if alone else 2:]
+    return rest[:1] == ["push"] and (no_hooks or any(word.startswith("--no-veri") for word in rest))
+
+
+def _said_by_a_person(command: str) -> str | None:
+    """Why a shell text is refused that answers what only a person answers."""
+    for words in _shell_commands(command):
+        while words and re.match(r"\w+=", words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        for i, word in enumerate(words):
+            if _basename(word) in _SHELLS:
+                for flag, text in zip(words[i + 1:], words[i + 2:]):
+                    if re.fullmatch(r"-\w*c|-command", flag, re.IGNORECASE) and (why := _said_by_a_person(text)):
+                        return why
+        if words[0] == "eval" and (why := _said_by_a_person(" ".join(words[1:]))):
+            return why
+        into = {_basename(after) for word, after in zip(words, words[1:]) if word == _REDIRECT}
+        if words[0] in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in words[1:]) or words[0] == "tee":
+            into |= {_basename(word) for word in words[1:]}
+        if "kb.toml" in into and re.search(r"\bpublic\b", command):
+            return _ONLY_PUBLIC_BY_A_PERSON
+        if "push-check.txt" in into:
+            return _ONLY_PUSHED_BY_A_PERSON
+        if words[0] in _TALKERS:
+            continue
+        if _unchecked_push(words):
+            return _ONLY_PUSHED_BY_A_PERSON
+        if _basename(words[0]) == "git":
+            continue
+        if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
+            return _ONLY_PUBLIC_BY_A_PERSON
+        given = _started(words, "push_check") or []
+        if any(word == "--remove" or word.split("=", 1)[0] == "--not-public" for word in given):
+            return _ONLY_PUSHED_BY_A_PERSON
+    return None
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, part in value.items():
+            if not str(key).lower().startswith(("old", "target")):
+                yield from _strings(part)
+    elif isinstance(value, list):
+        for part in value:
+            yield from _strings(part)
+
+
+_PATCHED_FILE_RE = re.compile(r"^\*\*\* (?:Update|Add) File:\s*(.+?)\s*$")
+
+
+def _written_for_a_person(paths: list[str], tool_input: dict[str, Any]) -> str | None:
+    """The same for a write tool: the words that make a KB public, or the list of a person's answers."""
+    changed: list[tuple[str, str]] = []
+    texts = list(_strings({k: v for k, v in tool_input.items() if str(v) not in paths}))
+    for text in texts:
+        file = ""
+        for line in text.splitlines():
+            if found := _PATCHED_FILE_RE.match(line):
+                file = found[1]
+                changed.append((file, ""))
+            elif file and line.startswith("+"):
+                changed.append((file, line[1:]))
+    changed += [(path, text) for path in paths for text in (texts or [""])]
+    old = str(tool_input.get("old_string", "")).splitlines()
+    for path, text in changed:
+        name = _basename(path.strip().strip("'\""))
+        if name == "push-check.txt":
+            return _ONLY_PUSHED_BY_A_PERSON
+        new = "\n".join(line for line in text.splitlines() if line not in old)
+        if name == "kb.toml" and re.search(r"\bvisibility\b|\bpublic\b", new):
+            return _ONLY_PUBLIC_BY_A_PERSON
+    return None
 
 
 # A person's verdict is typed by a person; argparse also accepts the shortened option.
