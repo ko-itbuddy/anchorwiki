@@ -1,0 +1,250 @@
+"""Is this branch ready for a pull request? `uv run python tests/ready_for_pr.py`
+
+It looks at what is committed: the name of the branch, the newest `next`, the sign-off of every commit, files that
+are generated or belong to the maintainers, private data, and the tests that belong to the changed files. Each line
+says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
+nothing; the only thing it asks the network for is the newest `next`.
+
+The tests run in a copy of your commit, on macOS, Linux and Windows alike. When they would take much longer than a
+minute, the rest is named and left to the pull request, where every test runs.
+
+`--no-tests` leaves the tests out. `--next REF` compares with a commit that is here already, without the network.
+In CI the job `ready` runs the same with `--no-tests`, because every test runs beside it.
+
+Exit codes: 0 ready, 1 something is missing, 2 it could not look.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+
+import verify  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+
+NAME = re.compile(r"(?:feat|fix|perf|docs)/(?!.*\b(?:second|third|next|tip)\b)[a-z]+(?:-[a-z]+){1,3}")
+SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
+ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
+MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
+SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
+
+
+class CannotLook(Exception):
+    pass
+
+
+def git(*args: str, cwd: Path | None = None, may_fail: bool = False) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_TERMINAL_PROMPT": "0"}
+    try:
+        done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=cwd or ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as why:
+        raise CannotLook(f"git did not start: {why}") from None
+    if done.returncode and not may_fail:
+        raise CannotLook(f"git {args[0]} ended with {done.returncode}: {done.stderr.strip()[-400:]}")
+    return "" if done.returncode else done.stdout
+
+
+class Look:
+    """What was seen, line by line, with the command that repairs it."""
+
+    def __init__(self, commit: str, next_: str, branch: str) -> None:
+        self.commit, self.next, self.branch = commit, next_, branch
+        self.lines: list[tuple[str, str, str]] = []
+        self.start = git("merge-base", next_, commit, may_fail=True).strip()
+        if not self.start:
+            raise CannotLook("this branch and next have no commit in common; make a new branch from next, as docs/contributing/first-contribution.md says")
+        # What the branch brings. A commit of next that was merged into it is not among them.
+        self.changed = [name for name in git("diff", "--name-only", "--no-renames", "-z", f"{next_}...{commit}").split("\0") if name]
+
+    def say(self, how: str, what: str, repair: str = "") -> None:
+        self.lines.append((how, what, repair))
+
+    def name(self) -> None:
+        if NAME.fullmatch(self.branch):
+            self.say("ok", f"the branch is called {self.branch}")
+        elif self.branch in ("", "main", "next"):
+            self.say("missing", f"the work is on {self.branch or 'no branch'}; it needs a branch of its own", "git switch -c feat/say-what-changes")
+        else:
+            self.say("missing", f"the branch is called {self.branch}; wanted: feat/, fix/, perf/ or docs/ and two to four English words in small letters that say what changes, no numbers",
+                     "git branch -m feat/say-what-changes   (is a pull request open already? then leave the name and say so there)")
+
+    def newest(self) -> None:
+        behind = int(git("rev-list", "--count", f"{self.commit}..{self.next}").strip())
+        if not behind:
+            self.say("ok", "it stands on the newest next")
+            return
+        merge = f"git fetch {REPO_URL} next, then: git merge --signoff FETCH_HEAD"
+        clash = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", self.commit, self.next], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+        if clash.returncode == 1:
+            files = ", ".join(clash.stdout.split("\n")[1:6]).strip(", ")
+            self.say("missing", f"next has moved by {behind} and both changed: {files}", merge + ", repair the files, git add, git commit -s")
+        else:
+            self.say("note", f"next has moved by {behind}; nothing collides" + ("" if clash.returncode == 0 else " as far as this git can tell"), merge)
+
+    def committed(self) -> None:
+        count = int(git("rev-list", "--count", "--no-merges", f"{self.next}..{self.commit}").strip())
+        if not count:
+            self.say("missing", "there is no commit on this branch yet", "git add <your files>, then: git commit -s")
+            return
+        unsigned = [one for one in git("rev-list", "--no-merges", f"{self.next}..{self.commit}").split()
+                    if not git("log", "-1", "--format=%(trailers:key=Signed-off-by)", one).strip()]
+        if unsigned:
+            self.say("missing", f"no Signed-off-by in {', '.join(one[:9] for one in unsigned[:5])}" + (", ..." if len(unsigned) > 5 else ""),
+                     f"git rebase --signoff {self.start[:12]}   (pushed already? then: git push --force-with-lease, to your own branch only)")
+        else:
+            self.say("ok", f"Signed-off-by in {count} commit(s)")
+
+    def left_behind(self) -> None:
+        """What lies in the folder and is in no commit: the pull request would not hold it."""
+        names = [line[3:] for line in git("status", "--porcelain", "-z", "--untracked-files=all").split("\0") if len(line) > 3]
+        if names:
+            self.say("missing", f"{len(names)} file(s) are not committed: {', '.join(names[:5])}" + (", ..." if len(names) > 5 else ""), "git add <the files that belong to it>, then: git commit -s")
+
+    def others(self) -> None:
+        """Files that a pull request from outside leaves to the maintainers, or that a program writes."""
+        for name in (name for name in MAINTAINERS if name in self.changed):
+            why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
+            self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
+
+    def checked(self, what: str, repair: str, *command: str) -> None:
+        done = subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
+        if done.returncode:
+            said = [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+            self.say("missing", f"{what}: " + " | ".join(said[-6:])[-600:], repair)
+        else:
+            self.say("ok", what)
+
+    def env(self) -> dict[str, str]:
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
+        own = {"KAG_CONFIG_DIR": str(self.folder.parent / "settings"), "KAG_CACHE_DIR": str(self.folder.parent / "cache")}
+        return clean | own | {"PYTHONUTF8": "1", verify.RUNS: "1"}
+
+    def copy(self, place: Path) -> None:
+        """A clone of the commit. The examples read a branch main, and the address says whose repository it is."""
+        self.folder = place / "copy"
+        git("clone", "--quiet", "--no-checkout", str(ROOT), str(self.folder), cwd=place)
+        git("checkout", "--quiet", "-B", "main", self.commit, cwd=self.folder)
+        git("remote", "set-url", "origin", f"{REPO_URL}.git", cwd=self.folder)
+
+    def tests(self, place: Path) -> None:
+        run, left = tests_for(self.changed, self.folder / "tests")
+        logs, processes, begun = place / "logs", verify.Processes(), time.monotonic()
+        logs.mkdir()
+
+        def one(name: str) -> tuple[str, int, Path]:
+            log = logs / f"{name}.log"
+            return name, processes.run(verify.command_for(sys.executable, f"{name}.py", []), self.folder, self.env(), log), log
+
+        with ThreadPoolExecutor(min(3, os.cpu_count() or 1)) as pool:
+            try:
+                done = [result.result() for result in [pool.submit(one, name) for name in run]]
+            except BaseException:
+                processes.stop()
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+        for name, code, log in done:
+            if code:
+                text = log.read_text(encoding="utf-8", errors="replace")
+                failed = re.findall(r"^(?:FAIL|ERROR): .*$|^\w*(?:Error|Exception)\b.*$", text, re.M)[:4] or text.splitlines()[-3:]
+                self.say("missing", f"{name} fails: " + " | ".join(line[:200] for line in failed), f"uv run python -m unittest discover -s tests -p {name}.py")
+        good = sum(not code for _, code, _ in done)
+        self.say("ok" if good == len(done) else "note", f"{good} of {len(done)} test files pass that belong to your change ({time.monotonic() - begun:.0f} s): {', '.join(run)}")
+        if left:
+            self.say("note", f"{len(left)} more test files name what you changed and run in the pull request only: {', '.join(left[:8])}" + (", ..." if len(left) > 8 else ""))
+        if any(name.startswith(("kagkit/", "scripts/")) for name in self.changed) and not any(name.startswith("tests/test_") for name in self.changed):
+            self.say("missing", "the code changed and no test did", "add a test that fails without your change: tests/test_<what it is about>.py")
+
+
+def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
+    """(those to run now, those left to the pull request): changed tests, the ones that read the whole source, then the ones
+    that name a changed file, the most special first. Seconds were measured on Windows, the slowest system."""
+    files = {path.stem: path.read_text(encoding="utf-8") for path in sorted(tests.glob("test_*.py"))}
+    points = dict.fromkeys(files, 0)
+    for name in changed:
+        path = Path(name)
+        if path.parts[0] == "tests" and path.stem in points:
+            points[path.stem] += 1000
+            continue
+        module = ".".join(path.with_suffix("").parts)
+        package, _, last = module.rpartition(".")
+        exact = [name, module, f"from {package} import {last}"] + ([path.name] if path.suffix != ".py" or path.parts[0] == "scripts" else [])
+        near = [f"{path.parent.as_posix()}/", f"{package}."] if len(path.parts) > 2 else []
+        for test, text in files.items():
+            points[test] += 100 * any(word in text for word in exact) + any(word in text for word in near)
+    for test in ALWAYS:
+        if test in points:
+            points[test] += 500
+    seconds = verify.weights(tests, [f"{name}.py" for name in files])
+    run, left, total = [], [], 0.0
+    for test in sorted((name for name in files if points[name]), key=lambda name: (-points[name], seconds[f"{name}.py"], name)):
+        took = seconds[f"{test}.py"]
+        if points[test] >= 500 or total + took <= SECONDS:
+            run.append(test)
+            total += took
+        else:
+            left.append(test)
+    return run, left
+
+
+def newest_next() -> str:
+    """The id of the newest `next` of the repository itself, whatever the remotes of this clone are called."""
+    try:
+        git("fetch", "--quiet", "--no-tags", f"{REPO_URL}.git", "next")
+    except CannotLook as why:
+        raise CannotLook(f"the newest next could not be fetched ({why}). Without the network: --next REF, such as upstream/next") from None
+    return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Look whether this branch is ready for a pull request.")
+    parser.add_argument("--no-tests", action="store_true", help="look at everything but the tests")
+    parser.add_argument("--next", metavar="REF", help="compare with this commit instead of fetching the newest next")
+    parser.add_argument("--commit", default="HEAD", help="the last commit of the branch (default: HEAD)")
+    parser.add_argument("--branch", help="the name of the branch, where git does not know it, as in CI")
+    args = parser.parse_args(argv)
+    if os.environ.get(verify.RUNS):
+        print("could not look: a script or test of this repository is running already and started this one", file=sys.stderr)
+        return 2
+    try:
+        next_ = git("rev-parse", "--verify", f"{args.next}^{{commit}}").strip() if args.next else newest_next()
+        commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}").strip()
+        look = Look(commit, next_, args.branch if args.branch is not None else git("branch", "--show-current").strip())
+        look.name()
+        look.newest()
+        look.committed()
+        if args.commit == "HEAD":
+            look.left_behind()
+        look.others()
+        with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
+            look.copy(Path(folder).resolve())
+            look.checked("the files for the AI programs are the generated ones", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
+            look.checked("no private data was found", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
+            if not args.no_tests:
+                look.tests(Path(folder).resolve())
+    except CannotLook as why:
+        print(f"could not look: {why}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("could not look: stopped before the end", file=sys.stderr)
+        return 2
+    missing = sum(how == "missing" for how, _, _ in look.lines)
+    text = "\n".join(f"{SAID[how]} {what}" + (f"\n        -> {repair}" if repair else "") for how, what, repair in look.lines)
+    text += f"\n\n{'READY for a pull request to next' if not missing else f'NOT READY: {missing} thing(s) are missing'}"
+    print(text)
+    if page := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(page, "a", encoding="utf-8") as file:
+            file.write("```text\n" + text.replace("```", "'''") + "\n```\n")
+    return 1 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

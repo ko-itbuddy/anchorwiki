@@ -1,6 +1,10 @@
 # 기여 가이드 (Contributing)
 
+[English](docs/i18n/CONTRIBUTING.en.md)
+
 `anchorwiki`에 대한 기여를 적극 환영합니다!
+
+**처음이라면** [처음 기여하기](docs/contributing/first-contribution.md)에 fork부터 draft PR까지의 명령이 있습니다. 일마다 고칠 폴더는 [어느 파일을 고치나](docs/contributing/areas.md)에 있습니다.
 
 ## 환영하는 기여 분야
 - **새 도메인 팩 (`packs/<이름>/`)**: 법률, 의료, 연구 논문, 게임 기획, 인프라 운영 등
@@ -15,7 +19,7 @@
 
 1. [이슈](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose)에 무엇을 왜 넣고 싶은지 적어 주세요. 코드는 아직 쓰지 않아도 됩니다.
 2. 관리자가 넣을지, 어느 버전에 넣을지 이슈에 답합니다. 맡을 파일과 돌릴 테스트도 함께 알려 드립니다.
-3. 저장소를 fork 하고 최신 `next`에서 `feat/<짧은 영어 이름>` 브랜치를 만들어 작업합니다. 커밋은 `git commit -s`로 합니다.
+3. 저장소를 fork 하고 최신 `next`에서 `feat/<영어 이름>` 브랜치를 만들어 작업합니다. 커밋은 `git commit -s`로 합니다.
 4. 다 되지 않았어도 일찍 `next`로 draft PR을 열어 주세요. GitHub는 처음에 `main`을 골라 두니 대상 브랜치(base)를 `next`로 바꿔야 합니다. 방향이 다르면 빨리 알 수 있습니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
 
 그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 오타나 작은 버그는 이슈 없이 바로 PR을 열어도 됩니다.
@@ -23,8 +27,9 @@
 ## 브랜치
 
 - 오래 두는 브랜치는 둘입니다. `main`에는 정식으로 낸 버전만 있고, 사용자는 `main`을 받습니다. 평소 작업은 `next`에 모읍니다.
-- 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 짧은 영어 이름을 붙인 브랜치에서 합니다. 최신 `next`에서 만듭니다. 예: `fix/stale-fetch`
-- `next`로 PR을 열고, CI가 통과해야 합칩니다. `main`으로 연 PR에서는 검사가 시작되지 않습니다. PR의 CI는 서명(DCO)과 Linux 검사만 돕니다.
+- 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 최신 `next`에서 만듭니다. 예: `fix/stale-fetch`
+- 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
+- `next`로 PR을 열고, CI가 통과해야 합칩니다. `main`으로 연 PR에는 대상 브랜치를 바꾸라는 안내만 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
 - 전체 검사는 `next`에 올릴 것을 모은 뒤, 푸시하는 사람이 macOS나 Linux 한 곳에서 한 번 돌립니다(`uv run python tests/verify.py`). 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다.
 - Windows, Linux, macOS 세 곳의 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
@@ -61,15 +66,15 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 
 ## PR 전 필수 검증 체크리스트
 
-고친 것과 관련된 테스트와 아래 두 검사만 돌리면 됩니다. 전체 테스트를 돌릴 필요는 없습니다.
+커밋한 뒤 명령 하나를 돌립니다. 전체 테스트를 돌릴 필요는 없습니다.
 
 ```bash
-uv run python -m unittest discover -s tests -p test_version.py
-uv run scripts/project.py --check
-uv run scripts/security_audit.py --include-git-history
+uv run python tests/ready_for_pr.py
 ```
 
-`test_version.py` 자리에 관련된 테스트 파일 이름을 넣으세요. `git grep -l <바꾼 파일이나 함수의 이름> tests`로 찾을 수 있습니다. 문서도 읽어서 확인하는 테스트가 있으니, 글만 고쳤을 때도 찾아보세요. PR을 열면 CI가 Linux에서 전체를 돌립니다.
+바꾼 파일과 관련된 테스트를 골라 돌리고, 서명과 투영 파일, 비공개 정보를 확인합니다. `MISSING` 줄 아래에 고치는 방법이 나옵니다. PR을 열면 CI가 Linux에서 전체를 돌립니다.
+
+테스트 파일 하나만 돌리려면 `uv run python -m unittest discover -s tests -p test_version.py`처럼 이름을 넣습니다.
 
 macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커밋하지 않은 변경도 함께 시험합니다. 시험을 돌리는 스크립트를 따로 만들지 마세요. 이유와 규칙은 [직접 쓰는 스크립트의 규칙](docs/maintainers/scripts.md)(영어)에 있습니다.
 

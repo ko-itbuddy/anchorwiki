@@ -56,14 +56,14 @@ class TestWorkflows(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             events = re.findall(r"(?m)^  (\w+):", re.search(r"(?ms)^on:\n(.*?)^\S", text).group(1))
             self.assertLessEqual(set(events), {"pull_request", "workflow_dispatch"}, path.name)
-            self.assertEqual(re.findall(r"branches: \[(.*?)\]", text), ["next"] if "pull_request" in events else [], path.name)
+            self.assertEqual(re.findall(r"branches: \[(.*?)\]", text), ["main"] if path.name == "wrong-base.yml" else ["next"] if "pull_request" in events else [], path.name)
             for job in re.split(r"(?m)^  (?=[\w-]+:$)", text.split("\njobs:\n")[1])[1:]:
                 only = re.search(r"(?m)^    if: github\.event_name == '(\w+)'$", job)
                 system = re.search(r"(?m)^    runs-on: (\w+)-latest$", job).group(1)
                 for event in [only.group(1)] if only else events:
                     jobs.setdefault(event, {})[job.split(":")[0]] = system
         self.assertEqual(jobs, {
-            "pull_request": {"dco": "ubuntu", "verify": "ubuntu"},
+            "pull_request": {"ready": "ubuntu", "verify": "ubuntu", "wrong-base": "ubuntu"},
             "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos"},
         })
 
