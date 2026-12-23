@@ -6,9 +6,17 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **`query.py --source`:** 고른 소스의 함수 이름이 다른 소스의 코드에 나오면 그 코드도 문단 목록에 섞였습니다. 이제 고른 소스의 문단만 나옵니다([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
+
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **`query.py --source`:** code of another source stood in the list of passages when it named a function of the source asked for. Only passages of the source asked for are listed now ([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
 
 ## 0.4.1
 
