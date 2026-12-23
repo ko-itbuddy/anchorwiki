@@ -360,7 +360,7 @@ def stands_beside(edge: Mapping[str, Any], known: Mapping[str, Standing]) -> str
     """What is shown beside a relation of a decision that is not in force. Open ones have a mark of their own there."""
     ends = [end for end in (str(edge["src"]), str(edge["dst"])) if not is_open(known.get(end))]
     said = [(end, why) for end in ends if (why := not_in_force(known.get(end)))]
-    return "".join(f" [{told(end)}: {why}]" for end, why in said)
+    return "".join(told(f" [{end}: {why}]") for end, why in said)
 
 
 _TROUBLE = {REFUTED: "review refuted {it}", QUOTE_CHANGED: "the quote of {it} has changed", NOT_CHECKED: "the quote of {it} could not be checked"}
