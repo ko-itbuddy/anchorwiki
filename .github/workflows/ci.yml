@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [next]
   workflow_dispatch:
+    inputs:
+      temp-on-d:
+        description: Temporary folders on D, to measure whether Windows is faster with it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,25 +54,64 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify
         with:
-          shard: 1/1
+          part: 1/1
           checks: "true"
 
   windows-tests:
-    name: tests (windows-latest, ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: tests (windows-latest, ${{ matrix.part }}/${{ strategy.job-total }})
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # Eight of the 20 jobs that a free account may run at a time.
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 30
+    # Each job fills in its own line; GitHub leaves out the empty ones.
+    outputs:
+      part-1: ${{ matrix.part == 1 && steps.verify.outputs.part || '' }}
+      part-2: ${{ matrix.part == 2 && steps.verify.outputs.part || '' }}
+      part-3: ${{ matrix.part == 3 && steps.verify.outputs.part || '' }}
+      part-4: ${{ matrix.part == 4 && steps.verify.outputs.part || '' }}
+      part-5: ${{ matrix.part == 5 && steps.verify.outputs.part || '' }}
+      part-6: ${{ matrix.part == 6 && steps.verify.outputs.part || '' }}
+      part-7: ${{ matrix.part == 7 && steps.verify.outputs.part || '' }}
+      part-8: ${{ matrix.part == 8 && steps.verify.outputs.part || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Temporary folders on D
+        if: inputs.temp-on-d
+        shell: bash
+        run: |
+          mkdir -p /d/temporary
+          printf 'TEMP=D:\\temporary\nTMP=D:\\temporary\n' >> "$GITHUB_ENV"
       - uses: ./.github/actions/verify
+        id: verify
         with:
-          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          part: ${{ matrix.part }}/${{ strategy.job-total }}
+
+  windows-every-test:
+    name: every test once (windows-latest)
+    if: github.event_name == 'workflow_dispatch'
+    needs: windows-tests
+    runs-on: ubuntu-latest
+    steps:
+      # It needs nothing of the repository. Each part says: N/TOTAL, tests that ran, tests that are known, the plan it was cut from.
+      - name: Add up what the parts ran
+        shell: python
+        env:
+          PARTS: ${{ toJSON(needs.windows-tests.outputs) }}
+        run: |
+          import json, os, sys
+          parts = [said.split() for said in json.loads(os.environ["PARTS"]).values()]
+          places = sorted(tuple(map(int, part[0].split("/"))) for part in parts)
+          ran, known, plans = sum(int(part[1]) for part in parts), {int(part[2]) for part in parts}, {part[3] for part in parts}
+          print(f"parts={places} ran={ran} known={known} plans={plans}")
+          whole = places == [(n, len(places)) for n in range(1, len(places) + 1)]
+          sys.exit(0 if places and whole and len(plans) == 1 and known == {ran} else "not every test ran exactly once")
 
   windows-checks:
     name: checks (windows-latest)

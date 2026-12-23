@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
+import sys
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -57,8 +62,32 @@ class TestWorkflows(unittest.TestCase):
                     jobs.setdefault(event, {})[job.split(":")[0]] = system
         self.assertEqual(jobs, {
             "pull_request": {"dco": "ubuntu", "verify": "ubuntu"},
-            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "verify": "macos"},
+            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos"},
         })
+
+    def test_the_workflows_run_every_part(self) -> None:
+        ci, mac, action = ((ROOT / ".github" / rel).read_text(encoding="utf-8") for rel in ("workflows/ci.yml", "workflows/macos.yml", "actions/verify/action.yml"))
+        (listed,) = re.findall(r"part: \[([\d, ]+)\]", ci)
+        numbers = [int(n) for n in listed.split(",")]
+        self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+        # The total is the number of jobs in the matrix, so it cannot disagree with the list.
+        self.assertIn("part: ${{ matrix.part }}/${{ strategy.job-total }}", ci)
+        self.assertEqual(re.findall(r"part-(\d+): \$\{\{ matrix\.part == (\d+) && steps\.verify\.outputs\.part \|\| '' \}\}", ci), [(str(n), str(n)) for n in numbers])
+        self.assertIn('tests/verify.py --part "$PART"', action)
+        self.assertIn("value: ${{ steps.tests.outputs.part }}", action)
+        for workflow in (ci, mac):
+            self.assertIn("uses: ./.github/actions/verify", workflow)
+            self.assertNotIn("continue-on-error", workflow)
+
+    def test_the_last_job_fails_unless_every_test_ran_once(self) -> None:
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        (step,) = re.findall(r"(?ms)^      - name: Add up what the parts ran$.*?^        run: \|\n((?:^          [^\n]*\n)+)", ci)
+        good = {"part-1": "1/2 5 8 abc", "part-2": "2/2 3 8 abc"}
+        for said, right in ((good, True), ({}, False), ({"part-1": good["part-1"]}, False), ({"part-1": "1/2 8 8 abc"}, False), (good | {"part-2": "1/2 3 8 abc"}, False),
+                            (good | {"part-2": "2/2 2 8 abc"}, False), (good | {"part-2": "2/2 3 9 abc"}, False), (good | {"part-2": "2/2 3 8 other"}, False), (good | {"part-2": ""}, False)):
+            with self.subTest(said=said):
+                done = subprocess.run([sys.executable, "-c", textwrap.dedent(step)], env=os.environ | {"PARTS": json.dumps(said)}, capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode == 0, right, done.stdout + done.stderr)
 
     def test_the_option_of_another_step_does_not_count(self) -> None:
         text = (

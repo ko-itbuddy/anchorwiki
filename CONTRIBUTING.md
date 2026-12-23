@@ -27,7 +27,7 @@
 - `next`로 PR을 열고, CI가 통과해야 합칩니다. `main`으로 연 PR에서는 검사가 시작되지 않습니다. PR의 CI는 서명(DCO)과 Linux 검사만 돕니다.
 - 전체 검사는 `next`에 올릴 것을 모은 뒤, 푸시하는 사람이 macOS나 Linux 한 곳에서 한 번 돌립니다(`uv run python tests/verify.py`). 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다.
 - Windows, Linux, macOS 세 곳의 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
-- Windows 테스트는 `tests/shard.py`가 테스트 파일을 잰 시간(`tests/shard_seconds.json`)이 비슷하게 넷으로 나눠 함께 돌립니다. 새 `tests/test_*.py`는 자동으로 들어갑니다.
+- Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
 - 관리자는 전체 검사와 `uv run scripts/security_audit.py --include-git-history`를 통과한 커밋을 PR 없이 `next`에 푸시할 수 있습니다. `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다.
 - `main`과 `next`에는 강제 푸시(force push)를 하지 않습니다.
 - 커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 `!`를 붙입니다.
