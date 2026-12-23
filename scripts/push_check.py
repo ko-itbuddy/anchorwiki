@@ -35,6 +35,7 @@ from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
+from scripts._wiring import add_kb_option  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -277,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--on", action="store_true", help="switch it on again, or put the hook in where it is missing")
     what.add_argument("--not-public", metavar="ADDRESS", help="answer for one repository")
     what.add_argument("--hook", nargs=2, metavar=("REMOTE", "ADDRESS"), help="git's own call")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser, required=False)
     parser.add_argument("--all", action="store_true", help="with --status, --off, --on: every KB on this computer")
     args = parser.parse_args(argv)
     try:

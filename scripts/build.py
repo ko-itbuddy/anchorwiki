@@ -11,13 +11,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
 
 @closes_snapshots("build")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Rebuild derived KB query store from dumps.")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument(
         "--discard-db-changes", action="store_true",
         help="Replace the database even if it was changed after its build (a recovery copy is not needed)",

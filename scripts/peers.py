@@ -1,7 +1,12 @@
 """CLI: uv run scripts/peers.py name [--name N] [--visibility private|public] [--kb DIR]   say who a KB is
      uv run scripts/peers.py add DIR [--trust]     put a KB on your own list on this machine
      uv run scripts/peers.py list                  show the list and what is wrong with an entry
-     uv run scripts/peers.py remove NAME           take a KB off the list; the KB itself stays"""
+     uv run scripts/peers.py remove NAME           take a KB off the list; the KB itself stays
+     uv run scripts/peers.py list --copies         every KB that was seen on this machine, also those not on the list
+     uv run scripts/peers.py find [FOLDER ...]     look for KBs in these folders; a person is asked once for each
+     uv run scripts/peers.py find --stop FOLDER    never look in it again
+
+What was seen is only shown. It is on the list when you add it, and nothing is read from it before."""
 
 from __future__ import annotations
 
@@ -9,15 +14,30 @@ import argparse
 import sys
 import uuid
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.peer_folder import EMPTY, read_folder  # noqa: E402
 from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, quoted, shown  # noqa: E402
+from kagkit.adapters.seen_kbs import (  # noqa: E402
+    changed_at,
+    commit_of,
+    note,
+    search,
+    search_folders,
+    seen,
+    seen_or_searched,
+    set_search_folders,
+)
+from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from kagkit.domain.row_time import as_text  # noqa: E402
+from kagkit.domain.row_time import shown as local  # noqa: E402
+from scripts._wiring import add_kb_option  # noqa: E402
 from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
@@ -51,6 +71,7 @@ def _add(args: argparse.Namespace) -> str:
     trust = args.trust or bool(there and there.trust and there.path == str(kb))
     listed[who.name] = ListedKB(who.name, str(kb), who.id, trust)
     write_list(listed.values())
+    note(kb)
     return f"{who.name} {kb} trust={'yes' if trust else 'no'} visibility={who.visibility or 'not stated, so treated as private'}"
 
 
@@ -63,7 +84,76 @@ def _state(entry: ListedKB) -> tuple[bool, str]:
         return False, "another KB lies in this folder now (its id differs)"
     if who.name != entry.name:
         return False, f"calls itself {who.name or 'nothing'} now; remove it and add it again"
-    return True, f"visibility={who.visibility or 'not stated, so treated as private'}"
+    said = f"visibility={who.visibility or 'not stated, so treated as private'}"
+    reading = read_folder(entry)
+    if reading.peer.problem == EMPTY or not reading.peer.problem and not reading.items:
+        return True, f"{said} nothing recorded yet"
+    if reading.peer.problem:
+        return False, f"cannot be read: {reading.peer.problem}"
+    return True, f"{said} items={len(reading.items)}"
+
+
+def _copies() -> int:
+    listed = {(entry.path, entry.id) for entry in read_list()}
+    found = seen_or_searched()
+    for kb in found:
+        changed = changed_at(Path(kb.path))
+        when = local(as_text(datetime.fromtimestamp(changed, timezone.utc))) if changed else "not known"
+        print(
+            f"{'on your list' if (kb.path, kb.id) in listed else 'not listed'} {kb.name or 'without a name'} {kb.path} id={kb.id[:8]} "
+            f"commit={commit_of(Path(kb.path))[:10] or 'not known'} rows written {when}"
+        )
+    print("\nto use one by its name: uv run scripts/peers.py add <folder>" if found else "no KB was seen on this machine yet; to look for some: uv run scripts/peers.py find <folder>")
+    return 0
+
+
+def _allowed(folder: Path) -> bool:
+    """A person's yes, asked once for a folder; one that lies in an allowed folder needs none."""
+    allowed = search_folders()
+    if any(folder.is_relative_to(there) for there in allowed):
+        return True
+    if not str(folder).isprintable():
+        raise ValueError("the path of this folder has characters that cannot be shown: rename it first")
+    if not folder.is_dir():
+        raise ValueError(f"{folder} is no folder")
+    if not sys.stdin.isatty():
+        return False
+    print(
+        f"{spelled(folder)}\n이 폴더와 그 아래 다섯 단계까지에서 지식 베이스를 찾아볼까요? 한 번 허락하면 다음부터는 묻지 않고 찾습니다. kb.toml만 읽습니다.\n"
+        "Look for knowledge bases in this folder, five levels deep? After one yes it is searched again without asking. Only kb.toml is read. [y/N] ",
+        end="", flush=True,
+    )
+    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+        return False
+    set_search_folders([*(there for there in allowed if not Path(there).is_relative_to(folder)), str(folder)])
+    return True
+
+
+def _find(folders: list[str], stop: str | None) -> int:
+    if stop is not None:
+        allowed = search_folders()
+        left = [there for there in allowed if there not in (stop, str(Path(stop).resolve()))]
+        if left == allowed:
+            raise ValueError(f"{shown(stop)} is not among the folders that are searched: {', '.join(allowed) or 'none'}")
+        set_search_folders(left)
+        print(f"ok peers find: {shown(stop)} is not searched any more")
+        return 0
+    refused = [folder for folder in map(Path.resolve, map(Path, folders)) if not _allowed(folder)]
+    for folder in refused:
+        print(f"FAIL peers find: {spelled(folder)} was not searched: only a person allows it, in a terminal", file=sys.stderr)
+    if not search_folders():
+        if not refused:
+            raise ValueError("say in which folder to look: uv run scripts/peers.py find <folder>")
+        return 4
+    before = {(kb.path, kb.id) for kb in seen()}
+    whole = search()
+    new = [kb for kb in seen() if (kb.path, kb.id) not in before]
+    for kb in new:
+        print(f"found {kb.name or 'without a name'} {kb.path}")
+    if not whole:
+        print("WARN peers find: it took more than 10 seconds, so the deeper folders were not looked at; name a folder nearer to the KBs", file=sys.stderr)
+    print(f"ok peers find: {len(new)} new, {len(before) + len(new)} seen in all; see them: uv run scripts/peers.py list --copies")
+    return 4 if refused else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -72,15 +162,23 @@ def main(argv: list[str] | None = None) -> int:
     name = commands.add_parser("name", help="give a KB its id, and state its name and visibility")
     name.add_argument("--name", default=None, help="a-z, 0-9 and -")
     name.add_argument("--visibility", default=None, choices=VISIBILITIES, help="who may read this KB")
-    name.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(name)
     add = commands.add_parser("add", help="put a KB on your list")
     add.add_argument("dir", help="KB directory")
     add.add_argument("--trust", action="store_true", help="you or your team write this KB")
-    commands.add_parser("list", help="show your list")
+    show = commands.add_parser("list", help="show your list")
+    show.add_argument("--copies", action="store_true", help="show every KB that was seen on this machine")
+    find = commands.add_parser("find", help="look for KBs in folders that you allow")
+    find.add_argument("folders", nargs="*", metavar="FOLDER")
+    find.add_argument("--stop", metavar="FOLDER", help="do not look in this folder any more")
     remove = commands.add_parser("remove", help="take a KB off your list")
     remove.add_argument("name")
     args = parser.parse_args(argv)
     try:
+        if args.command == "find":
+            return _find(args.folders, args.stop)
+        if args.command == "list" and args.copies:
+            return _copies()
         if args.command == "list":
             states = [(entry, *_state(entry)) for entry in read_list()]
             for entry, fine, said in states:

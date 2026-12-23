@@ -21,7 +21,9 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from old_form import commit  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.vcs.trust import outside_fact, remember  # noqa: E402
+from kagkit.domain.alignment import asks_for_code  # noqa: E402
 from kagkit.domain.passages import BESIDE, beside_rows  # noqa: E402
 from scripts import answer, build, extract, fetch, ingest, init, query, record  # noqa: E402
 
@@ -33,16 +35,23 @@ QUESTIONS = {
 }
 
 
-class DocsBesideCodeTest(unittest.TestCase):
+SET = json.loads((ROOT / "tests/fixtures/docs_beside_code/questions.json").read_text(encoding="utf-8"))
+# What was reached: questions with an answer in (a document, the code); then unmarked wrong rows for these and for questions without an answer.
+REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 47, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
+
+
+class _DocsAndCode(unittest.TestCase):
+    SOURCES: tuple[tuple[str, str, str], ...]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
         cls.enterClassContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cls.top / "cache"), KAG_CONFIG_DIR=str(cls.top / "settings")))
         cls.kb = cls.top / "kb"
         cls.cli(init, "--pack", "packs/code-repo")
-        for name, kind in (("docs", "doc"), ("code", "code")):
+        for name, kind, place in cls.SOURCES:
             folder = cls.top / name
-            shutil.copytree(ROOT / "examples" / "shop" / name, folder, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(ROOT / place, folder, ignore=shutil.ignore_patterns("__pycache__"))
             commit(folder, {})
             remember(folder, outside_fact(cls.kb))
             cls.cli(record, "source", "--json", json.dumps({"name": name, "kind": kind, "location": str(folder), "main_branch": None, "settings_json": "{}"}))
@@ -59,6 +68,45 @@ class DocsBesideCodeTest(unittest.TestCase):
 
     def facts(self, question: str, *more: str) -> list[dict[str, Any]]:
         return json.loads(self.cli(answer, question, "--format", "json", *more))["facts"]
+
+    def the_set_stays(self, name: str) -> None:
+        """Questions written before the repair, but for those that name code: these were added before the order was chosen."""
+        case = next(case for case in SET if case["name"] == name)
+        first, shown, wrong = ({"doc": 0, "code": 0, "none": 0} for _ in range(3))
+        with command_scope():  # the sources do not change between two questions
+            answers = [self.facts(item["q"]) for item in case["questions"]]
+        for item, facts in zip(case["questions"], answers, strict=True):
+            right = [
+                any(w in e["excerpt"] for e in f["evidence"] for w in item["right"]) if f["type"] == "chunk" else any(f["id"].endswith(f"::{w}") for w in item["right"])
+                for f in facts
+            ]
+            first[item["in"]] += right[:1] == [True]
+            shown[item["in"]] += any(right)
+            wrong[item["in"]] += sum(not f["weak"] and not fine for f, fine in zip(facts, right, strict=True))
+        reached = REACHED[name]
+        for at, kind in enumerate(("doc", "code")):
+            self.assertGreaterEqual(first[kind], reached["first"][at], kind)
+            self.assertGreaterEqual(shown[kind], reached["shown"][at], kind)
+        for at, kind in enumerate(("doc", "code", "none")):
+            self.assertLessEqual(wrong[kind], reached["wrong"][at], kind)
+
+
+class DocsBesideCodeTest(_DocsAndCode):
+    SOURCES = (("docs", "doc", "examples/shop/docs"), ("code", "code", "examples/shop/code"))
+
+    def test_the_questions_about_the_shop(self) -> None:
+        self.the_set_stays("shop")
+
+    def test_a_passage_stands_before_functions_that_hold_no_word_more(self) -> None:
+        facts = self.facts("쿠폰을 쓴 주문은 얼마를 환불해?")
+        self.assertEqual(facts[0]["type"], "chunk")
+        self.assertIn("쿠폰을 사용한 주문은", facts[0]["evidence"][0]["excerpt"])
+        self.assertTrue([f for f in facts if f["type"] == "function" and not f["weak"]])
+
+    def test_who_asks_for_code_gets_it_first(self) -> None:
+        facts = self.facts("쿠폰을 주문에 적용하는 함수 이름이 뭐야?")
+        self.assertTrue(facts[0]["id"].endswith("::apply_coupon"), facts[0]["id"])
+        self.assertIn("chunk", {f["type"] for f in facts if not f["weak"]})
 
     def test_the_sentence_is_shown_by_both_commands_although_functions_were_found(self) -> None:
         for question, sentence in QUESTIONS.items():
@@ -95,7 +143,32 @@ class DocsBesideCodeTest(unittest.TestCase):
         self.assertEqual([f["id"] for f in facts if f["type"] == "chunk"], [])
 
 
+class DocsBesideInventedCodeTest(_DocsAndCode):
+    SOURCES = (("docs", "doc", "examples/town-library/regulations"), ("code", "code", "tests/fixtures/docs_beside_code/library"))
+
+    def test_the_questions_about_the_library(self) -> None:
+        self.the_set_stays("library")
+
+
+class AsksForCodeTest(unittest.TestCase):
+    def test_words_of_code_and_names_that_only_code_has(self) -> None:
+        for question in ("환불하는 함수는?", "어느 파일에 있어?", "check_refund_window 는 뭘 부르지?", "refundWindow", "which Function charges?"):
+            self.assertTrue(asks_for_code(question), question)
+        for question in ("환불 가능 기간은 어디서 검사해?", "쿠폰을 쓴 주문은 얼마를 환불해?", "2026_1 분기", "where are refunds explained?"):
+            self.assertFalse(asks_for_code(question), question)
+
+
 class RecordedRowTest(unittest.TestCase):
+    def test_a_recorded_rule_stays_before_the_passage(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CACHE_DIR=folder):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(answer.main(["환불 언제까지 돼요?", "--kb", str(ROOT / "examples" / "shop" / "kb"), "--format", "json"]), 0)
+        facts = json.loads(out.getvalue())["facts"]
+        at = [f["type"] for f in facts].index("chunk")
+        self.assertEqual((facts[0]["id"], facts[0]["confidence"]), ("rule.refund_window", "confirmed"))
+        self.assertGreater(at, 0)
+
     def test_the_passage_behind_a_shown_row_is_not_shown_twice(self) -> None:
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CACHE_DIR=folder):
             out = io.StringIO()

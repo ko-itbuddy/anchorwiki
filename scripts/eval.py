@@ -20,7 +20,7 @@ from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
 
 def _line(score: SetScore, counts: dict[str, int]) -> str:
@@ -37,7 +37,7 @@ def _line(score: SetScore, counts: dict[str, int]) -> str:
 @closes_snapshots("eval")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score KB retrieval as it is, with all everyday words reviewed, without them, and without word groups.")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
     args = parser.parse_args(argv)

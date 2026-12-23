@@ -848,9 +848,11 @@ class TestValues(Case):
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/collab/herdr_cli.py", "kagkit/adapters/collab/herdr_core.py", "kagkit/adapters/collab/orca_cli.py",
+            "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
             "kagkit/adapters/lsp/patience.py", "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
+            "scripts/doctor.py",  # `uv --version`, and our own guard with this Python
         })
         for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
             if path.name == "git_env.py":
@@ -1206,7 +1208,7 @@ class TestLinksOutOfAFolder(Folder):
                     mock.patch.object(design_unit, "resolve_source_dir", return_value=str(self.docs)), \
                     mock.patch.object(design_unit, "make_asset_cache", return_value=DesignImageCache(self.tmp / "cache")), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                return design_unit.main(["export-bundle", "--source", "s", "--out", str(out)])
+                return design_unit.main(["export-bundle", "--kb", str(self.kb), "--source", "s", "--out", str(out)])
 
         self.assertEqual(export(), 0)
         (unit,) = out.iterdir()

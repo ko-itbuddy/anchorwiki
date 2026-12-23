@@ -610,14 +610,34 @@ class TestHookFile(PushCase):
         self.assertEqual(self.switch("--on", answer="y")[0], 0)
         self.assertEqual(answers_file().read_text(encoding="utf-8"), "")
 
+    def without_an_id(self, kb: Path) -> None:
+        self.new_kb(kb)
+        text = (kb / "kb.toml").read_text(encoding="utf-8")
+        (kb / "kb.toml").write_text(re.sub(r'(?m)^id = ".*"$', "", text), encoding="utf-8")
+
     def test_off_for_a_kb_without_an_id(self) -> None:
-        self.new_kb()
-        toml = self.kb / "kb.toml"
-        toml.write_text(re.sub(r'(?m)^id = ".*"$', "", toml.read_text(encoding="utf-8")), encoding="utf-8")
+        self.without_an_id(self.kb)
         sha = self.commit()
         self.assertEqual(self.switch("--off", answer="y")[0], 0)
         self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
         self.assertEqual(self.kept(), "")
+        self.without_an_id(self.repo / "team, 둘")  # it goes by its folder
+        said = self.kept()
+        self.assertEqual((said.count("push check"), "before team, 둘 came into it" in said), (1, True), said)
+        self.assertEqual(self.kept(), "")
+        self.assertEqual(self.push(f"{self.url}/open", self.commit()), (0, ""))
+
+    def test_off_as_0_2_0_wrote_it_for_a_kb_without_an_id(self) -> None:
+        self.without_an_id(self.kb)
+        sha = self.commit()
+        self.assertEqual(self.switch("--off", answer="y")[0], 0)
+        file = answers_file()
+        file.write_text(re.sub(r"(?m)^off \S+ ", "off - ", file.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertTrue(file.read_text(encoding="utf-8").startswith("off - "))
+        self.assertEqual(self.push(f"{self.url}/open", sha), (0, ""))
+        self.assertEqual(self.kept(), "")
+        self.assertEqual(self.switch("--on", answer="y")[0], 0)
+        self.assertEqual(file.read_text(encoding="utf-8"), "")
 
     def test_a_bare_repository_is_not_the_one_around_it(self) -> None:
         self.fake_uv()

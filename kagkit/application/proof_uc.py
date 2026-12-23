@@ -7,7 +7,7 @@ import json
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
@@ -38,7 +38,7 @@ class CitedCode:
         self.adapter = adapter
         self.pack = pack
         self.sources = {
-            str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+            str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))
             if (kind := pack.evidence_kinds.get(str(raw["kind"]))) is not None and kind.adapter == "code"
         }
 

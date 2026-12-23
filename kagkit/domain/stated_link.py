@@ -1,0 +1,50 @@
+"""The link that a document gives for what stands under a heading: `원본: https://...`.
+
+Only what the document says. Nobody has checked that the address leads to the original, so it is
+never put where a checked origin stands.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Sequence
+
+from kagkit.domain.redaction import find_values
+
+LABELS = ("원본", "출처", "링크", "source", "original", "link")
+_LINE = re.compile(rf"\s*(?:[-*+>]\s+)*(?:\*\*|__)?(?:{'|'.join(LABELS)})(?:\*\*|__)?\s*[:：](?:\*\*|__)?\s*(?P<rest>.+)", re.IGNORECASE)
+_START = re.compile(r"https?://", re.IGNORECASE)
+# What may stand in an address here. Everything that could end a link or a cell of a table is left out.
+_ADDRESS = re.compile(r"https?://(?P<host>[A-Za-z0-9.-]+(?::\d{1,5})?)(?:[/?#][^\s<>\[\]()|\"'`\\]*)?", re.IGNORECASE)
+_AFTER = re.compile(r"[\s>)\],;]|$")
+_FENCE = re.compile(r"\s*(?:```|~~~)")
+
+
+def _addresses(text: str) -> list[str]:
+    """Each address of a line, "" for one that cannot be shown: a login, a key, or a sign that breaks a table."""
+    found = []
+    for start in _START.finditer(text):
+        whole = _ADDRESS.match(text, start.start())
+        address = whole[0].rstrip(".,;") if whole else ""
+        fits = whole and _AFTER.match(text, whole.end()) and re.search("[A-Za-z0-9]", whole["host"]) and "@" not in address
+        found.append(address if fits and not find_values(address) else "")
+    return found
+
+
+def link_of(paragraphs: Iterable[tuple[int, str]]) -> str:
+    """The one address that the paragraphs of a heading name, else "". Each comes with its number under the heading.
+
+    Two headings of one name in a document cannot be told apart, and then a number comes twice.
+    """
+    ordered: Sequence[tuple[int, str]] = sorted(paragraphs)
+    if len({number for number, _ in ordered}) < len(ordered):
+        return ""
+    found: set[str] = set()
+    in_code = False
+    for _, text in ordered:
+        for line in text.splitlines():
+            if _FENCE.match(line):
+                in_code = not in_code
+            elif not in_code and (said := _LINE.fullmatch(line)):
+                found.update(_addresses(said["rest"]))
+    return found.pop() if len(found) == 1 else ""

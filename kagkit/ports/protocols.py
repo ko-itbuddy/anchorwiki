@@ -21,6 +21,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
@@ -107,6 +108,14 @@ class PeerGuard(Protocol):
 
     def check(self, rows: Rows, held: Collection[Held] = ()) -> tuple[list[str], str, bool]:
         """What breaks the rules in all rows, in deletions (`held`) and in the history, what was looked at, and whether a part was not."""
+        ...
+
+
+class PeerKB(Protocol):
+    """Other KBs, to be read only: nothing there is changed by it."""
+
+    def read(self, kb_id: str) -> PeerReading:
+        """The KB with this id, wherever it lies on this machine. What cannot be read is a `problem`, never an error."""
         ...
 
 

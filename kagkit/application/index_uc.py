@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
@@ -237,7 +237,7 @@ def source_status(
         unreviewed[name] += edge["origin"] != "extract" and edge["confidence"] != "confirmed"
 
     found: list[SourceStatus] = []
-    for raw in rows.table("source"):
+    for raw in own_sources(rows.table("source")):
         kind = pack.evidence_kinds.get(raw["kind"])
         if (kind.adapter if kind else raw["kind"]) != "code":
             continue

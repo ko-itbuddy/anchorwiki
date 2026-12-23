@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.decision import write_problem as decision_problem
+from kagkit.domain.grouping import drop_memberships, hand_problem
 from kagkit.domain.model import (
     DUMP_FORMATS,
     REVIEWABLE_TABLES,
@@ -105,6 +106,8 @@ def apply_gateway_changes(
 
     for name, items in tables.items():
         working.set_table(name, list(items.values()))
+    left = {str(ch.row["id"]) for ch in changes if ch.table == "node" and ch.op == "delete"}
+    drop_memberships(working, pack, {i for i in left if (i,) not in tables["node"]})
     errs = validate_touched(working, pack, touched)
     if errs:
         return rows, ApplyResult(ok=False, error="; ".join(errs[:20]))
@@ -349,6 +352,8 @@ def record_row(
     except (ValueError, KeyError, TypeError) as exc:
         return ApplyResult(ok=False, error=str(exc))
 
+    if problem := hand_problem(rows, pack, table, norm_row):
+        return ApplyResult(ok=False, error=problem)
     # A promotion changes only the grade of a row that already passed this rule.
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]

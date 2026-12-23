@@ -12,6 +12,7 @@ from typing import Any
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
@@ -37,18 +38,6 @@ class RefreshOutcome:
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
-
-
-def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-        settings_json=str(raw["settings_json"]),
-    )
 
 
 def _downgrade_row(working: Any, row_key: str, downgraded: list[str]) -> None:
@@ -107,7 +96,7 @@ def refresh_evidence(
 ) -> RefreshOutcome:
     """`only` limits it to the evidence from these sources; with `code_vcs` the cited code is read in one go."""
     rows = codec.read(dump_dir)
-    sources = rows.table("source")
+    sources = own_sources(rows.table("source"))
     stamp = load_fetch_stamp(fs, kb_dir)
     fresh = require_fresh_fetch([s["name"] for s in sources if only is None or s["name"] in only], stamp, clock.now())
     if not fresh.ok:
@@ -122,7 +111,7 @@ def refresh_evidence(
             refetched_docs=[],
         )
 
-    src_map = {s["name"]: _resolve_source(s, kb_dir, fs) for s in sources}
+    src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
     working = rows.copy()
     compared = _Compared(codec.notes(dump_dir)) if "note" in codec.tables else None
     moved = 0

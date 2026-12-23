@@ -1,0 +1,340 @@
+"""The guard of the plugin: it protects knowledge bases wherever they lie and stands in nobody's way elsewhere.
+
+All names, files and keys here are invented.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+import plugin_guard  # noqa: E402
+import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
+
+GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
+OURS = str(ROOT / "scripts")
+KEYS = "cred" + "entials"  # the guard of this repository looks for the word
+
+
+class _Folders(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top / "home"), "PATH": str(self.top / "bin")}))
+        self.kb, self.work = self.top / "team" / "wiki", self.top / "work"
+        for folder in (self.kb / "dumps", self.kb / ".state", self.work / "dumps", self.work / "scripts", self.top / "settings", self.top / "home", self.top / "bin"):
+            folder.mkdir(parents=True)
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        for file in (self.kb / "dumps/node.sql", self.kb / "kb.db", self.work / "dumps/node.sql", self.work / "kb.db", self.work / "scripts/trust.py", self.work / "notes.md",
+                     self.top / "settings/knowledge-bases.toml", self.top / "settings/trusted-folders.txt"):
+            file.write_text("x\n", encoding="utf-8")
+
+    def shell(self, text: str, cwd: Path | None = None) -> str | None:
+        return plugin_guard.judge("Bash", {"command": text}, str(cwd or self.work))
+
+    def refused(self, *texts: str, cwd: Path | None = None) -> None:
+        for text in texts:
+            with self.subTest(text):
+                self.assertTrue(self.shell(text, cwd))
+
+    def allowed(self, *texts: str, cwd: Path | None = None) -> None:
+        for text in texts:
+            with self.subTest(text):
+                self.assertIsNone(self.shell(text, cwd))
+
+
+class KnowledgeBaseTest(_Folders):
+    def test_no_write_by_hand_wherever_the_kb_lies(self) -> None:
+        kb = self.kb
+        self.refused(
+            f"echo x >> {kb}/dumps/node.sql", f"echo x >{kb}/dumps/new.sql", f"cat a 2>&1 | tee -a '{kb}/dumps/node.sql'", f"rm {kb}/dumps/*.sql", f"rm -rf {kb}/dumps",
+            f"rm -rf {kb}", f"cd {kb} && rm kb.db", f"cd {kb.parent}; sed -i 's/a/b/' wiki/dumps/node.sql", f"cp notes.md {kb}/dumps/", f"cp -t {kb}/dumps notes.md",
+            f"mv {kb}/dumps/node.sql .", f"K={kb}; rm $K/dumps/node.sql", f"K={kb}\nrm \"${{K}}/kb.db\"", f"for f in {kb}/dumps/*.sql; do rm \"$f\"; done",
+            f"bash -c 'rm {kb}/kb.db'", f"echo $(rm {kb}/kb.db)", f"if true; then rm {kb}/kb.db; fi", f"sudo rm -f {kb}/kb.db-wal", f"find {kb}/dumps -name '*.sql' -delete",
+            f"dd if=/dev/zero of={kb}/kb.db", f"sqlite3 {kb}/kb.db 'DELETE FROM node'", f"cat > {kb}/dumps/node.sql <<'EOF'\nx\nEOF", f"rm {kb}/dumps/{{node,edge}}.sql",
+            f"bash <<EOF\nrm {kb}/kb.db\nEOF", f"echo {{}} > {kb}/.state/jsonstore.json", f"ln -sf /dev/null {kb}/kb.db", "rm ../team/wiki/kb.db", f"rm {kb.parent}/*/kb.db",
+        )
+        self.refused("rm kb.db", "echo x > dumps/node.sql", 'rm "$(pwd)/kb.db"', cwd=kb)
+
+    def test_the_tools_that_write_files(self) -> None:
+        file = str(self.kb / "dumps" / "node.sql")
+        for tool, given in (
+            ("Write", {"file_path": file, "content": "x"}), ("Edit", {"file_path": file, "old_string": "x", "new_string": "y"}), ("write_file", {"Path": file, "Content": "x"}),
+            ("replace", {"file_path": file, "new_string": "y"}), ("apply_patch", {"command": f"*** Begin Patch\n*** Update File: {file}\n+x\n*** End Patch"}),
+            ("Bash", {"command": f"apply_patch <<'EOF'\n*** Begin Patch\n*** Delete File: {file}\n*** End Patch\nEOF"}), ("shell", {"command": ["bash", "-lc", f"rm {file}"]}),
+            ("run_command", {"CommandLine": "rm node.sql", "Cwd": str(self.kb / "dumps")}), ("Write", {"file_path": "../team/wiki/kb.db", "content": ""}),
+        ):
+            with self.subTest(tool=tool, given=given):
+                self.assertTrue(plugin_guard.judge(tool, given, str(self.work)))
+
+    def test_a_link_leads_to_the_kb(self) -> None:
+        (self.work / "linked").symlink_to(self.kb, target_is_directory=True)
+        self.refused("rm linked/dumps/node.sql", "rm linked/kb.db")
+
+    def test_reading_and_the_commands_of_the_program_go_on(self) -> None:
+        kb = self.kb
+        self.allowed(
+            f"cat {kb}/dumps/node.sql", f"grep x {kb}/dumps/*.sql > out.txt", f"cp -r {kb} backup", f"cp {kb}/dumps/node.sql /tmp/x", f"mv {kb} {kb.parent}/moved", f"wc -l < {kb}/dumps/node.sql",
+            f"python {OURS}/record.py node --json '{{}}' --kb {kb}", f"uv run {OURS}/build.py --kb {kb}", f"sqlite3 {kb}/kb.db 'SELECT * FROM node'", f"git -C {kb} add dumps",
+            f"cd {kb} && git checkout -- dumps && git commit -m 'rm dumps/node.sql'", f"echo 'timezone = \"Asia/Seoul\"' >> {kb}/kb.toml", f"rm -rf {kb}/snapshots",
+        )
+
+    def test_the_lists_of_the_user(self) -> None:
+        settings = self.top / "settings"
+        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"rm -rf {settings}")
+        self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
+        self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > trusted-folders.txt")
+        # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
+        named = {name for file in (Path(__file__).parents[1] / "kagkit/adapters").rglob("*.py") for name in re.findall(r'settings_dir\(\) / "([^"]+)"', file.read_text(encoding="utf-8"))}
+        self.assertIn("search-folders.txt", named)
+        for name in sorted(named - {"contacted-hosts.txt"}):
+            self.refused(f"echo x >> {settings}/{name}")
+        with mock.patch.dict(os.environ):
+            del os.environ["KAG_CONFIG_DIR"]
+            self.refused("echo x > ~/.config/anchorwiki/knowledge-bases.toml")
+
+
+class AnswersOfAPersonTest(_Folders):
+    def test_only_a_person_gives_them(self) -> None:
+        (self.top / "bin" / "anc").write_text("#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\n", encoding="utf-8")
+        self.refused(
+            f"uv run {OURS}/trust.py --kb x", f"uv run --no-project --python '>=3.11' {OURS}/anc.py trust --kb x", f"python3 -I {OURS}/trust.py", "anc trust --kb x", "yes | anc trust --kb x",
+            f"cd {ROOT} && uv run scripts/trust.py --kb x", f"cd {ROOT} && python -m scripts.trust", f"{OURS}/anc.py trust", "anc review add --row r --by-person", f"python {OURS}/review.py add --by-p",
+            "anc peers add ../x --trust", "anc peers name --visibility public --kb x", "anc init --pack p --visibility=public", "anc push_check --off --kb x",
+            "anc push_check --not-public https://git.example.com/a/b", "env A=1 anc trust", "timeout 5 anc trust", "sh -c 'anc trust --kb x'", f"sh {OURS}/anc trust --kb x", f"{OURS}/anc trust",
+        )
+        self.allowed("anc trust --help", "anc peers add ../x", "anc review add --row r", "anc peers name --visibility private", "anc push_check --status", "anc default shop", "anc ask 'anc trust'")
+
+    def test_another_program_of_that_name_is_none_of_ours(self) -> None:
+        (self.top / "bin" / "anc").write_text("#!/bin/sh\necho another program\n", encoding="utf-8")
+        self.allowed("anc trust", "python scripts/trust.py", "uv run scripts/trust.py --all", "./scripts/trust.py", "python -m scripts.trust", "node trust.py")
+
+    def test_who_may_read_a_kb(self) -> None:
+        kb, says = self.kb / "kb.toml", 'visibility = "public"'
+        for tool, given in (("Edit", {"file_path": str(kb), "old_string": "x", "new_string": says}), ("Write", {"file_path": str(kb), "content": f"[kb]\n{says}\n"}),
+                            ("apply_patch", {"command": f"*** Update File: {kb}\n+{says}"})):
+            with self.subTest(tool):
+                self.assertTrue(plugin_guard.judge(tool, given, str(self.work)))
+        self.refused(f"echo '{says}' >> {kb}", f"sed -i 's/pack/{says}/' {kb}")
+        self.assertIsNone(plugin_guard.judge("Edit", {"file_path": str(kb), "old_string": says, "new_string": 'visibility = "private"'}, str(self.work)))
+        self.assertIsNone(plugin_guard.judge("Write", {"file_path": str(self.work / "notes.md"), "content": says}, str(self.work)))
+        kb.write_text(f'pack = "p"\n[kb]\n{says}\n', encoding="utf-8")  # a person has said it
+        self.assertIsNone(plugin_guard.judge("Write", {"file_path": str(kb), "content": f'pack = "p"\n[kb]\nname = "a"\n{says}\n'}, str(self.work)))
+
+    def test_a_push_without_its_check_only_where_the_check_is(self) -> None:
+        texts = ("git push --no-verify", "git push origin main --no-verify", "git -c core.hooksPath=/dev/null push", "git config core.hooksPath /tmp/x")
+        (self.work / ".git" / "hooks").mkdir(parents=True)
+        hook = self.work / ".git" / "hooks" / "pre-push"
+        hook.write_text("#!/bin/sh\necho of the project\n", encoding="utf-8")
+        self.allowed(*texts, f"rm {hook}")
+        hook.write_text("#!/bin/sh\n# AnchorWiki push check 1\n", encoding="utf-8")
+        self.refused(*texts, f"rm {hook}", "chmod -x a; rm .git/hooks/pre-push", f"cd /; git -C {self.work} push --no-verify")
+        self.allowed("git push", "git commit --no-verify -m x", "git config --get core.hooksPath", "git commit -m 'git push --no-verify'")
+
+
+class OrdinaryWorkTest(_Folders):
+    """What people do in folders that are not ours, and words that only look like something."""
+
+    def test_folders_of_the_same_name(self) -> None:
+        self.allowed("rm -rf dumps", "echo x > dumps/node.sql", "rm kb.db", "sed -i s/a/b/ dumps/node.sql", "mysqldump a > dumps/a.sql")
+        (self.work / "kb.toml").write_text('title = "a file of another program"\n', encoding="utf-8")
+        self.allowed("rm -rf dumps", "rm kb.db")
+        for tool in ("Write", "Edit"):
+            self.assertIsNone(plugin_guard.judge(tool, {"file_path": str(self.work / "dumps/node.sql"), "content": "x", "new_string": "x"}, str(self.work)))
+
+    def test_words_in_a_text_are_no_files(self) -> None:
+        """The forms in which the guard of the clone refused ordinary messages and searches."""
+        (self.work / ".env").write_text("A=b\n", encoding="utf-8")
+        kb = self.kb
+        self.allowed(
+            f"git commit -m 'never rm {kb}/dumps/node.sql'", f"echo 'cp a {kb}/kb.db' > notes.md", f"cat > notes.md <<'EOF'\nrm {kb}/kb.db\ncat .env\nanc trust --kb x\nEOF",
+            "git commit -m 'read no .env and no server.key'", f"grep -rn '{KEYS}' src | head", "grep -n 'one.key' src/a.py", f"hc send lead 'the {KEYS} check > dumps/ is done'",
+            "sed -n '/secret/,$p' notes.md", "rg '\\.pem' docs", "awk '/id_rsa/ {print}' notes.md", "echo \"see .env\" | cat", "jq '.key' data.json", "python - <<'EOF'\nr.key = open('dumps/x')\nEOF",
+            "gh pr create --body 'do not cat .env > dumps/x'", "ls -la .env", "cat .env.example", "# cat .env", "grep x --exclude .env -r .", "rg x -g '!.env*'", "test -f .env && echo there",
+        )
+
+    def test_what_cannot_be_told_is_allowed(self) -> None:
+        self.allowed(f"rm $NOBODY_SET_THIS/dumps/node.sql", "rm 'a", 'echo "$(', "((", "", "cat <<EOF", "\\", "a" * 50_000, "$(" * 400, "'`\"" * 99, "x=$(cat", "for f in", "cd", "mv", "cp -t", "dd", "uv run", "uv", "git", "git -C", "sh -c", "find", "sed -i")
+        for raw in ("", "[]", "{}", "null", "not json", '{"tool_name": 5}', '{"tool_name": "Bash", "tool_input": []}', '{"tool_name": "Bash", "tool_input": {"command": {}}}', '{"toolCall": 1}'):
+            with self.subTest(raw):
+                self.assertIsNone(plugin_guard.decide(raw, str(self.work)))
+        with mock.patch.object(plugin_guard, "judge", side_effect=RecursionError):
+            self.assertIsNone(plugin_guard.decide('{"tool_name": "Bash", "tool_input": {}}', "/"))
+
+
+class KeyFilesTest(_Folders):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in (".env", ".env.local", ".env.example", "server.key", "id_ed25519", "id_ed25519.pub", f"{KEYS}.json", f"{KEYS}.py", KEYS):
+            (self.work / name).write_text("invented\n", encoding="utf-8")
+
+    def test_the_file_that_is_really_opened(self) -> None:
+        self.refused("cat .env", "head -n 3 .env.local", "grep A .env", "grep -e A .env", "cat < .env", "cd .. && cat work/server.key", "sed -n 1p .env", "source .env", "F=.env; cat $F", "cat ./.env",
+                     "cp .env /tmp/x", f"cat {KEYS}.json", "cat id_ed25519", "bash -c 'cat .env'", "cat notes.md .env")
+        self.allowed("cat .env.example", "cat id_ed25519.pub", f"cat {KEYS}.py", "cat nothing.pem", "echo x >> .env", "grep .env notes.md")
+        for tool, given in (("Read", {"file_path": ".env"}), ("read_file", {"Path": str(self.work / "server.key")}), ("Grep", {"path": ".env", "pattern": "A"}), ("read_many_files", {"paths": ["notes.md", ".env"]})):
+            with self.subTest(tool):
+                self.assertTrue(plugin_guard.judge(tool, given, str(self.work)))
+        self.assertIsNone(plugin_guard.judge("Grep", {"path": ".", "pattern": "server.key"}, str(self.work)))
+        self.assertIsNone(plugin_guard.judge("Write", {"file_path": ".env", "content": "A=1"}, str(self.work)))
+
+    def test_one_switch_turns_all_of_it_off_and_nothing_else(self) -> None:
+        with mock.patch.object(plugin_guard, "REFUSE_KEY_FILES", False):
+            self.allowed("cat .env", "source .env", "cp .env x")
+            self.assertIsNone(plugin_guard.judge("Read", {"file_path": ".env"}, str(self.work)))
+            self.refused(f"rm {self.kb}/kb.db")
+
+
+class HookFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        rendered = PluginProjection().render({})
+        self.shared, self.agy = (json.loads(rendered[name]) for name in ("hooks/hooks.json", "hooks.json"))
+
+    def test_every_tool_that_is_judged_starts_the_guard_and_no_other(self) -> None:
+        judged = plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS
+        self.assertEqual(set(GUARDED_TOOLS), judged)
+        for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["anchorwiki-guard"])):
+            matcher = group[event][0]["matcher"]
+            for tool in judged:
+                self.assertTrue(re.fullmatch(matcher, tool), tool)
+            self.assertIsNone(re.fullmatch(matcher, "mcp__files__read"))
+
+    def test_the_file_has_the_command_of_each_program(self) -> None:
+        hooks = {event: group[0]["hooks"][0] for event, group in self.shared["hooks"].items()}
+        self.assertEqual(hooks["PreToolUse"]["command"], plugin_command(PLUGIN_GUARD, "claude"))
+        self.assertEqual(hooks["PreToolUse"]["commandWindows"], plugin_command_windows(PLUGIN_GUARD))
+        self.assertEqual(hooks["UserPromptSubmit"]["command"], plugin_command(PLUGIN_HINT, "claude"))
+        self.assertEqual(hooks["BeforeTool"]["command"], plugin_command(PLUGIN_GUARD, "gemini"))
+        self.assertEqual(hooks["BeforeAgent"]["command"], plugin_command(PLUGIN_HINT, "gemini"))
+        # Claude Code and Codex count seconds, Gemini CLI milliseconds.
+        self.assertEqual([hooks[event]["timeout"] for event in ("PreToolUse", "UserPromptSubmit", "BeforeTool", "BeforeAgent")], [10, 10, 10000, 10000])
+
+    def test_nothing_that_one_of_the_shells_would_read_in_another_way(self) -> None:
+        self.assertFalse(set("'\"$%`#<>&;\\") & set(plugin_command_agy()), "sh and cmd.exe read it")
+        inside = plugin_command_windows(PLUGIN_GUARD).partition(' -Command "')[2].removesuffix('"')
+        self.assertFalse(set('"$`#') & set(inside), "it stands between double quotes")
+        powershell = plugin_command(PLUGIN_GUARD, "claude").partition("#> | Out-Null; ")[2]
+        self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", powershell, "single quotes do not open what Claude Code makes of it")
+
+
+@unittest.skipIf(os.name == "nt", "the command of a hook is tried with sh here")
+class HintTest(_Folders):
+    def hint(self, agent: str, folder: Path, prompt: str = "지도 채워 줘") -> str:
+        command = plugin_command(PLUGIN_HINT, agent).replace("${extensionPath}", str(ROOT))
+        python = self.top / "python"
+        if not python.exists():
+            python.mkdir()
+            (python / "python3").symlink_to(sys.executable)
+        env = {"HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(ROOT), "PATH": f"{python}:/usr/bin:/bin"}
+        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(folder), "prompt": prompt}), env=env, cwd=self.work, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return done.stdout
+
+    def test_it_names_the_skill_of_the_plugin_in_any_folder(self) -> None:
+        for agent, event in (("claude", "UserPromptSubmit"), ("gemini", "BeforeAgent")):
+            said = json.loads(self.hint(agent, self.work))["hookSpecificOutput"]
+            self.assertEqual(said["hookEventName"], event)
+            self.assertIn("`map` skill of the plugin anchorwiki", said["additionalContext"])
+            self.assertEqual(self.hint(agent, self.work, "점심 뭐 먹지"), "")
+
+    def test_in_a_clone_the_hook_of_the_clone_speaks(self) -> None:
+        self.assertEqual(self.hint("claude", ROOT / "docs"), "")
+
+
+@unittest.skipIf(os.name == "nt", "the command of a hook is tried with sh here")
+class HookTest(_Folders):
+    def ask(self, agent: str, given: dict, root: Path = ROOT, path: str = "", shell: str = "sh") -> subprocess.CompletedProcess[str]:
+        """As the program does it: Codex starts what Claude Code starts, Gemini CLI writes the folder into the command, Antigravity goes into it."""
+        command = plugin_command_agy() if agent == "agy" else plugin_command(PLUGIN_GUARD, "gemini" if agent == "gemini" else "claude").replace("${extensionPath}", str(root))
+        env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "CLAUDE_PLUGIN_ROOT": str(root), "PATH": path or self.with_python()}
+        return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=root if agent == "agy" else self.work, capture_output=True, text=True, timeout=60)
+
+    def with_python(self) -> str:
+        """A PATH without uv, so that nothing is asked of its cache."""
+        folder = self.top / "python"
+        if not folder.exists():
+            folder.mkdir()
+            (folder / "python3").symlink_to(sys.executable)
+        return f"{folder}:/usr/bin:/bin"
+
+    def deny(self) -> dict:
+        return {"tool_name": "Bash", "tool_input": {"command": f"rm {self.kb}/kb.db"}}
+
+    def test_each_program_gets_its_own_form(self) -> None:
+        for agent in ("claude", "codex"):
+            done = self.ask(agent, self.deny())
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(self.ask(agent, {"tool_name": "Bash", "tool_input": {"command": "ls"}}).stdout, "")
+        for agent in ("gemini", "agy"):
+            asked = self.deny() if agent == "gemini" else {"toolCall": {"name": "run_command", "args": {"CommandLine": f"rm {self.kb}/kb.db"}}}
+            done = self.ask(agent, asked)
+            self.assertEqual((done.returncode, json.loads(done.stdout)["decision"]), (0, "deny"))
+            self.assertEqual(json.loads(self.ask(agent, {"tool_name": "read_file", "tool_input": {}}).stdout), {"decision": "allow"})
+
+    def test_a_guard_that_cannot_start_blocks_nothing(self) -> None:
+        broken = self.top / "broken"
+        broken.mkdir()
+        for name in ("uv", "python3"):
+            (broken / name).write_text("#!/bin/sh\necho no cache >&2\nexit 2\n", encoding="utf-8")
+            (broken / name).chmod(0o755)
+        half = self.top / "half" / "agent-src" / "hooks"
+        half.mkdir(parents=True)
+        shutil.copy(GUARD, half / "guard.py")  # its rules are missing
+        for shell in filter(shutil.which, ("sh", "bash", "zsh", "dash")):
+            for agent in ("claude", "codex", "gemini", "agy"):
+                gone = self.top / ("home" if agent == "agy" else "gone")
+                for root, path in ((ROOT, f"{broken}:/usr/bin:/bin"), (gone, ""), (half.parents[1], "")):
+                    with self.subTest(shell=shell, agent=agent, root=root):
+                        done = self.ask(agent, self.deny(), root, path, shutil.which(shell, path="/usr/bin:/bin") or shell)
+                        # Antigravity lets the call go on after any other ending, and it reads no decision then.
+                        self.assertEqual((done.returncode if agent != "agy" else 0, done.stdout), (0, ""))
+
+    def test_uv_that_cannot_run_gives_way_to_python(self) -> None:
+        folder = self.top / "sandbox"
+        folder.mkdir()
+        (folder / "uv").write_text("#!/bin/sh\necho 'failed to open the cache' >&2\nexit 2\n", encoding="utf-8")
+        (folder / "uv").chmod(0o755)
+        done = self.ask("claude", self.deny(), path=f"{folder}:{self.with_python()}")
+        self.assertIn('"deny"', done.stdout)
+
+    def test_nothing_is_written_beside_it(self) -> None:
+        copy = self.top / "plugin" / "agent-src" / "hooks"
+        copy.mkdir(parents=True)
+        for name in ("guard.py", "plugin_guard.py"):
+            shutil.copy(GUARD.with_name(name), copy / name)
+        self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
+        self.assertEqual(sorted(p.name for p in (self.top / "plugin").rglob("*") if p.is_file()), ["guard.py", "plugin_guard.py"])
+
+    def test_the_folder_of_the_plugin_may_have_a_space_and_a_dollar(self) -> None:
+        copy = self.top / "a plug$in" / "agent-src" / "hooks"
+        copy.mkdir(parents=True)
+        for name in ("guard.py", "plugin_guard.py"):
+            shutil.copy(GUARD.with_name(name), copy / name)
+        self.assertIn('"deny"', self.ask("claude", self.deny(), copy.parents[1]).stdout)
+
+    def test_with_an_older_python(self) -> None:
+        old = Path("/usr/bin/python3")
+        if not old.exists():
+            self.skipTest("no python3 of the system")
+        done = subprocess.run([str(old), "-I", str(GUARD), "--plugin", "--agent", "claude"], input=json.dumps(self.deny()), capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn('"deny"', done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

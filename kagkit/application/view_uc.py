@@ -4,30 +4,37 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from typing import Any
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
-from kagkit.application.ingest_uc import chunk_rows
+from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.links_uc import view_links
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
-from kagkit.domain.filters import Page, Where
+from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source
+from kagkit.domain.grouping import GROUPING, NO_GROUPER, is_calculated, without_calculated
+from kagkit.domain.links import Link, without_links
+from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, DumpState, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.record_date import node_times
+from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
+from kagkit.domain.row_time import times_of
+from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
@@ -60,6 +67,7 @@ class View:
     by_person: frozenset[str] = frozenset()
     addresses: list[Address] = field(default_factory=list)
     decisions: dict[str, Standing] = field(default_factory=dict)
+    cut: dict[str, str] = field(default_factory=dict)  # as in `Proven`
 
 
 @dataclass(frozen=True)
@@ -78,6 +86,9 @@ class CheckedView:
     by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
+    links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
+    times: RowTimes | None = None  # of the nodes; None: this KB stores no times
+    groups: StoredGroups | None = None  # calculated, and in neither store: no search meets them
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,7 @@ class ViewQuery:
     store: KnowledgeStore
     changed: list[dict[str, str]]
     gone: list[dict[str, str]]
+    beside: Beside = Beside()
 
 
 def refresh_stamp(
@@ -100,7 +112,7 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    names = [str(s["name"]) for s in codec.read_table(dump_dir, "source")]
+    names = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source"))]
     if not needs_fetch(names, load_fetch_stamp(fs, kb_dir), clock.now(), mode, ttl_seconds):
         return [], []
     outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
@@ -154,19 +166,6 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str)
         return "", ""
 
 
-def _source_of(raw: dict, kb_dir: str, fs: WorkspaceFS) -> Source:
-    location = str(raw["location"])
-    if not location.startswith(("http://", "https://")):
-        location = fs.resolve_path(kb_dir, location)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=location,
-        main_branch=str(raw["main_branch"]) if raw.get("main_branch") is not None else None,
-        settings_json=str(raw.get("settings_json") or "{}"),
-    )
-
-
 def _adapter_name(pack: Pack, kind: str) -> str:
     spec = pack.evidence_kinds.get(kind)
     return spec.adapter if spec else kind
@@ -210,7 +209,7 @@ def open_view(
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
-        named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")}
+        named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))}
         kept = cache.restore(
             view_key(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program),
             lambda meta: all(
@@ -229,13 +228,18 @@ def open_view(
                 frozenset(kept["by_person"]),
                 kept["addresses"],
                 kept["decisions"],
+                [Link(**link) for link in kept["links"]],
+                RowTimes(**kept["times"]) if kept["times"] else None,
+                StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
     dump = codec.load(dump_dir)
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
-    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in dump.rows.table("source")}
+    sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
+    # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
+    links, passed = view_links(peers.readable(dump.rows) if peers else dump.rows)
     used = {(str(e["source"]), _adapter_name(pack, str(e["kind"]))) for e in dump.rows.table("evidence")}
     used |= {(n, _adapter_name(pack, sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
 
@@ -253,7 +257,7 @@ def open_view(
         rules = hashlib.sha256(json.dumps([pack.raw_fingerprint, cache.program]).encode("utf-8")).hexdigest()
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
-    stored = peers.readable(dump.rows) if peers else dump.rows
+    stored = without_links(peers.readable(dump.rows) if peers else dump.rows)
     view, errors = build_view(
         fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
@@ -262,11 +266,14 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    times = node_times(dump.rows, dump.times, clock.now())
+    known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
+    times = filter_times(known_times, clock.now()) if known_times else {}
     full.rebuild(view.rows, pack, fingerprint, times=times)
     if view.stale:
         current = stores("current")
         current.rebuild(without_stale(view), pack, fingerprint, times=times)
+    changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
+    groups = stored_groups(dump.rows, view.rows, pack, changed_at)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (
@@ -281,17 +288,28 @@ def open_view(
             {
                 "rules": rules,
                 "same": same,
+                "cut": view.cut,
                 "inputs": before,
                 "stale": view.stale,
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
-                "by_person": sorted(view.by_person),
+                "by_person": sorted(view.by_person | passed),
                 "addresses": view.addresses,
                 "decisions": view.decisions,
+                "links": [asdict(link) for link in links],
+                "times": {"since": known_times.since, "rows": known_times.rows} if known_times else None,
+                "groups": groups.to_meta() if groups else None,
             },
         )
-    return CheckedView(full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person, view.addresses, view.decisions), []
+    return CheckedView(
+        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times, groups,
+    ), []
+
+
+def _grouping_times(dump: DumpState, pack: Pack) -> dict[str, Any]:
+    keys = {row_key_for_row("node", n) for n in dump.rows.table("node") if n["type"] == GROUPING and is_calculated(pack, "node", n)}
+    return times_of(dump.rows, dump.times, keys) if keys else {}
 
 
 def build_view(
@@ -319,16 +337,27 @@ def build_view(
     refuted = refuted_rows(stored) | refuted_rows(rows)
     everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without(rows, refuted - shown)
+    rows = without_calculated(without(rows, refuted - shown), pack)  # a group is no fact: no answer is made of one
+    cut: dict[str, str] = {}
+    adapter_of = {str(s["name"]): _adapter_name(pack, str(s["kind"])) for s in own_sources(rows.table("source"))}
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
-        rows, outcome = chunk_rows(
+        # Without a state nobody can tell whether the source is what it was: it is cut again.
+        state = (states or {}).get((name, adapter_of.get(name, "")))
+        mark = cut_mark(rows, name, state) if state else ""
+        if mark and proven is not None and proven.cut.get(name) == mark:
+            cut[name] = mark
+            continue
+        again, outcome = chunk_rows(
             fs, pack, vcs_by_kind, evidence_adapters, rows,
             kb_dir=kb_dir, source_filter=name, only_if_changed=True,
         )
+        if mark and again is rows and not outcome.errors:
+            cut[name] = mark
+        rows = again
         errors.extend(outcome.errors)
 
-    sources = {str(s["name"]): _source_of(s, kb_dir, fs) for s in rows.table("source")}
-    view = View(rows, refuted=refuted, by_person=checked_by_person(stored))
+    sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
+    view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
@@ -396,7 +425,7 @@ def build_view(
         for _, _, kind, record in items
         if (name := _adapter_name(pack, kind)) in evidence_adapters and str(record["source"]) in sources
     ]
-    view.same = group(keyed, {str(s["name"]): s for s in rows.table("source")})
+    view.same = group(keyed, {str(s["name"]): s for s in own_sources(rows.table("source"))})
     if proven is not None:
         kept = still_same(proven, view.same, sources, evidence_adapters, states or {})
         view.carried = {key: proven.parts[key] for key in kept}
@@ -475,6 +504,13 @@ def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
     return found | {(item, int(e["seq"])): e["status"] for item, entries in view.stale.items() for e in entries}
 
 
+def dates_of(view: CheckedView, codec: DumpCodec, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
+    """Row key -> its dates. The view knows those of the nodes; for any other row the dumps are read."""
+    if view.times is not None and all(key.startswith("node:") for key in keys):
+        return view.times.of(keys, now)
+    return codec.record_dates(dump_dir, keys, now)
+
+
 def _with_outdated_since(
     entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], now: datetime
 ) -> dict[str, str]:
@@ -529,6 +565,7 @@ def query_view(
     with_dates: bool = False,
     where: Where = Where(),
     page: Page | None = None,
+    grouper: str = NO_GROUPER,  # the name in kb.toml
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -536,6 +573,12 @@ def query_view(
     labels.update({item: f"{labels.get(item, '')} [refuted]" for item in view.refuted})
 
     store = view.full if include_stale else view.current
+    if where.group:
+        try:
+            key, members = rows_in(view.groups, grouper, where.group, include_stale)
+        except FilterError as exc:
+            return ViewQuery(QueryOutcome(ok=False, exit_code=2, question=question or "", errors=[str(exc)]), store, [], [])
+        where = replace(where, group=key, ids=(*where.ids, members))
 
     def run(searched: KnowledgeStore) -> QueryOutcome:
         return execute_query(
@@ -545,6 +588,7 @@ def query_view(
             check_store_fresh=False, item_labels=labels, superseded=view.superseded, refuted=view.refuted,
             by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
+            dates_of=lambda keys, now: dates_of(view, codec, dump_dir, keys, now),
             drift=drift_of(view),
             where=where, page=page,
             known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
@@ -555,7 +599,7 @@ def query_view(
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
-    named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
+    named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
     matched = _noticed([_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
@@ -570,4 +614,9 @@ def query_view(
             count = len({e["id"] for e in gone})
             lines.append(f"gone: {count} item(s) whose source no longer exists (--include-stale lists them)")
         outcome.rendered_text = "\n".join(lines)
-    return ViewQuery(outcome, store, changed, gone)
+    answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    outdated = {item.removeprefix("node:") for item in view.stale if item.startswith("node:")}
+    groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
+    if lines := lines_beside(groups, korean=False):
+        outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
+    return ViewQuery(outcome, store, changed, gone, groups)

@@ -64,6 +64,7 @@ from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
@@ -76,6 +77,7 @@ from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
 from kagkit.ports.route_map import RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     closes_snapshots,
     drawn_again_now,
     load_kb_context,
@@ -280,7 +282,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
 
 def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: int, after: str) -> int:
     rows = ctx.codec.read(str(ctx.dump_dir))
-    known = {str(s["name"]) for s in rows.table("source")}
+    known = {str(s["name"]) for s in own_sources(rows.table("source"))}
     if wrong := [x for x in only if x not in known] + ([reason] if reason and reason not in ctx.pack.gap_reasons else []):
         print(f"FAIL map unknown source or reason: {', '.join(wrong)}", file=sys.stderr)
         return 2
@@ -377,7 +379,7 @@ def draw_into_kb(
 @closes_snapshots("map")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Map client HTTP calls to server routes.")
-    parser.add_argument("--kb", help="KB directory; without it the map is only printed")
+    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed")
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR]")
     parser.add_argument("--config", help="TOML file binding base URLs to server sources")
     parser.add_argument("--json", action="store_true", help="print JSON (preview and --gaps)")

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from kagkit.domain.model import Rows
-from kagkit.domain.row_time import COMMIT_DATE, Lines, precision, times_of
+from kagkit.domain.row_time import COMMIT_DATE, Lines, precision_since, since_of, times_of
 from kagkit.domain.source_date import IN_FUTURE, KOREAN_REASONS, UNKNOWN, day_of, in_future
 
 NO_TIMES = "this knowledge base stores no dates yet"  # `migrate.py --times`
@@ -55,27 +55,49 @@ class Seen:
 def record_dates(keys: Iterable[str], rows: Rows, times: Lines, now: datetime) -> dict[str, RecordDate]:
     """Row key -> its dates. `rows` holds the rows of the keys, and their evidence, as they are stored."""
     asked = list(dict.fromkeys(keys))
-    lines = times_of(rows, times, frozenset(asked))
-    return {key: _date(lines.get(key), times, now) for key in asked}
+    return _settled(rows, times, frozenset(asked)).of(asked, now)
 
 
-def _date(line: Mapping[str, Any] | None, times: Lines, now: datetime) -> RecordDate:
-    if line is None:
+@dataclass(frozen=True)
+class RowTimes:
+    """What the lines of some rows come to, whatever the time is now: row key -> created, last changed, changed elsewhere."""
+
+    since: str | None
+    rows: Mapping[str, Sequence[Any]]
+
+    def of(self, keys: Iterable[str], now: datetime) -> dict[str, RecordDate]:
+        return {key: _date(self.rows.get(key), self.since, now) for key in dict.fromkeys(keys)}
+
+
+def _settled(rows: Rows, times: Lines, keys: Collection[str]) -> RowTimes:
+    return RowTimes(since_of(times), {
+        key: [line["created_at"], line["updated_at"], line["updated_at"] is None and any(x["updated_at"] for x in times[key])]
+        for key, line in times_of(rows, times, keys).items()
+    })
+
+
+def _date(known: Sequence[Any] | None, since: str | None, now: datetime) -> RecordDate:
+    if known is None:
         return RecordDate(recorded_unknown_reason=NOT_STORED)
-    created, updated = line["created_at"], line["updated_at"]
-    reason = "" if updated else ELSEWHERE if any(x["updated_at"] for x in times[line["row_key"]]) else NOT_STORED
+    created, updated, elsewhere = known
+    reason = "" if updated else ELSEWHERE if elsewhere else NOT_STORED
     if updated and in_future(updated, now + _SKEW):
         updated, reason = None, IN_FUTURE
     if created and in_future(created, now + _SKEW):
         created = None
-    return RecordDate(updated or "", precision(updated, times), created or "", precision(created, times), reason)
+    return RecordDate(updated or "", precision_since(updated, since), created or "", precision_since(created, since), reason)
 
 
-def node_times(rows: Rows, times: Lines, now: datetime) -> dict[str, dict[str, str]]:
+def node_times(rows: Rows, times: Lines) -> RowTimes:
+    """The times of all nodes, for `filter_times` and for every answer from the same rows."""
+    return _settled(rows, times, frozenset(k for k in times if k.startswith("node:")))
+
+
+def filter_times(nodes: RowTimes, now: datetime) -> dict[str, dict[str, str]]:
     """The field of a filter -> node -> its time, as `record_dates` gives it. Without a time a node is left out."""
-    if not times:
+    if not nodes.rows:
         return {}
-    known = {key: _date(line, times, now) for key, line in times_of(rows, times, frozenset(k for k in times if k.startswith("node:"))).items()}
+    known = nodes.of(nodes.rows, now)
     return {
         "@created": {key.removeprefix("node:"): d.first_recorded_at for key, d in known.items() if d.first_recorded_at},
         "@updated": {key.removeprefix("node:"): d.recorded_at for key, d in known.items() if d.recorded_at},

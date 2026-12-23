@@ -15,7 +15,7 @@ from kagkit.application.connect_uc import check_remote_unit_status, sync_remote_
 from kagkit.application.unit_uc import resolve_source_dir  # noqa: E402
 from kagkit.domain.redaction import RefusedContent  # noqa: E402
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
-from scripts._wiring import closes_snapshots, load_kb_context, make_connector, report_refused  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_connector, report_refused  # noqa: E402
 
 
 @closes_snapshots("connect")
@@ -34,13 +34,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_status = sub.add_parser("status", help="Compare remote revision against local .unit.md.")
     p_status.add_argument("target", help="Remote URL/ID")
-    p_status.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_status)
     p_status.add_argument("--source", required=True, help="Registered source name")
     p_status.add_argument("--unit-id", required=True, help="Local unit id")
 
     p_sync = sub.add_parser("sync", help="Fetch one unit's structured spec + image into cache + .unit.md.")
     p_sync.add_argument("target", help="Figma node URL, Confluence page URL/id, or Jira browse URL/key")
-    p_sync.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(p_sync)
     p_sync.add_argument("--source", required=True, help="Registered source name")
     p_sync.add_argument("--unit-id", default="", help="Optional unit id override")
     p_sync.add_argument("--max-px", type=int, default=MAX_UNIT_DIMENSION_PX, help="Max unit image px")

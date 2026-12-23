@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
@@ -187,7 +188,7 @@ def in_order(moves: Iterable[Move]) -> list[Move]:
 NewId = Callable[[str], str]
 
 
-def _follow(moves: Sequence[Move], seen: Collection[str]) -> NewId:
+def follow(moves: Sequence[Move], seen: Collection[str]) -> NewId:
     """Takes a node id through the runs that its line has not seen, each once."""
     unseen = [m.nodes for m in moves if m.name not in seen]
 
@@ -290,7 +291,7 @@ class Deletions:
         self.moves = in_order(moves)
         self.entries: dict[str, list[Entry]] = {}
         for line in {canonical_json(line): line for line in lines}.values():
-            new = _follow(self.moves, json.loads(line["moves"] or "[]"))
+            new = follow(self.moves, json.loads(line["moves"] or "[]"))
             entry = Entry(_moved_key(str(line["row_key"]), new), int(line["n"]), line, _moved_content(Content.read(line["content"]), new))
             self.entries.setdefault(entry.key, []).append(entry)
         for entries in self.entries.values():
@@ -329,6 +330,11 @@ class Deletions:
             state, telling = DELETED, [e for k in owners for e in self.entries[k] if e.n == self.top(k)]
         dates = [str(d) for e in telling if (d := e.line["deleted_at"] or e.line["purged_at"])]
         return state, min(dates, default=None)
+
+    def newest(self) -> str:
+        """The latest moment that a line names, "" when none does. The time of a deleted row is in no other table."""
+        named = ("deleted_at", "restored_at", "moved_at", "purged_at", "created_at", "updated_at")
+        return max((str(e.line[c]) for entries in self.entries.values() for e in entries for c in named if e.line[c]), default="")
 
     def keys(self) -> frozenset[str]:
         """The keys that nobody may see: deleted and purged ones."""
@@ -611,6 +617,8 @@ class _PutBack:
     def _why_not(self, table: str, pk: Pk, key: str) -> str:
         if key not in self.keys and self.deletions.status(key) != LIVE:
             return f"it is {self.deletions.status(key)} itself"
+        if is_calculated(self.pack, table, self.rows[table][pk]):
+            return "groups are calculated: scripts/group.py puts it back if it still belongs there"
         if why := self._ends(table, pk):
             return why
         proof = self.proof.get(key, [])

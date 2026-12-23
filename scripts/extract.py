@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    add_kb_option,
     closes_snapshots,
     drawn_again_now,
     load_kb_context,
@@ -26,7 +27,7 @@ from scripts._wiring import (  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
     parser.add_argument("--source", default=None, help="Limit extraction to one source name")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     args = parser.parse_args(argv)
 
     try:

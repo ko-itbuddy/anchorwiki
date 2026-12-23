@@ -52,7 +52,7 @@ def _modes_payload() -> dict[str, object]:
     return {
         "plugin_mode": {
             "claude_codex_marketplace": ".claude-plugin/marketplace.json",
-            "agy_plugin": "agy plugin validate plugins/anchorwiki --strict",
+            "agy_plugin": "agy plugin validate . --strict",
             "gemini_extension": "gemini-extension.json",
         },
         "orchestrator_collab_mode": "uv run scripts/collab.py detect",

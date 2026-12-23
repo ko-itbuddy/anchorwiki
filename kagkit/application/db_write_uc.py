@@ -11,12 +11,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.code_rows import resolve_source
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
+from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -236,7 +237,8 @@ class _Drawer:
 
 
 class _Merge:
-    def __init__(self, rows: Rows, drawer: _Drawer, sources: dict[str, Source], adapter: EvidenceAdapter) -> None:
+    def __init__(self, rows: Rows, drawer: _Drawer, sources: dict[str, Source], adapter: EvidenceAdapter, pack: Pack) -> None:
+        self.pack = pack
         self.rows, self.drawer, self.drawn = rows, drawer, drawer.rows
         self.read, self.sources, self.adapter = drawer.facts.sources, sources, adapter
         self.evidence = evidence_by_key(rows)
@@ -343,7 +345,7 @@ class _Merge:
         kept = old & self.reviewed
         used = {
             str(row[c]) for table, columns in NODE_REFERENCES.items() for row in self.rows.table(table)
-            if row_key_for_row(table, row) not in old - kept for c in columns
+            if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row) for c in columns
         }
         kept |= {k for k in old if self.stored[k][0] == "node" and self.stored[k][1]["id"] in used}
         for key in sorted(kept):
@@ -377,7 +379,7 @@ def write_db(
     ]
     if missing:
         return DbOutcome(False, (f"pack {pack.name!r} cannot hold tables; types.toml lacks {missing}",))
-    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
     cited: dict[str, set[str]] = {}
     for place in [*facts.schemas.values(), *(p for t in facts.tables for p in (t.place, *t.changed_at, *(c.place for c in t.columns)))]:
         cited.setdefault(place.source, set()).add(place.file)
@@ -394,7 +396,7 @@ def write_db(
         indexes = [index_row(rows, vcs, sources[n], r.commit, r.analyzers, r.coverage, None, r.inputs) for n, r in facts.sources.items()]
     except (RuntimeError, OSError, ValueError) as exc:
         return DbOutcome(False, (str(exc),))
-    merge = _Merge(rows, drawer, sources, adapter)
+    merge = _Merge(rows, drawer, sources, adapter, pack)
     merge.draw()
     merge.clear()
     merge.changes += [Change("upsert", "node", row) for row in indexes]

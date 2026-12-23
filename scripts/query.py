@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/query.py [--kb DIR] [--plan plan.json] ["question"]"""
+"""CLI: uv run scripts/query.py [--kb FOLDER|NAME] [--plan plan.json] ["question"]"""
 
 from __future__ import annotations
 
@@ -13,13 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.links import render_links  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_text, page_of, wants_deleted, where_of  # noqa: E402
+from kagkit.domain.shown_groups import list_text  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_cache,
@@ -27,6 +32,7 @@ from scripts._wiring import (  # noqa: E402
     make_history,
     make_vcs_by_kind,
     make_view,
+    originals_of,
 )
 
 
@@ -35,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Query KB with deterministic logical-form plans.")
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Path to logical-form JSON plan")
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser, may_default=True)
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
@@ -56,13 +62,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     sync_arg = "always" if ctx.snapshotted else (args.sync or "manual")
 
+    if args.kb.why not in ("", "--kb"):
+        print(f"KB: {args.kb.label} ({args.kb.why})")
+
     try:
         if wants_deleted(args):
             print(deleted_text(deleted_of(args, ctx), args, ctx))
             return 0
+        listing = wants_groups(args)
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
-        page = page_of(args, ctx.pack, where)
-        if not args.question and not args.plan and not where:
+        page = None if listing else page_of(args, ctx.pack, where)
+        if not listing and not args.question and not args.plan and not where:
             raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
         print(f"FAIL query {exc}", file=sys.stderr)
@@ -106,16 +116,30 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"FAIL query {err}", file=sys.stderr)
             return 1
+        if listing:
+            try:
+                print(list_text(groups_of(args, ctx, view)))
+            except FilterError as exc:
+                print(f"FAIL query {exc}", file=sys.stderr)
+                return 2
+            return 0
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page,
+            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page, grouper=ctx.cfg.grouper,
         ).outcome
     if not res.ok:
         for err in res.errors:
             print(f"FAIL query {err}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    listed = [str(n.get("id")) for v in res.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    links, more = links_for(content_words(res.question), view.links, listed, ctx.folders, originals_of(ctx.folders), view.by_person)
+    if links:
+        print(f"[links] {len(links)} of {len(links) + more} item(s) in other knowledge bases; no facts of this one, and in no count")
+        if res.result == NOTHING:
+            print(ONLY_THERE)
+        print("\n".join(render_links(links, more)))
     if age := ctx.age():
         print(f"read: {age}")
     if res.result == NOTHING and not res.filtered:  # a filter that leaves nothing is no gap in the KB

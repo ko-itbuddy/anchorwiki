@@ -291,6 +291,13 @@ def _refuse_newer(table: str, row: dict[str, Any]) -> None:
         )
 
 
+def _refuse_newer_rows(files: dict[str, bytes]) -> None:
+    for table in (t for t in KIND_COLUMNS if _MARK.encode("ascii") in files.get(t, b"")):
+        for line in _lines(files[table].decode("utf-8", errors="replace")):
+            if _MARK in line and _INSERT_RE.match(line):
+                _refuse_newer(table, parse_line(line, table))
+
+
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
@@ -367,6 +374,14 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
     return tables
 
 
+def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
+    """The rows of these files, or ValueError for anything a write of this program would not have left."""
+    tables, errors = _parse_files(files, known, strict=True)
+    if errors:
+        raise ValueError(errors[0])
+    return tables
+
+
 class SqlDumpCodec:
     name = "sqldump"
 
@@ -406,10 +421,20 @@ class SqlDumpCodec:
         if Path(dump_dir).is_dir():
             with self.locked(dump_dir):
                 files = _files(Path(dump_dir))
-            for table in (t for t in KIND_COLUMNS if _MARK.encode("ascii") in files.get(t, b"")):
-                for line in _lines(files[table].decode("utf-8", errors="replace")):
-                    if _MARK in line and _INSERT_RE.match(line):
-                        _refuse_newer(table, parse_line(line, table))
+            _refuse_newer_rows(files)
+
+    def steps(self, dump_dir: str) -> dict[str, str]:
+        """Number and hash of each change of the pack that is in the dumps. Raises ValueError where a later version wrote.
+
+        For who looks at a KB and must leave nothing behind: it takes no lock, because that makes a file.
+        """
+        files = _files(Path(dump_dir))
+        if unknown := sorted(set(files) - set(self.tables)):
+            raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
+        _refuse_newer_rows(files)
+        table = "schema_migration"
+        rows = [parse_line(line, table) for line in _lines(files.get(table, b"").decode("utf-8")) if line]
+        return {str(r["version"]): str(r["sha256"]) for r in rows}
 
     def read(self, dump_dir: str) -> Rows:
         return self.load(dump_dir).rows

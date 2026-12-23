@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import apply_pending_migrations
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.links import without_links
 from kagkit.domain.model import StoreDivergedError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.validator import validate_rows
@@ -50,7 +51,7 @@ def build_kb(
 
     fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
     try:
-        warning = store.rebuild(rows, pack, fp, discard=discard_db_changes)
+        warning = store.rebuild(without_links(rows), pack, fp, discard=discard_db_changes)
     except StoreDivergedError as exc:
         return BuildResult(ok=False, errors=[str(exc)])
     return BuildResult(

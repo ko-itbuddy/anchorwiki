@@ -75,3 +75,15 @@ delete the temp folder	-
 bring back the old layout	-
 restore the database backup	-
 지난주에 배포한 거 롤백해 줘	-
+이 규칙을 다른 위키에 있는 항목이랑 연결해 줘	record
+이거 팀 위키의 환불 규칙이랑 이어 줘	record
+link this to the item in the other wiki	record
+다른 위키랑 이어 둔 거 거기서 바뀌었어?	refresh
+이어 둔 항목이 아직 그대로야?	refresh
+have the linked items changed?	refresh
+이 두 문단을 이어 줘	-
+위키 페이지에 링크 하나 달아 줘	-
+환불이랑 같이 묶이는 게 뭐야?	ask
+이 테이블하고 함께 묶인 코드 보여 줘	ask
+what belongs together with the orders table?	ask
+이 커밋들 같이 묶어 줘	-

@@ -20,6 +20,7 @@ from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     close_snapshots,
     closes_snapshots,
     load_kb_context,
@@ -108,26 +109,26 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_once = sub.add_parser("once", help="Run static sync once.")
-    p_once.add_argument("--kb", default="kb")
+    add_kb_option(p_once)
     p_once.add_argument("--mode", default=None, choices=["auto_before_io", "always", "ttl", "periodic", "manual"])
     p_once.add_argument("--ttl-seconds", type=int, default=None)
 
     p_plan = sub.add_parser("plan", help="Read-only per-source sync plan (0 writes, 0 AI calls).")
-    p_plan.add_argument("--kb", default="kb")
+    add_kb_option(p_plan)
     p_plan.add_argument("--mode", default=None, choices=["auto_before_io", "always", "ttl", "periodic", "manual"])
     p_plan.add_argument("--json", action="store_true", dest="as_json")
 
     p_watch = sub.add_parser("watch", help="Run periodic static sync loop.")
-    p_watch.add_argument("--kb", default="kb")
+    add_kb_option(p_watch)
     p_watch.add_argument("--interval", type=int, default=None, help="Interval in seconds")
     p_watch.add_argument("--max-runs", type=int, default=0, help="Stop after N runs (0 = infinite)")
 
     p_sched = sub.add_parser("schedule", help="Print ready-to-use periodic sync recipes.")
-    p_sched.add_argument("--kb", default="kb")
+    add_kb_option(p_sched)
     p_sched.add_argument("--every-minutes", type=int, default=5)
 
     p_cfg = sub.add_parser("config", help="Validate and print effective merged kag.yaml.")
-    p_cfg.add_argument("--kb", default="kb")
+    add_kb_option(p_cfg, required=False)
     p_cfg.add_argument("--explain", action="store_true", help="Show layer origin per dotted setting.")
 
     args = parser.parse_args(argv)

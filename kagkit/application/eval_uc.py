@@ -15,9 +15,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.query_uc import _resolve_source, execute_query
+from kagkit.application.query_uc import execute_query
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.alignment import OWN_WORDS, WEAK
 from kagkit.domain.logical_form import PlanStep, QueryPlan
+from kagkit.domain.grouping import without_calculated
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
@@ -110,7 +112,7 @@ def count_blind_use(fs: WorkspaceFS, kb_dir: str, tested: EvalSet, version: str)
 
 def _superseded(rows: Rows, pack: Pack, adapters: dict[str, EvidenceAdapter], kb_dir: str, fs: WorkspaceFS) -> dict[tuple[str, int], str]:
     """Every replaced evidence, checked once instead of once for each question."""
-    sources = {s["name"]: _resolve_source(s, kb_dir, fs) for s in rows.table("source")}
+    sources = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     out: dict[tuple[str, int], str] = {}
     for row in rows.table("evidence"):
         spec = pack.evidence_kinds.get(row["kind"])
@@ -152,7 +154,7 @@ def run_eval(
 
     Expected rows that the KB does not have raise ValueError: the set is out of date.
     """
-    rows = without_refuted(codec.read(dump_dir))
+    rows = without_calculated(without_refuted(codec.read(dump_dir)), pack)
     bare = rows.copy()
     for table, column in OWN:
         bare.set_table(table, [r for r in rows.table(table) if not str(r[column]).startswith(OWN_WORDS)])

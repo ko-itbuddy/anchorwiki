@@ -122,7 +122,7 @@ class TestExtract(unittest.TestCase):
 
     def test_the_viewer_finds_a_method_by_its_full_name(self) -> None:
         source = self.kb.rows().table("source")[0]
-        from kagkit.application.code_rows import resolve_source
+        from kagkit.application.sources import resolve_source
 
         src = resolve_source(source, str(self.kb.dir), self.kb.fs)
         loc = Locator("code", {"path": "store.py", "line": 1, "line_end": 1, "symbol": "Dog.save"})

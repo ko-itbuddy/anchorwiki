@@ -8,11 +8,12 @@ Runs what this KB needs, in this order, and says what each step did and how long
   ingest    the text pieces of the sources that changed
   map       routes, calls and tables, when the KB has a map or web, Java or PHP code (as map.py)
   extract   the code, rule and design rows of the sources that changed
+  group     the groups of the algorithm that kb.toml names, when the rows changed; none by default
   build     the search database, when the stored rows changed
   check     the same result as check.py
 A source that did not change is not read again; `--full` reads them all.
 
-One source, file or text piece that fails does not hold up the others: it keeps the rows it had, the
+One source, file, text piece or grouping that fails does not hold up the others: it keeps the rows it had, the
 last lines name it with the command that shows more, and it is read again next time. A KB that is not
 sound (its dumps cannot be read or written, or the database cannot be built) stops the run at once.
 
@@ -46,11 +47,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
+from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
@@ -64,9 +69,11 @@ from kagkit.application.update_uc import (  # noqa: E402
     what_is_left,
 )
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     close_snapshots,
     closes_snapshots,
     load_kb_context,
@@ -126,6 +133,7 @@ _SHOWS_MORE = {
     "ingest": "scripts/ingest.py --kb {kb}{source}",
     "map": "--extra map --extra ddl scripts/map.py --kb {kb}{source}",
     "extract": "scripts/extract.py --kb {kb}{source}",
+    "group": "scripts/group.py --kb {kb}{source}",
 }
 
 
@@ -133,6 +141,7 @@ class Update:
     """The steps on one loaded KB. Each reads the stored rows anew: it sees what the one before wrote."""
 
     def __init__(self, ctx: KBContext, full: bool, no_map: bool, unreached: dict[str, str]) -> None:
+        self.codec = ctx.codec
         self.ctx, self.full, self.no_map = replace(ctx, codec=SoundCodec(ctx.codec)), full, no_map
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
         self.vcs, self.adapters = make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir)
@@ -200,7 +209,7 @@ class Update:
         ctx = self.ctx
         for name, why in self.unreached.items():
             self.fail("fetch", name, f"not checked, its latest state could not be read: {why}", out=True)
-        if not ctx.codec.read_table(self.dump_dir, "source"):
+        if not own_sources(ctx.codec.read_table(self.dump_dir, "source")):
             raise Unsound("empty input: zero sources registered")
         res = fetch_sources(
             ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
@@ -269,7 +278,7 @@ class Update:
         if any(importlib.util.find_spec(name) is None for name in _PARSERS):
             if can_get_parsers():
                 raise NeedsParsers
-            self.fail("map", "", "its parsers are missing")
+            self.fail("map", "", parser_packages.missing(ROOT, "the map") or "its parsers are missing")
             return why
         failed: list[tuple[str, str]] = []
         code = draw_into_kb(ctx, [], False, "auto", self.full, last=False, leave=self.out, failed=failed)
@@ -284,7 +293,7 @@ class Update:
         ctx, changed = self.ctx, self._changed("extract")
         if not changed:
             return "nothing changed"
-        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in ctx.codec.read_table(self.dump_dir, "source")}
+        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in own_sources(ctx.codec.read_table(self.dump_dir, "source"))}
         # Rules may amend each other, and designs share ids, across sources: one of them reads its whole kind.
         groups = [
             [n for n, kind in kinds.items() if kind == whole and n not in self.out]
@@ -321,6 +330,22 @@ class Update:
         spec = self.ctx.pack.evidence_kinds.get(kind)
         return spec.adapter if spec else kind
 
+    def group(self) -> str:
+        """The codec itself, not `SoundCodec`: a result that cannot be written is the fault of the algorithm."""
+        name, codec, pack = self.ctx.cfg.grouper, self.codec, self.ctx.pack
+        if name == NO_GROUPER:
+            return "not needed: kb.toml names no algorithm"
+        run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
+        if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
+            return f"the groups of {name} are current"
+        done = run_grouping(codec, self.dump_dir, pack, name, run)
+        if not done.ok:
+            self.fail("group", "", done.error)
+            return ""
+        for old, new in done.renamed:
+            print(f"  same members under a new key: {old} -> {new}")
+        return f"{name}@{done.version}: groups={done.groups} members={done.members}, calculated and not evidence"
+
     def build(self) -> str:
         ctx = self.ctx
         wanted = compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(self.dump_dir))
@@ -333,7 +358,7 @@ class Update:
                 raise Unsound("; ".join(res.errors or []) or "the database was not built")
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
         states = self._states({}, "build")
-        failed = {name for failure in self.failures for name in failure.source.split(", ")}
+        failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
         save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed})
         return what
@@ -382,7 +407,7 @@ class Update:
             )
 
 
-STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build")
+STEPS = ("fetch", "evidence", "ingest", "map", "extract", "group", "build")
 
 
 def run_steps(update: Update) -> int:
@@ -394,7 +419,7 @@ def run_steps(update: Update) -> int:
         except (NeedsParsers, SourceUnreachableError):
             raise
         except Exception as exc:  # noqa: BLE001
-            if not isinstance(exc, Unsound) and name in ("evidence", "ingest", "map", "extract"):
+            if not isinstance(exc, Unsound) and name in ("evidence", "ingest", "map", "extract", "group"):
                 what = ""
                 update.fail(name, "", str(exc) or type(exc).__name__)
             else:
@@ -419,23 +444,22 @@ def run_steps(update: Update) -> int:
 
 
 def can_get_parsers() -> bool:
-    return shutil.which("uv") is not None and not os.environ.get(_AGAIN)
+    if os.environ.get(_AGAIN) or parser_packages.missing(ROOT, "the map"):
+        return False
+    return shutil.which("uv") is not None or parser_packages.environment(ROOT) is not None
 
 
 def _with_parsers(argv: list[str]) -> int:
     """Start again with the parser packages."""
     print("the map needs its parsers: starting again with them", flush=True)
-    command = [
-        str(shutil.which("uv")), "run", "--project", str(ROOT), "--extra", "map", "--extra", "ddl",
-        str(Path(__file__).resolve()), *argv,
-    ]
-    return subprocess.run(command, env={**os.environ, _AGAIN: "1"}, check=False).returncode
+    command, env = parser_packages.start(ROOT, shutil.which("uv") or "", str(Path(__file__).resolve()))
+    return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 
 @closes_snapshots("update")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--kb", default="kb", help="KB directory")
+    add_kb_option(parser)
     parser.add_argument("--full", action="store_true", help="read unchanged sources again too")
     parser.add_argument("--no-map", action="store_true", help="leave the map as it is")
     args = parser.parse_args(argv)

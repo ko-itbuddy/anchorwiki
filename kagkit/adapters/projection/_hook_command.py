@@ -26,6 +26,7 @@ folder first, so powershell.exe is named by its full path.
 from __future__ import annotations
 
 _START_FOLDER = {"claude": "CLAUDE_PROJECT_DIR", "gemini": "GEMINI_PROJECT_DIR"}
+_POWERSHELL = r"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 _LOST = "AnchorWiki guard blocked the call: uv or agent-src/hooks/guard.py was not found. Install uv, or start a new session in the AnchorWiki folder."
 
 
@@ -68,8 +69,52 @@ def _command(script: str, agent: str, *, blocks: bool) -> str:
 
 
 def _command_windows(script: str, agent: str, *, blocks: bool) -> str:
-    shell = r"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-    return f'{shell} -NoProfile -Command "{_powershell(script, agent, blocks=blocks)}"'
+    return f'{_POWERSHELL} -NoProfile -Command "{_powershell(script, agent, blocks=blocks)}"'
+
+
+# What each program puts in the place of the folder of the plugin. Claude Code and Codex read one file and set one
+# variable; for a PowerShell command Claude Code turns the first form into a name that single quotes do not open, so
+# there the variable is asked for. Gemini CLI writes the folder itself into the command.
+_PLUGIN_ROOT = {
+    "claude": ("${CLAUDE_PLUGIN_ROOT}", "([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/{}')"),
+    "gemini": ("${extensionPath}", "'${{extensionPath}}/agent-src/hooks/{}'"),
+}
+_UV = "uv run --no-project --no-config --no-python-downloads --python"
+PLUGIN_GUARD, PLUGIN_HINT = ("guard.py", "3.8"), ("skill_hint.py", "3.11")  # with the oldest Python that runs it
+
+
+def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
+    script, oldest = hook
+    ask = f'-I "{_PLUGIN_ROOT[agent][0]}/agent-src/hooks/{script}" --plugin --agent {agent}'
+    return f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null; exit 0"
+
+
+def _plugin_powershell(hook: tuple[str, str], agent: str) -> str:
+    script, oldest = hook
+    ask = f"-I {_PLUGIN_ROOT[agent][1].format(script)} --plugin --agent {agent}"
+    return f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} else {{ py -3 {ask} }}; exit 0"
+
+
+def plugin_command(hook: tuple[str, str], agent: str) -> str:
+    """A hook of the plugin, for a session in any folder; Codex takes the one of Claude Code.
+
+    It ends with 0 whatever happens, because the decision stands in the JSON: uv itself ends with 2 when it cannot
+    open its cache, and that would block every call; Gemini CLI blocks when a hook cannot start at all. Python is
+    named, or uv would take the version and the settings that the folder of the session asks for.
+    """
+    return _both(_plugin_posix(hook, agent), _plugin_powershell(hook, agent))
+
+
+def plugin_command_windows(hook: tuple[str, str]) -> str:
+    """For Codex, which starts cmd.exe."""
+    return f'{_POWERSHELL} -NoProfile -Command "{_plugin_powershell(hook, "claude")}"'
+
+
+def plugin_command_agy() -> str:
+    """Antigravity starts it in the folder of the plugin, with sh or cmd.exe, so there is nothing in it that only one
+    of them reads. Any other ending than 0 lets the call go on (https://antigravity.google/docs/hooks.md)."""
+    ask = f"-I agent-src/hooks/{PLUGIN_GUARD[0]} --plugin --agent agy"
+    return f"{_UV} 3 python {ask} || python3 {ask}"
 
 
 def guard_command(agent: str) -> str:

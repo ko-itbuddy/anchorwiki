@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import upgraded_rows
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
+from kagkit.domain.grouping import is_calculated
+from kagkit.domain.links import without_unused
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
@@ -19,6 +21,7 @@ from kagkit.ports.record_history import RecordHistory
 NO_ID = "none"
 _PROBE = "reason"
 TABLE = "deleted_row"
+_ENDS = {"node": ("id",), "edge": ("src", "dst")}
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,9 @@ def delete_rows(
         named = _known(keys)
         if problem := _reason_problem(codec, state, reason):
             return Removal(False, problem, named)
+        for key in named:
+            if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
+                raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
         back = back_in_force(state.rows, pack, named)
         given, blocked = sorted(set(reinstates or ()) - {NO_ID}), _format_problem(codec)
         if blocked and apply:
@@ -151,8 +157,11 @@ def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[s
         held = {k for key in named if known.status(key) != PURGED for e in known.entries.get(key, ()) for k in e.content.keys()}
         notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
         deletions = known.purge(named, as_text(clock.now()), known.revived(state.rows))
-        if apply:
-            codec.write(dump_dir, state.rows, deletions=deletions)
+        ends = {str(row[c]) for key in named for e in known.entries.get(key, ()) for t, cs in _ENDS.items() for row in e.content.rows.get(t, ()) for c in cs}
+        left, unused = without_unused(state.rows, [tables for _, tables in deletions.held()], ends)
+        notes += tuple(f"{key} goes for good too: no link and no deletion needs it any more" for key in unused)
+        if apply and (refused := codec.write(dump_dir, left, deletions=deletions)):
+            return Removal(False, _refusal(refused), named)
     except ValueError as exc:
         return Removal(False, str(exc))
     return Removal(True, "", named, tuple(sorted(held - set(named))), notes=notes, applied=apply)

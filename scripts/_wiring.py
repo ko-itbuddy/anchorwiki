@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import atexit
 import contextlib
 import functools
@@ -11,7 +12,7 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -28,21 +29,27 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
-from kagkit.adapters.vcs.trust import Question
+from kagkit.adapters.vcs.trust import Question, spelled
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.application.code_rows import resolve_source
+from kagkit.adapters.seen_kbs import note  # noqa: E402
+from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
@@ -62,15 +69,15 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
-    grouper: Any = None
     peers: PeersOfThisMachine | None = None
+    folders: PeerFolders = field(default_factory=PeerFolders)  # the other KBs, read once in one command
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
     def age(self) -> str:
         """Which state of each source this command read, and how old that is."""
-        names = [str(s["name"]) for s in self.codec.read_table(str(self.dump_dir), "source")]
+        names = [str(s["name"]) for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))]
         return age_of_read(self.read, load_fetch_stamp(self.fs, str(self.kb_dir)), names, self.clock.now())
 
 
@@ -185,6 +192,49 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
     return decorate
 
 
+class _NotGiven(str):
+    """What argparse hands over when `--kb` does not stand in the call; whoever writes `--kb kb` means something."""
+
+
+def resolve_kb(arg: str | None, may_default: bool = False) -> ChosenKB:
+    """The one place that says which KB a command means: a folder, a listed name, or for a question the default."""
+    chosen = choose(arg, may_default)
+    note(Path(chosen))
+    if chosen.note:
+        _warn(chosen.note)
+    return chosen
+
+
+def kb_or_exit(command: str, arg: str | None, may_default: bool = False) -> ChosenKB:
+    try:
+        return resolve_kb(arg, may_default)
+    except WhichKBError as exc:
+        print(f"FAIL {command} {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
+def add_kb_option(
+    parser: argparse.ArgumentParser, *, may_default: bool = False, required: bool = True, preview: bool = False, new: bool = False,
+    what: str = "KB folder, or a name on your list",
+) -> None:
+    """Every script takes `--kb` from here; tests/test_which_kb.py holds that.
+
+    `may_default`: only for commands that answer and write nothing. Not every use of a command needs a KB:
+    with `required=False` it gets the plain text "kb" when none is named, with `preview` None.
+    `new`: the command makes the folder, so what is written is no name.
+    """
+
+    command = Path(sys._getframe(1).f_code.co_filename).stem  # the script that asks for it
+
+    def folder(written: str) -> str:
+        if isinstance(written, _NotGiven):
+            return kb_or_exit(command, None, may_default) if required and not new else str(written)
+        return written if new else kb_or_exit(command, written)
+
+    folder.may_default = may_default  # type: ignore[attr-defined]
+    parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
+
+
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
     if name in DUMP_FORMATS:
         return SqlDumpCodec(name, guard, clock)
@@ -200,7 +250,7 @@ def make_store(name: str, kb_dir: Path) -> Any:
 def drawn_again_now(ctx: KBContext) -> list[str]:
     """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
     state = ctx.codec.load(str(ctx.dump_dir))
-    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in state.rows.table("source")}
+    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in own_sources(state.rows.table("source"))}
     return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
 
 
@@ -247,7 +297,11 @@ def make_grouper(name: str) -> Any:
         from kagkit.adapters.grouper.none import NoGrouper
 
         return NoGrouper()
-    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none'; see docs/grouper.md)")
+    if name == "by-table":
+        from kagkit.adapters.grouper.by_table import ByTable
+
+        return ByTable()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -264,9 +318,38 @@ def make_vcs_by_kind() -> dict[str, Any]:
     }
 
 
-def make_evidence_adapters(kb_dir: Path | None = None) -> dict[str, Any]:
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
+def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
+    """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
+    def opened(kb_id: str) -> Originals | str:
+        entry = place_of(kb_id)
+        if isinstance(entry, str):
+            return entry
+        if not entry.trust:
+            return "you have not said that you trust that knowledge base (peers.py add <folder> --trust)"
+        kb_dir, fs = Path(entry.path).resolve(), LocalFS(REPO_ROOT)
+        try:
+            sources = own_sources(folders.read(kb_id).sources.values())
+            pack_path = resolve_pack_path(fs.read_kb_config(str(kb_dir)).pack, kb_dir)
+            places = [(s, Path(fs.resolve_path(str(kb_dir), str(s["location"])))) for s in sources if not str(s["location"]).startswith(("http://", "https://"))]
+            packs = [] if pack_path.is_relative_to(REPO_ROOT) else [pack_path]
+            if linked_folders(kb_dir) or open_questions(kb_dir, [place for _, place in places], packs):
+                return "it names places or settings that you have not accepted on this machine"
+            pack = TomlPackLoader().load(str(pack_path))
+            vcs, closed = last_fetched(kb_dir, [
+                (str(s["name"]), place, s["main_branch"], (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code")
+                for s, place in places
+            ])
+        except Exception:  # noqa: BLE001  # the words of the error may hold a path of this machine
+            return "its settings, its pack or its sources could not be opened here"
+        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs), str(kb_dir), closed)
+
+    return opened
+
+
+def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None) -> dict[str, Any]:
+    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo)
     adapters: dict[str, Any] = {
+        "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(git_vcs),
         "doc": DocEvidenceAdapter(),
     }
@@ -355,24 +438,24 @@ def make_connector(kind: str) -> Any:
     raise ValueError(f"unsupported connector: {kind!r}")
 
 
-def resolve_pack_path(pack_ref: str) -> Path:
-    p = Path(pack_ref)
-    if p.is_absolute():
-        return p.resolve()
-    cand = (REPO_ROOT / p).resolve()
-    if cand.exists():
-        return cand
-    return p.resolve()
+def resolve_pack_path(pack_ref: str, kb_dir: Path | None = None) -> Path:
+    """The folder that is meant: as seen from the program, from the KB, from the folder around it, or from here."""
+    tops = (REPO_ROOT, *((kb_dir, kb_dir.parent) if kb_dir else ()), Path.cwd())
+    for top in tops:
+        if (place := (top / pack_ref).resolve()).exists():
+            return place
+    looked = "" if Path(pack_ref).is_absolute() else f" (looked in {', '.join(spelled(top) for top in dict.fromkeys(tops))})"
+    raise FileNotFoundError(f"pack directory not found: {spelled(pack_ref)}{looked}")
 
 
 def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
-    places = [str(row["location"]) for row in codec.read_table(str(kb_dir / "dumps"), "source")]
+    places = [str(row["location"]) for row in own_sources(codec.read_table(str(kb_dir / "dumps"), "source"))]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 
 def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
-    pack = resolve_pack_path(cfg.pack)
+    pack = resolve_pack_path(cfg.pack, kb_dir)
     packs = [] if pack.is_relative_to(REPO_ROOT) else [pack]
     return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
 
@@ -400,7 +483,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     clock = SystemClock()
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
-    pack_path = resolve_pack_path(cfg.pack)
+    pack_path = resolve_pack_path(cfg.pack, kb_dir)
     if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
@@ -408,7 +491,6 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
-    grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
@@ -444,6 +526,5 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         clock=clock,
         codec=codec,
         store=store,
-        grouper=grouper,
         peers=peers,
     )

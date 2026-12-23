@@ -89,6 +89,11 @@ def by_key(lines: Iterable[Line]) -> dict[str, list[Line]]:
     return found
 
 
+def newest_of(lines: Iterable[Line]) -> str:
+    """The latest moment that some row was written, "" when none is known."""
+    return max((x[c] for x in lines if x["row_key"] != SINCE for c in ("created_at", "updated_at") if x[c] is not None), default="")
+
+
 def said_by(table: str, row: Line, evidence: Iterable[Line]) -> str:
     """Tells one content of a row from another, in the sense of a review: not who wrote it, how sure it is,
     or where the same text stands by now. It lies in the dumps: another way to work it out needs a prefix."""
@@ -156,9 +161,17 @@ def lines_from_history(rows: Rows, times: Lines, known: Mapping[str, tuple[str |
 
 def precision(at: str | None, times: Lines) -> str:
     """How `at`, a time of a row, is known."""
+    return precision_since(at, since_of(times))
+
+
+def since_of(times: Lines) -> str | None:
+    """The newest commit date that a migration wrote as a time."""
+    return settle(SINCE, times.get(SINCE, ()), None)["updated_at"]
+
+
+def precision_since(at: str | None, since: str | None) -> str:
     if at is None:
         return UNKNOWN
-    since = settle(SINCE, times.get(SINCE, ()), None)["updated_at"]
     return COMMIT_DATE if since and at <= since else EXACT
 
 

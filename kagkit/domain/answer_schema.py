@@ -13,14 +13,17 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.domain.addresses import address_note
+from kagkit.domain.alignment import asks_for_code
 from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, stands_beside
 from kagkit.domain.decision import describe as describe_decision
+from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
+from kagkit.domain.shown_groups import Beside, lines_beside
 
 
-_NOT_CURRENT = ("changed", "gone", "unchecked")
+NOT_CURRENT = ("changed", "gone", "unchecked")
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,7 @@ class EvidencePin:
     locator: str
     version: str
     origin_url: str = ""
+    stated_url: str = ""  # what the document itself gives as its link; nobody has checked it
     excerpt: str = ""
     drift_status: str = "same"
     superseded_by: str = ""
@@ -45,6 +49,7 @@ class EvidencePin:
             "locator": self.locator,
             "version": self.version,
             "origin_url": self.origin_url,
+            "stated_url": self.stated_url,
             "excerpt": self.excerpt,
             "drift_status": self.drift_status,
             "superseded_by": self.superseded_by,
@@ -125,7 +130,10 @@ class AnswerPacket:
     leads: tuple[CitedFact, ...] = ()  # rows that only unreviewed everyday words lead to: no part of the answer
     leads_left_out: int = 0
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
+    beside: Beside = Beside()  # calculated groups that rows of the answer are in: no evidence, and nothing to cite
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
+    links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
+    links_left_out: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -156,6 +164,9 @@ class AnswerPacket:
             "leads": [f.to_dict() for f in self.leads],
             "leads_left_out": self.leads_left_out,
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
+            **self.beside.to_dict(),
+            "links": [dict(x) for x in self.links],
+            "links_left_out": self.links_left_out,
             "unverified_badge": self.unverified_badge,
         }
 
@@ -312,6 +323,7 @@ def build_answer_packet(
     decisions: Mapping[str, Mapping[str, Any]] | None = None,
     leads: Sequence[dict[str, Any]] = (),
     kbs: Sequence[Mapping[str, str]] = (),
+    stated_by_ev: Mapping[tuple[str, int], str] | None = None,
 ) -> AnswerPacket:
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
@@ -319,6 +331,7 @@ def build_answer_packet(
     errors = error_by_ev or {}
     drifts_map = drift_by_ev or {}
     dates = date_by_ev or {}
+    stated = stated_by_ev or {}
     records = record_by_key or {}
     home = str(kbs[0].get("name") or "") if kbs else ""
 
@@ -362,7 +375,7 @@ def build_answer_packet(
             info["version"] = ver_s
             info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
-            if status in _NOT_CURRENT:
+            if status in NOT_CURRENT:
                 info["drift_status"] = status
         return info
 
@@ -386,7 +399,8 @@ def build_answer_packet(
                     locator=loc_s,
                     version=ver_s,
                     origin_url=origin_u,
-                    excerpt="" if d_status in _NOT_CURRENT else excerpts.get(ev_id, ""),
+                    stated_url="" if origin_u else stated.get(ev_id, ""),
+                    excerpt="" if d_status in NOT_CURRENT else excerpts.get(ev_id, ""),
                     drift_status=d_status,
                     superseded_by=sup_by if d_status == "superseded" else "",
                     read_error=errors.get(ev_id, ""),
@@ -476,7 +490,8 @@ def build_answer_packet(
                                 locator=loc_s,
                                 version=ver_s,
                                 origin_url=origin_u,
-                                excerpt="" if ch_status in _NOT_CURRENT else txt[:400],
+                                stated_url="" if origin_u else stated.get((cid, 0), ""),
+                                excerpt="" if ch_status in NOT_CURRENT else txt[:400],
                                 drift_status=ch_status,
                                 when=dates.get((cid, 0), SourceDate()),
                                 kb=home,
@@ -487,7 +502,20 @@ def build_answer_packet(
 
             # Behind the rows that the question itself found, before those that are only beside them.
             first = sum(1 for f in found if f.id in asked_for)
-            facts = [*found[:first], *facts, *found[first:]]
+            line, code = found[:first], asks_for_code(question)
+
+            def gives_way(row: CitedFact, passage: CitedFact) -> bool:
+                """Code that nobody confirmed and that holds no word more than the passage; without `holds` it is all of them."""
+                if code or passage.weak or row.confidence == "confirmed" or not row.evidence:
+                    return False
+                if any(adapter_by_kind.get(ev.kind, ev.kind) != "code" for ev in row.evidence):
+                    return False
+                return row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
+
+            for passage in reversed(facts):
+                at = next((i for i in range(len(line), 0, -1) if line[i - 1].node_type != "chunk" and not gives_way(line[i - 1], passage)), 0)
+                line.insert(at, passage)
+            facts = [*line, *found[first:]]
 
     facts.sort(key=lambda f: (f.weak, place(f.decision)))
     return AnswerPacket(
@@ -572,7 +600,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
             return f"{_cell(ev.version)} [superseded -> {_cell(ev.superseded_by)}]"
-        return f"{_cell(ev.version)} [{ev.drift_status}]" if ev.drift_status in _NOT_CURRENT else _cell(ev.version)
+        return f"{_cell(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _cell(ev.version)
 
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
@@ -620,7 +648,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             written = recorded(f)
             if f.evidence:
                 for ev in f.evidence:
-                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else "-"
+                    origin_cell = f"[원본]({ev.origin_url})" if ev.origin_url else f"[문서에 적힌 링크]({ev.stated_url}) (확인 안 함)" if ev.stated_url else "-"
                     lines.append(
                         f"| `{badge}` | `{_cell(f.id)}` ({_cell(f.node_type)}) | `{_cell(ev.source)}` | "
                         f"`{_cell(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
@@ -652,6 +680,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             undecided = f" **[undecided: {', '.join(e['undecided'])}]**" if e.get("undecided") else ""
             lines.append(f"- `{ebadge}` `{e['src']}` --`{e['rel']}`--> `{e['dst']}`{extra}{written}{address_note(e)}{' ' + e['decisions'] if e.get('decisions') else ''}{mark}{undecided}")
 
+    if packet.links:
+        lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
+        lines.extend(render_links(packet.links, packet.links_left_out))
+
     if packet.counts:
         lines.extend(["", "## 3b. 집계 결과 (Counts)"])
         for c in packet.counts:
@@ -669,12 +701,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     shown_excerpts = 0
     for f in packet.facts:
         for ev in f.evidence:
-            if ev.excerpt and ev.drift_status not in _NOT_CURRENT:
+            if ev.excerpt and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`** (`{ev.version}`){_cell_mark(f)}{_notes(f)}:")
                 for eln in ev.excerpt.splitlines()[:6]:
                     lines.append(f"  > {eln}")
-            elif ev.read_error and ev.drift_status not in _NOT_CURRENT:
+            elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{ev.locator}`**: 읽기 오류 (`{ev.read_error}`)")
     if shown_excerpts == 0:
@@ -685,6 +717,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(render_stale(packet.stale))
         if packet.gone:
             lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
+
+    if groups := lines_beside(packet.beside, korean=True):
+        lines.extend(["", "## 4c. 계산된 묶음 (근거 아님, calculated groups, not evidence)", *(f"- {line}" for line in groups)])
 
     dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
     if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
@@ -795,6 +830,24 @@ def validate_ai_response_against_packet(
             errors.append(f"decision {nid!r} is not taken yet; say so where it is cited, it is no basis for a statement of fact")
         if about and state == REPLACED and not re.search(r"replaced|대체|바뀌기 전|예전|옛", about):
             errors.append(f"decision {nid!r} was replaced by {fact['decision']['replaced_by']!r}; say so where it is cited")
+    for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`((?:cluster|grouping)\.[^`]+)`", md_text):
+        if nid.strip() not in facts_by_id:
+            errors.append(f"{nid!r} is a calculated group and no evidence; cite its members")
+    listed = {str(e.get(end)) for e in packet_data.get("edges") or [] for end in ("src", "dst")} | set(facts_by_id)
+    grouped = {str(m) for g in packet_data.get("groups") or [] for m in g.get("members") or []} - listed
+    for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`([^`]+)`", md_text):
+        if nid.strip() in grouped:
+            errors.append(f"{nid.strip()!r}: only a calculated group names it, and that is no evidence; ask for it, then cite that answer")
+    for link in packet_data.get("links") or []:
+        nid = str(link.get("item"))
+        if link.get("usable") or nid in facts_by_id:
+            continue
+        for line in md_text.splitlines():
+            if re.search(rf"(?<![\w.]){re.escape(nid)}(?![\w]|\.\w)", line) and not re.search(
+                r"미확인|확인하지 (?:못|않)|바뀌|바뀜|없음|없어|사라|사실로 쓰지|not checked|not looked at|changed|gone|not there|unverified", line, re.IGNORECASE
+            ):
+                errors.append(f"{nid!r} of {link.get('kb')} is {link.get('status')!r} and no basis for a statement of fact; say so where it is cited")
+                break
     for m in re.finditer(r"`\[(confirmed|tool-checked)(?::(\w+))?\]`\s*\|\s*`([^`]+)`", md_text):
         grade, by, nid = m.group(1), m.group(2) or "", m.group(3).strip()
         fact = facts_by_id.get(nid)

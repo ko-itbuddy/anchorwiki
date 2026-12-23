@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import (
     chunk_code_symbols,
     chunk_design_units,
@@ -20,7 +21,7 @@ from kagkit.domain.chunking import (
     says_something,
     glob_matches,
 )
-from kagkit.domain.model import Rows, Anchor, Locator, Source, canonical_json
+from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.pack_schema import Pack
@@ -70,18 +71,6 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
-def _resolve_source(raw: dict[str, object], kb_dir: str, fs: WorkspaceFS) -> Source:
-    loc = str(raw["location"])
-    resolved = loc if loc.startswith(("http://", "https://")) else fs.resolve_path(kb_dir, loc)
-    return Source(
-        name=str(raw["name"]),
-        kind=str(raw["kind"]),
-        location=resolved,
-        main_branch=str(raw["main_branch"]) if raw["main_branch"] is not None else None,
-        settings_json=str(raw["settings_json"]),
-    )
-
-
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
 _NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
 
@@ -101,6 +90,22 @@ def _reviewed_chunk_ids(rows: Rows) -> set[str]:
     return pinned
 
 
+def cut_mark(rows: Rows, name: str, state: str) -> str:
+    """All that decides what `chunk_rows` with `only_if_changed` makes of this source, for one pack and one program.
+
+    `state` stands for the content of the source. While the mark is the same, so is the outcome.
+    """
+    chunks = [c for c in rows.table("chunk") if c["source"] == name]
+    held = _reviewed_chunk_ids(rows)
+    parts = [
+        [s for s in own_sources(rows.table("source")) if s["name"] == name],
+        state,
+        sorted([str(c["chunk_id"]), str(c["locator_json"])] for c in chunks),
+        sorted(str(c["chunk_id"]) for c in chunks if c["chunk_id"] in held),
+    ]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def chunk_rows(
     fs: WorkspaceFS,
     pack: Pack,
@@ -118,7 +123,7 @@ def chunk_rows(
     `go_on`: a source without anything to chunk is no error, and loses the chunks it had. A file that
     cannot be read is named in `unread` and keeps the chunks it had.
     """
-    sources = rows.table("source")
+    sources = own_sources(rows.table("source"))
     if source_filter:
         names = {source_filter} if isinstance(source_filter, str) else source_filter
         sources = [s for s in sources if s["name"] in names]
@@ -132,7 +137,7 @@ def chunk_rows(
     unread: dict[tuple[str, str], str] = {}
 
     for raw in sources:
-        src = _resolve_source(raw, kb_dir, fs)
+        src = resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
         adapter_name = kind_spec.adapter if kind_spec else src.kind
         adapter = evidence_adapters.get(adapter_name)
@@ -361,7 +366,7 @@ def ingest_sources(
         go_on=go_on,
     )
     if outcome.ok and (outcome.chunks_written or outcome.refused or go_on):
-        sources = {str(raw["name"]): _resolve_source(raw, kb_dir, fs) for raw in stored.table("source")}
+        sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
         late = codec.write(dump_dir, rows)
         if late:

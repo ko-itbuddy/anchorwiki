@@ -1,0 +1,54 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Grep|Monitor|MultiEdit|NotebookEdit|NotebookRead|Read|Write|apply_patch|edit_file|exec_command|grep_search|local_shell|multi_replace_file_content|read_file|read_many_files|replace|replace_file_content|run_command|run_shell_command|shell|view_file|write_file|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/guard.py\" --plugin --agent claude 2>/dev/null || python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/guard.py\" --plugin --agent claude 2>/dev/null; exit 0 #> | Out-Null; if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent claude } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent claude }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent claude } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent claude }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/skill_hint.py\" --plugin --agent claude 2>/dev/null || python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/skill_hint.py\" --plugin --agent claude 2>/dev/null; exit 0 #> | Out-Null; if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent claude } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent claude }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent claude } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent claude }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "^(Bash|Edit|Grep|Monitor|MultiEdit|NotebookEdit|NotebookRead|Read|Write|apply_patch|edit_file|exec_command|grep_search|local_shell|multi_replace_file_content|read_file|read_many_files|replace|replace_file_content|run_command|run_shell_command|shell|view_file|write_file|write_to_file)$",
+        "hooks": [
+          {
+            "name": "anchorwiki-guard",
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I \"${extensionPath}/agent-src/hooks/guard.py\" --plugin --agent gemini 2>/dev/null || python3 -I \"${extensionPath}/agent-src/hooks/guard.py\" --plugin --agent gemini 2>/dev/null; exit 0 #> | Out-Null; if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I '${extensionPath}/agent-src/hooks/guard.py' --plugin --agent gemini } else { py -3 -I '${extensionPath}/agent-src/hooks/guard.py' --plugin --agent gemini }; exit 0",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "name": "anchorwiki-skill-hint",
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I \"${extensionPath}/agent-src/hooks/skill_hint.py\" --plugin --agent gemini 2>/dev/null || python3 -I \"${extensionPath}/agent-src/hooks/skill_hint.py\" --plugin --agent gemini 2>/dev/null; exit 0 #> | Out-Null; if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I '${extensionPath}/agent-src/hooks/skill_hint.py' --plugin --agent gemini } else { py -3 -I '${extensionPath}/agent-src/hooks/skill_hint.py' --plugin --agent gemini }; exit 0",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

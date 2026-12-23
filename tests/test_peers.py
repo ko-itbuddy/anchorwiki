@@ -43,13 +43,7 @@ def run(command, *args: str) -> tuple[int, str]:  # noqa: ANN001
 
 
 class PeersCase(unittest.TestCase):
-    reserved = False  # these tests look at rows of links, which this version does not open yet
-
     def setUp(self) -> None:
-        if not self.reserved:
-            opened = mock.patch("kagkit.adapters.codec.sqldump.needs_newer", return_value=False)
-            opened.start()
-            self.addCleanup(opened.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()

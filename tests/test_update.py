@@ -25,6 +25,8 @@ from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.check_uc import C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
+from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
+from kagkit.domain.grouping import GroupingFailed  # noqa: E402
 from kagkit.domain.model import SIDE_SPECS  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import add_source, build, check, extract, fetch, ingest, init, refresh, review, update  # noqa: E402
@@ -37,8 +39,27 @@ from test_route_map import NEEDS_PARSERS  # noqa: E402
 
 SIDE_FILES = [f"{table}.sql" for table in SIDE_SPECS]
 TOOL = "def rate(x):\n    return x\n\n\ndef total(x):\n    return rate(x)\n"
+BY_FILE = """import sys
+sys.path.insert(0, {root!r})
+from kagkit.adapters.grouper.child import answer
+from kagkit.domain.grouping import Group
+from kagkit.domain.node_id import place_of
+
+
+class ByFile:
+    name, version = "by-file", "1"
+
+    def group(self, nodes, edges):
+        files = {{}}
+        for n in nodes:
+            files.setdefault(place_of(n.id)[2], []).append(n.id)
+        return [Group(f, f, tuple(ids)) for f, ids in files.items() if f]
+
+
+raise SystemExit(answer(lambda name: ByFile(), *sys.argv[2:5]))
+"""
 GUIDE = "# Guide\n\nThe window is thirty days.\n"
-STEPS = ("fetch", "evidence", "ingest", "map", "extract", "build", "check")
+STEPS = ("fetch", "evidence", "ingest", "map", "extract", "group", "build", "check")
 
 
 @NEEDS_PARSERS
@@ -337,6 +358,64 @@ class TestUpdate(KbCase):
         (self.root / "away").rename(self.root / "docs")
         out, _ = self.update()
         self.assertIn("to read again: docs, shop", self.step(out, "fetch"))
+
+    def test_groups_are_calculated_when_the_rows_changed(self) -> None:
+        self.assertIn("not needed", self.step(self.update()[0], "group"))
+        self.name_grouper("by-file")
+        script = self.root / "by_file.py"
+        script.write_text(BY_FILE.format(root=str(ROOT)), encoding="utf-8")
+        real, runs = ChildRun, []
+
+        class Counted(real):
+            def __init__(self, _script, name, seconds):
+                super().__init__(script, name, seconds)
+
+            def __call__(self, nodes, edges, seed=0):
+                runs.append(len(nodes))
+                return super().__call__(nodes, edges, seed)
+
+        with mock.patch.object(update, "ChildRun", Counted):
+            out, _ = self.update()
+            self.assertIn("by-file@1: groups=", self.step(out, "group"))
+            self.assertIn("ok C21_groups", out)
+            before, runs[:] = self.stored(self.kb), []
+            out, _ = self.update()
+            self.assertIn("are current", self.step(out, "group"))
+            self.assertIn("to read again: none", self.step(out, "fetch"))
+            self.assertEqual((runs, self.stored(self.kb)), ([0], before))
+            held = lambda: {e["dst"] for e in self.rows().table("edge") if e["rel"] == "groups"}  # noqa: E731
+            one = "fn.api/src/main/java/Orders.java::Orders.one"
+            self.assertIn(one, held())
+            commit(self.root / "api", {"src/main/java/Orders.java": API.replace(" one(", " single(")})
+            self.update()
+            self.assertIn(one.replace("::Orders.one", "::Orders.single"), held())
+            self.assertNotIn(one, held())
+            script.write_text(BY_FILE.format(root=str(ROOT)).replace('"by-file", "1"', '"by-file", "2"'), encoding="utf-8")
+            self.assertIn("by-file@2", self.step(self.update()[0], "group"))
+
+    def test_a_grouping_that_fails_holds_up_nothing(self) -> None:
+        self.update()
+        before = self.stored(self.kb)
+        self.name_grouper("by-table")
+        for said, trouble in {
+            "exit 9": lambda *a, **k: mock.Mock(side_effect=GroupingFailed("'by-table' ended with exit 9")),
+            "longer than 0.01 s": lambda script, name, seconds: ChildRun(script, name, 0.01),
+        }.items():
+            with self.subTest(said), mock.patch.object(update, "ChildRun", trouble):
+                out, _ = self.update(code=1)
+                self.assertIn(said, self.failed(out)["the KB (group)"])
+                self.assertIn("scripts/group.py --kb", out)
+                self.assertEqual(self.stored(self.kb), before)
+        self.name_grouper("of-another-computer")
+        out, _ = self.update(code=1)
+        self.assertIn("unknown grouper adapter", self.failed(out)["the KB (group)"])
+        self.name_grouper("none")
+        self.assertIn("to read again: none", self.step(self.update()[0], "fetch"))  # no source was at fault
+
+    def name_grouper(self, name: str) -> None:
+        config = self.kb / "kb.toml"
+        lines = [x for x in config.read_text(encoding="utf-8").splitlines() if not x.startswith("grouper")]
+        config.write_text("\n".join([f'grouper = "{name}"', *lines]) + "\n", encoding="utf-8")
 
     def test_a_kb_that_is_not_sound_stops_the_run(self) -> None:
         self.update()

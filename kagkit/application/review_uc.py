@@ -10,6 +10,7 @@ from typing import Any
 from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
 from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.grouping import hand_problem
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row
@@ -186,6 +187,9 @@ def promote_row(
     target = rows.get(table, pk_parts)
     if target is None:
         return ApplyResult(ok=False, error=f"row not found: {row_key}")
+
+    if problem := hand_problem(rows, pack, table, target):
+        return ApplyResult(ok=False, error=problem)
 
     evs = [e for e in rows.table("evidence") if e["row_key"] == row_key]
     revs = sorted(

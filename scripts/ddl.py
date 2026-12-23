@@ -53,6 +53,7 @@ from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
+    add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_evidence_adapters,
@@ -238,7 +239,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 @closes_snapshots("ddl")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tables in SQL definition files, and the code that uses them.")
-    parser.add_argument("--kb", help="KB directory; without it the tables are only printed")
+    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the tables are only printed")
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR[,group=G][,schema=S][,dialect=D]]")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: show the counts, write nothing")
     parser.add_argument("--full", action="store_true", help="with --kb: read again what did not change")

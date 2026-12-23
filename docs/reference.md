@@ -8,7 +8,7 @@
 |---|---|
 | Claude Code | clone: `CLAUDE.md` · `.claude/` · 플러그인 `.claude-plugin/marketplace.json` |
 | Codex CLI | clone: `AGENTS.md` · `.codex/` · `.agents/skills/` · 플러그인 `.claude-plugin/marketplace.json` |
-| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `plugins/anchorwiki/` |
+| Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
 **0.2.0에서는 플러그인만 설치하면 동작하지 않습니다.** 플러그인에는 스킬과 에이전트 설명만 있고, 스킬이 실행하는 `scripts/`와 `kagkit/`, 원본 파일을 지키는 훅은 없습니다. Gemini CLI 확장은 저장소를 통째로 받지만 스킬이 잡히지 않습니다. 저장소를 clone 하고 그 폴더에서 에이전트를 여세요. 그 폴더에서는 플러그인 없이도 스킬이 모두 보입니다.
@@ -54,7 +54,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 | 방식 | 설명 | 명령 / 진입점 |
 |---|---|---|
-| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `plugins/anchorwiki/plugin.json` · `gemini-extension.json` |
+| **① 플러그인 설치형** | 플러그인 번들로 설치. 0.2.0에서는 clone 한 저장소 폴더 안에서만 동작 | `.claude-plugin/marketplace.json` · `.antigravity-plugin/plugin.json` · `gemini-extension.json` |
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
@@ -119,6 +119,39 @@ uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 �
 
 막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.
 
+## 어느 KB인지 정하기
+
+`--kb`에는 폴더나, 내 컴퓨터의 KB 목록(`peers.py list`)에 있는 이름을 씁니다. 이름으로 쓰면 어느 폴더에서든 같은 KB를 가리킵니다.
+
+```bash
+uv run scripts/ask.py --kb shop "환불 가능 기간은 어디서 검사해?"   # 짧게: anc ask --kb shop "..."
+uv run scripts/anc.py default shop          # 질문할 때 KB를 적지 않으면 shop에 묻기
+uv run scripts/anc.py default shop --here   # 지금 있는 폴더와 그 아래에서만
+uv run scripts/anc.py default               # 목록과 지금의 기본 KB 보기
+uv run scripts/anc.py default --none        # 기본 KB 없애기
+uv run scripts/anc.py --version             # 지금 실행되는 AnchorWiki의 버전과 종류
+```
+
+- `/`나 `\`가 들어 있거나 `.`, `~`로 시작하면 폴더로, `@shop`은 언제나 이름으로 읽습니다. 같은 이름의 폴더와 KB가 둘 다 있으면 멈추고 `./shop`과 `@shop` 중에 고르라고 알려 줍니다.
+- KB를 적지 않은 질문은 지금 폴더(git 저장소라면 그 저장소의 맨 위까지)의 KB, 그 폴더에 정해 둔 KB, 기본 KB 순서로 찾습니다. `ask.py`는 첫 줄에 어느 KB가 왜 답했는지, 마지막 줄에 AnchorWiki의 버전을 적습니다. `--json`을 붙이면 두 줄은 표준 오류로 나옵니다.
+- **KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.** `--kb`를 적거나 `kb` 폴더가 있는 곳에서 실행해야 하고, 아니면 종료코드 2로 끝납니다.
+- KB 폴더를 옮겼다면 `peers.py add <새 폴더>`를 다시 실행하세요. 목록에 없는 이름으로는 KB를 열지 않습니다. 이름은 누구나 똑같이 지을 수 있기 때문입니다. 대신 이 컴퓨터에서 본 적이 있으면 어느 폴더에서 봤는지 알려 줍니다.
+
+### 이 컴퓨터에서 본 KB
+
+명령을 실행하면 그 KB의 폴더, id, 이름과 공개 여부를 적어 두고, 하루에 한 번 그 저장소 바로 옆 폴더들에도 KB가 있는지 봅니다. 홈 폴더 바로 아래는 보지 않습니다.
+
+```bash
+uv run scripts/peers.py list --copies        # 본 KB를 모두 보기: 폴더, 커밋, 마지막으로 적은 때
+uv run scripts/peers.py find ~/work          # 이 폴더에서 KB 찾기 (다섯 단계 아래까지)
+uv run scripts/peers.py find                 # 허락한 폴더에서 다시 찾기
+uv run scripts/peers.py find --stop ~/work   # 이 폴더는 이제 찾지 않기
+```
+
+- `find`는 폴더마다 한 번 묻습니다. 터미널에서 `y`로 답하면, 다음부터는 이름으로 KB를 찾지 못했을 때 그 폴더를 저절로 다시 봅니다(한 시간에 한 번까지, 3초 안에서). 허락한 적이 없는 폴더는 찾지 않습니다.
+- 본 것은 알려 주기만 합니다. 이름으로 쓰려면 `peers.py add <폴더>`로 직접 목록에 넣으세요. 다른 KB의 내용이 섞이지 않게 막는 검사도 목록만 봅니다.
+- 기록은 `~/.cache/kag-harness/seen/`에 있고 지워도 됩니다. `kb.toml`에 `cache = "null"`이라고 적은 KB와 임시 폴더의 KB는 적지 않습니다.
+
 ## KB의 이름과 공개 여부
 
 KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 KB에는 `id`가 저절로 들어갑니다. 이름과 공개 여부는 추측하지 않으니 직접 적습니다.
@@ -126,7 +159,7 @@ KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 
 ```bash
 uv run scripts/peers.py name --name shop --visibility private --kb <dir>   # 이 KB가 누구인지 적기
 uv run scripts/peers.py add <dir>      # 내 컴퓨터의 KB 목록에 넣기
-uv run scripts/peers.py list           # 목록 보기
+uv run scripts/peers.py list           # 목록 보기 (읽을 수 있는지와 항목 수도 나옴)
 uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
 ```
 
@@ -200,7 +233,31 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 - git 이력에서는 다른 KB의 이름과 `id`만 찾고, 지금 KB가 있는 폴더의 이력만 봅니다. 일부만 받은 저장소(shallow clone)에서는 `WARN`과 함께 이력을 보지 못했다고 말합니다.
 - `private`이나 `public`을 잘못 적어도 알아채지 못합니다.
 
-KB끼리 잇는 기능은 아직 없습니다.
+### 다른 KB의 항목과 잇기
+
+내 KB의 항목에서 다른 KB의 항목으로 연결을 답니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 상대 KB가 `peers.py list`에 있어야 합니다.
+
+```bash
+uv run scripts/link.py find shop 환불                                # 상대 KB에서 항목 찾기
+uv run scripts/link.py add rule.refund_policy shop rule.refund_api --kb kb   # 연결 달기
+uv run scripts/link.py list --kb kb                                  # 연결마다 지금 상태 보기
+uv run scripts/link.py scan shop --kb kb                             # 같은 키로 이어질 항목 찾기(미리 보기)
+uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "합쳐짐" --kb kb
+```
+
+- 두 항목이 같은 것을 말하면 `add`에 `--rel same_as`를 붙입니다. 붙이지 않으면 `refers_to`(가리킴)입니다.
+- 답에는 연결된 항목의 이름과 상태가 함께 나옵니다. 상태는 `same`(그대로), `changed`(바뀜), `gone`(없어짐), `unchecked`(확인하지 못함)입니다. 상대 KB가 내 컴퓨터에 없으면 `unchecked`입니다. 목록에 없는 복사본만 있을 때도 `unchecked`이고, 그 복사본의 내용이 같은지만 알려 줍니다.
+- 상대 KB의 이름이 나중에 바뀌어도 연결은 그대로입니다. 답과 목록에 `shop (now store)`처럼 두 이름이 함께 나옵니다.
+- 이름이 같은 다른 KB를 이으려 하면 `add`가 거절합니다. `--as shop-two`처럼 내 KB에서 부를 이름을 따로 정해 주세요.
+- 상대 KB의 저장소 주소도 함께 저장합니다. 팀원이 어디서 받을지 알 수 있게 하려는 것입니다. 사용자 이름, 비밀번호, 토큰은 빼고 저장하며 내 컴퓨터의 폴더는 저장하지 않습니다. 주소를 찾지 못했다고 나오면 `--address https://git.example.org/team/wiki`로 알려 주세요. 기본 브랜치가 아니면 `--branch`도 붙입니다.
+- 상대 항목이 바뀌거나 없어지면 `check.py`의 `C20_links`가 실패합니다. 내용을 확인한 뒤 `add`를 다시 실행하면 지금 내용으로 맞춰집니다.
+- 상대 KB가 항목 ID를 새로 바꾸면 상태가 `unchecked`로 나오고 새 ID를 알려 줍니다. 내용을 확인한 뒤 새 ID로 `add`를 실행하고 옛 연결은 `remove`로 지우세요.
+- 상대 항목의 근거 원본까지 비교하는 것은 내 컴퓨터에 그 원본이 있고, 상대 KB를 믿는다고 정했을 때(`peers.py add <폴더> --trust`)뿐입니다. 그 밖에는 항목의 글이 그대로인지만 확인하며, 답에 그렇게 적힙니다.
+- `scan`은 Jira 티켓, 위키 페이지, Figma 화면을 번호로 비교합니다. 같은 사이트의 같은 번호를 양쪽에서 한 항목씩만 갖고 있을 때만 잇습니다. 이름이 같다는 이유로는 잇지 않습니다. 먼저 보여 주기만 하고, `--apply`를 붙이면 저장합니다.
+- `scan`이 저장한 연결은 검토를 통과해야 쓸 수 있습니다. 그전에는 답에 "아직 검토 전"이라고 나옵니다.
+- 같은 번호를 가진 항목이 여럿이거나 어느 사이트의 번호인지 알 수 없으면 잇지 않고 `gap`으로 보여 줍니다. 맞는 짝을 알면 `add`에 `--rel same_as`를 붙여 직접 이어 주세요.
+- `scan`을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.
+- 지운 연결은 다른 행처럼 `restore.py`로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 `remove`가 알려 주는 `delete.py --purge` 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.
 
 ## 날짜로 찾기
 
@@ -222,6 +279,23 @@ uv run scripts/answer.py --deleted-since this-month
 - 하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 `--tz Asia/Seoul`이나 `--tz +09:00`을 주거나 `kb.toml`의 `[kb]` 아래에 `timezone`을 적습니다. Windows에서는 `+09:00`처럼 시차로 쓰세요. UTC보다 늦은 곳은 `--tz=-10:00`처럼 `=`를 붙입니다.
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
 - 0.2.0 전에 만든 KB에는 날짜가 없습니다. 종료코드 2로 끝나면서 먼저 실행할 명령을 알려 줍니다.
+
+## 함께 묶인 것 보기
+
+`kb.toml`에서 묶음 알고리즘을 고르고 `group.py`나 `update.py`를 실행한 KB에서 됩니다. 고르는 방법은 [묶음 알고리즘 끼우기](grouper.md)에 있습니다. `answer.py`와 `query.py`가 같은 옵션을 받습니다.
+
+```bash
+# 이 항목과 함께 묶인 것 전체
+uv run scripts/answer.py --group-of "fn.app/src/orders.py::read"
+# 한 묶음에 든 행만, 근거와 함께. 질문이나 다른 조건과 같이 쓸 수 있습니다.
+uv run scripts/answer.py --group orders "환불"
+```
+
+- 답에 나온 항목이 묶음에 들어 있으면 답 아래에 묶음을 셋까지 보여 줍니다. 묶음마다 아직 답에 나오지 않은 구성원을 다섯까지 적습니다.
+- 묶음은 계산 결과이고 근거가 아닙니다. 묶음으로만 알게 된 항목을 인용하려면 그 항목을 다시 물어서 근거를 받으세요. `answer.py --validate-file --against`는 묶음이나 묶음으로만 나온 항목을 인용한 답을 거절합니다.
+- 계산한 뒤에 내용이 바뀌었으면 묶음을 빼고 그 사실을 한 줄로 알려 줍니다. `uv run scripts/group.py`로 다시 계산하거나, `--include-stale`을 붙여 오래됐다는 표시와 함께 봅니다.
+- `--group`에는 묶음의 `key`나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.
+- `--group-of`와 함께 쓸 수 있는 옵션은 `--limit`, `--after`, `--include-stale`뿐입니다.
 
 ## 행을 지우고 되살리기
 
@@ -273,6 +347,8 @@ erDiagram
 - 상세 컬럼/PK/FK 인터랙티브 ERD: [docs/diagrams/kag-schema-erd.html](diagrams/kag-schema-erd.html)
 - 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
 - 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/{code-repo,policy-docs,ui-design,confluence-wiki}`에서 무코드로 커스터마이징합니다.
+- 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.
+- `kb.toml`의 `pack`은 AnchorWiki 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. AnchorWiki에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.
 
 ## Figma·Confluence·Jira 규격
 

@@ -7,13 +7,14 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from kagkit.application.code_rows import CodeRows, extract_code_rows, resolve_source
+from kagkit.application.code_rows import CodeRows, extract_code_rows
 from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
 from kagkit.application.misread import drop_misread
+from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
@@ -64,7 +65,7 @@ def extract_sources(
     source_filter: str | Collection[str] | None = None,
 ) -> ExtractOutcome:
     rows = codec.read(dump_dir)
-    sources = rows.table("source")
+    sources = own_sources(rows.table("source"))
     if source_filter:
         names = {source_filter} if isinstance(source_filter, str) else source_filter
         sources = [s for s in sources if s["name"] in names]
@@ -446,7 +447,7 @@ def extract_sources(
                 working.upsert(
                     "node", index_row(working, vcs, read.source, read.commit, read.analyzers, read.coverage)
                 )
-        dropped = drop_misread(working, vcs, all_code_sources, code.made)
+        dropped = drop_misread(working, vcs, all_code_sources, code.made, pack)
         matches += code.parsed
         nodes_added += code.nodes
         edges_added += code.edges
