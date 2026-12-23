@@ -34,7 +34,8 @@ _PRIVATE_KEY = re.compile(
     re.DOTALL,
 )
 _TOKEN = re.compile(
-    r"\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    # Not `\b`: a key may be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs.
+    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
     r"|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}"
     r"|figd_[A-Za-z0-9_-]{20,}|ATATT[A-Za-z0-9_=-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
@@ -171,6 +172,35 @@ def mask_values(text: str, *, code: bool = False) -> str:
     for finding in reversed(find_values(text, code=code)):
         text = text[: finding.start] + MASK + text[finding.end :]
     return text
+
+
+_JSON_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def mask_output(text: str) -> str:
+    """For what a command prints, whatever it was made of: the last place where a key is seen.
+
+    A name of a variable beside its value stays, as in code; the rows themselves were masked more strictly before.
+    JSON stays JSON: each text in it is read, masked and written again, and only when it holds a value.
+    """
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            json.loads(text)
+        except ValueError:
+            pass
+        else:
+            return _JSON_TEXT.sub(_mask_json_text, text)
+    return mask_values(text, code=True)
+
+
+def _mask_json_text(found: re.Match[str]) -> str:
+    said = json.loads(found[0], strict=False)
+    masked = mask_values(said, code=True)
+    return found[0] if masked == said else json.dumps(masked, ensure_ascii=found[0].isascii())
+
+
+def holds_value(text: str) -> bool:
+    return bool(find_values(text, code=True))
 
 
 def _path_of(data: dict[str, Any]) -> str:

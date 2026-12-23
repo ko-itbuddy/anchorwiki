@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog, missing_programs  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
 
 
@@ -174,6 +175,7 @@ def _doctor(servers: list[Pinned], installer: Installer) -> int:
     return code
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="anc", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

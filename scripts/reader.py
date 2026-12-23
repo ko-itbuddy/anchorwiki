@@ -24,6 +24,7 @@ from kagkit.adapters.reader.cli_reader import (  # noqa: E402
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
 from kagkit.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
 
 
@@ -48,6 +49,7 @@ def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: s
     raise ValueError(f"unknown reader backend: {backend!r}")
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Inspect default agent models or summarize documents via pluggable ReaderPort."

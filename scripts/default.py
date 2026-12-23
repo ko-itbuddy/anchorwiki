@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.peers import list_file, read_list  # noqa: E402
 from kagkit.adapters.which_kb import WhichKBError, choose, kb_of_folder, read_defaults, write_defaults  # noqa: E402
-from scripts._wiring import plain_output  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 
 
 def _show() -> None:

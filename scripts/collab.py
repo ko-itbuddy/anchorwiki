@@ -15,9 +15,11 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.collab.registry import detect_collab_runtimes, select_collab_adapter  # noqa: E402
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Collaborate across separate spaces via herdr-core, herdr CLI, or orca."
