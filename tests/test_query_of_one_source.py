@@ -15,6 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
+import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query  # noqa: E402
 
 CODE = {

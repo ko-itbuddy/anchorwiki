@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+import tests  # noqa: E402, F401 - settings of its own
 import test_filtered_passages  # noqa: E402
 import test_search_filters as filters_of  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
