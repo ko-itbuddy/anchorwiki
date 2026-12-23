@@ -36,6 +36,10 @@ class ClaudeProjection:
                 if is_skill_ignored(skill_name, ignored):
                     continue
                 out[f".claude/{rel}"] = normalize_skill_frontmatter(content)
+            elif rel.startswith("maintainer/") and rel.endswith("/SKILL.md"):
+                # For work on this repository: not in the plugin bundles, and kept as written because
+                # `disable-model-invocation` keeps it out of every user's context.
+                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = content.replace("\r\n", "\n")
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
