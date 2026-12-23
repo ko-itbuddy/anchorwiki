@@ -536,6 +536,11 @@ One script; stdin is the tool call as JSON.
 
 **Start folder.** The CLIs run hooks in the session's current folder, and their project variables name the folder the session was started in. The registered commands therefore find the root with `git rev-parse --show-cdup`; `tests/test_hook_commands.py` runs each one from a subfolder. Where the guard cannot start (another repository, no `uv`), its exit code is passed on unchanged. Claude Code (2.1.355) reads `.claude/settings.json` only from the folder it was started in: a session started in a subfolder runs neither hook.
 
+**The plugin is the repository itself.** Each program copies only the folder of the plugin, and the skills need the program, so the marketplace names `./` and `plugin_proj.py` writes to the top what the programs look for: `skills/`, `agents/`, `rules/`, `hooks/hooks.json` (Claude Code, Codex CLI, Gemini CLI, each for the events it knows), `hooks.json` (Antigravity) and `.antigravity-plugin/plugin.json`. A session in the clone reads none of them.
+- **Guard of the plugin (`guard.py --plugin`, `plugin_guard.py`)**: runs in every folder, so it refuses only what really touches a KB, the user's lists, a person's answer or a file of keys, and whatever fails lets the call go on. The command ends with 0 by itself, because `uv` ends with 2 when it cannot open its cache; Antigravity ignores any other ending. It starts only for the tools that it judges.
+- **Hint of the plugin (`skill_hint.py --plugin`)**: names the skill of the plugin; silent in a clone, where the clone's own hook speaks.
+- **Codex** skips both until the person has accepted them, and again after every update that changes them.
+
 Where an agent has no blocking hook, the projection puts the same rules into that agent's instructions file, and the gateway plus `check.py` remain the hard floor.
 
 ### 10.4 Projection per agent

@@ -59,9 +59,10 @@ from scripts import lsp  # noqa: E402
 from scripts._wiring import _open, make_codec, plain_output, resolve_pack_path  # noqa: E402
 
 _MANIFESTS = (
-    ".claude-plugin/plugin.json", "gemini-extension.json", "plugins/anchorwiki/.claude-plugin/plugin.json", "plugins/anchorwiki/plugin.json",
+    ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",
 )
 _HOOKS = {"Claude Code": ".claude/settings.json", "Codex": ".codex/hooks.json", "Gemini CLI": ".gemini/settings.json", "Antigravity": ".agents/hooks.json"}
+_PLUGIN_HOOKS = {"Claude Code, Codex and Gemini CLI": "hooks/hooks.json", "Antigravity": "hooks.json"}
 _GUARD = "agent-src/hooks/guard.py"
 _UV = "https://docs.astral.sh/uv/"
 
@@ -180,21 +181,22 @@ class Doctor:
         return Finding(f"kb {label}", WRONG, said, " ".join(how_to_accept(folder).split()))
 
     def guard(self) -> Finding:
-        """The guard is part of the clone; it acts for an AI that is started in there."""
-        here = self.kind != "plugin" and Path.cwd().resolve().is_relative_to(ROOT)
-        if not here:
+        """The guard of a clone acts for an AI that is started in there, that of the plugin in every folder."""
+        plugin = self.kind == "plugin"
+        if not plugin and not Path.cwd().resolve().is_relative_to(ROOT):
             return judge_guard(False, str(ROOT), (), "")
-        missing = [program for program, file in _HOOKS.items() if _GUARD not in _text(ROOT / file)]
-        return judge_guard(True, str(ROOT), missing, self._tried())
+        missing = [program for program, file in (_PLUGIN_HOOKS if plugin else _HOOKS).items() if _GUARD not in _text(ROOT / file)]
+        return judge_guard(True, str(ROOT), missing, self._tried(plugin), plugin)
 
-    def _tried(self) -> str:
+    def _tried(self, plugin: bool) -> str:
         """Asks the guard about two writes that are never made."""
-        if not self.uv:
+        if not self.uv and not plugin:
             return "uv is not on PATH, and uv starts it"
-        for path, stops in (("kb/dumps/node.sql", True), ("notes.md", False)):
+        kb = ROOT / "examples" / "shop" / "kb"
+        for path, stops in ((str(kb / "dumps" / "node.sql"), True), (str(ROOT / "notes.md"), False)):
             asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
-            code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude"], asked)
-            if code != (2 if stops else 0):
+            code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
+            if (code, '"deny"' in said) != (0, stops) if plugin else code != (2 if stops else 0):
                 return f"asked about a write to {path} it ended with {code} {said}".rstrip()
         return ""
 

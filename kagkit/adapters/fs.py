@@ -193,7 +193,7 @@ class LocalFS:
             ".claude/skills",
             ".agents/skills",
             ".gemini/skills",
-            "plugins/anchorwiki/skills",
+            "skills",
         )
         found: list[str] = []
         for base_rel in skill_roots:

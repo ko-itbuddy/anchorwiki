@@ -102,14 +102,21 @@ def judge_kb(
     return Finding(about, FITS, f"{label} fits this program")
 
 
-def judge_guard(here: bool, root: str, missing: Collection[str], broken: str) -> Finding:
+def judge_guard(here: bool, root: str, missing: Collection[str], broken: str, plugin: bool = False) -> Finding:
     """`broken`: "" when the guard stopped a write that it has to stop and no other, else what happened."""
     about = "guard"
     if not here:
         return Finding(about, NOTE, "the guard is not active in this folder: an AI that is started here can edit the files of a KB by hand",
                        f"start the AI in {root} for work that writes into a KB")
     if broken:
-        return Finding(about, WRONG, f"the guard does not work: {broken}", f"it needs uv and agent-src/hooks/guard.py (git status in {root} shows whether that was changed)")
+        needs = "remove the plugin anchorwiki and install it again" if plugin else (
+            f"it needs uv and agent-src/hooks/guard.py (git status in {root} shows whether that was changed)")
+        return Finding(about, WRONG, f"the guard does not work: {broken}", needs)
+    if missing and plugin:
+        return Finding(about, WRONG, f"the plugin has no guard for {', '.join(sorted(missing))}", "remove the plugin anchorwiki and install it again")
+    if plugin:
+        return Finding(about, FITS, "the guard of the plugin works: it stops edits of KB files by hand in every folder, once the program "
+                       "that has the plugin starts it. Codex starts it only after you accepted its hooks (/hooks)")
     if missing:
         return Finding(about, WRONG, f"the guard is not set up for {', '.join(sorted(missing))}", f"in {root}: uv run scripts/project.py")
     return Finding(about, FITS, "the guard stops edits of KB files by hand in this folder; Codex starts it only after you accepted its hooks there")
