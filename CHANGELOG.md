@@ -6,9 +6,17 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **읽을 수 없는 폴더:** 소스 하나를 읽을 수 없어도 다른 소스로 답하고, 전에 읽은 문단은 지우지 않습니다. 윗 폴더를 열 권한이 없을 때, 폴더의 목록을 볼 수 없을 때, 디스크가 빠져 폴더가 비었을 때가 그렇습니다. `update.py`는 읽지 못한 소스의 이름을 알려 주고 종료코드 4로 끝납니다. 파일을 정말 다 지웠다면 그 폴더에 빈 파일이라도 하나 두고 `update.py`를 실행하세요. 그러면 문단도 없어집니다([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
+
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **Folders that cannot be read:** when one source cannot be read, the others are still answered from and the passages read before stay. This is so when a folder above is closed, when the folder does not allow listing, and when it is empty because a disk is not connected. `update.py` names the source and ends with exit code 4. If all its files were deleted for good, put any file there, an empty one too, and run `update.py`: then the passages go ([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
 
 ## 0.4.1
 
