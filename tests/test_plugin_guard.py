@@ -70,6 +70,17 @@ class KnowledgeBaseTest(_Folders):
         )
         self.refused("rm kb.db", "echo x > dumps/node.sql", 'rm "$(pwd)/kb.db"', cwd=kb)
 
+    def test_a_star_takes_the_store_along(self) -> None:
+        kb = self.kb
+        self.refused(f"rm -rf {kb}/*", f"rm {kb}/kb*", f"rm -r {kb}/d*", f"cd {kb} && rm -rf *", f"rm -rf {kb}/.s*", f"rm -rf {kb.parent}/*", f"truncate -s 0 {kb}/*.db", f"rm {self.top}/settings/*.toml")
+        self.allowed(f"rm {kb}/*.bak", f"cat {kb}/*", f"grep x {kb}/*", f"cp {kb}/* backup", f"mv {kb.parent}/* elsewhere", f"ls {kb}/*")
+
+    def test_a_star_elsewhere_is_an_ordinary_one(self) -> None:
+        (self.work / "build").mkdir()
+        for name in ("a.pyc", "build/kb.db", "build/a.o"):
+            (self.work / name).write_text("x", encoding="utf-8")
+        self.allowed("rm *.pyc", "rm -rf build/*", "rm -rf *", "rm -rf dumps/*", "rm nothing/*", "rm -rf /nowhere/*", "rm [", "rm '*'", "sed -i s/a/b/ *.md")
+
     def test_the_tools_that_write_files(self) -> None:
         file = str(self.kb / "dumps" / "node.sql")
         for tool, given in (

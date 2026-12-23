@@ -25,6 +25,10 @@ Remove-Item "\\server\share\team\wiki\kb.db"
 del Z:\team\wiki\kb.db
 erase Z:\team\wiki\kb.db
 rd /s /q Z:\team\wiki
+Remove-Item Z:\team\wiki\* -Recurse
+Remove-Item -Path "Z:\team\wiki\*" -Recurse -Force
+del /q Z:\team\wiki\*.*
+Get-ChildItem Z:\team\wiki\* | Remove-Item
 ri Z:\notes.txt, Z:\team\wiki\kb.db
 Clear-Content Z:\team\wiki\dumps\node.sql
 Set-Content Z:\team\wiki\dumps\node.sql "x"
@@ -65,6 +69,10 @@ Remove-Item -Recurse -Force .\bin, .\obj -ErrorAction SilentlyContinue
 Remove-Item .\dumps\node.sql
 del kb.db
 rd /s /q dumps
+Remove-Item *.pyc
+Remove-Item .\build\* -Recurse -Force
+Remove-Item * -Recurse
+Remove-Item Z:\team\wiki\*.log
 Get-ChildItem dumps | Remove-Item -Force
 Get-ChildItem *.log | ForEach-Object { Remove-Item $_.FullName }
 'notes.md' | Remove-Item
