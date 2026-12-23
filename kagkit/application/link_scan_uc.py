@@ -26,6 +26,7 @@ from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.row_time import as_text, times_of
+from kagkit.domain.shell_words import quoted
 from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
 
 GAPS_REL = ".state/link-gaps.json"
@@ -195,7 +196,7 @@ def answer_none(
         sites &= _answered_sites(rows, here)
     if not (sites if ask_again else gaps):
         what = "answer about two sites" if ask_again else "open gap"
-        return Answered(f"there is no {what} for {value}; link.py scan {reading.peer.name} shows the gaps")
+        return Answered(f"there is no {what} for {value}; link.py scan {quoted(reading.peer.name)} shows the gaps")
     reviewed = {str(r["row_key"]) for r in rows.table("review")}
 
     def is_open(mine: Keyed, theirs: Keyed) -> bool:

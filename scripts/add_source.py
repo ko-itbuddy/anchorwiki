@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL add_source invalid --settings JSON: {exc}", file=sys.stderr)
         return 2
     if isinstance(settings_obj, dict) and REPOSITORY in settings_obj:
-        print(f"FAIL add_source --settings may not hold {REPOSITORY!r}: it is read from the folder", file=sys.stderr)
+        print(f"FAIL add_source {REPOSITORY!r} may not stand in --settings: it is read from the folder", file=sys.stderr)
         return 2
 
     why = ""
