@@ -71,6 +71,7 @@ from kagkit.application.update_uc import (  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -234,9 +235,9 @@ class Update:
         done = self._each("evidence", [[name] for name in changed], run)
         for res in done:
             for key in res.downgraded:
-                print(f"  no longer confirmed, its text changed: {key}")
+                print(one_line(f"  no longer confirmed, its text changed: {key}"))
             for item in res.superseded:
-                print(f"  superseded: {item}")
+                print(one_line(f"  superseded: {item}"))
             self._refused("evidence", res.refused)
         return f"moved={sum(r.moved for r in done)} no_longer_confirmed={sum(len(r.downgraded) for r in done)}"
 
@@ -317,7 +318,7 @@ class Update:
                 ("no longer confirmed", res.downgraded), ("its file is gone or moved", res.stranded),
             ):
                 for item in items:
-                    print(f"  {label}: {item}")
+                    print(one_line(f"  {label}: {item}"))
             if res.stranded:
                 print("  a file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
             self._refused("extract", res.refused)

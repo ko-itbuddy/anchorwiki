@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.vcs.trust import spelled
 from kagkit.domain.links import with_links
 from kagkit.domain.pack_schema import (
     ChunkerRule,
@@ -56,7 +57,7 @@ class TomlPackLoader:
     def load(self, path: str) -> Pack:
         pack_dir = Path(path)
         if not pack_dir.is_dir():
-            raise FileNotFoundError(f"pack directory not found: {pack_dir}")
+            raise FileNotFoundError(f"pack directory not found: {spelled(pack_dir)}")
 
         pack_toml = _parse_toml(pack_dir / "pack.toml")
         types_toml = _parse_toml(pack_dir / "types.toml")

@@ -52,6 +52,7 @@ from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -150,7 +151,7 @@ def draw_tables_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
         )
     except (ImportError, MissingParsers) as error:
-        print(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ...", file=sys.stderr)
+        print(one_line(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ..."), file=sys.stderr)
         failed.append(("", f"tables: {error}"))
         return 1
     if not run.configured:
@@ -159,11 +160,11 @@ def draw_tables_into_kb(
     failed += [("", f"tables: {error}") for error in run.written.errors]
     failed += [(r.source, r.format()) for r in run.written.refused]
     for name, why in run.failed.items():
-        print(f"FAIL tables {name}: {why}; its stored rows were left as they are", file=sys.stderr)
+        print(one_line(f"FAIL tables {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for name, sites in run.low.items():
-        print(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read", file=sys.stderr)
+        print(one_line(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read"), file=sys.stderr)
     for error in run.written.errors:
-        print(f"FAIL tables {error}", file=sys.stderr)
+        print(one_line(f"FAIL tables {error}"), file=sys.stderr)
     if not run.written.ok:
         return 1
     print(
@@ -174,7 +175,7 @@ def draw_tables_into_kb(
     )
     for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted)):
         for item in items:
-            print(f"  {label} {item}")
+            print(one_line(f"  {label} {item}"))
     return max(report_refused(run.written.refused), 1 if run.failed else 0)
 
 
@@ -191,7 +192,7 @@ def _hint_unset(ctx: KBContext) -> None:
         except (RuntimeError, OSError):
             continue  # the run itself reports a source that cannot be read
         if count:
-            print(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read")
+            print(one_line(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read"))
 
 
 def _as_path_text(found: TouchReport) -> str:
