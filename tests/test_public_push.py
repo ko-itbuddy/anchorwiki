@@ -20,6 +20,9 @@ from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion
 from kagkit.adapters.vcs.push_hook import BESIDE, LINE, MARK, hook_text
+from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs.questions import open_questions
+from kagkit.adapters.vcs.trust import remember
 from kagkit.application import push_check_uc
 from kagkit.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_folders, verdict
 from scripts import check, init, peers, push_check
@@ -276,6 +279,26 @@ class TestJudging(PushCase):
         self.assertEqual(self.push(f"{self.url}/page", sha)[0], 3)  # for exactly that address
         self.assertEqual(self.run_(push_check, "--not-public", f"{self.url}/open", answer="y")[0], 0)
         self.assertEqual(self.push(f"{self.url}/open", sha)[0], 3)  # a clear answer counts more
+
+    def test_a_repository_that_is_not_accepted_yet_stops_and_names_trust(self) -> None:
+        self.new_kb()
+        sha = self.commit()
+        self.git("config", "core.sshCommand", "ssh -i mine")
+        code, out = self.push(f"{self.url}/open", sha)
+        self.assertEqual(code, 3, out)
+        self.assertIn("core.sshcommand", out)
+        self.assertEqual(out.count("trust.py --kb "), 2, out)  # once in each language
+        self.assertIn(str(self.kb), out)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.push(str(self.tmp / "bare.git"), sha), (0, ""))  # a folder on this computer
+        self.assertEqual(self.push(f"{self.url}/open", "0" * 40), (0, ""))
+        questions = open_questions(self.kb, [])
+        self.assertEqual(len(questions), 1)
+        remember(questions[0].folder, questions[0].facts)
+        git_facts.forget()
+        self.assertEqual(self.push(f"{self.url}/login", sha), (0, ""))
+        code, out = self.push(f"{self.url}/open", sha)
+        self.assertEqual((code, "trust.py" in out), (3, False), out)
 
     def test_the_other_choice_is_one_line(self) -> None:
         self.new_kb()

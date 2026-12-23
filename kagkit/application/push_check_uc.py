@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
+from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.publicity import (
     NOT_PUBLIC,
     PUBLIC,
@@ -15,6 +16,7 @@ from kagkit.domain.publicity import (
     address_of,
     is_declared,
     stop_text,
+    unseen_text,
     verdict,
 )
 from kagkit.ports.push_check import Publicity, PushAnswers, PushedTrees, PushHook
@@ -40,9 +42,13 @@ def judge_push(
     if address is None:
         return Judged()
     folders: dict[str, None] = {}
-    for commit in dict.fromkeys(parts[1] for line in lines if len(parts := line.split()) == 4):
-        if commit.strip("0"):  # only zeros: a branch is deleted there
-            folders.update(dict.fromkeys(kb.folder for kb in trees.kbs(commit) if not is_declared(kb.config)))
+    commits = dict.fromkeys(parts[1] for line in lines if len(parts := line.split()) == 4)
+    try:
+        for commit in commits:
+            if commit.strip("0"):  # only zeros: a branch is deleted there
+                folders.update(dict.fromkeys(kb.folder for kb in trees.kbs(commit) if not is_declared(kb.config)))
+    except UntrustedRepositoryError as exc:  # nobody could look; a broken tool is another matter, and ends in the hook's WARN
+        return Judged(UNKNOWN_STOPS, unseen_text(address, str(exc), commands([], address)))
     if not folders:
         return Judged()  # nothing was sent anywhere
     found, seen = _look(address, publicity)

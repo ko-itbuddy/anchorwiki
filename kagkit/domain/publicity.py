@@ -12,7 +12,7 @@ from kagkit.domain.peers import identity_of
 
 PUBLIC, NOT_PUBLIC, UNKNOWN = "public", "not public", "unknown"
 
-# The owner's choice: when nobody can tell whether the repository is public, the push stops until a person has said it is not.
+# The owner's choice: when nobody can tell whether the repository is public, or what is pushed, the push stops until a person has answered.
 UNKNOWN_STOPS = True
 
 _HOST = r"(\[[0-9A-Fa-f:.]+\]|[^/:@?#\s\\\[\]]+)"
@@ -115,6 +115,7 @@ class Commands:
 
     declare: Sequence[str]
     not_public: str
+    accept: Sequence[str] = ()
 
 
 def stop_text(address: Address, folders: Sequence[str], found: str, seen: Seen, commands: Commands) -> str:
@@ -148,4 +149,28 @@ Do one:
       {first_en}
       if anyone may read it, declare it public, commit, and push again:
 {declare}
+      this once and knowingly: git push --no-verify"""
+
+
+def unseen_text(address: Address, why: str, commands: Commands) -> str:
+    """The same when the pushed commits could not be looked at, because the user has not accepted this repository yet."""
+    accept = "\n".join(f"        {line}" for line in commands.accept)
+    reason = "\n".join(f"      {_printable(line)}" for line in why.splitlines()[:1])
+    return f"""\
+AnchorWiki가 이 push를 멈췄습니다.
+무엇: 이 저장소의 git 설정을 아직 허락하지 않아서, {address.shown} 로 무엇이 올라가는지 보지 못했습니다.
+{reason}
+왜:   아무도 보지 못한 지식 베이스가 공개 저장소에 올라가면 되돌릴 수 없습니다.
+할 일(하나만):
+      터미널에서 직접 실행해 하나씩 보고 답한 뒤 다시 push 하세요:
+{accept}
+      이번 한 번만 알고 올리려면: git push --no-verify
+
+AnchorWiki stopped this push.
+What: you have not accepted the git settings of this repository yet, so nobody could look at what goes up to {address.shown}.
+{reason}
+Why:  a knowledge base that goes up to a public repository unseen cannot be taken back.
+Do one:
+      run this yourself in a terminal, look at each one and answer, then push again:
+{accept}
       this once and knowingly: git push --no-verify"""

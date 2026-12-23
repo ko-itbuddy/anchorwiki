@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook  # noqa: E402
+from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, kbs_in_checkout  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.push_check_uc import judge_push, keep_hook, public_addresses  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
@@ -126,6 +126,8 @@ def _commands(folders: Sequence[str], address: Address) -> Commands:
     return Commands(
         [f"{start}peers.py name --visibility public --kb {quoted(str(Path.cwd() / folder))}" for folder in folders],
         f"{start}push_check.py --not-public {quoted(address.shown)}",
+        # Without folders nobody could look into the commits: then every KB that lies here.
+        [] if folders else [f"{start}trust.py --kb {kb}" for kb in map(quoted, map(str, kbs_in_checkout(Path.cwd())))] or [f"{start}trust.py --kb <dir>"],
     )
 
 

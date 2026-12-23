@@ -131,6 +131,17 @@ class GitPushHook:
         ]
 
 
+def kbs_in_checkout(top: Path) -> list[Path]:
+    """The KBs that lie here now, found without git."""
+    found = []
+    for folder, below, files in os.walk(top):
+        below[:] = sorted(name for name in below if not name.startswith(".") and name != "node_modules")
+        if "kb.toml" in files and "dumps" in below:
+            found.append(Path(folder))
+            below.clear()
+    return found
+
+
 class GitPushedTrees:
     """See `PushedTrees`."""
 
