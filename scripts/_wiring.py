@@ -44,6 +44,7 @@ from kagkit.application.snapshot_uc import age_of_read, snapshot_sources
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.pack_schema import Pack
+from kagkit.ports.protocols import Clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -199,9 +200,9 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
     return decorate
 
 
-def make_codec(name: str, guard: Guard | None = None) -> Any:
+def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
     if name in DUMP_FORMATS:
-        return SqlDumpCodec(name, guard)
+        return SqlDumpCodec(name, guard, clock)
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
 
 
@@ -410,7 +411,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
     peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
-    codec = make_codec(cfg.codec, peers.refuse)
+    codec = make_codec(cfg.codec, peers.refuse, clock)
     store = make_store(cfg.store, kb_dir)
     grouper = make_grouper(cfg.grouper)
     snapshotted: frozenset[str] = frozenset()

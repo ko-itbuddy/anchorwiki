@@ -92,7 +92,7 @@ _TABLES_2: tuple[str, ...] = (
 # and the rows themselves keep their bytes. Git may keep the lines of both sides of a merge
 # (`merge=union`), so there can be several for one key, in any order.
 SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "row_time": (("row_key", "created_at", "updated_at", "deleted_at", "restored_at", "reason", "after_round"), ("row_key",)),
+    "row_time": (("row_key", "created_at", "updated_at", "said"), ("row_key",)),
     "note": (("kind", "subject", "reason", "noticed_at"), ("kind", "subject")),
 }
 DUMP_FORMATS: dict[str, tuple[str, ...]] = {
@@ -547,7 +547,7 @@ class DumpState:
     rows: Rows
     fingerprint: str
     format_errors: list[str]
-    times: tuple[dict[str, Any], ...] = ()  # the lines of `row_time`, as they stand in the file
+    times: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # row key -> its lines of `row_time`
     notes: tuple[dict[str, Any], ...] = ()
 
 
