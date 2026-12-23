@@ -37,7 +37,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.program import kind_of, program_line, shim_target, version_in  # noqa: E402
+from kagkit.adapters.program import kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
 from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
@@ -89,9 +89,7 @@ class Doctor:
         self.update = how_to_update(self.kind, str(ROOT))
         self.shim = self._shim()
         self.uv = on_path("uv")
-        script = quoted(str(ROOT / "scripts" / "anc.py"))
-        here = f'uv run --no-project --python ">=3.11" {script}' if self.uv else f"{quoted(sys.executable)} {script}"
-        self.anc = "anc" if self.uv and self.shim and self.shim.root == str(ROOT) else here
+        self.anc = "anc" if self.uv and self.shim and self.shim.root == str(ROOT) else starter(ROOT)
 
     @staticmethod
     def _shim() -> Shim | None:
@@ -100,7 +98,7 @@ class Doctor:
         if not (target := shim_target(Path(found))):
             return Shim(found) if target is None else Shim(found, "a folder it does not name")
         root = Path(target).resolve()
-        return Shim(found, str(root), version_in(root))
+        return Shim(found, str(root), version_in(root), shim_is_safe(Path(found)))
 
     def manifests(self) -> Finding:
         found: dict[str, str] = {}

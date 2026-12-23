@@ -600,14 +600,14 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
 
 
 def decide(raw: str, folder: str) -> str | None:
-    """`raw` is what the program hands to its hook. Whatever goes wrong allows the call."""
+    """`raw` is what the program hands to its hook, `folder` where the session is. Whatever goes wrong allows the call."""
     try:
         data = json.loads(raw)
         call = data.get("toolCall") or {"name": data.get("tool_name"), "args": data.get("tool_input")}
         tool, given = call.get("name"), call.get("args")
         if not isinstance(tool, str) or not isinstance(given, dict):
             return None
-        return judge(tool, given, str(data.get("cwd") or folder))
+        return judge(tool, given, os.path.join(folder, str(data["cwd"])) if data.get("cwd") else folder)
     except Exception:  # noqa: BLE001
         return None
 
@@ -622,8 +622,9 @@ def answer(agent: str, why: str | None) -> str:
 
 
 def main(argv: list[str]) -> int:
-    agent = next((after for word, after in zip(argv, argv[1:]) if word == "--agent"), "claude")
-    said = answer(agent, decide(sys.stdin.buffer.read().decode("utf-8", errors="replace"), os.getcwd()))
+    said_of = dict(zip(argv, argv[1:]))  # the command goes into the folder of the plugin, so it names the one of the session
+    agent, folder = said_of.get("--agent", "claude"), said_of.get("--folder") or os.getcwd()
+    said = answer(agent, decide(sys.stdin.buffer.read().decode("utf-8", errors="replace"), folder))
     if said:
         sys.stdout.buffer.write(said.encode("utf-8") + b"\n")
         sys.stdout.flush()

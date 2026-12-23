@@ -35,11 +35,18 @@ sys.pycache_prefix = os.path.join(os.environ.get("KAG_CACHE_DIR") or Path.home()
 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line, python_too_old  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
+
+# The same lines stand in scripts/anc: an empty or relative entry of PATH leads into the open folder.
+_FULL_FOLDERS = """folders=; IFS=:; set -f
+for folder in $PATH; do case $folder in (/*) folders=$folders:$folder;; esac; done
+set +f; unset IFS; PATH=${folders#:}; [ "$PATH" ] || PATH=/usr/bin:/bin
+"""
 
 
 def _scripts() -> list[str]:
@@ -48,29 +55,17 @@ def _scripts() -> list[str]:
 
 def _shim_text(windows: bool) -> str:
     """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
-    script = ROOT / "scripts" / "anc.py"
+    script, first = ROOT / "scripts" / "anc.py", f"{_MARK}; {SHIM_IS_SAFE}"
     if windows:
         # As in scripts/anc.cmd: uv is looked up from the folder of this file and never from the open one.
         return "\r\n".join([
-            f"@rem {_MARK}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"', '@set "uv="', '@pushd "%~dp0"',
+            f"@rem {first}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"', '@set "uv="', '@pushd "%~dp0"',
             '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
             "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
             f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
         ])
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    # As in scripts/anc: no empty or relative entry of PATH, which leads into the open folder.
-    return f"""#!/bin/sh
-# {_MARK}
-folders=
-IFS=:
-set -f
-for folder in $PATH; do case $folder in (/*) folders=$folders:$folder;; esac; done
-set +f
-unset IFS
-PATH=${{folders#:}}
-[ "$PATH" ] || PATH=/usr/bin:/bin
-exec uv run --project '{quoted[0]}' '{quoted[1]}' "$@"
-"""
+    return f"#!/bin/sh\n# {first}\n{_FULL_FOLDERS}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
 def _shim() -> tuple[Path, str]:
