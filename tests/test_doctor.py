@@ -20,7 +20,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
-from kagkit.adapters.program import python_too_old, shim_target, version_in  # noqa: E402
+from kagkit.adapters.program import python_too_old, shim_target, starter, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
 from scripts import anc, default, doctor, lsp  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
@@ -274,7 +274,7 @@ class SideBySideTest(_Settings):
         self.assertEqual(about(old, "anc")[0], 0)
         code, said = about(new, "anc")
         self.assertEqual((code, said["said"]), (1, f"anc in the terminal is {OLD} ({old}), this program is {NEW}"))
-        self.assertTrue(said["do"].endswith(f"{new / 'scripts' / 'anc.py'} setup"), said["do"])
+        self.assertTrue(said["do"].endswith(f"{starter(new)} setup"), said["do"])
 
         self.assertEqual(start(new, "setup").returncode, 0)  # what it said to do
         self.assertEqual(about(new, "anc")[0], 0)

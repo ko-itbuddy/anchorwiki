@@ -13,8 +13,7 @@ import sys
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.program import kind_of
-from kagkit.adapters.vcs.trust import quoted
+from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
 SIZE = "1.6 MB from pypi.org, pinned in uv.lock"
@@ -38,8 +37,7 @@ def missing(root: Path, command: str) -> str:
     place = environment(root)
     if place is None or (place / "complete").is_file():
         return ""
-    starter = f"& {quoted(str(root / 'scripts' / 'anc.cmd'))}" if os.name == "nt" else f"sh {quoted(str(root / 'scripts' / 'anc'))}"
-    return f"{command} needs the parser packages ({SIZE}). Run: {starter} install parsers --yes"
+    return f"{command} needs the parser packages ({SIZE}). Run: {starter(root)} install parsers --yes"
 
 
 def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:

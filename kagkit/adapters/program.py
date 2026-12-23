@@ -8,6 +8,7 @@ import shlex
 from pathlib import Path
 
 from kagkit import __version__
+from kagkit.domain.shell_words import quoted
 
 # Where the programs keep what they installed: the variable that moves their folder, that folder in the home folder
 # (GEMINI_CLI_HOME stands for the home folder itself), and the place in it.
@@ -28,6 +29,13 @@ def kind_of(root: Path) -> str:
     if any(root.is_relative_to(place.resolve()) for place in places):
         return "plugin"
     return "clone" if (root / ".git").exists() else "copy"
+
+
+def starter(root: Path) -> str:
+    """What starts the program from any folder. Never `uv run` without `--project`: it starts the Python of a `.venv`
+    that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
+    windows = os.name == "nt"
+    return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('anc.cmd' if windows else 'anc')), windows)}"
 
 
 def program_line(root: Path) -> str:
