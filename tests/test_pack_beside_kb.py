@@ -6,10 +6,12 @@ import contextlib
 import os
 import re
 import shutil
+import subprocess
 import tomllib
 import unittest
 from pathlib import Path
 
+from kagkit.adapters.on_path import on_path
 from kagkit.domain.model import UntrustedRepositoryError
 from scripts import _wiring, init, trust
 from tests.test_peers import PeersCase
@@ -21,7 +23,7 @@ class TestPackBesideKB(PeersCase):
     def setUp(self) -> None:
         super().setUp()
         self.wiki = self.tmp / "team-wiki"
-        (self.wiki / ".git").mkdir(parents=True)
+        subprocess.run([on_path("git"), "init", "-q", str(self.wiki)], check=True)
         (self.tmp / "elsewhere").mkdir()
 
     def pack(self, *place: str) -> Path:

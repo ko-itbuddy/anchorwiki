@@ -99,15 +99,18 @@ def _made_here(kb_dir: Path) -> bool:
     if not any(name.split("/")[0] == "dumps" for name in _tracked(kb_dir) or ()):
         return False
     ever = _asked(kb_dir.resolve(), ["log", "--all", "--full-history", "-m", "--name-only", "-z", "--format=%x00", "--", "."])
-    return not any(_is_state(part) for name in ever for part in name.strip("\n").split("/"))
+    return ever is not None and not any(_is_state(part) for name in ever for part in name.strip("\n").split("/"))
 
 
-def _asked(folder: Path, args: list[str]) -> list[str]:
+def _asked(folder: Path, args: list[str]) -> list[str] | None:
+    """None when git finds no repository: a folder `.git` can be empty."""
     try:
         done = run_git(folder, args)
     except OSError as exc:
         raise ValueError(f"git cannot be asked what it tracks in {spelled(folder)} ({type(exc).__name__})") from None
     if done.returncode:
+        if done.stderr.startswith(b"fatal: not a git repository"):  # git_env() has git speak English
+            return None
         why = shown(done.stderr.decode("utf-8", "replace").strip(), 300)
         raise ValueError(f"git does not say what it tracks in {spelled(folder)}: {why}")
     return [name for name in done.stdout.decode("utf-8", "surrogateescape").split("\0") if name.strip("\n")]

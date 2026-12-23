@@ -300,7 +300,7 @@ class TestNotRead(ReaderCase):
             data = real(folder, name, limit)
             if name == "node.sql" and len(seen) < busy:
                 seen.append(name)
-                os.utime(self.dumps / name, ns=(busy + len(seen),) * 2)
+                os.utime(self.dumps / name, ns=((busy + len(seen)) * 1_000_000_000,) * 2)  # Windows keeps steps of 100 ns
             return data
 
         with mock.patch.object(peer_folder, "_bytes_of", slow):

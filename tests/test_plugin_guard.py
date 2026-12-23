@@ -146,6 +146,24 @@ class AnswersOfAPersonTest(_Folders):
         self.allowed("git push", "git commit --no-verify -m x", "git config --get core.hooksPath", "git commit -m 'git push --no-verify'")
 
 
+class WindowsPathTest(_Folders):
+    """Read as on Windows, on every system."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.object(plugin_guard, "_WINDOWS", True))
+
+    def test_a_path_with_backslashes_is_the_same_file(self) -> None:
+        self.refused(r"rm ..\team\wiki\kb.db", r"rm ..\\team\\wiki\\kb.db", r"rm ..\team\wiki\dumps\*.sql", r"bash -c 'rm ..\team\wiki\dumps\node.sql'", r"K=..\team; rm $K\wiki\kb.db")
+        self.allowed(r"rm dumps\node.sql", r"cat ..\team\wiki\kb.db", r"rg '\.db' ..\team\wiki", r"find . -name \*.sql")
+
+    def test_what_bash_makes_of_a_backslash_counts_too(self) -> None:
+        self.refused(r"rm ../team/wiki/kb\.db", r"rm ../team/wi\ki/kb.db")
+
+    def test_the_drive_in_the_bash_of_git(self) -> None:
+        self.assertEqual([plugin_guard._native(word) for word in ("/d/wiki", "/D", "/dev/null", "d/wiki")], ["d:/wiki", "D:", "/dev/null", "d/wiki"])
+
+
 class OrdinaryWorkTest(_Folders):
     """What people do in folders that are not ours, and words that only look like something."""
 

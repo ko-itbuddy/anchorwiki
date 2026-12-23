@@ -202,7 +202,7 @@ class TestGuard(unittest.TestCase):
             "echo 'visibility = \"public\"' | sudo tee -a kb/kb.toml",
             "sudo git push --no-verify origin mv",
             "install -m 755 x .git/hooks/pre-push",
-            "rm -f ../team-wiki/.git/hooks/pre-push",
+            "rm -f ../team-wiki/.git/hooks/pre-push", r"rm D:\team-wiki\.git\hooks\pre-push",
             "mv .git/hooks/pre-push /tmp/x",
             "chmod -x .git/hooks/pre-push",
             "cd x; rm .git/anchorwiki-pre-push",
