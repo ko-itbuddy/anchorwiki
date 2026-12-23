@@ -8,7 +8,7 @@ from typing import Any, Collection, Mapping, Protocol
 from kagkit.domain.publicity import Seen
 
 
-NO_ID = "-"  # in place of the id of a KB that states none
+NO_ID = "-"  # a KB that states no id goes by this and its folder; alone, in a line of 0.2.0, it is any such KB
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ class PushHook(Protocol):
         ...
 
     def kbs(self) -> Mapping[str, str]:
-        """The KBs in this checkout: id (`NO_ID` when it states none) and folder."""
+        """The KBs in this checkout: id (or `NO_ID` and its folder) and folder."""
         ...
 
     def push_addresses(self) -> list[str]:

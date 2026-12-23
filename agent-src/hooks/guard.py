@@ -278,6 +278,7 @@ _ONLY_PUSHED_BY_A_PERSON = (
 
 # The hook of the check, and the file with what a person answered.
 _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate", "install", "rsync", "dd", "touch"})
+_STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
 _CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push|push-check\.txt)$")
 
 
@@ -411,6 +412,14 @@ def _unchecked_push(words: list[str]) -> bool:
     return rest[:1] == ["push"] and (no_hooks or any(word.startswith("--no-veri") for word in rest))
 
 
+def _behind_a_starter(words: list[str]) -> list[str]:
+    """Without `sudo -u x` and the like. An option may take a value, so the first command that we know counts."""
+    known = _FILE_CHANGERS | _TALKERS | {"sed", "perl", "tee"}
+    if _basename(words[0]) not in _STARTERS:
+        return words
+    return words[next((i for i, word in enumerate(words) if _basename(word) in known), 0):]
+
+
 def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     """Why a shell text is refused that answers what only a person answers."""
     try:
@@ -434,13 +443,15 @@ def _answered(command: str, depth: int) -> str | None:
         if words[0] == "eval" and (why := _answered(" ".join(words[1:]), depth + 1)):
             return why
         changed = {after for word, after in zip(words, words[1:]) if word == _REDIRECT}
-        if words[0] in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in words[1:]) or words[0] == "tee":
-            changed |= set(words[1:])
-        if any(map(_CHECK_FILE_RE.search, changed | set(words[1:] if _basename(words[0]) in _FILE_CHANGERS else ()))):
+        done, *to = _behind_a_starter(words)
+        done = _basename(done)
+        if done in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in to) or done == "tee":
+            changed |= set(to)
+        if any(map(_CHECK_FILE_RE.search, changed | set(to if done in _FILE_CHANGERS else ()))):
             return _ONLY_PUSHED_BY_A_PERSON
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
-        if "kb.toml" in into and re.search(r"\bpublic\b", command if words[0] == "tee" or _GIVEN in words else " ".join(words)):
+        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or _GIVEN in words else " ".join(words)):
             return _ONLY_PUBLIC_BY_A_PERSON
         if words[0] in _TALKERS:
             continue
