@@ -37,7 +37,7 @@ If your work is not finished when the version comes out, a maintainer moves the 
 | `release/X.Y.Z` | The work of the milestone `vX.Y.Z`. All work starts here and comes back here. With the release it goes into `main` and is deleted |
 | `feat/`, `fix/`, `perf/`, `docs/` | One piece of work |
 
-- The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version.
+- The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
 - A push starts no check on GitHub. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
