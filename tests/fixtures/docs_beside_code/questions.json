@@ -1,0 +1,394 @@
+[
+ {
+  "name": "shop",
+  "pack": "packs/code-repo",
+  "sources": [
+   [
+    "docs",
+    "doc",
+    "examples/shop/docs"
+   ],
+   [
+    "code",
+    "code",
+    "examples/shop/code"
+   ]
+  ],
+  "questions": [
+   {
+    "q": "환불 가능 기간은 어디서 검사해?",
+    "in": "doc",
+    "right": [
+     "환불은 결제 후 7일"
+    ]
+   },
+   {
+    "q": "환불은 며칠 안에 요청할 수 있어?",
+    "in": "doc",
+    "right": [
+     "환불은 결제 후 7일"
+    ]
+   },
+   {
+    "q": "쿠폰을 쓴 주문은 얼마를 환불해?",
+    "in": "doc",
+    "right": [
+     "쿠폰을 사용한 주문은",
+     "실제 결제한 금액 기준"
+    ]
+   },
+   {
+    "q": "배송비는 얼마야?",
+    "in": "doc",
+    "right": [
+     "기본 배송비는"
+    ]
+   },
+   {
+    "q": "무료 배송은 얼마부터야?",
+    "in": "doc",
+    "right": [
+     "기본 배송비는"
+    ]
+   },
+   {
+    "q": "당일 출고 기준이 뭐야?",
+    "in": "doc",
+    "right": [
+     "당일 출고된다"
+    ]
+   },
+   {
+    "q": "출고된 주문도 취소할 수 있어?",
+    "in": "doc",
+    "right": [
+     "바로 취소할 수 없으며",
+     "출고 전 주문은"
+    ]
+   },
+   {
+    "q": "환불이 거절되는 주문은?",
+    "in": "doc",
+    "right": [
+     "환불은 결제 후 7일"
+    ]
+   },
+   {
+    "q": "부분 환불은 어떤 금액 기준이야?",
+    "in": "doc",
+    "right": [
+     "실제 결제한 금액 기준",
+     "쿠폰을 사용한 주문은"
+    ]
+   },
+   {
+    "q": "배송비",
+    "in": "doc",
+    "right": [
+     "기본 배송비는"
+    ]
+   },
+   {
+    "q": "compute_refundable_amount",
+    "in": "code",
+    "right": [
+     "compute_refundable_amount"
+    ]
+   },
+   {
+    "q": "쿠폰 할인 금액을 계산하는 함수는?",
+    "in": "code",
+    "right": [
+     "get_coupon_discount",
+     "apply_coupon"
+    ]
+   },
+   {
+    "q": "which function charges a payment?",
+    "in": "code",
+    "right": [
+     "charge"
+    ]
+   },
+   {
+    "q": "create order record",
+    "in": "code",
+    "right": [
+     "create_order"
+    ]
+   },
+   {
+    "q": "cancel an order before shipment",
+    "in": "code",
+    "right": [
+     "cancel_order"
+    ]
+   },
+   {
+    "q": "check_refund_window 는 뭘 부르지?",
+    "in": "code",
+    "right": [
+     "check_refund_window"
+    ]
+   },
+   {
+    "q": "직원 휴가는 며칠이야?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "점심 메뉴가 뭐야?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "서버 배포는 누가 해?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "회원 등급 기준은?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "재고 부족 알림은 어디서 보내?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "환율은 어떻게 계산해?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "주문 내역을 엑셀로 내려받을 수 있어?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "영수증 재발행 방법",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "환불 요청을 처리하는 함수는 어디 있어?",
+    "in": "code",
+    "right": [
+     "request_refund"
+    ]
+   },
+   {
+    "q": "주문 취소 함수가 어느 파일에 있어?",
+    "in": "code",
+    "right": [
+     "cancel_order"
+    ]
+   },
+   {
+    "q": "환불 금액 계산은 코드 어디서 해?",
+    "in": "code",
+    "right": [
+     "compute_refundable_amount"
+    ]
+   },
+   {
+    "q": "쿠폰을 주문에 적용하는 함수 이름이 뭐야?",
+    "in": "code",
+    "right": [
+     "apply_coupon"
+    ]
+   },
+   {
+    "q": "주문 환불 코드",
+    "in": "code",
+    "right": [
+     "refund_payment",
+     "request_refund",
+     "compute_refundable_amount"
+    ]
+   },
+   {
+    "q": "환불 기간을 확인하는 코드는 어느 함수야?",
+    "in": "code",
+    "right": [
+     "check_refund_window"
+    ]
+   },
+   {
+    "q": "where is a refund requested in the code?",
+    "in": "code",
+    "right": [
+     "request_refund"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "library",
+  "pack": "packs/code-repo",
+  "sources": [
+   [
+    "docs",
+    "doc",
+    "examples/town-library/regulations"
+   ],
+   [
+    "code",
+    "code",
+    "tests/fixtures/docs_beside_code/library"
+   ]
+  ],
+  "questions": [
+   {
+    "q": "대출 기간은 며칠이야?",
+    "in": "doc",
+    "right": [
+     "대출일로부터"
+    ]
+   },
+   {
+    "q": "한 번에 몇 권까지 빌릴 수 있어?",
+    "in": "doc",
+    "right": [
+     "최대 5권"
+    ]
+   },
+   {
+    "q": "연체하면 어떻게 돼?",
+    "in": "doc",
+    "right": [
+     "연체 일수만큼"
+    ]
+   },
+   {
+    "q": "도서 대출 권수는 최대 몇 권이야?",
+    "in": "doc",
+    "right": [
+     "최대 5권"
+    ]
+   },
+   {
+    "q": "이용규칙의 목적은?",
+    "in": "doc",
+    "right": [
+     "기본 사항을 정한다"
+    ]
+   },
+   {
+    "q": "반납 기한을 연체한 회원은 얼마나 정지돼?",
+    "in": "doc",
+    "right": [
+     "연체 일수만큼"
+    ]
+   },
+   {
+    "q": "대출 기간이 14일에서 바뀌었어?",
+    "in": "doc",
+    "right": [
+     "종전 14일"
+    ]
+   },
+   {
+    "q": "연체 제재",
+    "in": "doc",
+    "right": [
+     "연체 일수만큼"
+    ]
+   },
+   {
+    "q": "회원증 인쇄하는 함수",
+    "in": "code",
+    "right": [
+     "print_member_card"
+    ]
+   },
+   {
+    "q": "반납 안내 메일은 어디서 보내?",
+    "in": "code",
+    "right": [
+     "send_notice"
+    ]
+   },
+   {
+    "q": "check_loan_limit",
+    "in": "code",
+    "right": [
+     "check_loan_limit"
+    ]
+   },
+   {
+    "q": "suspend_member 는 어디 있어?",
+    "in": "code",
+    "right": [
+     "suspend_member"
+    ]
+   },
+   {
+    "q": "lend book to a member",
+    "in": "code",
+    "right": [
+     "lend_book"
+    ]
+   },
+   {
+    "q": "주차장은 어디야?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "열람실 좌석 예약은 어떻게 해?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "프린터 요금이 얼마야?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "도서관 관장은 누구야?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "회원 탈퇴는 어떻게 해?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "전자책 대출도 돼?",
+    "in": "none",
+    "right": []
+   },
+   {
+    "q": "연체 회원을 정지시키는 함수는?",
+    "in": "code",
+    "right": [
+     "suspend_member"
+    ]
+   },
+   {
+    "q": "대출 권수 제한을 검사하는 코드는 어디야?",
+    "in": "code",
+    "right": [
+     "check_loan_limit"
+    ]
+   },
+   {
+    "q": "도서 대출을 처리하는 함수",
+    "in": "code",
+    "right": [
+     "lend_book"
+    ]
+   },
+   {
+    "q": "연체 안내를 보내는 코드",
+    "in": "code",
+    "right": [
+     "send_notice"
+    ]
+   }
+  ]
+ }
+]

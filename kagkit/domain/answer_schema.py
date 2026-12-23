@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.domain.addresses import address_note
+from kagkit.domain.alignment import asks_for_code
 from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, stands_beside
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
@@ -493,7 +494,20 @@ def build_answer_packet(
 
             # Behind the rows that the question itself found, before those that are only beside them.
             first = sum(1 for f in found if f.id in asked_for)
-            facts = [*found[:first], *facts, *found[first:]]
+            line, code = found[:first], asks_for_code(question)
+
+            def gives_way(row: CitedFact, passage: CitedFact) -> bool:
+                """Code that nobody confirmed and that holds no word more than the passage; without `holds` it is all of them."""
+                if code or passage.weak or row.confidence == "confirmed" or not row.evidence:
+                    return False
+                if any(adapter_by_kind.get(ev.kind, ev.kind) != "code" for ev in row.evidence):
+                    return False
+                return row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
+
+            for passage in reversed(facts):
+                at = next((i for i in range(len(line), 0, -1) if line[i - 1].node_type != "chunk" and not gives_way(line[i - 1], passage)), 0)
+                line.insert(at, passage)
+            facts = [*line, *found[first:]]
 
     facts.sort(key=lambda f: (f.weak, place(f.decision)))
     return AnswerPacket(
