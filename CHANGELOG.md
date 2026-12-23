@@ -6,9 +6,17 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **아주 긴 이름:** 점이나 밑줄로 이은 조각이 1,000개가 넘는 이름을 물으면 오류로 끝났습니다. 이제 끝까지 비교하고, 없으면 없다고 답합니다. 위키에 없는 낱말을 물을 때 모든 문단의 경로를 여러 번 읽던 것도 한 번으로 줄였습니다([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
+
 ### 0.4.2 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+#### Fixed
+
+- **Very long names:** a question with a name of more than 1,000 parts, joined by dots or underscores, ended in an error. The whole name is compared now, and the answer says so when it is not there. For a word that is not in the knowledge base, the paths of all passages were read several times; they are read once now ([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
 
 ## 0.4.1
 
