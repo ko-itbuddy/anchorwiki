@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,11 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
+from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
-from kagkit.domain.row_time import by_key, line_problem, lines_from_history, stamp
+from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.row_time import SINCE, by_key, line_problem, lines_from_history, stamp
+from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock
 
@@ -252,14 +256,26 @@ def _parse_time(line: str) -> dict[str, Any]:
     return {"row_key": key.replace("''", "'"), "created_at": created, "updated_at": updated, "said": said}
 
 
+_FIRST_VALUE = re.compile(rb"^INSERT INTO \"[a-z_]+\" \([^)\n]*\) VALUES \('((?:[^'\n]|'')*)'.*$", re.M)
+
+
+def _lines_of(data: bytes, first_values: Collection[str]) -> bytes:
+    """The lines whose first value is one of these: parsing a large file for a few rows takes long."""
+    wanted = {v.replace("'", "''").encode("utf-8") for v in first_values}
+    return b"\n".join(m[0] for m in _FIRST_VALUE.finditer(data.replace(b"\r\n", b"\n")) if m[1] in wanted)
+
+
 def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) -> list[str]:
     head = f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
     return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
+def _lines_file(table: str, items: list[dict[str, Any]]) -> bytes:
+    return "".join(f"{line}\n" for line in _encoded(table, SIDE_SPECS[table][0], items)).encode("utf-8")
+
+
 def _times_file(times: Mapping[str, dict[str, Any]]) -> bytes:
-    lines = _encoded("row_time", SIDE_SPECS["row_time"][0], [times[key] for key in sorted(times)])
-    return "".join(f"{line}\n" for line in lines).encode("utf-8")
+    return _lines_file("row_time", [times[key] for key in sorted(times)])
 
 
 def _parse_files(
@@ -272,6 +288,11 @@ def _parse_files(
         if table not in known:
             errors.append(f"unknown dump table file: {table}.sql")
             if strict:
+                if table in SIDE_SPECS:
+                    raise ValueError(
+                        f"{errors[-1]}: it belongs to the format sqldump-3 and kb.toml names an older one. Take kb.toml from git, "
+                        "or, when the move to that format was undone, take this file away"
+                    )
                 raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki, or take the file away)")
             continue
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -284,7 +305,7 @@ def _parse_files(
                 if not line:
                     raise ValueError("blank line not allowed in dump")
                 row = _parse_time(line) if table == "row_time" else parse_line(line, table)
-                if table in SIDE_SPECS and (problem := line_problem(table, row)):
+                if table in SIDE_SPECS and (problem := line_problem(table, row) or (note_problem(row) if table == "note" else "")):
                     raise ValueError(problem)
             except ValueError as exc:
                 if strict:
@@ -367,7 +388,7 @@ class SqlDumpCodec:
         with self.locked(dump_dir):
             files = _files(base)
         tables, errors = _parse_files(files, self.tables, strict=True)
-        times, notes = by_key(tables.pop("row_time", ())), tuple(tables.pop("note", ()))
+        times, notes = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ()))
         return DumpState(Rows(tables), _fingerprint(files, self.tables), errors, times, notes)
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
@@ -380,25 +401,51 @@ class SqlDumpCodec:
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
         return Rows(_parse_files(files, self.tables, strict=True)[0]).table(table)
 
+    def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
+        """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""
+        if "row_time" not in self.tables:
+            return dict.fromkeys(keys, RecordDate(recorded_unknown_reason=NO_TIMES))
+        wanted: dict[str, set[str]] = {"row_time": {*keys, SINCE}, "evidence": set(keys)}
+        for key in keys:
+            table, pk = parse_row_key(key)
+            wanted.setdefault(table, set()).add(pk[0])
+        with self.locked(dump_dir):
+            found = {
+                table: _lines_of(_read_dump(path), values)
+                for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
+            }
+        tables = _parse_files(found, self.tables, strict=True)[0]
+        times = by_key(tables.pop("row_time", ()))
+        return record_dates(keys, Rows(tables), times, now)
+
+    def notes(self, dump_dir: str) -> dict[str, str]:
+        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
+        path = Path(dump_dir) / "note.sql"
+        if "note" not in self.tables or not path.is_file():
+            return {}
+        with self.locked(dump_dir):
+            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True)[0].get("note", ()))
+
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
         return [parse_line(line, table) for line in _lines(text) if line]
 
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, seen: Seen = Seen(),
     ) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
         Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
         what this one may not say, are left out and returned. `by_hand` are rows that a person or
         a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
-        `restored`: the key of a row that comes back -> when it was created and last changed.
+        `restored`: the key of a row that comes back -> when it was created and last changed;
+        `seen`: which cited texts were compared with their originals just now.
         """
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             rows, refused = self.screen(rows, state.rows, by_hand)
-            self._write_locked(Path(dump_dir), rows, state, moved, restored)
+            self._write_locked(Path(dump_dir), rows, state, moved, restored, seen)
         return refused
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
@@ -407,7 +454,7 @@ class SqlDumpCodec:
 
     def _write_locked(
         self, base: Path, rows: Rows, state: DumpState | None = None, moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, seen: Seen = Seen(),
     ) -> None:
         state = state or self.load(str(base))
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
@@ -435,6 +482,10 @@ class SqlDumpCodec:
             return not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
 
         changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
+        if "note" in self.tables:
+            notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
+            if notes != state.notes:
+                changed["note.sql"] = _lines_file("note", note_lines(notes))
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
         if "row_time" in self.tables:

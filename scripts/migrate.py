@@ -101,7 +101,7 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
 
 def _migrate_times(ctx: KBContext, args: argparse.Namespace) -> int:
     done = migrate_times(
-        LocalFS(ROOT), make_codec(WITH_TIMES, clock=ctx.clock), make_records(ctx.cfg, ctx.kb_dir, ctx.dump_dir)["records"], ctx.clock,
+        LocalFS(ROOT), make_codec(WITH_TIMES, clock=ctx.clock), make_records(ctx.dump_dir), ctx.clock,
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stored_as=ctx.cfg.codec, apply=args.apply, unknown=args.unknown,
     )
     if done.error:

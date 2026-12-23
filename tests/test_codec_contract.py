@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -164,6 +165,31 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.assertTrue((journal / "memo.sql").exists())
         self.assertEqual(make_codec("sqldump-new").read(str(self.dumps)).table("memo"), [{"subject": "a", "reason": "b"}])
         self.assertFalse(journal.exists())
+
+
+class OlderKBsStayAsTheyAre(unittest.TestCase):
+    def test_a_write_changes_no_byte_and_the_fingerprint_is_the_old_one(self) -> None:
+        """Programs of 0.1.0 and 0.2.0 meet in one KB: the format with times must not reach the others."""
+        tables = (
+            "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review",
+            "schema_migration",
+        )
+        for name in ("shop", "town-library"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                dumps = Path(tmp) / "dumps"
+                shutil.copytree(ROOT / "examples" / name / "kb" / "dumps", dumps)
+                before = {p.name: p.read_bytes() for p in dumps.iterdir()}
+                codec = SqlDumpCodec()
+                rows = codec.read(str(dumps))
+                changed = {**rows.table("node")[0], "summary": "another"}
+                codec.write(str(dumps), Rows({**rows.to_dict(), "node": [changed, *rows.table("node")[1:]]}))
+                codec.write(str(dumps), rows)
+                self.assertEqual({p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in dumps.iterdir()},
+                                 {name: data.replace(b"\r\n", b"\n") for name, data in before.items()})
+                told = hashlib.sha256(b"sqldump\n")
+                for table in tables:
+                    told.update(table.encode() + b"\0" + before.get(f"{table}.sql", b"").replace(b"\r\n", b"\n") + b"\0")
+                self.assertEqual(codec.fingerprint(str(dumps)), told.hexdigest())
 
 
 if __name__ == "__main__":

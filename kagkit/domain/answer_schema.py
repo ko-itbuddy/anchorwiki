@@ -516,6 +516,8 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
     for s in entries:
         status = "could not check" if s["status"] == "unchecked" else s["status"]
         since = f" since {day}" if (day := day_of(s.get("outdated_since", ""))) else ""
+        if not since and (day := day_of(s.get("outdated_noticed_at", ""))):
+            since = f", first noticed {day}"
         lines.append(f"- `{s['id']}` **`{s['locator']}`** (`{s['source']}`, {status}{since})")
         lines.append("  - 기록 당시 (recorded):")
         lines.extend(f"    > {ln}" for ln in (s["recorded"] or "(저장된 원문 없음)").splitlines()[:6])

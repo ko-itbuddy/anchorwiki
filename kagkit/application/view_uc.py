@@ -26,7 +26,7 @@ from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.source_date import in_future
-from kagkit.domain.row_hash import checked_by_person, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
@@ -40,8 +40,6 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
-from kagkit.ports.record_history import RecordHistory
-from kagkit.ports.route_map import Readings
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _WHOLE_FILE = 10**9
@@ -489,6 +487,26 @@ def _with_outdated_since(
     return {**{k: v for k, v in entry.items() if k != "place"}, "outdated_since": since}
 
 
+def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], codec: DumpCodec, dump_dir: str, now: datetime) -> list[dict[str, str]]:
+    """Where git has no date: when `refresh` first noticed the change. In a KB that stores no such notes nothing is added."""
+    if "note" not in codec.tables or not entries:
+        return entries
+    notes = codec.notes(dump_dir)
+    subjects = [
+        "" if entry["outdated_since"] or entry["status"] != DriftStatus.CHANGED.value else cited_subject(entry["source"], *json.loads(raw["place"])[:2])
+        for entry, raw in zip(entries, found, strict=True)
+    ]
+    keys = {e["id"] for e, s in zip(entries, subjects, strict=True) if s in notes and e["id"].startswith(("node:", "edge:"))}
+    since = codec.record_dates(dump_dir, keys, now) if keys else {}
+
+    def at(entry: dict[str, str], subject: str) -> str:
+        when = notes.get(subject, "")
+        # A note from before the row was written is about an earlier change, which was over by then.
+        return "" if when and entry["id"] in since and when < since[entry["id"]].first_recorded_at else when
+
+    return [{**entry, "outdated_noticed_at": at(entry, subject)} for entry, subject in zip(entries, subjects, strict=True)]
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -505,8 +523,6 @@ def query_view(
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     with_dates: bool = False,
-    records: RecordHistory | None = None,
-    kept_records: Readings | None = None,
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -524,7 +540,6 @@ def query_view(
             by_person=view.by_person, addresses=view.addresses, decisions=view.decisions,
             with_dates=with_dates and searched is store,  # only for the text that is shown
             drift=drift_of(view),
-            records=records, kept_records=kept_records,
         )
 
     full = run(view.full)
@@ -533,7 +548,7 @@ def query_view(
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): _source_of(s, kb_dir, fs) for s in codec.read_table(dump_dir, "source")} if found else {}
-    matched = [_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found]
+    matched = _noticed([_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
     outcome = full if store is view.full else run(store)
     changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
