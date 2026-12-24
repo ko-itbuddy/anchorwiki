@@ -304,5 +304,36 @@ class LeaveOutTest(_Answered):
         self.assertNotIn(KEY, checked_by_person(self.rows()))
 
 
+class LoopTest(_Answered):
+    def test_three_bad_lines_are_carried_to_the_end_and_none_is_lost(self) -> None:
+        sound = [(name, line) for name, data in self.files().items() for line in data.splitlines()]
+        rule = self.lines("node")[3].rstrip(b"\n")
+        self.break_the_rule()
+        self.put("node", *self.lines("node"), b"half a row of rule:refund-window\n")
+        self.put("edge", *self.lines("edge"), b"half a row about the basket\n")
+        total = self.total()
+        self.look()
+        self.assertEqual([entry["number"] for entry in self.left()], [1, 2, 3])
+
+        code, said = self.answer({"1": {"row": ROW}, "2": {"same as": 1}, "3": {"ask": "What is this line?"}})
+
+        self.assertEqual(code, NEED_LOOK, said)
+        self.assertEqual([(entry["number"], entry["ask"]) for entry in self.left()], [(3, "What is this line?")])
+
+        code, said = self.answer({"3": "leave it out"})
+
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.splitlines()[-1],
+                         f"all {total} lines accounted for: {total - 3} moved, 0 repaired, 2 answered, 1 left out (move-left-out.md)")
+        moved = self.files()
+        for name, line in sound:
+            if line != rule:
+                values = line.partition(b" VALUES (")[2].removesuffix(b");")
+                self.assertTrue(values)
+                self.assertIn(values, moved[name], name)
+        self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})
+        self.assertIn("\n    half a row about the basket\n", (self.kb / "move-left-out.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
