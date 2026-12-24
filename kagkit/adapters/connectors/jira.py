@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import base64
-import json
 import os
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
+from kagkit.adapters.connectors._http import NotSetUp, filter_headers_for_url, safe_get_bytes, safe_get_json
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
@@ -39,6 +38,17 @@ def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
     return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
+_IN_KOREAN = {"blocks": "이 티켓이 막고 있음", "is blocked by": "이 티켓을 막고 있음"}
+
+
+def _relation(link: dict[str, Any]) -> str:
+    """How this ticket stands to the other one, in the words of the service."""
+    kind = link.get("type") or {}
+    words = str((kind.get("outward") if link.get("outwardIssue") else kind.get("inward")) or kind.get("name") or "").strip()
+    korean = _IN_KOREAN.get(words.lower())
+    return f"{words}({korean})" if korean else words
+
+
 class JiraConnector:
     kind = "jira"
 
@@ -58,21 +68,26 @@ class JiraConnector:
         self._get_json = http_get_json or _default_get_json
         self._get_bytes = http_get_bytes or _default_get_bytes
         self._cache = image_cache
+        self.left_out: tuple[str, ...] = ()
+        self.answer: dict[str, Any] = {}
 
     def _resolve_base_url(self) -> str:
         raw = self._base_url if self._base_url is not None else os.environ.get("JIRA_BASE_URL", "")
         if not raw and self._get_json is _default_get_json:
-            raise RuntimeError(
+            raise NotSetUp(
                 "JIRA_BASE_URL environment variable is not set; export JIRA_BASE_URL "
                 "and JIRA_TOKEN in your shell before syncing Jira tickets."
             )
         return raw.rstrip("/")
 
+    def keep_images_in(self, folder: Path) -> None:
+        self._cache = DesignImageCache(folder)
+
     def _headers(self) -> dict[str, str]:
         tok = self._token if self._token is not None else os.environ.get("JIRA_TOKEN", "")
         email = self._email if self._email is not None else os.environ.get("JIRA_EMAIL", "")
         if not tok and self._get_json is _default_get_json:
-            raise RuntimeError(
+            raise NotSetUp(
                 "JIRA_TOKEN environment variable is not set; export JIRA_TOKEN "
                 "(and JIRA_EMAIL for Cloud Basic auth) in your shell."
             )
@@ -126,7 +141,7 @@ class JiraConnector:
         raw_origin = str(target.get("origin_url") or f"{base}/browse/{key}")
         origin_url = resolve_and_validate_origin_url("jira", raw_origin, ticket_key=key)
 
-        fields_q = "summary,description,status,labels,components,attachment,issuelinks,updated"
+        fields_q = "summary,description,status,labels,components,attachment,issuelinks,updated,parent,subtasks,comment,issuetype"
         data = self._get_json(
             f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields={fields_q}",
             headers,
@@ -137,24 +152,27 @@ class JiraConnector:
         updated = str(fields.get("updated") or "v1").strip()
         uid = unit_id.strip() or sanitize_unit_slug(f"jira-{key.lower()}")
 
-        desc_md = jira_adf_to_markdown(fields.get("description"))
+        away: list[str] = []
+        desc_md = jira_adf_to_markdown(fields.get("description"), away)
         refusal = refusal_for(source_name, uid, uid, f"{summary}\n{desc_md}")
         if refusal:
             raise RefusedContent(refusal)
 
-        linked_refs: list[str] = []
-        for lk in fields.get("issuelinks") or []:
-            if not isinstance(lk, dict):
-                continue
-            target_issue = lk.get("outwardIssue") or lk.get("inwardIssue") or {}
-            lk_key = str(target_issue.get("key") or "").strip()
-            if lk_key:
-                linked_refs.append(f"{lk_key} ({base}/browse/{lk_key})")
+        def named(issue: Any) -> str:
+            other = str((issue or {}).get("key") or "").strip()
+            return f"{other} ({base}/browse/{other})" if other else ""
 
-        extra_meta = {"ticket_key": key, "status": status_name}
-        if linked_refs:
-            extra_meta["linked_issues"] = ", ".join(linked_refs)
-        body = ensure_structured_unit_body("jira", desc_md, origin_url=origin_url, extra_meta=extra_meta)
+        links = [lk for lk in fields.get("issuelinks") or [] if isinstance(lk, dict)]
+        linked = [(_relation(lk), named(lk.get("outwardIssue") or lk.get("inwardIssue"))) for lk in links]
+        facts = {
+            "ticket_key": key,
+            "status": status_name,
+            "parent": named(fields.get("parent")),
+            "subtasks": ", ".join(filter(None, map(named, fields.get("subtasks") or []))),
+        }
+        relations = ", ".join(f"{how} {other}".strip() for how, other in linked if other)
+        if relations:  # first, because an answer shows the beginning of a ticket
+            desc_md = f"- linked_issues: {relations}\n\n{desc_md}"
 
         labels = [str(x) for x in fields.get("labels") or [] if x]
         comps = [str(c.get("name") or "") for c in fields.get("components") or [] if isinstance(c, dict) and c.get("name")]
@@ -167,6 +185,7 @@ class JiraConnector:
         height = 0
         extra_rels: list[str] = []
         img_idx = 0
+        unread = 0
         for att in fields.get("attachment") or []:
             if not isinstance(att, dict):
                 continue
@@ -174,6 +193,7 @@ class JiraConnector:
             ext = Path(fname).suffix.lower()
             dl_url = str(att.get("content") or "")
             if ext not in ALLOWED_IMAGE_EXTS or not dl_url:
+                unread += 1
                 continue
             img_bytes = self._get_bytes(dl_url, filter_headers_for_url(headers, dl_url, base))
             rel, sha, w, h = cache.store_image(
@@ -189,6 +209,19 @@ class JiraConnector:
             else:
                 extra_rels.append(rel)
             img_idx += 1
+
+        comment = fields.get("comment") or {}
+        comments = max(int(comment.get("total") or 0), len(comment.get("comments") or []))
+        if comments:
+            away.append(f"댓글 {comments}개는 읽지 않음")
+        if unread:
+            away.append(f"그림이 아닌 첨부 {unread}개")
+        if int((fields.get("issuetype") or {}).get("hierarchyLevel") or 0) > 0:
+            away.append("이 티켓 아래에 든 티켓 목록")
+        self.answer = data
+        self.left_out = tuple(away)
+        facts[LEFT_OUT] = ", ".join(away)
+        body = with_facts(ensure_structured_unit_body("jira", desc_md, origin_url=origin_url, extra_meta=facts), facts)
 
         spec = DesignUnitSpec(
             unit_id=uid,
