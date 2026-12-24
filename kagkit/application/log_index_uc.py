@@ -152,12 +152,13 @@ def _marks(rows: Rows, lines: list[Line], look_up: LookUp | None, today: str) ->
         if row and mark and (row["label"], row["summary"], attrs) == said_by(line, None, mark):
             before[line.node] = mark
     seen = {node for node, mark in before.items() if "commit_seen" in mark}
-    marks, moved = {}, []
+    marks: dict[str, dict[str, Any]] = {}
+    moved: list[tuple[str, int, str]] = []
     looks = look_up(of_git, seen) if look_up else {}
     for line in of_git:
         look, old = looks.get(line.node, Look(AWAY, "nobody looked for it")), before.get(line.node)
         if look.kind == FOUND:
-            marks[line.node] = old if line.node in seen else {"commit_seen": today}
+            marks[line.node] = before[line.node] if line.node in seen else {"commit_seen": today}
             if look.sha:
                 moved.append((line.doc, line.number, look.sha))
         elif old and (look.kind == AWAY or look.kind == UNKNOWN and line.node in seen):
@@ -195,7 +196,9 @@ def _wanted(
     def is_refuted(item: Drawn) -> bool:
         """A model refutes only what neither a person nor a commit stands behind."""
         said = verdicts.get(item.key)
-        return bool(said and said["verdict"] == "refuted") and (
+        if not said or said["verdict"] != "refuted":
+            return False
+        return (
             item.row["confidence"] == "heuristic" or refuted_by_person(reviews[item.key], str(said["row_sha256"])) is not None)
 
     lifted: set[str] = by_itself
