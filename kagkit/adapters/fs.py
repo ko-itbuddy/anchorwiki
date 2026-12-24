@@ -20,6 +20,7 @@ from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
+from kagkit.domain.personal_data import read_settings as personal_data_settings
 
 
 
@@ -148,6 +149,10 @@ class LocalFS:
         missed = data.get("missed", "off")
         if missed not in ("on", "off"):
             raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
+        try:
+            personal = personal_data_settings(data.get("personal_data", {}))
+        except ValueError as exc:
+            raise ValueError(f"{cfg_path}: {exc}") from None
         return KBConfig(
             pack=_packs(cfg_path, data["pack"]),
             store=str(data.get("store", "sqlite")),
@@ -158,6 +163,7 @@ class LocalFS:
             identity=identity_of(data.get("kb")),
             identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
+            personal=personal,
             timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
         )
 
