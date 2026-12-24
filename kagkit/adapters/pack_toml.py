@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.trust import spelled
+from kagkit.domain.index_type import with_index
 from kagkit.domain.links import with_links
 from kagkit.domain.model import says_person
 from kagkit.domain.pack_schema import (
@@ -239,7 +240,7 @@ class TomlPackLoader:
             raise ValueError("; ".join(taken))
         if says_person(pack.checklist_version):
             raise ValueError(CHECKLIST_OF_A_PERSON)
-        return with_links(with_meanings(pack, self.catalogue()))
+        return with_links(with_index(with_meanings(pack, self.catalogue())))
 
     def scaffold(self, name: str, dest: str) -> None:
         base = Path(dest)
