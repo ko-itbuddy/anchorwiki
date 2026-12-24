@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
+import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.clock import FixedClock
 from kagkit.adapters.row_ids import RowIds
 from kagkit.domain import tsid
