@@ -14,7 +14,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "__future__",
         "ast",
         "bisect",
-        "collections",
+        "collections", "contextlib",
         "dataclasses",
         "datetime",
         "enum",
