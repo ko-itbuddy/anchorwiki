@@ -160,6 +160,37 @@ class A {
             ("publishes", "A.chosen", "name_not_literal")])
         self.assertEqual({g.base for g in found.gaps}, {"mq:sqs"})
 
+    def test_an_address_keeps_region_and_name_and_no_account(self) -> None:
+        found = read("shop", f"""class A {{
+  SqsTemplate sqs;
+  @Value("${{orders.url}}") String url;
+  @Value("${{account}}") String account;
+  void a(Object body) {{ sqs.send("{URL}", body); }}
+  void b(Object body) {{ sqs.send(to -> to.queue(url).payload(body)); }}
+  void c(Object body) {{ sqs.send("https://sqs.us-east-1.amazonaws.com/" + account + "/orders", body); }}
+  void d(Object body) {{ sqs.send("orders", body); }}
+  @SqsListener("{ARN}") void e(String m) {{}}
+  @SqsListener("${{orders.arn}}") void f(String m) {{}}
+}}
+""", application_properties=f"orders.url={URL}\norders.arn={ARN}\naccount={ACCOUNT}\n")
+        self.assertEqual(reasons(found), [])
+        self.assertEqual(uses(found), [
+            "publishes sqs/eu-west-1/orders A.a", "publishes sqs/eu-west-1/orders A.b",
+            "publishes sqs/us-east-1/orders A.c", "publishes sqs/orders A.d",
+            "consumes sqs/eu-west-1/orders A.e", "consumes sqs/eu-west-1/orders A.f"])
+        self.assertNotIn(ACCOUNT, repr(found))
+
+    def test_an_address_of_another_shape_is_a_gap_and_shows_no_account(self) -> None:
+        written = (f"http://localhost:4566/{ACCOUNT}/orders", f"https://queue.example.com/{ACCOUNT}/orders",
+                   f"https://sqs.eu-west-1.amazonaws.com/{ACCOUNT}", f"sqs.eu-west-1.amazonaws.com/{ACCOUNT}/orders",
+                   f"arn:aws:sqs:eu-west-1:{ACCOUNT}", f"arn:aws:sns:eu-west-1:{ACCOUNT}:orders",
+                   f"https://[{ACCOUNT}/orders")
+        methods = "".join(f'  @SqsListener("{name}") void a{i}(String m) {{}}\n' for i, name in enumerate(written))
+        found = read("shop", "class A {\n" + methods + "}\n")
+        self.assertEqual(found.uses, [])
+        self.assertEqual([why for _, _, why in reasons(found)], ["name_not_literal"] * len(written))
+        self.assertNotIn(ACCOUNT, repr(found))
+
     def test_an_annotation_of_the_same_simple_name_is_not_one(self) -> None:
         files = {"src/main/java/shop/A.java": 'package shop;\nclass A { @SqsListener("a") void a() {} }\n',
                  "src/main/java/shop/SqsListener.java": "package shop;\n@interface SqsListener { String value(); }\n"}

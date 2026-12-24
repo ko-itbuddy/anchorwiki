@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from kagkit.adapters.route_map.backend import Spot
 from kagkit.adapters.route_map.java_code import JavaCode, args, invocations, label
@@ -31,6 +32,7 @@ from kagkit.domain.redaction import find_values
 _CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
 _PRIVATE_NAME = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|secret)key)\d*$")
 _PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")
+_QUEUE_HOST = re.compile(r"sqs\.([a-z0-9-]+)\.amazonaws\.com")
 _AMQP = "org.springframework.amqp."
 _RABBIT = (_AMQP + "rabbit.core.RabbitTemplate", _AMQP + "core.AmqpTemplate", _AMQP + "rabbit.core.RabbitOperations",
            _AMQP + "rabbit.core.RabbitMessagingTemplate")
@@ -55,6 +57,28 @@ _BRANCHES = ("if_statement", "switch_expression", "switch_statement", "for_state
 
 class _Unsure(Exception):
     pass
+
+
+def _queue_name(written: str) -> str:
+    """The name of an SQS queue as the map keeps it.
+
+    A URL `https://sqs.<region>.amazonaws.com/<account>/<name>` and an ARN
+    `arn:aws:sqs:<region>:<account>:<name>` give `<region>/<name>`; the account number is dropped.
+    Anything else is a bare name. A bare name joins only a bare name, since it names no region.
+    A text with `/` or `:` in any other shape is not taken over: it may hold an account number."""
+    if "/" not in written and ":" not in written:
+        return written
+    arn = written.split(":")
+    if len(arn) == 6 and arn[:3] == ["arn", "aws", "sqs"] and arn[3] and arn[4] and arn[5] and "/" not in written:
+        return f"{arn[3]}/{arn[5]}"
+    try:
+        url = urlsplit(written)
+    except ValueError:
+        raise _Unsure("name_not_literal") from None
+    host, path = _QUEUE_HOST.fullmatch(url.netloc.lower()), url.path.split("/")
+    if url.scheme != "https" or host is None or len(path) != 3 or not path[1] or not path[2]:
+        raise _Unsure("name_not_literal")
+    return f"{host.group(1)}/{path[2]}"
 
 
 @dataclass
@@ -215,7 +239,7 @@ class SpringQueues:
             queue = given[0]
         else:
             raise _Unsure("default_destination")
-        self._add(PUBLISHES, SQS, spot, self._text(file, queue))
+        self._add(PUBLISHES, SQS, spot, _queue_name(self._text(file, queue)))
 
     def _chosen(self, options: Node) -> Node:
         """What the one `.queue(..)` on the lambda's own parameter is given; a block must run straight through."""
@@ -276,7 +300,7 @@ class SpringQueues:
                 found += [self._declared_binding(file, v) for v in values]
             elif key == "topicPattern":
                 raise _Unsure("name_is_a_pattern")
-        return found
+        return [_queue_name(name) for name in found] if broker == SQS else found
 
     def _inner(self, file: str, mark: Node, *names: str) -> str:
         for key, values in _arguments(mark) if mark.type == "annotation" else ():
