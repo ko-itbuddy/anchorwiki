@@ -302,6 +302,7 @@ class DesignUnitSpec:
     cached_image_rel: str = ""
     extra_images: tuple[str, ...] = ()
     keywords: tuple[str, ...] = ()
+    parts: tuple[tuple[str, str], ...] = ()  # node of each component that it shows, and of the set it belongs to or ""
     body: str = ""
 
 
@@ -525,6 +526,8 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         lines.append(f"ticket_status: {spec.ticket_status.strip()}")
     if spec.parent_unit_id.strip():
         lines.append(f"parent_unit_id: {spec.parent_unit_id.strip()}")
+    if spec.parts:
+        lines.append(f"parts: {', '.join(f'{part} in {group}' if group else part for part, group in spec.parts)}")
     if spec.image_sha256.strip():
         lines.append(f"image_sha256: {spec.image_sha256.strip()}")
     if spec.image_width > 0 and spec.image_height > 0:
@@ -613,5 +616,6 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         cached_image_rel=meta.get("cached_image", ""),
         extra_images=extra_images,
         keywords=keywords,
+        parts=tuple((part.strip(), group.strip()) for part, _, group in (p.partition(" in ") for p in meta.get("parts", "").split(",")) if part.strip()),
         body=body,
     )
