@@ -259,6 +259,9 @@ class _Reader:
         finally:
             self._servers.done(server)
 
+    def declared(self, files: dict[str, str]) -> list[FileFacts]:
+        return [FileFacts(name, tuple(d.symbol for d in code.definitions)) for name, code in self._parse(files).codes.items()]
+
     def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
         return files, {}
 

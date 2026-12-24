@@ -84,6 +84,17 @@ class TestOnlyWhatChanged(KbCase):
                 self.assertEqual(self.read_again(), read)
                 self.same_as_full()
 
+    def test_a_source_whose_calls_are_kept_names_its_functions_as_before(self) -> None:
+        def named() -> set[str]:
+            return {n["id"].partition("::")[2] for n in self.rows().table("node") if "Orders.java::" in n["id"]}
+
+        self.map()
+        self.assertEqual(named(), {"Orders.list()", "Orders.one(Long)"})
+        self.bind()
+        self.map()  # the routes are joined again, the calls of the server are kept
+        self.assertEqual((self.read_again(), named()), (set(), {"Orders.list()", "Orders.one(Long)"}))
+        self.same_as_full()
+
     def test_the_words_of_a_screen_are_kept_with_the_reading(self) -> None:
         commit(self.root / "web", {"src/Orders.tsx": (
             'import { list } from "./orders";\nexport const Orders = () => <><h1>Purchases</h1>'

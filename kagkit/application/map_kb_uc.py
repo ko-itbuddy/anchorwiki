@@ -20,7 +20,7 @@ from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
-from kagkit.domain.code_facts import USES_COMPONENT
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
     is_test_file,
@@ -275,24 +275,28 @@ class _Translator:
         return self.found.read_by.get(name, {}).get(reader.name, 0) or any(
             u.language == reader.server and u.state != "used" for u in self.uses[name])
 
-    def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
-        """The certain calls and implementations of one source, and one gap for the uncertain ones."""
-        count = self.inside[name] = CallCount()
-        facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
+    def _define(self, name: str, facts: Sequence[FileFacts]) -> dict[tuple[str, str], CodePlace]:
+        """The definitions of these files by (path, name), noted as read this time."""
         places: dict[tuple[str, str], CodePlace] = {}
         for item in facts:
             for s in one_per_name(item.symbols):  # a name defined twice (overloads) is one place
                 places.setdefault((item.path, s.qualname), CodePlace(
                     name, item.path, s.qualname, s.line, s.line_end, s.kind, s.doc, s.signature))
-
-        named: dict[str, list[CodePlace]] = {}
-        for (_, qualname), place in sorted(places.items()):
-            named.setdefault(last(qualname), []).append(place)
-
         by_file: dict[str, list[CodePlace]] = {f.path: [] for f in facts}
         for (path, _), place in places.items():
             by_file[path].append(place)
         self.defined.update({(name, path): tuple(found) for path, found in by_file.items()})
+        return places
+
+    def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
+        """The certain calls and implementations of one source, and one gap for the uncertain ones."""
+        count = self.inside[name] = CallCount()
+        facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
+        places = self._define(name, facts)
+
+        named: dict[str, list[CodePlace]] = {}
+        for (_, qualname), place in sorted(places.items()):
+            named.setdefault(last(qualname), []).append(place)
 
         def around(path: str, qualname: str) -> CodePlace:
             """The definition a statement is in; an anonymous class or an object has no place of its own."""
@@ -564,6 +568,8 @@ class _Translator:
         return frozenset(f.path for files in self.found.facts[name].values() for f in files if not f.error)
 
     def translate(self) -> Translated:
+        for name, facts in self.found.declared.items():  # first: routes and requests are named by these
+            self._define(name, facts)
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
         gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers()]
