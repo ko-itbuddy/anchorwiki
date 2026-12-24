@@ -53,6 +53,43 @@ class TestFit(unittest.TestCase):
         self.assertEqual(seen + left, 20)
         self.assertGreater(seen, 10)
 
+    def test_each_row_of_one_line_names_the_lines_of_its_excerpt(self) -> None:
+        text = whole(20)
+        lines = text.split("\n")
+        named = re.findall(r"^- .*?`(r\d+\.md:1)`.* \[(\d+), (\d+)\]$", fit(text, FILE, 3800), re.M)
+        self.assertGreaterEqual(len(named), 5)
+        for place, begin, count in named:
+            part = lines[int(begin) - 1:int(begin) - 1 + int(count)]
+            self.assertTrue(part[0].startswith(f"- **`{place}`**"), part[0])
+            n = place[1:].split(".")[0]
+            self.assertIn(f"글 {n}-0", "".join(part))
+            self.assertIn(f"글 {n}-2", "".join(part))
+
+    def test_a_row_without_an_excerpt_names_the_place_to_ask_for(self) -> None:
+        def row(n: int, end: int) -> CitedFact:
+            return CitedFact(f"fn.code/a{n}.py::f", "function", "f", "등불", "heuristic", (EvidencePin("code", "code", f"a{n}.py:3-{end}", "git:1", excerpt="x\n" * 30 if n < 4 else ""),), holds=("등불",))
+        text = render_answer_markdown(AnswerPacket(question="등불", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(),
+                                                   facts=tuple(row(n, 90 if n == 6 else 9) for n in range(20)), edges=()))
+        short = fit(text, FILE, LEAST)
+        self.assertRegex(short, r"`code:a7\.py:3-9` .* \[place\]\n")
+        self.assertIn("a6.py:3-90", short)
+        self.assertNotRegex(short, r"a6\.py:3-90` .*\[place\]")  # more lines than --place prints
+
+    def test_a_row_of_one_line_keeps_what_warns_of_it(self) -> None:
+        facts = tuple(
+            CitedFact(f"rule.r{n}", "policy_rule", f"r{n}", "등불", "refuted" if n == 7 else "heuristic",
+                      (EvidencePin("docs", "doc", f"r{n}.md:1", "rev:1", excerpt="a longer line\n" * 30 if n < 4 else "",
+                                   drift_status="superseded" if n == 6 else "changed" if n == 5 else "", superseded_by="rev:2" if n == 6 else ""),),
+                      undecided=("type",) if n == 8 else (), no_source=n == 9)
+            for n in range(12)
+        )
+        whole_text = render_answer_markdown(AnswerPacket(question="등불", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(), facts=facts, edges=()))
+        short = {m[1]: line for line in fit(whole_text, FILE, LEAST).split("\n") if (m := re.match(r"- `[^`]+` (?:· )?`rule\.(r\d+)`", line))}
+        for n, mark in ((5, "[changed]"), (6, "[superseded -> rev:2]"), (7, "refuted"), (8, "undecided")):
+            row = next(line for line in whole_text.split("\n") if f"`rule.r{n}`" in line)
+            self.assertIn(mark, row)
+            self.assertIn(mark, short[f"r{n}"])
+
     def test_a_long_excerpt_says_that_it_is_cut(self) -> None:
         text = fit(whole(1, 39).replace("글 0-", "아주 긴 글이 여기에 있습니다 여기에 아주 긴 글이 있습니다 0-"), FILE, 2000)
         self.assertIn("cut: the rest stands in 4", text)

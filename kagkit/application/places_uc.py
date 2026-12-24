@@ -15,9 +15,10 @@ from dataclasses import dataclass
 
 from kagkit.domain.model import Source
 from kagkit.domain.redaction import find_values
+from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
 
-MOST_PLACES, MOST_LINES = 30, 60
+MOST_PLACES, MOST_LINES = 30, PLACE_LINES
 _PLACE = re.compile(r"(?P<source>[^:]+):(?P<path>[^\0\n]+):(?P<line>[1-9]\d{0,6})(?:-(?P<end>[1-9]\d{0,6}))?")
 
 

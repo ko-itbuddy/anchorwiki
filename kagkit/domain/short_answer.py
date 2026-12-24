@@ -7,6 +7,7 @@ file that holds the whole one. Bytes are counted, as such tools do: a Korean sig
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
 LEAST = 3000  # below that hardly a row has room beside the head
 HEAD_SHARE, HEAD_LINE = 0.4, 700  # of the limit for all of the head, and bytes of one line of it
@@ -15,6 +16,8 @@ _EXCERPT = re.compile(r"- \*\*`(.+?)`\*\*")
 _WEAK = re.compile(r" \*\*\[weak: [^\]]*\]\*\*")
 _HELD = re.compile(r" \[맞는 낱말: [^\]]*\]")
 BRIEF_SHARE = 0.8  # of the room, for the rows that get one line only: a row that is not seen costs more than an excerpt
+PLACE_LINES = 60  # the most lines of one place that --place prints
+_LINES = re.compile(r"[^#`]+:(\d+)(?:-(\d+))?")
 _NOTHING = ("- 연결된 관계 경로 없음", "- 발췌 본문 없음")
 
 
@@ -34,18 +37,20 @@ def _sections(lines: list[str]) -> list[tuple[str, int, int]]:
     return found
 
 
-def _excerpts(lines: list[str]) -> dict[str, list[str]]:
-    """The quoted lines of each place."""
+def _excerpts(lines: list[str]) -> tuple[dict[str, list[str]], dict[str, int]]:
+    """The quoted lines of each place, and the line of the file at which its excerpt begins, counted from 1."""
     found: dict[str, list[str]] = {}
+    begins: dict[str, int] = {}
     at: list[str] | None = None
-    for line in lines:
+    for number, line in enumerate(lines, 1):
         if m := _EXCERPT.match(line):
             at = None if m[1] in found else found.setdefault(m[1], [])
+            begins.setdefault(m[1], number)
         elif at is not None and line.startswith("  "):
             at.append(line)
         else:
             at = None
-    return found
+    return found, begins
 
 
 def _head(lines: list[str], room: float) -> list[str]:
@@ -70,15 +75,34 @@ def _line(row: str) -> str:
     return "- " + " · ".join(cell for cell in _cells(row) if cell != "-")
 
 
-def _brief(row: str) -> str:
+def _more(left: int) -> str:
+    return f"{left}행이 더 있습니다 ({left} more row(s) in 5a)."
+
+
+def _told_briefly(quoted: int, bare: int) -> list[str]:
+    """What stands above the rows of one line, and how to come to the text of each."""
+    said = [f"그다음 {quoted + bare}행 (the next {quoted + bare} row(s), one line each)"]
+    if quoted:
+        said.append("[34, 8]: 파일에서 발췌를 읽을 offset, limit (its excerpt in the file)")
+    if bare:
+        said.append("[place]: 발췌 없음, 글은 (no excerpt, for its text) `--place 'PLACE'`")
+    return said
+
+
+def _brief(row: str, at: Mapping[str, str]) -> str:
     """Badge, id, place, version, what it says and whether it is weak; which words it holds and the source stand in the file."""
     cells = _cells(row)
     if len(cells) != 7:
         return _line(row)
-    badge, name, _, place, _, version, text = cells
-    version = version.split(" ")[0].strip("`")
+    badge, name, source, place, _, version, text = cells
+    pin = version.split(" · ")[0].strip("`")
+    version = " ".join([pin.split(" ")[0], *re.findall(r"\[.*\]", pin)])  # a mark that it is not the current state stays
     text = _HELD.sub("", _WEAK.sub(" **[weak]**", text))
-    return f"- {badge} {name.split(' (')[0]} {place}{f' `{version}`' if version != '-' else ''}: {text}"
+    known = place.strip("`")
+    where = at.get(known, "")
+    if not where and (m := _LINES.fullmatch(known)) and int(m[2] or m[1]) - int(m[1]) < PLACE_LINES:
+        place, where = f"`{source.strip('`')}:{known}`", " [place]"
+    return f"- {badge} {name.split(' (')[0]} {place}{f' `{version}`' if version != '-' else ''}: {text}{where}"
 
 
 def _cut(block: list[str], room: int) -> list[str]:
@@ -104,7 +128,7 @@ def fit(whole: str, path: str, most: int) -> str:
     places = " · ".join(f"{name}: offset {begin} limit {end - begin + 1}" for name, begin, end in sections)
     rest = [f"전체 답은 {len(lines)}줄입니다 (the whole answer): `{path}`", f"더 필요한 절만 그 줄로 읽으세요 (read only these lines): {places}"]
     out = [*_head(head, most * HEAD_SHARE), ""]
-    room = most - _size(out) - _size(["", *rest]) - 200  # for the line that counts the rows
+    room = most - _size(out) - _size(["", "", "", *_told_briefly(999, 999), _more(999), *rest])
     if related := part.get("1a"):
         if _size([*related, ""]) <= room:
             out += [*related, ""]
@@ -118,15 +142,16 @@ def fit(whole: str, path: str, most: int) -> str:
         rows = [row.replace(mark, "") for row in rows]
         same.append(f"모든 행 · {mark.strip()}")
     room -= _size(same)
-    quotes = _excerpts(lines)
+    quotes, begins = _excerpts(lines)
+    at = {place: f" [{begins[place]}, {1 + len(quote)}]" for place, quote in quotes.items()}
     blocks = []
     for row in rows:
         blocks.append([_line(row)])
         for place in [p for p in quotes if f"| `{p}` |" in row]:
             blocks[-1] += quotes.pop(place)
     if blocks:
-        blocks[0] = _cut(blocks[0], room - 200)
-    briefs = [[_brief(row)] for row in rows]
+        blocks[0] = _cut(blocks[0], room)
+    briefs = [[_brief(row, at)] for row in rows]
     listed = len(rows)
     while listed > 1 and _size([line for brief in briefs[1:listed] for line in brief]) > room * BRIEF_SHARE:
         listed -= 1
@@ -135,8 +160,10 @@ def fit(whole: str, path: str, most: int) -> str:
         count += 1
     out += [*same, *(line for block in blocks[:count] for line in block)]
     if count < listed:
-        out += ["", f"그다음 {listed - count}행은 발췌 없이 한 줄씩 적습니다 (the next {listed - count} row(s), without excerpt):", *(line for brief in briefs[count:listed] for line in brief)]
+        behind = [line for brief in briefs[count:listed] for line in brief]
+        bare = sum(line.endswith(" [place]") for line in behind)
+        out += ["", *_told_briefly(len(behind) - bare, bare), *behind]
     out.append("")
     if (more := len(rows) - max(count, listed)) > 0:
-        out.append(f"{more}행이 더 있습니다 ({more} more row(s) in 5a).")
+        out.append(_more(more))
     return "\n".join([*out, *rest]) + "\n"
