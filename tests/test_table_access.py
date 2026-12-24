@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.db_schema import TableName  # noqa: E402
-from kagkit.domain.table_access import READ, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
+from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("sqlglot", "tree_sitter", "tree_sitter_java", "tree_sitter_php"))
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (uv run --extra map --extra ddl)")
@@ -57,51 +57,51 @@ class TestSql(unittest.TestCase):
         from kagkit.adapters.table_access.sql import read_sql
 
         found = read_sql(sql)
-        return {(rel, f"{t.schema}.{t.name}".strip(".")) for rel, t in found.uses}, bool(found.unsure)
+        return {(rel, f"{t.schema}.{t.name}".strip(".")) for rel, t, _ in found.uses}, bool(found.unsure)
 
     def test_reads_and_writes(self) -> None:
-        for sql, reads, writes in (
+        for sql, reads, done in (
             ("SELECT * FROM a JOIN d.b ON a.id = b.id WHERE x IN (SELECT id FROM c)", "a d.b c", ""),
             ("WITH q AS (SELECT * FROM a) SELECT * FROM q", "a", ""),
             ("SELECT EXTRACT(YEAR FROM created) FROM a FOR UPDATE", "a", ""),
-            ("INSERT INTO a SELECT * FROM b ON DUPLICATE KEY UPDATE x = 1", "b", "a"),
-            ("REPLACE INTO a (x) VALUES (?)", "", "a"),
-            ("UPDATE a SET x = (SELECT max(y) FROM b)", "b", "a"),
-            ("UPDATE a p JOIN b ON p.id = b.id SET p.x = b.x", "b", "a"),
-            ("DELETE a FROM a JOIN b ON a.id = b.id", "b", "a"),
-            ("DELETE FROM a WHERE id = :id", "", "a"),
-            ("TRUNCATE TABLE a", "", "a"),
+            ("INSERT INTO a SELECT * FROM b ON DUPLICATE KEY UPDATE x = 1", "b", "creates updates"),
+            ("REPLACE INTO a (x) VALUES (?)", "", "creates updates deletes"),
+            ("UPDATE a SET x = (SELECT max(y) FROM b)", "b", "updates"),
+            ("UPDATE a p JOIN b ON p.id = b.id SET p.x = b.x", "b", "updates"),
+            ("DELETE a FROM a JOIN b ON a.id = b.id", "b", "deletes"),
+            ("DELETE FROM a WHERE id = :id", "", "deletes"),
+            ("TRUNCATE TABLE a", "", "deletes"),
             ("SELECT * FROM a WHERE id = anc_hole_0", "a", ""),
         ):
             with self.subTest(sql):
-                wanted = {(READ, n) for n in reads.split()} | {(WRITE, n) for n in writes.split()}
+                wanted = {(READ, n) for n in reads.split()} | {(rel, "a") for rel in done.split()}
                 self.assertEqual(self.uses(sql), (wanted, False))
 
     def test_a_change_inside_with_is_a_write(self) -> None:
         for sql, wanted in {
-            "WITH x AS (DELETE FROM item RETURNING *) INSERT INTO item_log SELECT * FROM x": {("writes", "item"), ("writes", "item_log")},
-            "WITH x AS (DELETE FROM item USING old WHERE item.id = old.id RETURNING *) SELECT * FROM x": {("writes", "item"), ("reads", "old")},
-            "WITH x AS (UPDATE item SET n = 1 RETURNING *) SELECT * FROM x JOIN shelf ON true": {("writes", "item"), ("reads", "shelf")},
-            "WITH x AS (INSERT INTO item (a) SELECT a FROM box RETURNING *) SELECT * FROM x": {("writes", "item"), ("reads", "box")},
-            "WITH x AS (SELECT * FROM price) INSERT INTO item SELECT * FROM x": {("writes", "item"), ("reads", "price")},
+            "WITH x AS (DELETE FROM item RETURNING *) INSERT INTO item_log SELECT * FROM x": {("deletes", "item"), ("creates", "item_log")},
+            "WITH x AS (DELETE FROM item USING old WHERE item.id = old.id RETURNING *) SELECT * FROM x": {("deletes", "item"), ("reads", "old")},
+            "WITH x AS (UPDATE item SET n = 1 RETURNING *) SELECT * FROM x JOIN shelf ON true": {("updates", "item"), ("reads", "shelf")},
+            "WITH x AS (INSERT INTO item (a) SELECT a FROM box RETURNING *) SELECT * FROM x": {("creates", "item"), ("reads", "box")},
+            "WITH x AS (SELECT * FROM price) INSERT INTO item SELECT * FROM x": {("creates", "item"), ("reads", "price")},
         }.items():
             with self.subTest(sql):
                 self.assertEqual(self.uses(sql), (wanted, False))
 
     def test_merge_writes_one_table_and_reads_the_other(self) -> None:
         for sql, wanted in {
-            "MERGE INTO item USING price ON item.id = price.id WHEN MATCHED THEN UPDATE SET a = 1": {("writes", "item"), ("reads", "price")},
+            "MERGE INTO item USING price ON item.id = price.id WHEN MATCHED THEN UPDATE SET a = 1": {("updates", "item"), ("reads", "price")},
             "MERGE INTO item t USING (SELECT * FROM box JOIN shelf ON box.i = shelf.i) s ON t.id = s.id WHEN MATCHED THEN DELETE":
-                {("writes", "item"), ("reads", "box"), ("reads", "shelf")},
+                {("deletes", "item"), ("reads", "box"), ("reads", "shelf")},
         }.items():
             with self.subTest(sql):
                 self.assertEqual(self.uses(sql), (wanted, False))
 
     def test_select_into_writes_a_table_unless_it_names_none(self) -> None:
         for sql, wanted in {
-            "SELECT * INTO backup FROM item": {("writes", "backup"), ("reads", "item")},
-            "SELECT * INTO TEMP TABLE s.backup FROM item": {("writes", "s.backup"), ("reads", "item")},
-            "WITH x AS (SELECT * FROM item) SELECT * INTO backup FROM x": {("writes", "backup"), ("reads", "item")},
+            "SELECT * INTO backup FROM item": {("creates", "backup"), ("reads", "item")},
+            "SELECT * INTO TEMP TABLE s.backup FROM item": {("creates", "s.backup"), ("reads", "item")},
+            "WITH x AS (SELECT * FROM item) SELECT * INTO backup FROM x": {("creates", "backup"), ("reads", "item")},
             "SELECT a INTO @x FROM item": {("reads", "item")}, "SELECT a, b INTO @x, @y FROM item": {("reads", "item")},
             "SELECT a FROM item INTO @x": {("reads", "item")}, "SELECT a FROM item INTO OUTFILE '/tmp/a'": {("reads", "item")},
             "SELECT a INTO DUMPFILE '/tmp/a' FROM item": {("reads", "item")}, "SELECT 'put into box' FROM item": {("reads", "item")},
@@ -113,24 +113,24 @@ class TestSql(unittest.TestCase):
         from kagkit.adapters.table_access.sql import read_sql
 
         for sql, uses, missing in (
-            ("INSERT INTO a SELECT * FROM anc_hole_1", {("writes", "a")}, "reads"), ("INSERT INTO a SELECT * FROM anc_hole_1 WHERE i = 1", {("writes", "a")}, "reads"),
-            ("UPDATE a SET x = b.x FROM anc_hole_1 b WHERE a.i = b.i", {("writes", "a")}, "reads"), ("INSERT INTO a anc_hole_1", {("writes", "a")}, "reads"),
+            ("INSERT INTO a SELECT * FROM anc_hole_1", {("creates", "a")}, "reads"), ("INSERT INTO a SELECT * FROM anc_hole_1 WHERE i = 1", {("creates", "a")}, "reads"),
+            ("UPDATE a SET x = b.x FROM anc_hole_1 b WHERE a.i = b.i", {("updates", "a")}, "reads"), ("INSERT INTO a anc_hole_1", {("creates", "a"), ("writes", "a")}, "reads"),
             ("INSERT INTO anc_hole_1 SELECT * FROM b", {("reads", "b")}, "writes"), ("DELETE FROM anc_hole_1", set(), "writes"),
             ("UPDATE anc_hole_1 SET x = 1", set(), "writes"), ("INSERT INTO anc_hole_1 SELECT * FROM anc_hole_2", set(), "reads or writes"),
-            ("DELETE FROM a WHERE i = 1 anc_hole_1", {("writes", "a")}, "reads"), ("SELECT * FROM a JOIN anc_hole_1", {("reads", "a")}, "reads"),
+            ("DELETE FROM a WHERE i = 1 anc_hole_1", {("deletes", "a")}, "reads"), ("SELECT * FROM a JOIN anc_hole_1", {("reads", "a")}, "reads"),
             ("SELECT * INTO anc_hole_1 FROM a", {("reads", "a")}, "writes"), ("anc_hole_1 anc_hole_2", set(), "reads or writes"),
         ):
             with self.subTest(sql):
                 found = read_sql(sql)
                 self.assertTrue(found.unsure)
-                self.assertEqual({(rel, t.name) for rel, t in found.uses}, uses)
+                self.assertEqual({(rel, t.name) for rel, t, _ in found.uses}, uses)
                 self.assertEqual(found.open_rel(sql), missing)
 
     def test_delete_using_names_its_target_once(self) -> None:
         for sql in ("DELETE FROM a USING a JOIN b ON a.i = b.i", "DELETE FROM x USING a AS x JOIN b ON x.i = b.i", "DELETE FROM a USING b WHERE a.i = b.i",
                     "DELETE FROM a USING a, b WHERE a.i = b.i"):
             with self.subTest(sql):
-                self.assertEqual(self.uses(sql), ({("writes", "a"), ("reads", "b")}, False))
+                self.assertEqual(self.uses(sql), ({("deletes", "a"), ("reads", "b")}, False))
 
     def test_the_text_says_what_is_done_or_nobody_does(self) -> None:
         from kagkit.adapters.table_access.sql import rel_of
@@ -221,7 +221,7 @@ class TestJava(unittest.TestCase):
         use = self.read(Order=ENTITY, OrderRepository=REPOSITORY)
         self.assertEqual(self.found(use), {
             ("OrderRepository.findByState", READ, "orders"),
-            ("OrderRepository.close", WRITE, "orders"),
+            ("OrderRepository.close", UPDATE, "orders"),
             ("OrderRepository.raw", READ, "orders"),
             ("OrderRepository.raw", READ, "order_item"),
             ("OrderRepository.joined", READ, "orders"),
@@ -331,8 +331,8 @@ class TestJava(unittest.TestCase):
         jdbc = "private org.springframework.jdbc.core.JdbcTemplate jdbc; private Printer log; static final String ALL = \"SELECT * FROM a\";"
         for body, wanted, unsure in (
             ('jdbc.query("SELECT * FROM a JOIN b ON 1=1", x);', {(READ, "a"), (READ, "b")}, 0),
-            ('jdbc.update("DELETE FROM a WHERE id = " + id);', {(WRITE, "a")}, 0),
-            ('String q = "INSERT INTO a " + "VALUES (?)"; jdbc.update(q, id);', {(WRITE, "a")}, 0),
+            ('jdbc.update("DELETE FROM a WHERE id = " + id);', {(DELETE, "a")}, 0),
+            ('String q = "INSERT INTO a " + "VALUES (?)"; jdbc.update(q, id);', {(CREATE, "a")}, 0),
             ("jdbc.query(ALL, x);", {(READ, "a")}, 0),
             ('jdbc.query("SELECT * FROM " + name(id));', set(), 1),
             ('jdbc.query("SELECT * FROM order_" + id);', set(), 1),
@@ -350,13 +350,13 @@ class TestJava(unittest.TestCase):
     def test_entity_manager(self) -> None:
         for body, wanted, unsure in (
             ("em.find(Order.class, id);", {(READ, "orders")}, 0),
-            ("em.persist(given);", {(WRITE, "orders")}, 0),
+            ("em.persist(given);", {(CREATE, "orders")}, 0),
             ('em.createQuery("select o from Order o where o.id = 1");', {(READ, "orders")}, 0),
             ('em.createQuery("select o from Missing o");', set(), 1),
-            ('em.createNativeQuery("DELETE FROM a");', {(WRITE, "a")}, 0),
+            ('em.createNativeQuery("DELETE FROM a");', {(DELETE, "a")}, 0),
             ("em.persist(build());", set(), 1),
-            ("em.remove(em.contains(given) ? given : em.merge(given));", {(WRITE, "orders")}, 0),
-            ('em.createQuery("DELETE FROM Order o WHERE id=" + id);', {(WRITE, "orders")}, 0),
+            ("em.remove(em.contains(given) ? given : em.merge(given));", {(DELETE, "orders"), (WRITE, "orders")}, 0),
+            ('em.createQuery("DELETE FROM Order o WHERE id=" + id);', {(DELETE, "orders")}, 0),
             ('em.createQuery("DELETE FROM " + id);', set(), 1),
         ):
             with self.subTest(body):
@@ -364,7 +364,7 @@ class TestJava(unittest.TestCase):
 
     def test_simple_jdbc_insert(self) -> None:
         fields = "private org.springframework.jdbc.core.simple.SimpleJdbcInsert add; Service(X d) { this.add = new SimpleJdbcInsert(d).withTableName(%s); }"
-        self.assertEqual(self.of_service(self.service("add.execute(given);", fields % '"orders"')), ({(WRITE, "orders")}, 0))
+        self.assertEqual(self.of_service(self.service("add.execute(given);", fields % '"orders"')), ({(CREATE, "orders")}, 0))
         self.assertEqual(self.of_service(self.service("add.execute(given);", fields % "d.name()")), (set(), 1))
 
     MAPPER = "package shop.item;\npublic interface ItemMapper { Item find(long id); int save(Item i); int move(long id); Item any(String t); }\n"
@@ -390,7 +390,7 @@ class TestJava(unittest.TestCase):
         use = self.read(ItemMapper=self.MAPPER, mapper__Item=self.XML)
         self.assertEqual(self.found(use), {
             ("ItemMapper.find", READ, "item"), ("ItemMapper.find", READ, "brand"), ("ItemMapper.find", READ, "hot"),
-            ("ItemMapper.save", READ, "item_seq"), ("ItemMapper.save", WRITE, "item"), ("ItemMapper.move", WRITE, "item"),
+            ("ItemMapper.save", READ, "item_seq"), ("ItemMapper.save", CREATE, "item"), ("ItemMapper.move", UPDATE, "item"),
         })
         self.assertEqual({q for q, _ in self.unsure(use)}, {"ItemMapper.any", ""})
         spot = next(a.spot for a in use.accesses if a.spot.qualname == "ItemMapper.move")
@@ -406,7 +406,7 @@ interface M {
 }
 """
         use = self.read(M=code)
-        self.assertEqual(self.found(use), {("M.a", READ, "item"), ("M.b", WRITE, "item")})
+        self.assertEqual(self.found(use), {("M.a", READ, "item"), ("M.b", UPDATE, "item")})
         self.assertEqual({q for q, _ in self.unsure(use)}, {"M.c"})
 
     def test_a_broken_file_is_reported(self) -> None:
@@ -455,18 +455,18 @@ class TestPhp(unittest.TestCase):
         main = "db:default"
         for body, wanted in (
             ("Order::where('id', $id)->first();", {(READ, "orders", main)}),
-            ("Order::query()->where('id', $id)->update(['a' => 1]);", {(WRITE, "orders", main)}),
-            ("Order::updateOrCreate([], []);", {(READ, "orders", main), (WRITE, "orders", main)}),
+            ("Order::query()->where('id', $id)->update(['a' => 1]);", {(UPDATE, "orders", main)}),
+            ("Order::updateOrCreate([], []);", {(READ, "orders", main), (CREATE, "orders", main), (UPDATE, "orders", main)}),
             ("Special::all();", {(READ, "orders", main)}),
             ("Report::find($id);", {(READ, "reports", "db:warehouse")}),
             ("(new Order)->newQuery()->get();", {(READ, "orders", main)}),
-            ("$given->delete();", {(WRITE, "orders", main)}),
+            ("$given->delete();", {(DELETE, "orders", main)}),
             ("$o = new Order; $o->save();", {(WRITE, "orders", main)}),
             ("DB::table('carts as c')->join('users', 'a', 'b')->get();", {(READ, "carts", main), (READ, "users", main)}),
-            ("DB::connection('old')->table('carts')->insert([]);", {(WRITE, "carts", "db:old")}),
+            ("DB::connection('old')->table('carts')->insert([]);", {(CREATE, "carts", "db:old")}),
             ("DB::select('select * from carts where id = ?', [1]);", {(READ, "carts", main)}),
-            ('DB::update("update carts set a = {$id} where b = 1");', {(WRITE, "carts", main)}),
-            ("$q = 'delete from carts'; DB::statement($q);", {(WRITE, "carts", main)}),
+            ('DB::update("update carts set a = {$id} where b = 1");', {(UPDATE, "carts", main)}),
+            ("$q = 'delete from carts'; DB::statement($q);", {(DELETE, "carts", main)}),
         ):
             with self.subTest(body):
                 self.assertEqual(self.use(body), (wanted, []))
@@ -510,12 +510,12 @@ class Moved extends Model { public function getTable() { return config('x'); } }
     def test_default_names_and_relations(self) -> None:
         for body, wanted in (
             ("Post::all();", {(READ, "posts")}),
-            ("$post->tags()->attach(1);", {(WRITE, "post_tag")}),
+            ("$post->tags()->attach(1);", {(CREATE, "post_tag")}),
             ("$post->tags()->get();", {(READ, "tags"), (READ, "post_tag")}),
-            ("$user->posts()->create([]);", {(WRITE, "posts")}),
-            ("$u = auth()->user(); $p = $u->posts()->create([]); $p->tags()->sync([1]);", {(WRITE, "posts"), (WRITE, "post_tag")}),
-            ("User::find(1)->posts()->delete();", {(READ, "users"), (WRITE, "posts")}),
-            ("$user->likes()->detach(1);", {(WRITE, "likes")}),
+            ("$user->posts()->create([]);", {(CREATE, "posts")}),
+            ("$u = auth()->user(); $p = $u->posts()->create([]); $p->tags()->sync([1]);", {(CREATE, "posts"), (CREATE, "post_tag"), (DELETE, "post_tag")}),
+            ("User::find(1)->posts()->delete();", {(READ, "users"), (DELETE, "posts")}),
+            ("$user->likes()->detach(1);", {(DELETE, "likes")}),
             ("$p = Post::where('a', 1)->first(); $p->tags()->pluck('id')->toArray();", {(READ, "posts"), (READ, "tags"), (READ, "post_tag")}),
             ("$post->tags->pluck('name');", {(READ, "tags"), (READ, "post_tag")}),
             ("$post->title; $any->tags;", set()),
@@ -523,7 +523,7 @@ class Moved extends Model { public function getTable() { return config('x'); } }
         ):
             with self.subTest(body):
                 self.assertEqual(self.shop(body), (wanted, []))
-        self.assertEqual(self.trait, {(WRITE, "likes")})
+        self.assertEqual(self.trait, {(CREATE, "likes")})
 
     def test_what_overrides_or_hides_the_name_is_unsure(self) -> None:
         prefix = "<?php return ['connections' => ['mysql' => ['prefix' => 'shop_']], 'redis' => ['prefix' => '']];"

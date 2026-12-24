@@ -88,21 +88,40 @@ def asked_for(question: str, written: str, names: Iterable[str], known: Iterable
 def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labels: Mapping[str, str]) -> list[dict[str, Any]]:
     """The relations of one thing by kind and direction, the kinds asked for first; one that it does not have is there with 0.
 
-    An entry has `rel`, `direction`, `why` ("" or why it is left out) and `item`. `labels`: relation -> its name in the pack, in its order.
+    An entry has `rel`, `direction`, `why` ("" or why it is left out) and `item`; `under`: the wider relation it belongs to. Who asks for
+    the wider one is asking for it too. `labels`: relation -> its name in the pack, in its order.
     """
     places = {(e["rel"], e["direction"]) for e in entries}
+    wanted = {(e["rel"], e["direction"]) for e in entries if _is_asked((e["rel"], e["direction"]), asked)
+              or _is_asked((e.get("under", ""), e["direction"]), asked)}
     for rel, way in asked.items():
-        if not any(p == (rel, way or p[1]) for p in places):
+        if not any(rel in (e["rel"], e.get("under")) and (e["rel"], e["direction"]) in wanted for e in entries):
             places.add((rel, way or IN))
+            wanted.add((rel, way or IN))
     order = {rel: at for at, rel in enumerate(labels)}
     out = []
-    for rel, way in sorted(places, key=lambda p: (not _is_asked(p, asked), order.get(p[0], len(order)), p[0], p[1])):
+    for rel, way in sorted(places, key=lambda p: (p not in wanted, order.get(p[0], len(order)), p[0], p[1])):
         mine = [e for e in entries if (e["rel"], e["direction"]) == (rel, way)]
         items = [e["item"] for e in mine if not e["why"]]
         out.append({
-            "rel": rel, "label_ko": labels.get(rel, ""), "direction": way, "asked": _is_asked((rel, way), asked), "total": len(mine), "shown": len(items),
+            "rel": rel, "label_ko": labels.get(rel, ""), "direction": way, "asked": (rel, way) in wanted, "total": len(mine), "shown": len(items),
             **{why: sum(e["why"] == why for e in mine) for why, _, _ in LEFT_OUT}, "items": items,
         })
+    return out
+
+
+def without_the_wider(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """One thing is listed once: `writes` goes when `deletes` between the same two is listed. What was confirmed of it stands there."""
+    listed = {(e["under"], e["direction"], e["item"]["id"]): e["item"] for e in entries if e.get("under") and e["item"]}
+    out = []
+    for e in entries:
+        same = listed.get((e["rel"], e["direction"], e["item"]["id"])) if e["item"] else None
+        if same is None:
+            out.append(e)
+        elif e["item"]["confidence"] == "confirmed" and same["confidence"] != "confirmed":
+            for one in entries:
+                if one["item"] and (one.get("under"), one["direction"], one["item"]["id"]) == (e["rel"], e["direction"], e["item"]["id"]):
+                    one["item"]["confirmed_as"] = {"rel": e["rel"], "confirmed_by": e["item"].get("confirmed_by", "")}
     return out
 
 
@@ -166,6 +185,12 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
             out += " [no source given: a person said so]" if by_person else " [no source given: a model's review alone confirms nothing]"
     elif item.get("no_evidence"):
         out += " [관계의 근거 없음, 위치는 항목의 것]" if korean else " [the relation cites nothing; the place is that of the item]"
+    if as_wider := item.get("confirmed_as"):
+        by_person = as_wider["confirmed_by"] == PERSON
+        if korean:
+            out += f" [{code(as_wider['rel'])} 관계로는 {'사람이' if by_person else '모델의 검토로'} 확인함]"
+        else:
+            out += f" [confirmed as {code(as_wider['rel'])} by {'a person' if by_person else 'the review of a model'}]"
     if item.get("undecided"):
         out += f" [undecided: {code(', '.join(item['undecided']))}]"
     if item.get("several_definitions"):

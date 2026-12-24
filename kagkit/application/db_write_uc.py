@@ -7,7 +7,7 @@ Functions belong to the map; one is added only when it is missing or no longer w
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,13 +23,24 @@ from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locat
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
-from kagkit.domain.table_access import READ, WRITE, AccessGap, Spot, TableLink, asks_for
+from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
+from kagkit.domain.table_access import (
+    READ,
+    SOFT_DELETE,
+    WRITE,
+    WRITES,
+    AccessGap,
+    Spot,
+    TableLink,
+    asks_for,
+    says_the_same,
+)
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
-USE_RELS = frozenset({READ, WRITE})
+USE_RELS = frozenset({READ, *WRITES})
+WHICH_CHANGE = tuple(sorted(WRITES - {WRITE}))
 DB_RELS = frozenset({"has", "references", *USE_RELS})
 DDL, TABLE, DB = "ddl", "table", "db"
 GAP_KINDS = frozenset({DDL, TABLE, DB})
@@ -79,6 +90,7 @@ class DbOutcome:
     deleted: tuple[str, ...] = ()
     lowered: tuple[str, ...] = ()
     contradicted: tuple[str, ...] = ()
+    refuted: tuple[str, ...] = ()  # read from the code, but refuted as `writes` before: not stored
     refused: tuple[Refusal, ...] = ()
 
 
@@ -86,7 +98,7 @@ Drawn = tuple[str, dict[str, Any], list[dict[str, Any]]]
 
 
 def stored_counts(rows: Rows) -> dict[str, int]:
-    counts = dict.fromkeys(("table", "column", "references", READ, WRITE, "open gaps"), 0)
+    counts = dict.fromkeys(("table", "column", "references", READ, *WHICH_CHANGE, WRITE, "open gaps"), 0)
     for node in rows.table("node"):
         if node["type"] in counts:
             counts[node["type"]] += 1
@@ -103,8 +115,10 @@ def _hash(evidence: dict[str, Any]) -> str:
 
 
 class _Drawer:
-    def __init__(self, sources: dict[str, Source], facts: DbFacts, adapter: EvidenceAdapter) -> None:
-        self.sources, self.facts, self.adapter = sources, facts, adapter
+    def __init__(self, sources: dict[str, Source], facts: DbFacts, adapter: EvidenceAdapter, pack: Pack) -> None:
+        self.sources, self.facts, self.adapter, self.pack = sources, facts, adapter, pack
+        self.unnamed: set[str] = set()  # what the pack has no relation for: stored as `writes`
+        self.statements: dict[str, dict[str, list[dict[str, Any]]]] = {}  # relation -> each statement that shows it
         self.rows: dict[str, Drawn] = {}
         self.functions: dict[str, Drawn] = {}
         self.joined: dict[tuple[str, str, str], set[str]] = {}  # (function, relation, statement) -> tables
@@ -194,12 +208,23 @@ class _Drawer:
         for source, links in self.facts.links.items():
             for link in links:
                 src, dst = self._function(source, link.access.spot), table_id(link.table)
+                rel, soft = link.access.rel, link.access.said == SOFT_DELETE
+                if rel not in self.pack.rels:
+                    self.unnamed.add(rel)
+                    rel = WRITE
                 proof = self._statement(source, link.access.spot)
+                if said := {k: v for k, v in (("said", link.access.said), ("why", link.access.why)) if v}:
+                    proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), **said})
                 at = link.access.named
                 # A cited class name says that the table has the framework's default name for it.
                 why = [self._evidence(source, at.file, at.line, at.line_end, at.by_default)] if at else []
-                self._put("edge", {"src": src, "rel": link.access.rel, "dst": dst}, [proof, *why], link.exact)
-                self.joined.setdefault((src, link.access.rel, _hash(proof)), set()).add(dst)
+                key = self._put("edge", {"src": src, "rel": rel, "dst": dst}, [proof, *why], link.exact)
+                # A row that is only marked as deleted is told apart from other changes: each has its line.
+                seen = self.statements.setdefault(key, {})
+                if seen and not any((json.loads(p[0]["locator_json"]).get("said") == SOFT_DELETE) == soft for p in seen.values()):
+                    self.rows[key][2].append(proof)
+                seen.setdefault(_hash(proof), [proof, *why])
+                self.joined.setdefault((src, rel, _hash(proof)), set()).add(dst)
 
     def gaps(self) -> None:
         found: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
@@ -251,6 +276,8 @@ class _Merge:
         self.lowered: list[str] = []
         self.contradicted: list[str] = []
         self.taken: set[str] = set()
+        self.kept: set[str] = set()  # not read again, but what a person said of them still holds
+        self.refuted: list[str] = []
 
     def _current(self, key: str) -> bool:
         items = self.evidence.get(key, [])
@@ -293,8 +320,39 @@ class _Merge:
             table, row, evidence = self.drawn.pop(new)
             self.drawn[old] = (table, {**row, "id": self.stored[old][1]["id"]}, evidence)
 
+    def keep_verdicts(self) -> None:
+        """What was said of a `writes` also holds for the relation that now tells which change the same statement makes."""
+        verdicts = latest_verdicts(self.rows)
+        drawn: dict[tuple[str, str], list[str]] = {}
+        for key, (table, row, _) in self.drawn.items():
+            if table == "edge" and row["rel"] in WRITES:
+                drawn.setdefault((row["src"], row["dst"]), []).append(key)
+        for key, (table, row) in self.stored.items():
+            if table != "edge" or row["rel"] not in WRITES or not self.evidence.get(key):
+                continue
+            near = [k for k in drawn.get((row["src"], row["dst"]), ())
+                    if k != key and k in self.drawn and says_the_same(self.drawn[k][1]["rel"], row["rel"])]
+            if key in verdicts and verdicts[key]["verdict"] == "refuted":
+                if row["rel"] == WRITE and self._refute(near, _hash(self.evidence[key][0]), verdicts):
+                    self.kept.add(key)
+            elif near and row["confidence"] == "confirmed" and key not in self.unbacked and self._current(key):
+                self.kept.add(key)
+
+    def _refute(self, near: list[str], statement: str, verdicts: Mapping[str, Any]) -> bool:
+        """Take out what only this statement shows; another statement of the function that shows it too stays its proof."""
+        found = [k for k in near if statement in self.drawer.statements[k] and k not in verdicts]
+        for key in found:
+            others = [proofs for sha, proofs in self.drawer.statements[key].items() if sha != statement]
+            table, row, _ = self.drawn.pop(key)
+            if others:
+                self.drawn[key] = (table, row, others[0])
+            else:
+                self.refuted.append(key)
+        return bool(found)
+
     def draw(self) -> None:
         self.keep_answers()
+        self.keep_verdicts()
         for key, (table, row, evidence) in self.drawn.items():
             old = self.stored.get(key)
             if row.get("type") == GAP:
@@ -345,8 +403,9 @@ class _Merge:
             if table != "edge":
                 continue  # a binding stays in force; its gap is the proof of why it was written
             place, sha = str(attrs.get("from")), _hash(self.evidence[key][0])
-            joined = {(rel, dst) for rel in (READ, WRITE) if asks_for(attrs["rel"], rel) for dst in self.drawer.joined.get((place, rel, sha), ())}
-            state = FILLED if (filler["rel"], filler["dst"]) in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
+            joined = {(rel, dst) for rel in sorted(USE_RELS) if asks_for(attrs["rel"], rel) for dst in self.drawer.joined.get((place, rel, sha), ())}
+            fits = any(dst == filler["dst"] and says_the_same(rel, filler["rel"]) for rel, dst in joined)
+            state = FILLED if fits else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
             if joined and state == CONTRADICTED:
                 self._lower(by)
                 self.contradicted.append(by)
@@ -359,7 +418,7 @@ class _Merge:
         gone = self._old_gaps()
         old = {
             key for key, (table, row) in self.stored.items()
-            if key not in self.drawn and row["origin"] == "extract"
+            if key not in self.drawn and key not in self.kept and row["origin"] == "extract"
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
             and self._in_scope(key, table == "edge" and row["rel"] in USE_RELS)
         }
@@ -378,6 +437,19 @@ class _Merge:
             self.deleted.append(key)
 
 
+def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[str]:
+    old, new = ({str(e["rel"]) for e in rows.table("edge") if e["origin"] == "extract"} for rows in (before, after))
+    out = []
+    if old & {READ, WRITE} and not old & set(WHICH_CHANGE) and new & set(WHICH_CHANGE):
+        out.append(f"this knowledge base now tells {', '.join(WHICH_CHANGE)} apart: programs of AnchorWiki 0.4 stop at it from now on, "
+                   "so update every place that uses it")
+    if unnamed:
+        names = ", ".join(sorted(unnamed))
+        out.append(f"pack {pack.name!r} has no relation {names}: stored as {WRITE!r}. To tell them apart, copy [rels.{WRITE}] in its "
+                   f"types.toml once for each, with that name and a label of its own")
+    return out
+
+
 @locks_dumps
 def write_db(
     fs: WorkspaceFS,
@@ -390,12 +462,14 @@ def write_db(
     kb_dir: str,
     dump_dir: str,
     dry_run: bool = False,
+    tell: Callable[[str], None] = lambda line: None,
 ) -> DbOutcome:
-    """Store `facts` in one write; an error writes nothing. Rows of files that were not read stay."""
+    """Store `facts` in one write; an error writes nothing. Rows of files that were not read stay.
+    `tell` gets what the user must know before anything is written."""
     rows = codec.read(dump_dir)
     reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
     missing = [
-        *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(pack.rels)),
+        *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(WHICH_CHANGE) - set(pack.rels)),
         *sorted(reasons - set(pack.gap_reasons)),
     ]
     if missing:
@@ -409,7 +483,7 @@ def write_db(
         paths = {f for s in spots for f in (s.file, s.at_file) if f} | cited.get(source, set())
         paths |= {x.access.named.file for x in facts.links.get(source, ()) if x.access.named}
         vcs.prefetch(sources[source], facts.sources[source].commit, sorted(paths))
-    drawer = _Drawer(sources, facts, adapter)
+    drawer = _Drawer(sources, facts, adapter, pack)
     try:
         drawer.database()
         drawer.uses()
@@ -425,6 +499,9 @@ def write_db(
     if not result.ok:
         return DbOutcome(False, (result.error,))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
+    for line in _to_tell(rows, updated, pack, drawer.unnamed):
+        tell(line)
     refused = () if dry_run else codec.write(dump_dir, updated)
     return DbOutcome(
-        True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted), refused)
+        True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted),
+        tuple(merge.refuted), refused)

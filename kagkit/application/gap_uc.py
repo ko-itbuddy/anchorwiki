@@ -23,7 +23,7 @@ from kagkit.domain.model import Change, Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, latest_verdicts, parse_row_key
-from kagkit.domain.table_access import EITHER, READ, WRITE
+from kagkit.domain.table_access import EITHER, READ, WRITE, asks_for
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -101,11 +101,17 @@ def usable_calls(rows: Rows, known: Mapping[str, OpenCalls]) -> tuple[dict[str, 
     return good, lost
 
 
+def _answers(rel: str, pack: Pack) -> list[str]:
+    """The relations that can stand for an open place, the ones that say most first."""
+    return sorted((r for r in pack.rels if asks_for(rel, r)), key=lambda r: (r == WRITE, r))
+
+
 def _empty_row(rel: str, pack: Pack, attrs: Mapping[str, Any], gap_id: str) -> dict[str, Any]:
     """The row that would fill the gap; the writer sets what is empty."""
     by = {"origin": "agent", "confidence": "heuristic"}
     if rel in pack.rels or rel == EITHER:
-        return {"table": "edge", "row": {"src": attrs.get("from", ""), "rel": "" if rel == EITHER else rel, "dst": "", **by}}
+        several = len(_answers(rel, pack)) > 1
+        return {"table": "edge", "row": {"src": attrs.get("from", ""), "rel": "" if several else rel, "dst": "", **by}}
     if rel == "binding":
         client, base = source_of(gap_id), str(attrs.get("base", ""))
         node_id, label = new_id("binding", client, base), base
@@ -154,6 +160,7 @@ def fillable_gaps(
             "id": gap_id, "reason": attrs["reason"], "at": f"{source}:{where['path']}:{where['line']}",
             "line_end": where.get("line_end", where["line"]), "commit": commit,
             **{k: attrs[k] for k in ("from", "rel", "raw", "method", "path", "base", "waits") if attrs.get(k)},
+            **({"rel_is_one_of": several} if len(several := _answers(attrs["rel"], pack)) > 1 else {}),
             "candidates": among, "refuted": sorted(refuted),
             **({"answered_before": told} if (told := earlier(gap_id)) else {}),
             **({"none_refuted": True} if f"node:{gap_id}" in doubted else {}), "fill": _empty_row(attrs["rel"], pack, attrs, gap_id),

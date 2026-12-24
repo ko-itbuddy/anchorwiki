@@ -155,6 +155,7 @@ def draw_tables_into_kb(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
+            tell=lambda line: print(one_line(f"NOTE tables {line}"), file=sys.stderr),
         )
     except (ImportError, MissingParsers) as error:
         print(one_line(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ..."), file=sys.stderr)
@@ -178,8 +179,9 @@ def draw_tables_into_kb(
         f"{' (unchanged, nothing was read)' if run.unchanged else ''} "
         + " ".join(f"{k.replace(' ', '_')}={v}" for k, v in run.written.counts.items())
         + f" deleted={len(run.written.deleted)} lowered={len(run.written.lowered)} contradicted={len(run.written.contradicted)}"
+        + (f" refuted={len(run.written.refuted)}" if run.written.refuted else "")
     )
-    for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted)):
+    for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted), ("refuted, not stored:", run.written.refuted)):
         for item in items:
             print(one_line(f"  {label} {item}"))
     return max(report_refused(run.written.refused), 1 if run.failed else 0)
@@ -212,6 +214,8 @@ def _as_path_text(found: TouchReport) -> str:
             mark = "" if step.current else "  CHANGED since it was read: not verified"
             note = address_note({"rests_on": step.rests_on})
             lines.append(f"  {said(f'{step.src} -{step.rel}-> {step.dst}')}  [{step.confidence}]{note} {said(step.at)}{mark}")
+            if step.note:
+                lines.append(f"    {said(step.note)}")
             if step.named_at:
                 rule = f" (the framework's default name for {said(step.default_name_of)})" if step.default_name_of else ""
                 lines.append(f"    table named at {said(step.named_at)}{rule}")

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.adapters.table_access.java_deletes import JavaDeletes
 from kagkit.adapters.table_access.java_types import (
     TYPE_NODES,
     JavaType,
@@ -28,7 +29,21 @@ from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
-from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import (
+    CREATE,
+    DEFAULT_BASE,
+    DELETE,
+    EITHER,
+    READ,
+    UPDATE,
+    WRITE,
+    Access,
+    NamedAt,
+    Spot,
+    TableUse,
+    Unsure,
+    direction,
+)
 
 
 def _names(prefixes: str, words: str) -> frozenset[str]:
@@ -61,9 +76,11 @@ _JDBC_CALLS = frozenset("""query queryForObject queryForList queryForMap queryFo
 _INHERITED = {
     **dict.fromkeys("""findById findAll findAllById findOne existsById exists count getById getOne getReferenceById
     findBy""".split(), READ),
-    **dict.fromkeys("""save saveAll saveAndFlush saveAllAndFlush delete deleteById deleteAll deleteAllById deleteInBatch
-    deleteAllInBatch deleteAllByIdInBatch""".split(), WRITE),
+    **dict.fromkeys("save saveAll saveAndFlush saveAllAndFlush".split(), WRITE),  # a new row or an old one: known when it runs
+    **dict.fromkeys("delete deleteById deleteAll deleteAllById deleteInBatch deleteAllInBatch deleteAllByIdInBatch".split(), DELETE),
 }
+_IN_ONE_QUERY = frozenset("deleteInBatch deleteAllInBatch deleteAllByIdInBatch".split())
+_MANAGED = {"persist": CREATE, "merge": WRITE, "save": WRITE, "saveOrUpdate": WRITE, "update": UPDATE, "remove": DELETE, "delete": DELETE}
 _NO_TABLE = frozenset({"flush"})
 _DERIVED_READ = re.compile(r"(find|read|get|query|search|stream|count|exists)(?=[A-Z]|$)")
 _DERIVED_WRITE = re.compile(r"(delete|remove)(?=[A-Z]|$)")
@@ -165,6 +182,7 @@ class _Source:
         self.used_text: set[tuple[str, int]] = set()  # literals a rule has read
         self.path_of_root = {f.root.id: f.path for f in self.types.files.values()}
         self.connections = self._connections()
+        self.deletes = JavaDeletes(self.types, self._constant)
         self.named: dict[str, NamedAt] = {}
         self.entities: dict[str, TableName | str] = {
             t.full_name: self._table_of(t) for t in self.types.all() if self._marked(t, t.node, _ENTITY | _ROW_TABLE)
@@ -262,11 +280,15 @@ class _Source:
     def _spot(self, around: _Around, node: Node) -> Spot:
         return Spot(around.type.file.path, around.spot_name, around.spot_kind, around.spot_lines, *lines(node))
 
-    def _entity_use(self, spot: Spot, rel: str, entity: str, package: str) -> None:
+    def _entity_use(
+        self, spot: Spot, rel: str, entity: str, package: str, word: str = "", *, in_query: bool = False, by_repository: bool = False,
+    ) -> None:
         table = self.entities.get(entity)
-        base = self._base(package)
+        base, why = self._base(package), ""
+        if rel == DELETE:
+            rel, word, why = self.deletes.of(entity, word, by_repository=by_repository, in_query=in_query)
         if isinstance(table, TableName) and base:
-            self.use.accesses.append(Access(spot, rel, table, base, self.named[entity]))
+            self.use.accesses.append(Access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
         elif entity in self.types.types and table is None and not self._is_entity_like(entity):
             return  # a document or another store: no table of a database
         else:
@@ -279,16 +301,17 @@ class _Source:
     def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
         found, base = read_sql(value), self._base(package)
         if not base and found.uses:
-            self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({r for r, _ in found.uses})]
+            self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({direction(r) for r, _, _ in found.uses})]
             return
-        self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
+        self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
         if found.unsure:
             self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _jpql_use(self, spot: Spot, value: str, package: str, own: str = "") -> None:
         plain = re.sub(r"'(?:[^']|'')*'", "''", value.replace("#{#entityName}", "anc_own_entity"))
-        rel = WRITE if re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE) else (
-            EITHER if re.match(rf"\s*{HOLE}", plain) else READ)
+        first = re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE)
+        word = first[1].upper() if first else ""
+        rel = {"UPDATE": UPDATE, "DELETE": DELETE, "INSERT": CREATE}.get(word) or (EITHER if re.match(rf"\s*{HOLE}", plain) else READ)
         aliases = {b.lower(): a for a, b in _JPQL_ALIAS.findall(plain) if b.lower() not in _JPQL_WORDS}
         names = [a or b for a, b in _JPQL_NAME.findall(re.sub(r"\bdelete\s+(?!from\b)", "delete from ", plain, flags=re.IGNORECASE))]
         if not holes_are_values(plain):
@@ -303,11 +326,13 @@ class _Source:
             if "." in name and self._joined(spot, name, aliases, own, package):
                 continue
             if name == "anc_own_entity":
-                self._entity_use(spot, how, own, package)
+                self._entity_use(spot, how, own, package, word, in_query=True)
                 continue
             found = [e for e in self.entities if e == name or e.rpartition(".")[2] == name]
             if len(found) == 1:
-                self._entity_use(spot, how, found[0], package)
+                self._entity_use(spot, how, found[0], package, word, in_query=True)
+                if word == "INSERT" and number == 0 and re.search(r"\bdo\s+update\b", plain, re.IGNORECASE):
+                    self._entity_use(spot, UPDATE, found[0], package, "ON CONFLICT DO UPDATE")
             else:  # `o.items` follows a mapping to an entity that the query does not name
                 self.use.unsure.append(Unsure(spot, how, name if re.fullmatch(r"[\w.]+", name) else "unknown entity"))
 
@@ -491,11 +516,11 @@ class _Source:
         elif self._marked(kind, method, _PROCEDURE) is not None:
             self.use.unsure.append(Unsure(spot, EITHER, "stored procedure"))
         elif name in _INHERITED:
-            self._entity_use(spot, _INHERITED[name], entity, package)
+            self._entity_use(spot, _INHERITED[name], entity, package, name, in_query=name in _IN_ONE_QUERY, by_repository=True)
         elif _DERIVED_READ.match(name):
             self._entity_use(spot, READ, entity, package)
         elif _DERIVED_WRITE.match(name):
-            self._entity_use(spot, WRITE, entity, package)
+            self._entity_use(spot, DELETE, entity, package, name)
         else:
             self.use.unsure.append(Unsure(spot, does, f"{kind.qualname}.{name} is no query by name"))
 
@@ -582,7 +607,9 @@ class _Source:
             if owner is None or method in _NO_TABLE or self._declares(owner, method):
                 return  # a method of this source: the call leads to it, and its own row says what it uses
             if method in _INHERITED:
-                self._entity_use(spot, _INHERITED[method], self.repositories[kind], owner.file.package)
+                self._entity_use(
+                    spot, _INHERITED[method], self.repositories[kind], owner.file.package, method,
+                    in_query=method in _IN_ONE_QUERY, by_repository=True)
             else:
                 self.use.unsure.append(Unsure(spot, EITHER, f"{owner.qualname}.{method}"))
         elif kind in _MANAGER:
@@ -618,7 +645,7 @@ class _Source:
                     tables.add(self._constant(given[0], around.type) if given else None)
         table = tables.pop() if len(tables) == 1 else None
         if table and self._base(""):
-            self.use.accesses.append(Access(spot, WRITE, TableName("", table)))
+            self.use.accesses.append(Access(spot, CREATE, TableName("", table), said="SimpleJdbcInsert"))
         else:
             self.use.unsure.append(Unsure(spot, WRITE, f"{name}: table of the insert is not settled"))
 
@@ -701,8 +728,8 @@ class _Source:
         if method in ("find", "getReference", "get") and given:
             entity = self.types.full_name(around.type.file, named(given[0])[0], around.type) if given[0].type == "class_literal" else ""
             self._entity_use(spot, READ, entity, package)
-        elif method in ("persist", "merge", "remove", "saveOrUpdate", "save", "update", "delete") and given:
-            self._entity_use(spot, WRITE, self._instance(given[0], around), package)
+        elif method in _MANAGED and given:
+            self._entity_use(spot, _MANAGED[method], self._instance(given[0], around), package, method)
         elif method in ("createQuery", "createNativeQuery", "createNamedQuery", "createStoredProcedureQuery", "createMutationQuery") and given:
             found = self._text(given[0], around) if method in ("createQuery", "createNativeQuery", "createMutationQuery") else None
             if found is None:

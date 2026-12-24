@@ -19,7 +19,20 @@ from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHE
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 
-from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import (
+    CREATE,
+    DEFAULT_BASE,
+    DELETE,
+    EITHER,
+    READ,
+    UPDATE,
+    WRITE,
+    Access,
+    NamedAt,
+    Spot,
+    TableUse,
+    Unsure,
+)
 
 _SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
 _RUNS = frozenset("execute executemany executescript exec_driver_sql read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
@@ -32,8 +45,12 @@ _DRIVERS = {
 _WRAPS_TEXT = frozenset({"sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text", "textwrap.dedent", "inspect.cleandoc"})
 
 # Django
-_DJANGO_WRITES = frozenset("create bulk_create update bulk_update delete".split())
+_DJANGO_EFFECTS = {
+    "create": (CREATE,), "bulk_create": (CREATE,), "update": (UPDATE,), "bulk_update": (UPDATE,), "delete": (DELETE,),
+    "get_or_create": (CREATE,), "update_or_create": (CREATE, UPDATE),
+}
 _DJANGO_BOTH = frozenset("get_or_create update_or_create".split())
+_DJANGO_WRITES = frozenset(_DJANGO_EFFECTS) - _DJANGO_BOTH
 _ONE = frozenset("get first last earliest latest create".split())
 _LOOKUP_NAMES = frozenset("select_related prefetch_related values values_list order_by only defer distinct".split())
 _LOADS = frozenset("select_related prefetch_related".split())
@@ -45,13 +62,17 @@ _LOOKUPS = frozenset(
     week week_day quarter time hour minute second isnull regex iregex id pk""".split())
 
 # SQLAlchemy
-_STATEMENTS = {"select": READ, "insert": WRITE, "update": WRITE, "delete": WRITE}
+_STATEMENTS = {"select": READ, "insert": CREATE, "update": UPDATE, "delete": DELETE}
+_INSERT_OR_UPDATE = frozenset("on_conflict_do_update on_duplicate_key_update".split())
 _SESSIONS = frozenset({
     "sqlalchemy.orm.Session", "sqlalchemy.orm.session.Session", "sqlalchemy.orm.scoped_session",
     "sqlalchemy.ext.asyncio.AsyncSession", "sqlalchemy.ext.asyncio.session.AsyncSession"})
 _SESSION_MAKERS = frozenset({
     "sqlalchemy.orm.sessionmaker", "sqlalchemy.orm.scoped_session", "sqlalchemy.ext.asyncio.async_sessionmaker"})
-_SESSION_WRITES = frozenset("add add_all merge delete bulk_save_objects bulk_insert_mappings bulk_update_mappings".split())
+_SESSION_WRITES = {
+    "add": WRITE, "add_all": WRITE, "merge": WRITE, "bulk_save_objects": WRITE,  # a new row or an old one: known when it runs
+    "delete": DELETE, "bulk_insert_mappings": CREATE, "bulk_update_mappings": UPDATE,
+}
 _RELATION_USERS = frozenset(
     "join outerjoin joinedload selectinload subqueryload contains_eager immediateload lazyload with_parent".split())
 _SQLALCHEMY_ONE = frozenset("first one one_or_none scalar scalar_one scalar_one_or_none get".split())
@@ -89,7 +110,7 @@ def unroll(node: ast.AST) -> tuple[ast.AST, list[Link]]:
 
 class PythonTableReader:
     name = "python-tables"
-    version = f"2+{SQL_VERSION}"
+    version = f"3+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "python" if rel_path.endswith(".py") else None
@@ -179,12 +200,12 @@ class _Reader:
     def _unsure(self, around: _Around, node: ast.AST, rel: str, raw: str) -> None:
         self.use.unsure.append(Unsure(self._spot(around, node), rel, raw))
 
-    def _emit(self, around: _Around, node: ast.AST, rel: str, model: Model, base: str = "") -> None:
+    def _emit(self, around: _Around, node: ast.AST, rel: str, model: Model, base: str = "", word: str = "", why: str = "") -> None:
         for one in (model, *model.parents):
             if one.table is None:
                 self._unsure(around, node, rel, one.why or one.node.name)
             else:
-                self.use.accesses.append(Access(self._spot(around, node), rel, one.table, base or one.base, one.named))
+                self.use.accesses.append(Access(self._spot(around, node), rel, one.table, base or one.base, one.named, word, why))
 
     # one call
 
@@ -235,11 +256,11 @@ class _Reader:
         # `%s`, `%(name)s` stand for values that the driver fills in.
         count = iter(range(10_000, 20_000))
         found = read_sql(re.sub(r"%s|%\(\w+\)s", lambda _: hole(next(count)), text))
-        for rel, table in found.uses:
+        for rel, table, word in found.uses:
             if why:
                 self._unsure(around, node, rel, why)
             else:
-                self.use.accesses.append(Access(self._spot(around, node), rel, table, base))
+                self.use.accesses.append(Access(self._spot(around, node), rel, table, base, said=word))
         if found.unsure:
             self._unsure(around, node, found.open_rel(text), found.unsure)
         return True
@@ -411,14 +432,24 @@ class _Reader:
         if base is None:
             self._unsure(around, node, rel, f"{model.node.name} on a connection from a variable")
             return True
-        self._emit(around, node, rel, model, base)
-        if set(done) & _DJANGO_BOTH:
+        for name, call in ((n, c) for n, (_, c) in zip(done, links) if n in _DJANGO_EFFECTS):
+            for kind, why in self._django_effects(model, name, call):
+                self._emit(around, node, kind, model, base, name, why)
+        if rel == READ or set(done) & _DJANGO_BOTH:
             self._emit(around, node, READ, model, base)
         named = {k.arg for n, c in links if n in ("annotate", "alias") and c is not None for k in c.keywords}
         for name, call in links:
             if call is not None:
                 self._lookups(around, node, model, name, call, named, base)
         return True
+
+    def _django_effects(self, model: Model, name: str, call: ast.Call | None) -> list[tuple[str, str]]:
+        """(relation, why it is only `writes`) of one step of a query set."""
+        if name == "delete" and (why := self.models.own_delete(model, by_query=True)):
+            return [(WRITE, why)]
+        more = name == "bulk_create" and call is not None and any(
+            k.arg == "update_conflicts" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in call.keywords)
+        return [(rel, "") for rel in (*_DJANGO_EFFECTS[name], *([UPDATE] if more else []))]
 
     def _lookups(self, around: _Around, node: ast.AST, model: Model, name: str, call: ast.Call, named: set[str | None], base: str) -> None:
         """Tables behind `filter(author__name=..)` and `select_related("author")`."""
@@ -496,12 +527,19 @@ class _Reader:
             model = self.models.of_class(file, cls) if cls is not None else None
         else:
             model = self._instance(file, holder)
-        rel = READ if name == "refresh_from_db" else WRITE
+        rel, why = READ if name == "refresh_from_db" else WRITE, ""
+        given = {k.arg for k in node.keywords if not (isinstance(k.value, ast.Constant) and not k.value.value)}
+        if name in ("save", "asave") and given & {"force_insert", "force_update", "update_fields"}:
+            rel = CREATE if "force_insert" in given else UPDATE
+        elif name in ("delete", "adelete") and model is not None:
+            in_super = isinstance(holder, ast.Call) and isinstance(holder.func, ast.Name) and holder.func.id == "super"
+            why = self.models.own_delete(model, above=in_super)
+            rel = WRITE if why else DELETE
         if model is not None and model.orm == DJANGO:
             if any(k.arg == "using" for k in node.keywords):
                 self._unsure(around, node, rel, f"{model.node.name} on a chosen connection")
             else:
-                self._emit(around, node, rel, model)
+                self._emit(around, node, rel, model, word="" if rel == READ else name.removeprefix("a"), why=why)
             return True
         if model is None and self._knows_models(file):
             self._unsure(around, node, rel, f"{ast.unparse(holder)[:60] if isinstance(holder, (ast.Name, ast.Attribute)) else 'an object'}.{name}()")
@@ -627,8 +665,8 @@ class _Reader:
         if kind:
             return self._read_statement(around, node, kind, first, target, steps)
         if links and links[0] == ("query", None) and (model := self._class(file, root)) is not None and model.orm == SQLALCHEMY:
-            rel = WRITE if steps and steps[-1][0] in ("delete", "update") else READ
-            self._emit(around, node, rel, model)
+            word = steps[-1][0] if steps and steps[-1][0] in ("delete", "update") else ""
+            self._emit(around, node, _STATEMENTS.get(word, READ), model, word=word)
             return self._steps(around, node, steps, {id(model)})
         index = next((i for i, (n, _) in enumerate(steps) if n in ("query", "get", "scalar", *_SESSION_WRITES)), None)
         if index is None:
@@ -639,9 +677,10 @@ class _Reader:
             found, whole = self._entities(around, node, call, name)
             if not found and not session:
                 return
-            rel = WRITE if steps[-1][0] in ("delete", "update") else READ
+            word = steps[-1][0] if steps[-1][0] in ("delete", "update") else ""
+            rel = _STATEMENTS.get(word, READ)
             if found:
-                self._emit(around, node, rel, found[0])
+                self._emit(around, node, rel, found[0], word=word)
             for other in found[1:]:
                 self._emit(around, node, READ, other)
             if not whole or not found:
@@ -659,20 +698,23 @@ class _Reader:
     def _read_statement(
         self, around: _Around, node: ast.Call, kind: str, first: ast.Call | None, target: Model | None, steps: list[tuple[str, ast.Call]]
     ) -> None:
-        rel = _STATEMENTS[kind]
+        rel, word = _STATEMENTS[kind], "" if kind == "select" else kind
+        both = next((n for n, _ in steps if n in _INSERT_OR_UPDATE), "") if kind == "insert" else ""
         seen: set[int] = set()
         if target is not None:
-            self._emit(around, node, rel, target)
+            self._emit(around, node, rel, target, word=both or word)
             seen.add(id(target))
         elif first is not None and kind != "select":
             made = self._entity(around.file, first.args[0]) if first.args else None
             if made is None:
                 self._unsure(around, node, rel, f"{kind} of a table from a variable")
             else:
-                self._emit(around, node, rel, made)
+                self._emit(around, node, rel, made, word=both or word)
                 seen.add(id(made))
         elif first is not None:
             steps = [("select", first), *steps]
+        if both and (changed := target or (self._entity(around.file, first.args[0]) if first is not None and first.args else None)):
+            self._emit(around, node, UPDATE, changed, word=both)
         self._steps(around, node, steps, seen)
 
     def _steps(self, around: _Around, node: ast.AST, steps: list[tuple[str, ast.Call]], seen: set[int]) -> None:
@@ -734,7 +776,7 @@ class _Reader:
             if model is not None and model.orm != SQLALCHEMY:
                 continue
             if model is not None and session:
-                self._emit(around, node, WRITE, model)
+                self._emit(around, node, _SESSION_WRITES[name], model, word=name)
             elif model is not None:  # `add` of something that is not known to be a session
                 self._unsure(around, node, WRITE, f"{model.node.name} given to {name}()")
             elif session:
