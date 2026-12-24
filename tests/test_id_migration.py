@@ -143,6 +143,10 @@ def sha(rows, key: str) -> str:
     return compute_row_sha256(table, rows.get(table, parts), [e for e in rows.table("evidence") if e["row_key"] == key])
 
 
+def former(rows) -> set[tuple[str, str]]:
+    return {(str(r["name"]), str(r["node"])) for r in rows.table("former_name")}
+
+
 def snapshot(rows) -> dict:
     # former names are no facts: a second run of ids that came back leaves its own
     return {(t, row_pk_tuple(t, r)): r for t in TABLE_ORDER if t != "former_name" for r in rows.table(t)}
@@ -234,7 +238,8 @@ class MigrationTest(_Case):
     def test_old_ids_that_come_back_are_found_and_repaired(self) -> None:
         kb = self.reused_ids()
         self.applied(kb)
-        migrated = snapshot(kb.rows())
+        migrated, named = snapshot(kb.rows()), former(kb.rows())
+        self.assertIn(("fn.tools.purge", "fn.beta/tools.py::purge"), named)  # the move leaves the old id as a former name
         self.assertEqual(
             pending_old_ids(kb.rows(), CODE, listed_held(kb.fs, str(kb.dir))), ([], ["fn.tools.purge"])
         )
@@ -248,6 +253,7 @@ class MigrationTest(_Case):
         self.assertIn("migrate.py --ids", blocked.errors[0])
         self.applied(kb)
         self.assertEqual(snapshot(kb.rows()), migrated)
+        self.assertLessEqual(named | {("fn.alpha.tools.purge", "fn.alpha/tools.py::purge")}, former(kb.rows()))
 
     def test_a_passed_row_beats_the_newer_automatic_row(self) -> None:
         kb = self.two_copies("changed")
