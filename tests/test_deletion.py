@@ -579,7 +579,7 @@ class TestChecks(_KB):
             lines.write(held)
         found = self.look("C19")
         self.assertIn("nothing restores it", found.detail)
-        self.assertIn("node:x has text beside its purge mark", found.detail)
+        self.assertIn("the deletions of node:x still hold text that a purge took", found.detail)
         self.assertNotIn("restore.py", found.detail)
         self.draw(node("m", "another write"))
         self.assertTrue(self.look("C19").ok)

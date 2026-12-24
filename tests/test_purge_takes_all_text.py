@@ -6,6 +6,7 @@ import json
 import unittest
 
 from kagkit.application.removal_uc import delete_rows, purge_rows
+from kagkit.application.times_check_uc import _wrong
 from tests import test_deletion as d
 
 A, X, AX = "node:a", d.X, d.key_of("a>x")
@@ -83,6 +84,9 @@ class Purge(d._KB):
         found = self.codec.load(self.dumps).deletions
         self.assertEqual(found.unclean(), [AX, A])
         self.assertNotIn(QUOTE, str(list(found.held())))
+        told = "\n".join(_wrong(self.codec.load(self.dumps)))
+        for key in (A, AX):
+            self.assertIn(f"the deletions of {key} still hold text that a purge took", told)
         self.codec.write(self.dumps, self.codec.read(self.dumps))
         self.assertEqual(self.left(QUOTE, REVIEW, LABEL), {})
         self.assertEqual(self.codec.load(self.dumps).deletions.unclean(), [])
