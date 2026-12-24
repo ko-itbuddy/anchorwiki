@@ -309,7 +309,15 @@ model Tag { id Int @id
         for code, wanted in {
             "db.user.create({ data: { id: 1 } })": {"creates User = create"}, "db.user.updateMany({ data: { id: 1 } })": {"updates User = updateMany"},
             "db.user.deleteMany({})": {"deletes User = deleteMany"},
-            "db.user.upsert({ where: { id: 1 }, create: {}, update: {} })": {"reads User", "creates User = upsert", "updates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: { id: 2 } })": {"reads User", "creates User = upsert", "updates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: {} })": {"reads User", "creates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: { ...more } })": {"reads User", "creates User = upsert", "updates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: { [column]: 2 } })": {"reads User", "creates User = upsert", "updates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: { /* stays */ } })": {"reads User", "creates User = upsert"},
+            "db.user.upsert({ where: { id: 1 }, create: {}, update: given })": {"reads User", "creates User = upsert", "updates User = upsert"},
+            "db.user.update({ data: { posts: { upsert: [{ where: { id: 1 }, create: {}, update: {} }] } } })": {"updates User = update", "creates Post = upsert"},
+            "db.user.update({ data: { posts: { upsert: [{ where: { id: 1 }, create: {}, update: {} }, { where: { id: 2 }, create: {}, update: { id: 3 } }] } } })":
+                {"updates User = update", "creates Post = upsert", "updates Post = upsert"},
             "db.user.update({ where: { id: 1 }, data: { posts: { deleteMany: {} } } })": {"updates User = update", "deletes Post = deleteMany"},
             "db.user.update({ where: { id: 1 }, data: { posts: { connect: { id: 2 } } } })": {"updates User = update", "updates Post = connect"},
             "db.post.update({ where: { id: 1 }, data: { tags: { connect: { id: 2 } } } })": {"updates Post = update", "creates _PostToTag = connect", "reads Tag"},

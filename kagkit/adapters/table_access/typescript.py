@@ -824,19 +824,30 @@ class _Reader:
         if front is None or self.schema.why:
             self._unsure(at, rel, self.schema.why or f"{model.name}.{name}() on an object of unknown type")
             return True
-        self._prisma_does(at, model, name)
+        args = _arguments(call)
+        self._prisma_does(at, model, name, at.at(args[0]) if args else None)
         if name == "upsert":
             self._access(at, READ, model.table, model.named)
-        args = _arguments(call)
         if args:
             self._prisma_args(at, model, at.at(args[0]))
         return True
 
-    def _prisma_does(self, at: Ref, model: PrismaModel, name: str) -> None:
-        for rel in _PRISMA_EFFECTS.get(name, (READ,)):
+    def _prisma_does(self, at: Ref, model: PrismaModel, name: str, given: Ref | None) -> None:
+        effects = _PRISMA_EFFECTS.get(name, (READ,))
+        if name == "upsert" and given is not None and self._leaves_what_is_there(given):
+            effects = (CREATE,)
+        for rel in effects:
             own = rel == DELETE and self.own_deletes
             why = "the client is changed by the code: a delete may keep the row" if own else ""
             self._access(at, WRITE if own else rel, model.table, model.named, word="" if rel == READ else name, why=why)
+
+    def _leaves_what_is_there(self, given: Ref) -> bool:
+        """An `upsert` with `update: {}`: a row that exists stays as it is."""
+        node = _unwrap(given.node)
+        parts = [self.project.object_literal(given.at(n)) for n in (named(node) if node.type == "array" else [node])]
+        updates = [self.project.entries(part)[0].get("update") if part is not None else None for part in parts]
+        literals = [self.project.object_literal(u) if u is not None else None for u in updates]
+        return bool(literals) and all(one is not None and not named(one.node) for one in literals)
 
     def _prisma_args(self, at: Ref, model: PrismaModel, given: Ref) -> None:
         literal = self.project.object_literal(given)
@@ -910,7 +921,7 @@ class _Reader:
                         self._access(at, rel, *between, word="" if rel == READ else step)
                 for step, inner in steps.items():
                     if step in _NESTED_WRITES:
-                        self._prisma_does(at, related, step)
+                        self._prisma_does(at, related, step, inner)
                         for part in self._objects(at, related, inner, step, WRITE):
                             for place in [part[k] for k in ("data", "create", "update") if k in part]:
                                 self._prisma_data(at, related, place, step)
