@@ -243,5 +243,28 @@ class StoreTest(unittest.TestCase):
         self.assertNotIn("personal data", said)
         self.assertIn(MAIL, "".join(self.pieces()))
 
+    def test_check_names_stored_personal_data_in_a_note_and_does_not_fail(self) -> None:
+        self.write("contacts.md", f"# Desk {OTHER_MOBILE}\n\nCall {MOBILE}\n\nAgain {MOBILE} or {MAIL}\n")
+        self.register()
+        self.settings(ALLOW)
+        self.ingest()
+        self.settings("")
+        said = self.built_check()
+        self.assertIn("NOTE personal data in source 'docs': contacts.md: looks like a mobile number, 2 found", said)
+        self.assertIn("NOTE personal data in source 'docs': contacts.md: looks like an e-mail address, 1 found", said)
+        for value in (MOBILE, OTHER_MOBILE, MAIL):
+            self.assertNotIn(value, said)
+
+
+class CodeIsNotLookedAtTest(unittest.TestCase):
+    def test_a_code_file_is_stored_and_not_noted(self) -> None:
+        from kagkit.application.check_uc import stored_personal
+        from kagkit.domain.personal_data import Settings
+
+        rows = [{"source": "app", "text": f'OWNER = "{MAIL}"', "locator_json": '{"path": "owner.py"}'},
+                {"source": "docs", "text": MAIL, "locator_json": '{"doc_id": "contacts.md"}'}]
+        self.assertEqual(stored_personal(rows, Settings()), [("docs", "contacts.md", "email", 1)])
+
+
 if __name__ == "__main__":
     unittest.main()

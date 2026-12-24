@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,7 +35,8 @@ from kagkit.domain.model import (
     StoreUnreadableError,
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
-from kagkit.domain.redaction import find_values, mask_values, stored_values
+from kagkit.domain.personal_data import Settings, document_of, piece_texts, values_by_kind
+from kagkit.domain.redaction import find_values, is_code_path, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence, parse_row_key
@@ -129,6 +130,26 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
     elif code:
         missing.append(f"nodes=0 from {', '.join(code)}")
     return missing
+
+
+def stored_personal(pieces: Collection[Mapping[str, object]], settings: Settings) -> list[tuple[str, str, str, int]]:
+    """(source, document, kind, number of different values) of the personal data in stored pieces.
+
+    Allowed documents and code are left out.
+    """
+    found: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+    for piece in pieces:
+        try:
+            locator = json.loads(str(piece["locator_json"]))
+        except ValueError:  # the checks name such a piece
+            continue
+        source, document = str(piece["source"]), document_of(locator)
+        if (source, document) in settings.allowed or ("url" not in locator and is_code_path(document)):
+            continue
+        for text in piece_texts(str(piece["text"]), locator):
+            found[(source, document)] |= values_by_kind(text, settings.patterns)
+    counts = Counter((source, document, kind) for (source, document), values in found.items() for kind, _ in values)
+    return sorted((*key, number) for key, number in counts.items())
 
 
 def run_checks(
