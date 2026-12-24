@@ -13,8 +13,8 @@ LEAST = 3000  # below that hardly a row has room beside the head
 HEAD_SHARE, HEAD_LINE = 0.4, 700  # of the limit for all of the head, and bytes of one line of it
 _CELL = re.compile(r"(?<!\\) \| ")
 _EXCERPT = re.compile(r"- \*\*`(.+?)`\*\*")
-_WEAK = re.compile(r" \*\*\[weak: [^\]]*\]\*\*")
-_HELD = re.compile(r" \[맞는 낱말: [^\]]*\]")
+_WEAK = re.compile(r" \*\*\[weak: [^\[\]]*\]\*\*")
+_HELD = re.compile(r" \[맞는 낱말: [^\[\]]*\]")
 BRIEF_SHARE = 0.8  # of the room, for the rows that get one line only: a row that is not seen costs more than an excerpt
 PLACE_LINES = 60  # the most lines of one place that --place prints
 _LINES = re.compile(r"[^#`]+:(\d+)(?:-(\d+))?")
@@ -96,7 +96,7 @@ def _brief(row: str, at: Mapping[str, str]) -> str:
         return _line(row)
     badge, name, source, place, _, version, text = cells
     pin = version.split(" · ")[0].strip("`")
-    version = " ".join([pin.split(" ")[0], *re.findall(r"\[.*\]", pin)])  # a mark that it is not the current state stays
+    version = " ".join([pin.split(" ")[0], *([pin[pin.index("["):]] if "[" in pin else [])])  # a mark that it is not the current state stays
     text = _HELD.sub("", _WEAK.sub(" **[weak]**", text))
     known = place.strip("`")
     where = at.get(known, "")
