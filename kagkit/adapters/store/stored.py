@@ -4,51 +4,39 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from typing import Any
 
-from kagkit.adapters.store.opened import Opened
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, StoreUnreadableError
+import peewee as pw
+
+from kagkit.adapters.store.opened import Opened, among
+from kagkit.adapters.store.read_models import CHUNK, CHUNK_NODE_RULE, ITEM, NODE, ROW_TIME, TERM_RULE, VIEW, cols
+from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError
 from kagkit.domain.record_date import RowTimes
 
 
 class Stored(Opened):
     def evidence(self, row_key: str) -> list[dict[str, Any]]:
-        if not self.db_path.is_file():
-            return []
-        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["evidence"][0])
-        with self._read() as conn:
-            cur = conn.execute(f"SELECT {cols} FROM evidence WHERE row_key = ? ORDER BY seq", (row_key,))
-            return [dict(r) for r in cur.fetchall()]
+        return self.evidence_of([row_key])[row_key]
 
     def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         found: dict[str, list[dict[str, Any]]] = {key: [] for key in row_keys}
         if not found or not self.db_path.is_file():
             return found
-        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["evidence"][0])
-        with self._read() as conn:
-            for row in conn.execute(
-                f"SELECT {cols} FROM evidence WHERE row_key IN (SELECT value FROM json_each(?)) ORDER BY row_key, seq", (json.dumps(list(found)),)):
-                found[row["row_key"]].append(dict(row))
+        held = VIEW["evidence"]
+        for row in self.dicts(held.select(*cols("evidence")).where(held.row_key.in_(among(found))).order_by(held.row_key, held.seq)):
+            found[row["row_key"]].append(row)
         return found
 
     def load_all(self, without: tuple[str, ...] = ()) -> Rows:
         if not self.db_path.is_file():
             return Rows.empty()
-        with self._read() as conn:
-            tables: dict[str, list[dict[str, Any]]] = {}
-            for table in (t for t in TABLE_ORDER if t not in without):
-                cols, _ = TABLE_SPECS[table]
-                col_sql = ", ".join(f'"{c}"' for c in cols)
-                cur = conn.execute(f'SELECT {col_sql} FROM "{table}"')
-                tables[table] = [dict(r) for r in cur.fetchall()]
-            return Rows(tables)
+        with self.reading():
+            return Rows({table: self.dicts(VIEW[table].select(*cols(table))) for table in TABLE_ORDER if table not in without})
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
-        with self._read() as conn:
-            return [dict(r, score=0.0, by_title=False) for r in conn.execute(
-                "SELECT chunk_id, source, locator_json, anchor_json, parent_id, text FROM chunk WHERE chunk_id IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
-                (json.dumps(sorted(ids)),))]
+        query = CHUNK.select(*cols("chunk")).where(CHUNK.chunk_id.in_(among(sorted(ids)))).order_by(CHUNK.chunk_id)
+        return [dict(r, score=0.0, by_title=False) for r in self.dicts(query)]
 
     def neighbours(
         self,
@@ -60,115 +48,93 @@ class Stored(Opened):
         if not self.db_path.is_file() or not ids:
             return [], []
         max_depth = min(max(depth, 0), 2)
-        with self._read() as conn:
+        with self.reading():
             visited: set[str] = set(ids)
             ring = list(dict.fromkeys(ids))  # the rows of one step; all their relations are read together
             edges_seen: dict[tuple[str, str, str], dict[str, Any]] = {}
 
-            ends = [end for end, ways in (("src", ("out", "both")), ("dst", ("in", "both"))) if direction in ways]
+            edge = VIEW["edge"]
+            ends = [end for end, ways in ((edge.src, ("out", "both")), (edge.dst, ("in", "both"))) if direction in ways]
             for _ in range(max_depth):
                 further: dict[str, None] = {}
                 for end in ends if ring else ():
-                    sql = f"SELECT src, rel, dst, origin, confidence FROM edge WHERE {end} IN (SELECT value FROM json_each(?))"
-                    for er in conn.execute(sql + (" AND rel = ?" if rel else ""), (json.dumps(ring), *([rel] if rel else ()))):
-                        edges_seen[er["src"], er["rel"], er["dst"]] = dict(er)
+                    for er in self.dicts(edge.select(*cols("edge")).where(end.in_(among(ring)), *([edge.rel == rel] if rel else []))):
+                        edges_seen[er["src"], er["rel"], er["dst"]] = er
                         further |= dict.fromkeys(nxt for nxt in (er["src"], er["dst"]) if nxt not in visited)
                 visited |= further.keys()
                 ring = list(further)
 
-            if not visited:
-                return [], []
-            node_rows = conn.execute(
-                "SELECT id, type, label, summary, attrs_json, origin, confidence "
-                "FROM node WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
-                (json.dumps(sorted(visited)),),
-            ).fetchall()
-            nodes = [dict(r) for r in node_rows]
-            edges = [edges_seen[k] for k in sorted(edges_seen)]
-            return nodes, edges
-
-    def _rows(self, table: str, rest: str, given: Sequence[Any] = ()) -> list[dict[str, Any]]:
-        if not self.db_path.is_file():
-            return []
-        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS[table][0])
-        with self._read() as conn:
-            return [dict(r) for r in conn.execute(f"SELECT {cols} FROM {table} {rest}", given)]
+            return self.by_id("node", visited), [edges_seen[k] for k in sorted(edges_seen)]
 
     def by_id(self, table: str, ids: Collection[str]) -> list[dict[str, Any]]:
-        key = {"node": "id", "chunk": "chunk_id"}[table]
-        return self._rows(table, f"WHERE {key} IN (SELECT value FROM json_each(?)) ORDER BY {key}", (json.dumps(sorted(ids)),)) if ids else []
+        key = {"node": NODE.id, "chunk": CHUNK.chunk_id}[table]
+        if not ids or not self.db_path.is_file():
+            return []
+        return self.dicts(VIEW[table].select(*cols(table)).where(key.in_(among(sorted(ids)))).order_by(key))
 
     def passages_in(self, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
         of_source: dict[str, list[str]] = {}
         for source, document in sorted(documents):
             of_source.setdefault(source, []).append(document)
-        return [row for source, names in of_source.items() for row in self._rows(
-            "chunk", "WHERE source = ? AND json_extract(locator_json, '$.doc_id') IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
-            (source, json.dumps(names)))]
+        if not self.db_path.is_file():
+            return []
+        document_of = pw.fn.json_extract(CHUNK.locator_json, pw.SQL("'$.doc_id'"))  # written as in the index: SQLite uses it only then
+        query = CHUNK.select(*cols("chunk")).order_by(CHUNK.chunk_id)
+        with self.reading():
+            return [row for source, names in of_source.items() for row in self.dicts(query.where(CHUNK.source == source, document_of.in_(among(names))))]
 
     def sources_read(self) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
             return []
-        with self._read() as conn:
-            return [dict(r) for r in conn.execute(
-                "SELECT s.name AS source FROM source s WHERE EXISTS (SELECT 1 FROM chunk c WHERE c.source = s.name) ORDER BY s.name")]
+        source = VIEW["source"]
+        passage = CHUNK.select(pw.SQL("1")).where(CHUNK.source == source.name)
+        return self.dicts(source.select(source.name.alias("source")).where(pw.fn.EXISTS(passage)).order_by(source.name))
 
     def links_of(self, end: str, ids: Collection[str]) -> list[tuple[str, str, bool]]:
         if end not in ("chunk_id", "node_id"):
             raise ValueError(f"no end of a link: {end!r}")
         if not ids or not self.db_path.is_file():
             return []
-        with self._read() as conn:
-            return [(r["chunk_id"], r["node_id"], table == "chunk_node") for table in ("chunk_node", "chunk_node_rule") for r in conn.execute(
-                f"SELECT chunk_id, node_id FROM {table} WHERE {end} IN (SELECT value FROM json_each(?)) ORDER BY chunk_id, node_id", (json.dumps(sorted(ids)),))]
+        out: list[tuple[str, str, bool]] = []
+        with self.reading():
+            for table, link in (("chunk_node", VIEW["chunk_node"]), ("chunk_node_rule", CHUNK_NODE_RULE)):
+                query = link.select(link.chunk_id, link.node_id).where(getattr(link, end).in_(among(sorted(ids))))
+                out += [(chunk, node, table == "chunk_node") for chunk, node in self.pairs(query.order_by(link.chunk_id, link.node_id))]
+        return out
 
     def terms_of(self, concept: str) -> list[dict[str, Any]]:
-        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["term"][0])
-        with self._read() as conn:
-            return [dict(r) for r in conn.execute(f"SELECT {cols} FROM term WHERE concept = ? ORDER BY term", (concept,))]
+        term = VIEW["term"]
+        return self.dicts(term.select(*cols("term")).where(term.concept == concept).order_by(term.term))
 
     def term_rules(self, words: Collection[str] | None = None) -> list[dict[str, str]]:
         """All of them, or those of these words."""
         if not self.db_path.is_file():
             return []
+        query = TERM_RULE.select().order_by(TERM_RULE.term, TERM_RULE.node_id, TERM_RULE.rule_kind)
         try:
-            with self._read() as conn:
-                return [
-                    dict(r)
-                    for r in conn.execute(
-                        "SELECT term, node_id, rule_kind FROM term_rule"
-                        + (" WHERE term IN (SELECT value FROM json_each(?))" if words is not None else "") + " ORDER BY term, node_id, rule_kind",
-                        (json.dumps(sorted(words)),) if words is not None else ())
-                ]
+            return self.dicts(query if words is None else query.where(TERM_RULE.term.in_(among(sorted(words)))))
         except sqlite3.DatabaseError as exc:
             raise StoreUnreadableError(f"{self.db_path.name} cannot be read as a database of this program ({exc})") from exc
 
     def chunk_node_rules(self) -> list[dict[str, str]]:
         if not self.db_path.is_file():
             return []
-        with self._read() as conn:
-            return [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT chunk_id, node_id, matched_literal FROM chunk_node_rule ORDER BY chunk_id, node_id"
-                ).fetchall()
-            ]
+        return self.dicts(CHUNK_NODE_RULE.select().order_by(CHUNK_NODE_RULE.chunk_id, CHUNK_NODE_RULE.node_id))
 
     def row_times(self, keys: Collection[str]) -> RowTimes:
         """The times of these rows: None for one without times, and no entry for one that is not in the store."""
-        with self._read() as conn:
-            since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
-            return RowTimes(json.loads(since[0]) if since else None, {r[0]: None if r[3] is None else [r[1], r[2], bool(r[3])] for r in conn.execute(
-                "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM item i LEFT JOIN row_time t ON t.uid = i.uid"
-                " WHERE i.row_key IN (SELECT value FROM json_each(?))", (json.dumps(sorted(keys)),))})
+        with self.reading():
+            since = self.info("times_since")
+            query = ITEM.select(ITEM.row_key, ROW_TIME.created_at, ROW_TIME.updated_at, ROW_TIME.elsewhere)
+            query = query.join(ROW_TIME, pw.JOIN.LEFT_OUTER, on=ROW_TIME.uid == ITEM.uid).where(ITEM.row_key.in_(among(sorted(keys))))
+            return RowTimes(json.loads(since) if since else None, {
+                key: None if elsewhere is None else [created, updated, bool(elsewhere)] for key, created, updated, elsewhere in self.pairs(query)})
 
     def fingerprint(self) -> str | None:
         if not self.db_path.is_file():
             return None
         try:
-            with self._read() as conn:
-                row = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
-                return str(row["value"]) if row else None
+            return self.info("fingerprint")
         except sqlite3.Error:
             return None
 
