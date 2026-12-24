@@ -207,7 +207,7 @@ class TestUpdate(KbCase):
                 self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
                 out, _ = self.update(code=0 if C9 in waits else 1)
                 self.assertEqual({name for name in (C9, C10) if f"NOT YET: {name}" in out}, waits)
-        self.assertIn(f"FAIL {C9} empty input", out)  # a review that passed is there, and no confirmed row
+        self.assertIn(f"FAIL {C9} no fact is confirmed now", out)  # a review that passed is there, and no confirmed row
         self.assertNotIn(f"FAIL {C10}", out)  # beside a failure, what has not begun is still no failure
         self.assertRegex(self.step(out, "check"), "exit 1")
         rows = kept.copy()
@@ -426,8 +426,10 @@ class TestUpdate(KbCase):
                 self.assertIn("scripts/group.py --kb", out)
                 self.assertEqual(self.stored(self.kb), before)
         self.name_grouper("of-another-computer")
-        out, _ = self.update(code=1)
-        self.assertIn("unknown grouper adapter", self.failed(out)["the KB (group)"])
+        out, _ = self.update()  # the algorithm of a teammate: all the rest is done
+        self.assertIn("WARN the groups were not calculated anew: unknown grouper adapter", out)
+        self.assertNotIn("NOT UP TO DATE", out)
+        self.assertEqual(self.stored(self.kb), before)
         self.name_grouper("none")
         self.assertIn("to read again: none", self.step(self.update()[0], "fetch"))  # no source was at fault
 

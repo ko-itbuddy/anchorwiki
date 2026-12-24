@@ -408,9 +408,9 @@ def run_checks(
         if not confirmed_items and passed:
             shown = ", ".join(passed[:3]) + (f" and {len(passed) - 3} more" if len(passed) > 3 else "")
             results.append(CheckResult(C9, False, (
-                f"no fact is confirmed now, although a review passed before: {shown}. Since then its original or the fact has changed, or a later review refuted it. "
-                f"Compare it with the original again: uv run scripts/review.py add --row-key {quoted(passed[0])} --verdict pass --reason '<what you saw>', "
-                f"then uv run scripts/promote.py {quoted(passed[0])}"), empty=True))
+                f"no fact is confirmed now, although a review passed: {shown}. Confirm it: uv run scripts/promote.py {quoted(passed[0])}. When that is refused, "
+                "its original or the fact has changed since, or a later review refuted it. Then compare it with the original first: "
+                f"uv run scripts/review.py add --row-key {quoted(passed[0])} --verdict pass --reason '<what you saw>'"), empty=True))
         elif not confirmed_items:
             results.append(
                 CheckResult(
@@ -591,7 +591,7 @@ def run_checks(
 
 def _groups(rows: Rows, pack: Pack, named: str, merge_gate: bool) -> CheckResult:
     found = look(rows, pack, named)
-    again = "uv run scripts/group.py calculates them anew, --clear removes them"
+    again = "uv run scripts/group.py --clear removes them" + ("" if named == NO_GROUPER else ", and without --clear it calculates them anew")
     if not found.stored:
         waits = named != NO_GROUPER
         return CheckResult("C21_groups", True, f"kb.toml names {named!r}, and it has not run: uv run scripts/group.py" if waits else "no groups", warning=waits)

@@ -1,0 +1,123 @@
+"""The commands of the guides are taken out of them and run in their order, in both languages."""
+
+from __future__ import annotations
+
+import importlib
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+from scripts import check, init
+from tests.test_peers import PeersCase, run
+
+ROOT = Path(__file__).resolve().parents[1]
+GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
+ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
+# What is not run here, by a part of the command, and why.
+NOT_RUN = {
+    "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
+    "origin/main": "needs a server", " switch ": "names a branch of the reader", " merge --abort": "only after a conflict", "<": "holds a value of the reader",
+    "scripts/anc.py": "installs programs", "scripts/ddl.py": "needs the language servers", "scripts/map.py": "needs the language servers",
+    "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/review.py next --filled": "needs the map",
+}
+
+
+def commands(guide: Path) -> list[list[str]]:
+    """The lines of each block that a shell is given."""
+    blocks = re.findall(r"^ *```bash\n(.*?)^ *```", guide.read_text(encoding="utf-8"), re.S | re.M)
+    return [[line.strip() for line in block.splitlines() if line.strip() and not line.strip().startswith("#")] for block in blocks]
+
+
+class GuidesTest(PeersCase):
+    def one(self, line: str) -> str:
+        """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
+        line = line.replace("../", f"{self.tmp}/")
+        if not line.startswith("uv run "):
+            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=self.tmp)
+            self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
+            return done.stdout
+        words = shlex.split(line)
+        at = next(i for i, word in enumerate(words) if word.startswith("scripts/"))
+        code, said = run(importlib.import_module(f"scripts.{Path(words[at]).stem}"), *words[at + 1:])
+        self.assertEqual(code, 0, f"{line}\n{said}")
+        return said
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(self.tmp / "team-wiki"), *args], check=True, capture_output=True, text=True).stdout
+
+    def test_every_guide_is_known(self) -> None:
+        for folder in GUIDES.values():
+            for guide in folder.glob("*.md"):
+                self.assertTrue(guide.name in ONE_WIKI or not commands(guide), f"{guide}: its commands are run by no test")
+
+    def test_the_commands_of_the_guides(self) -> None:
+        for language, folder in GUIDES.items():
+            with self.subTest(language=language):
+                self.tmp = self.tmp / language
+                (self.tmp / "docs").mkdir(parents=True)
+                (self.tmp / "docs" / "orders.md").write_text("# 주문 취소\n\n주문은 배송 전까지 취소할 수 있다. An order can be cancelled until it is sent.\n", encoding="utf-8")
+                ran, unused = [], set(NOT_RUN)
+                for name in ONE_WIKI:
+                    for block in commands(folder / name):
+                        if any("migrate.py" in line for line in block):
+                            continue  # the test below
+                        for line in block:
+                            if why := {part for part in NOT_RUN if part in line}:
+                                unused -= why
+                                continue
+                            if " commit " in line and not self.git("status", "--porcelain"):
+                                continue
+                            said = self.one(line)
+                            ran.append(line)
+                            if "scripts/answer.py" in line and name.startswith("start"):
+                                self.assertIn("orders.md", said)
+                self.assertGreaterEqual(len(ran), 12, ran)
+                self.assertEqual(unused, set(), "nothing in the guides is like this any more")
+
+    def test_an_old_knowledge_base_is_moved_as_the_guide_says(self) -> None:
+        for language, folder in GUIDES.items():
+            with self.subTest(language=language):
+                self.tmp = self.tmp / language
+                kb = self.tmp / "team-wiki" / "kb"
+                kb.parent.mkdir(parents=True)
+                self.git("init", "-q", "-b", "main")
+                (kb.parent / "rules.md").write_text("# Refund\n\nSeven days.\n", encoding="utf-8")
+                self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump", "--kb", str(kb), "--name", "t", "--visibility", "private")
+                # A version that wrote no .gitignore let these be committed.
+                (kb / ".gitignore").unlink()
+                (kb / ".state").mkdir(exist_ok=True)
+                (kb / ".state" / "fetch.json").write_text("{}", encoding="utf-8")
+                (kb / "kb.db").write_bytes(b"")
+                self.git("add", "-A")
+                self.git("commit", "-q", "-m", "start")
+                self.assertIn("kb.db", self.git("ls-files"))
+                self.assertIn(" .state kb.db", self.refused(check, "--kb", str(kb)))
+                block = next(block for block in commands(folder / "update.md") if any("migrate.py" in line for line in block))
+                for line in block:
+                    if " commit " not in line or self.git("status", "--porcelain"):
+                        self.one(line)
+                tracked = self.git("ls-files")
+                self.assertNotRegex(tracked, r"\.state|kb\.db")
+                self.assertIn("kb/.gitignore", tracked)
+                self.assertEqual(self.git("status", "--porcelain"), "")
+                self.assertTrue((kb / ".state" / "fetch.json").exists())
+                self.assertIn("sqldump-3", (kb / "kb.toml").read_text(encoding="utf-8"))
+
+    def test_migrate_takes_what_one_machine_needs_out_of_git(self) -> None:
+        (self.tmp / "team-wiki").mkdir()
+        self.git("init", "-q", "-b", "main")
+        kb = self.tmp / "team-wiki" / "kb"
+        self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-2", "--kb", str(kb), "--name", "t", "--visibility", "private")
+        (kb / ".gitignore").write_text(".state/\n", encoding="utf-8")
+        (kb / "kb.db").write_bytes(b"")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --times --kb {kb}"))  # a preview writes nothing
+        self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\n")
+        said = self.one(f"uv run scripts/migrate.py --times --apply --kb {kb}")
+        self.assertIn("kb.db", (kb / ".gitignore").read_text(encoding="utf-8"))
+        command = re.search(r"on the disk: (git .*)", said)
+        self.one(command[1])
+        self.assertNotIn("kb.db", self.git("ls-files"))
+        self.assertTrue((kb / "kb.db").exists())

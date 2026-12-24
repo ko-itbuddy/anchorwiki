@@ -101,6 +101,10 @@ After the push, merge the new branch instead of the old one.
 A knowledge base made with 0.1.0 has to move to the new format before you can search it by date, or delete something wrong and bring it back. After that only version 0.2.0 or later opens it, so everyone in the team updates AnchorWiki first. Then one person runs these in a terminal, in this order. Without `--apply`, the two `migrate.py` commands only show what would change.
 
 ```bash
+printf '.state/\nkb.db\nkb.db-*\n' >> ../team-wiki/kb/.gitignore
+git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Keep the files of one computer out of git"
 uv run scripts/trust.py --kb ../team-wiki/kb
 uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb
 git -C ../team-wiki add -A
@@ -111,7 +115,8 @@ git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Store the dates of the rows"
 ```
 
-- **A person answers the first command.** The second one reads the exact names of the functions from the original code, so you are asked whether those folders may be read. One yes holds until the folder is moved or its Git settings change.
+- **The first four lines take the files that each computer makes for itself out of Git.** 0.1.0 let the search file `kb.db` and the folder `.state` be committed. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.
+- **A person answers `trust.py`.** The command after it reads the exact names of the functions from the original code, so you are asked whether those folders may be read. One yes holds until the folder is moved or its Git settings change.
 - **A knowledge base copied to another place asks again.** If it reads folders outside its own repository, accept them once more for the copy.
 - **A repository cloned from a folder on your computer asks too.** Its remote address is a folder and not a server, and Git would open that folder as well.
 - **If every date is `unknown`, nothing is broken.** Only dates that the Git history tells exactly are taken over. If the files of the knowledge base came in one single commit, the history does not say when anything was written before it. Rows that change from now on get their exact time.
