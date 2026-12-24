@@ -101,6 +101,34 @@ class SeededView(unittest.TestCase):
             self.assertEqual(store.fingerprint(), "x")
         self.assertFalse((self.home / "none").exists(), "a question makes no living database")
 
+    def test_what_a_view_takes_out_is_not_in_its_database(self) -> None:
+        with_word = copy.deepcopy(self.state.rows)
+        passage = with_word.table("chunk")[0]
+        passage["text"] += " qzxvjword 뷁쀍"
+        self.living.bring_up("with", lambda: (with_word, "with", self.state.uids, RowTimes(None, {})))
+        without = copy.deepcopy(self.state.rows)
+        for table in ("chunk", "chunk_node"):
+            without.set_table(table, [r for r in without.table(table) if r["chunk_id"] != passage["chunk_id"]])
+        took, real = [], following.SeededStore._take_in
+
+        def take_in(*args) -> bool:
+            took.append(real(*args))
+            return took[-1]
+
+        def holds(part: str) -> list[str]:
+            data = (self.home / "work" / part / "kb.db").read_bytes()
+            return [w for w in ("zxvjword", "뷁쀍") if w.encode() in data]
+
+        more = {"uids": self.state.uids, "dates": RowTimes(None, {})}
+        with mock.patch.object(following, "WHOLE", 0), mock.patch.object(following.SeededStore, "_take_in", take_in):
+            self.stores("full").rebuild(without, PACK, "w", **more)  # from the living database, which holds the word
+            self.assertEqual(holds("full"), [])
+            self.stores("full").rebuild(with_word, PACK, "x", **more)
+            self.assertEqual(holds("full"), ["zxvjword", "뷁쀍"])
+            self.stores("current").rebuild(without, PACK, "y", **more)  # from "full", which holds it
+            self.assertEqual(holds("current"), [])
+        self.assertEqual(took, [True, True, True])
+
     def test_the_program_asks_the_copy_and_answers_as_without_it(self) -> None:
         kb = self.home / "wiki"
         shutil.copytree(SHOP.parents[1], kb, ignore=shutil.ignore_patterns("kb.db*", ".state"))

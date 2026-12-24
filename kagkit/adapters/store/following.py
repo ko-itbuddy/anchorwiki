@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, sound
+from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound
 from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
 from kagkit.adapters.store.sync import apply, compare, write_filter_times
 from kagkit.domain.model import TABLE_ORDER, Rows
@@ -101,7 +101,11 @@ class SeededStore(SqliteStore):
             self._insert_groups(conn, rows, pack, groups, refuted)
             said = {"fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
             conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", said.items())
+            if change.takes_out:
+                drop_old_words(conn)
             conn.execute("COMMIT")
+            if change.takes_out:  # a view is kept: nothing of what was taken out may stay in its pages
+                conn.execute("VACUUM")
         return True
 
 
