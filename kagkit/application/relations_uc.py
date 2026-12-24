@@ -14,8 +14,9 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, without_the_wider
+from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
+from kagkit.domain.unit_links import PAGE, SCREEN
 from kagkit.ports.protocols import KnowledgeStore
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def direct_relations(
 
     `shown` is the store that the answer is made of; `view.full` has the relations with changed evidence too.
     """
-    called = {**named_by_key(view.full, question), **called}
+    called = {**named_by_key(view.full, question), **_named_by_title(outcome, question), **called}
     if not called:
         return []
     reading = getattr(view.full, "reading", None)
@@ -41,6 +42,12 @@ def direct_relations(
         return _collected(view, shown, pack, question, called, outcome, dates)
     with reading():
         return _collected(view, shown, pack, question, called, outcome, dates)
+
+
+def _named_by_title(outcome: QueryOutcome, question: str) -> dict[str, str]:
+    """The pages and screens of the answer whose whole title a question about links holds."""
+    items = [i for step in outcome.bundle.values() if isinstance(step, dict) and step.get("kind") == "nodes" for i in step.get("items") or []]
+    return titles_in(question, {str(i["id"]): str(i.get("label") or "") for i in items if i.get("type") in (PAGE, SCREEN)})
 
 
 def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[str, str]:
@@ -107,6 +114,8 @@ def _collected(
             marks["decisions"] = beside
         if several := outcome.several.get(str(edge["dst"])) if other == edge["dst"] else None:
             marks["several_definitions"] = several
+        if linked := _link_of(cited(key)):
+            marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
                 "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
@@ -173,6 +182,12 @@ def _collected(
             "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels),
         })
     return mask_tree(out)
+
+
+def _link_of(proof: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a service itself says of a link: that it is one, and what a person clicks on."""
+    said = [where for one in proof if (where := json.loads(one["locator_json"])).get("link")]
+    return {"by": sorted({str(where["by"]) for where in said if where.get("by")})} if said else {}
 
 
 def _key(edge: Mapping[str, Any]) -> str:

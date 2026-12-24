@@ -25,6 +25,7 @@ from kagkit.domain.design_unit import (
 )
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.struck import strike
+from kagkit.domain.unit_links import screen_at
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -42,8 +43,10 @@ def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
 _STRUCK = "STRIKETHROUGH"
 _NOT_READABLE = frozenset({"EMBED", "LINK_UNFURL", "WIDGET"})
 _UNITS = frozenset({"FRAME", "COMPONENT", "COMPONENT_SET", "SECTION"})
+_LEADS_ON = frozenset({"NAVIGATE", "OVERLAY", "SWAP"})  # the others scroll or change a part of the same screen
 _IDS_AT_ONCE = 50
 _NAMES_AT_MOST = 20
+_CLICKED_AT_MOST = 40
 
 
 def _children(node: dict[str, Any]) -> list[dict[str, Any]]:
@@ -101,6 +104,36 @@ def _collect_parts(node: dict[str, Any], found: dict[str, None]) -> None:
         _collect_parts(child, found)
 
 
+def _destinations(actions: list[Any]) -> list[str]:
+    """The nodes that the actions of a click open, also those under a condition."""
+    found = []
+    for action in (one for one in actions or [] if isinstance(one, dict)):
+        if action.get("type") == "NODE" and action.get("navigation") in _LEADS_ON and action.get("destinationId"):
+            found.append(str(action["destinationId"]))
+        for block in action.get("conditionalBlocks") or []:
+            found += _destinations(block.get("actions") or [])
+    return found
+
+
+def _collect_moves(node: dict[str, Any], found: dict[str, str], inside: bool = False) -> set[str]:
+    """Node that a click below this layer leads to -> what is clicked. Gives back the nodes of the layer itself."""
+    if _is_hidden(node):
+        return set()
+    if node.get("interactions"):
+        leads = [to for one in node["interactions"] if isinstance(one, dict) for to in _destinations(one.get("actions") or [])]
+    else:
+        leads = [str(node["transitionNodeID"])] if node.get("transitionNodeID") else []
+    if leads:
+        texts: list[str] = []
+        _collect_texts(node, texts, Counter())
+        for to in leads:
+            found.setdefault(to, (texts[0] if texts else str(node.get("name") or ""))[:_CLICKED_AT_MOST] if inside else "")
+    own = {str(node.get("id") or "")}
+    for child in _children(node):
+        own |= _collect_moves(child, found, True)
+    return own
+
+
 def _some(names: list[str]) -> str:
     """Each name once; of many the first ones and how many more there are."""
     each = list(dict.fromkeys(" ".join(name.split()) for name in names))
@@ -118,7 +151,7 @@ def _kind_from_figma_type(ftype: str) -> str:
 
 class FigmaConnector:
     kind = "figma"
-    reader = "3"  # raise it when the same answer is stored as another text
+    reader = "4"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -313,7 +346,12 @@ class FigmaConnector:
                 parts.append((part, group))
                 names.append(name)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
-        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
+        moves: dict[str, str] = {}
+        own = _collect_moves(doc, moves)
+        of_a_section = len(moves) if raw_type == "SECTION" else 0  # they belong to the screens in it, which are units of their own
+        links = [] if of_a_section else [link for to, by in moves.items() if to not in own and (link := screen_at(file_key, to, by))]
+        clicked = "\n".join(link.by for link in links if link.by)
+        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}\n{clicked}")
         if refusal:
             raise RefusedContent(refusal)
 
@@ -337,6 +375,7 @@ class FigmaConnector:
             "" if img_url else "화면 그림",
             f"다른 파일의 부품 {len(elsewhere)}개 ({_some(elsewhere)})" if elsewhere else "",
             f"무엇인지 답에 없는 부품 {unknown}개" if unknown else "",
+            f"섹션 안 화면 이동 {of_a_section}개 (그 화면을 가져오면 저장됨)" if of_a_section else "",
         )))
         facts = {"node_id": f"{file_key}/{node_id}", "쓰인 부품": _some(names), LEFT_OUT: ", ".join(self.left_out)}
         body = with_facts(ensure_structured_unit_body("figma", raw_body, origin_url=origin_url, extra_meta=facts), facts)
@@ -359,6 +398,7 @@ class FigmaConnector:
             cached_image_rel=cached_rel,
             keywords=keywords,
             parts=tuple(parts),
+            links=tuple(links),
             body=body,
         )
         write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))

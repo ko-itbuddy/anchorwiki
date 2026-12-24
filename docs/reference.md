@@ -739,6 +739,8 @@ uv run scripts/pack.py remove jira-tickets --kb <dir>
 - **Figma 그룹 단위 규격**: `SECTION` / `FRAME` / `COMPONENT` / `COMPONENT_SET`만 허용, **`node-id=` 포함 `origin_url` 필수**, `<= 4096px`.
 - **Confluence 페이지 규격**: 표준 섹션(`개요` · `결정 및 규칙` · `연관 코드·화면`), **`origin_url` 및 라벨 필수**, 리비전은 `connect.py confluence status`로 확인.
 - **Jira 티켓 규격**: 표준 섹션(`배경 및 목적` · `요구사항 및 완료 조건` · `연관 코드·문서·화면`), **`/browse/<KEY>` `origin_url` 필수**, 상태/라벨 키워드 자동 추출.
+- **서비스에 이미 있는 연결**: 가져올 때 방향이 있는 관계로 저장하고, 사본의 `link_<n>:` 줄을 근거로 답니다. 티켓 사이의 연결, 상위 페이지와 하위 페이지, 본문의 페이지 링크와 티켓 링크, Figma 프로토타입의 화면 이동이 여기에 듭니다. 나란히 놓였을 뿐인 화면은 잇지 않습니다. 상대를 가져오지 않았으면 이름만 두고 `아직 가져오지 않음`이라고 적습니다. 티켓으로 가는 링크는 위키에 `jira-tickets` 팩도 있어야 저장됩니다.
+- **원본에서 지운 연결**: 그 연결이 적힌 사본을 다시 가져오면 빠집니다. 양쪽에 적히는 티켓 연결은 한쪽만 다시 가져오면 「한쪽에만 있는 연결」로 남고, 다른 쪽도 다시 가져와야 빠집니다. 페이지의 링크는 링크를 건 페이지에, 상위 페이지는 하위 페이지에 적히므로 그 페이지를 다시 가져오면 됩니다.
 - **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/kag-harness/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
 - 상세 규격: [docs/conventions.md](conventions.md)
 
