@@ -259,6 +259,21 @@ class TestSpringQueues(unittest.TestCase):
             (10, "name_not_literal"), (13, "setting_not_found"), (14, "setting_has_several_values"),
             (15, "name_from_expression"), (16, "name_is_a_pattern")])
 
+    def test_a_name_from_a_private_setting_is_a_gap(self) -> None:
+        read = self.read("""class A {
+  @RabbitListener(queues = "${plain}") void a(String m) {}
+  @RabbitListener(queues = "${mail.token}") void b(String m) {}
+  @RabbitListener(queues = "${via}") void c(String m) {}
+  @RabbitListener(queues = "${mail.apiKey:plumharbor3}") void d(String m) {}
+  @RabbitListener(queues = "${note}") void e(String m) {}
+  @RabbitListener(queues = "${order.routing-key}") void f(String m) {}
+}
+""", application__properties="plain=orders\norder.routing-key=paid\nmail.token=plumharbor1\nvia=${mail.token}\n"
+                         "note=gh" "p_plumharbor2Plumharbor2Plumharbor2Pl\n")
+        self.assertEqual(sorted(u.function for u in read.uses), ["A.a", "A.f"])
+        self.assertEqual([why for _, why in reasons(read)], ["setting_is_private"] * 4)
+        self.assertNotIn("plumharbor", repr(read).lower())
+
     def test_a_listener_with_the_same_simple_name_is_not_one(self) -> None:
         files = java('class A { @KafkaListener(topics = "a") void a() {} }\n', "package shop;\n",
                      KafkaListener="package shop;\n@interface KafkaListener { String topics(); }\n")

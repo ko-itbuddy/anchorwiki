@@ -15,15 +15,17 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
-from kagkit.adapters.codec.sqldump import parse_line, read_apart
-from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
+from kagkit.adapters.codec.sqldump import Apart, files_apart, parse_line
+from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir, shown
 from kagkit.domain.disclosure import (
     KnownPeers,
     Peer,
+    Readable,
     RowKey,
     changed_rows,
     claims,
@@ -118,11 +120,18 @@ def id_of(name: str) -> str:
     return next((kb.id for kb in read_list() if kb.name == name), "")
 
 
+def _may_be_kept(kb_dir: Path) -> bool:
+    """A KB with `cache = "null"` wants nothing of it kept on the machine."""
+    return tomllib.loads((kb_dir / "kb.toml").read_text(encoding="utf-8")).get("cache") != "null"
+
+
 class PeersOfThisMachine:
     """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
 
-    def __init__(self, kb_dir: Path, me: Identity, problems: Iterable[str] = ()) -> None:
+    def __init__(self, kb_dir: Path, me: Identity, problems: Iterable[str] = (), kept: KeptFacts | None = None) -> None:
         self._kb_dir, self._me, self._problems = kb_dir.resolve(), me, tuple(problems)
+        self._kept = kept
+        self._seen: dict[str, tuple[Apart | None, str]] = {}
         self._read: dict[str, tuple[Facts, str]] = {}
 
     @cached_property
@@ -131,6 +140,8 @@ class PeersOfThisMachine:
             listed = read_list()
         except ValueError as exc:
             return KnownPeers(problem=f"your list of knowledge bases cannot be used: {exc}")
+        if self._kept:
+            self._kept.tidy([Path(entry.path) for entry in listed])
         return KnownPeers(tuple(_as_it_is(entry) for entry in listed))
 
     def itself(self) -> dict[str, str]:
@@ -140,10 +151,20 @@ class PeersOfThisMachine:
     def state(self) -> str:
         if self._me.visibility == PRIVATE:
             return PRIVATE
-        return json.dumps([self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers]])
+        return json.dumps([
+            self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers], [files.mark() if files else why for files, why in map(self._files, self._closed)]])
+
+    def compared(self, rows: Rows) -> Readable:
+        """The rows without those that C18 of `check.py` names. What cannot be compared stays, and is counted."""
+        if self._me.visibility == PRIVATE:
+            return Readable(rows)
+        open_to_us = [peer for peer in self._closed if not self._facts(peer)[1]]
+        texts = {key: texts_of(key[0], row) for key, row in written_by_hand(rows, graded=True).items()} if open_to_us else {}
+        gone = {*closed_rows(rows, self._me, self.known), *self._told(rows, texts, (), open_to_us)}
+        return Readable(leave_out(rows, gone), len(gone), len(self._closed) - len(open_to_us) + bool(self.known.problem))
 
     def readable(self, rows: Rows) -> Rows:
-        return leave_out(rows, closed_rows(rows, self._me, self.known)) if self._me.visibility != PRIVATE else rows
+        return self.compared(rows).rows
 
     def refuse(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey, Refusal]:
         if self._me.visibility == PRIVATE:
@@ -172,10 +193,15 @@ class PeersOfThisMachine:
             return {}
         if blind := self.blind():
             return {key: blind for key in texts}
+        return self._told(rows, texts, by_hand, self._closed)
+
+    def _told(
+        self, rows: Rows, texts: Mapping[RowKey, Iterable[str]], by_hand: Collection[RowKey], others: Iterable[Peer]
+    ) -> dict[RowKey, str]:
         unproven = written_by_hand(rows, by_hand, graded=True)
         own = OwnSource(self._kb_dir, rows)
         found: dict[RowKey, str] = {}
-        for peer in self._closed:
+        for peer in others:
             for key, what in told(rows, texts, self._facts(peer)[0], unproven, own.has).items():
                 found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
         return found
@@ -310,20 +336,42 @@ class PeersOfThisMachine:
                 )
         return ""
 
-    def _facts(self, peer: Peer) -> tuple[Facts, str]:
-        if peer.name not in self._read:
-            problem = peer.problem
-            facts = Facts({}, ())
+    def _files(self, peer: Peer) -> tuple[Apart | None, str]:
+        """Read once for the whole command, so the mark in `state` is of the very files that are compared."""
+        if peer.name not in self._seen:
+            files, problem = None, peer.problem
             if not problem:
                 try:
-                    tables = read_apart(Path(peer.path))
-                    sources = tables.get("source", ())
-                    stored = [str(r["address"]) for s in sources if (r := repository_in(s))]  # its clone may not be on this machine
-                    facts = facts_of(tables, peer.id, [*addresses_of(folders_of(Path(peer.path), sources).values()), *stored])
+                    files = files_apart(Path(peer.path))
+                except Exception as exc:  # noqa: BLE001  # whatever it is, nothing can be compared
+                    problem = shown(f"{type(exc).__name__}: {exc}", 300)
+            self._seen[peer.name] = files, problem
+        return self._seen[peer.name]
+
+    def _facts(self, peer: Peer) -> tuple[Facts, str]:
+        if peer.name not in self._read:
+            files, problem = self._files(peer)
+            facts = Facts({}, ())
+            if files is not None:
+                try:
+                    facts = self._taken_out(peer, files)
                 except Exception as exc:  # noqa: BLE001  # whatever it is, nothing was compared
                     problem = shown(f"{type(exc).__name__}: {exc}", 300)
             self._read[peer.name] = facts, problem
         return self._read[peer.name]
+
+    def _taken_out(self, peer: Peer, files: Apart) -> Facts:
+        place = Path(peer.path)
+        folders = folders_of(place, files.rows("source").get("source", ())).values()
+        content = json.dumps([peer.id, files.mark(), address_marks(folders)])
+        if self._kept and (facts := self._kept.get(place, content)):
+            return facts
+        tables = files.rows()
+        stored = [str(r["address"]) for s in tables.get("source", ()) if (r := repository_in(s))]  # its clone may not be on this machine
+        facts = facts_of(tables, peer.id, [*addresses_of(folders), *stored])
+        if self._kept and _may_be_kept(place):
+            self._kept.put(place, content, facts)
+        return facts
 
 
 def _shown_key(key: RowKey) -> str:

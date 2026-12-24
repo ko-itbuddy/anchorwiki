@@ -288,6 +288,7 @@ class DesignUnitSpec:
     version: str = "v1"
     changed_at: str = ""  # the service's date of this version of the page or file
     connector: str = ""
+    reader: str = ""  # the number of the way in which the connector turned the answer into this text
     origin_url: str = ""
     file_key: str = ""
     node_id: str = ""
@@ -508,6 +509,8 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         lines.append(f"changed_at: {changed_at}")
     if spec.connector.strip():
         lines.append(f"connector: {spec.connector.strip()}")
+    if spec.reader.strip():
+        lines.append(f"reader: {spec.reader.strip()}")
     if norm_origin:
         lines.append(f"origin_url: {norm_origin}")
     if spec.file_key.strip():
@@ -596,6 +599,7 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         version=meta.get("version") or "v1",
         changed_at=moment_of(meta.get("changed_at")),
         connector=meta.get("connector", ""),
+        reader=meta.get("reader", ""),
         origin_url=meta.get("origin_url", ""),
         file_key=meta.get("file_key", ""),
         node_id=meta.get("node_id", ""),

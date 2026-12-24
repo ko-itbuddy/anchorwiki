@@ -19,6 +19,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("migrate")  # before an import that such a Python cannot do
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
+from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.times_uc import WITH_TIMES, migrate_times  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -56,6 +58,14 @@ def _parse_paths(values: list[str]) -> tuple[tuple[str, str, str], ...]:
             raise ValueError(f"--resolve-path wants <source>:<old path>=<new path>, got {value!r}")
         moves.append((source, old, new))
     return tuple(moves)
+
+
+def _tidy(ctx: KBContext) -> None:
+    """What only this machine needs stays out of git from now on."""
+    if keep_out_of_git(ctx.fs, str(ctx.kb_dir)):
+        print("note .gitignore now names .state/, kb.db and kb.db-*: commit it too")
+    if command := tracked_store(ctx.kb_dir):
+        print(f"note git still tracks the search database, which every machine makes for itself. This leaves it on the disk: {command}")
 
 
 def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
@@ -149,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")
+        if args.apply:
+            _tidy(ctx)
         if args.ids:
             return _migrate_ids(ctx, args)
         if args.times:

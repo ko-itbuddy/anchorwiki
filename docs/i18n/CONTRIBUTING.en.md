@@ -63,7 +63,7 @@ If your work is not finished when the version comes out, a maintainer moves the 
 - The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
-- A push starts no check on GitHub. The whole check runs for a release: on macOS before 1.0.0, on Windows, Linux and macOS from 1.0.0 on. See [releasing.md](../releasing.md) (Korean).
+- A push starts no check on GitHub. Before 1.0.0 a release is checked on one system, macOS; from 1.0.0 on it has to pass on Windows, Linux and macOS. See [releasing.md](../releasing.md) (Korean).
 - `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
@@ -114,3 +114,7 @@ On Windows run one file at a time with `uv run python -m unittest discover -s te
 2. **Do not edit generated files**: change `agent-src/` and run `uv run scripts/project.py`.
 3. **Security and privacy**: never commit real company data, internal hosts, API tokens or binary pictures. `security_audit.py` has to pass.
 4. **License**: by opening a pull request you agree that it is distributed under the terms of this repository's [`LICENSE`](../../LICENSE).
+
+### Comments say what holds now
+
+Comments and docstrings say what the code does now and why. What it did before, when it changed and which issue it came from go into the text of the pull request; a maintainer brings them into `CHANGELOG.md`. The only exception is a `deprecated` mark on something that will go: it names what to use instead and the version that removes it. When a new comment holds the number of an issue or a version, `ready_for_pr.py` names the line as a `note`.

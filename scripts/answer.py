@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import sys
-import tempfile
 import unicodedata
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -19,10 +18,11 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("answer")  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
-from kagkit.application.answer_uc import produce_answer  # noqa: E402
+from kagkit.application.answer_uc import about_others, produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
@@ -44,7 +44,7 @@ from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
 
 LOOK = "아래 발췌에 답이 없으면 원본을 찾아봐야 함 (no excerpt states the answer: look in the originals):"
 
@@ -246,8 +246,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     raw_mode = str(cfg["sync"]["mode"]) if args.sync is None else ("auto_before_io" if args.sync == "auto" else args.sync)
     if ctx.snapshotted:
         raw_mode = "always"
-    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
-        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
             what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
             _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
@@ -259,6 +259,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             if view is None:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1
+            for line in about_others(view):
+                print(line, file=beside)
             try:
                 if args.in_parts:
                     said = in_parts(args, ctx, view, where, ctx.clock.now(), kb.label, str(cfg["answer"]["unverified_badge"]), as_json)
@@ -312,7 +314,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
 
     if not res.ok or res.packet is None:
         for e in res.errors:
-            print(f"FAIL answer {e}", file=sys.stderr)
+            print(f"FAIL answer {with_fetch_line(e, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
 
     packet = res.packet

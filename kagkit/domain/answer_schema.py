@@ -905,12 +905,10 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
         lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
 
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
-    if packet.warnings:
-        for w in packet.warnings:
-            lines.append(f"- {starts_line(w)}")
-    elif not has_any:
+    lines += [f"- {starts_line(w)}" for w in packet.warnings]
+    if not has_any and not packet.warnings:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
-    else:
+    if has_any:
         relations = [*packet.edges, *items_in(packet.relations)]
         grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in relations}
         if TOOL_CHECKED in grades:
@@ -933,7 +931,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
             )
-        elif TOOL_CHECKED not in grades and not bare:
+        elif TOOL_CHECKED not in grades and not bare and not packet.warnings:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
     if later:
         lines.extend(["", "## 5a. 그다음 행 (Further rows, a less good match than those of 2)", *TABLE_HEAD, *(line for f in later for line in table_lines(f)), "", *excerpts(later)])
@@ -957,8 +955,9 @@ _BADGE_RE = re.compile(r"(\[confirmed(?::model|:person)?\]|\[tool-checked\]|\[re
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )
+# Only whether one is there is asked. A name with `#` is read from its beginning on, so that a row of signs is gone over once.
 _LOCATOR_RE = re.compile(
-    r"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+|[^\s`]+#[^\s`:]+:\d+|figma:[^/\s`]+/[^\s`]+|confluence:\d+|jira:[A-Z][A-Z0-9_]*-\d+|unit:[A-Za-z0-9_.-]+|제\d+조)"
+    r"([A-Za-z0-9_./-]\.[A-Za-z0-9]++:\d|(?<![^\s`:])(?:(?<=:)|[^\s`:])[^\s`:#]*+#[^\s`:]++:\d|figma:[^/\s`]+/[^\s`]+|confluence:\d+|jira:[A-Z][A-Z0-9_]*-\d+|unit:[A-Za-z0-9_.-]+|제\d+조)"
 )
 _EXTERNAL_FIGMA_RE = re.compile(r"\bfigma:([A-Za-z0-9_-]+)/[^\s`|)]+", re.IGNORECASE)
 _EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)(?![A-Za-z0-9_])", re.IGNORECASE)
