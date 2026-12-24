@@ -56,6 +56,23 @@ class AuditTest(unittest.TestCase):
                 self.assertIn({"target": f"commit-message:{found}", "kind": "github_token"}, report["findings"])
                 self.assertNotIn({"target": f"commit:{found}", "kind": "github_token"}, report["findings"])
 
+    def test_every_added_line_is_read(self) -> None:
+        for name, text in (("a form feed", f"a\x0c{TOKEN}\n"), ("a line separator", f"a\u2028{TOKEN}\n"), ("a return", f"a\r{TOKEN}\n"), ("two signs", f"++{TOKEN}\n")):
+            with self.subTest(name):
+                found = self.commit(f"docs: {name}", text)
+                self.commit("docs: a later commit", f"{name}\n")
+                self.assertIn({"target": f"commit:{found[:7]}", "kind": "github_token"}, self.look(1, "--include-git-history")["findings"])
+
+    def test_a_line_written_while_merging_is_read(self) -> None:
+        self.git("switch", "-q", "-c", "feat/other")
+        self.commit("docs: there", "there\n")
+        self.git("switch", "-q", "main")
+        self.commit("docs: here", "here\n")
+        subprocess.run(["git", "merge", "-q", "feat/other"], cwd=self.repo, capture_output=True, check=False)
+        found = self.commit("docs: both", f"{TOKEN}\n")
+        self.commit("docs: a later commit", "later\n")
+        self.assertEqual(self.look(1, "--include-git-history")["findings"], [{"target": f"commit:{found[:7]}", "kind": "github_token"}])
+
     def test_a_message_on_another_branch_is_read_too(self) -> None:
         self.git("switch", "-q", "-c", "feat/other")
         found = self.commit(f"fix: use {TOKEN}", "other\n")

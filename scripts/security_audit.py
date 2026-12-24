@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
 
     commits_scanned = 0
     if args.include_git_history:
-        log_cp = run_git(ROOT, ["log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"], text=True, encoding="utf-8", errors="ignore")
+        log_cp = run_git(ROOT, ["log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--cc", "--no-color"])
         messages = _commit_messages() if log_cp.returncode == 0 else None
         if messages is None:
             err_report = {
@@ -175,13 +175,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(err_report, ensure_ascii=False, indent=2))
             return 2
         cur_commit = "unknown"
-        for line in log_cp.stdout.splitlines():
+        # Only a line feed ends a line of git: a text may hold other characters that Python takes for one.
+        for line in log_cp.stdout.decode("utf-8", errors="ignore").split("\n"):
             if line.startswith("__COMMIT__"):
                 cur_commit = line.removeprefix("__COMMIT__").strip()
                 commits_scanned += 1
                 continue
-            if line.startswith("+") and not line.startswith("+++" ):
-                _scan_text(f"commit:{cur_commit}", line[1:], findings, markers)
+            # In a merge a line has a sign for each parent, and only what differs from all of them is shown.
+            if line.lstrip(" ").startswith("+"):
+                _scan_text(f"commit:{cur_commit}", line, findings, markers)
 
         for commit, message in messages:
             _scan_text(f"commit-message:{commit[:12]}", message, findings, markers)
