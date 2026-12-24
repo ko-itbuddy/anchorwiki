@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import search_text
@@ -72,9 +73,12 @@ def row_words(rows: Rows, *, reviewed: bool) -> dict[str, str]:
 
 
 def is_searchable(node: dict[str, Any], pack: Pack) -> bool:
-    """Bookkeeping of the tools (gaps, source indexes) is not a fact, so a search never offers it."""
+    """Bookkeeping of the tools (gaps, source indexes) is not a fact, so a search never offers it.
+
+    Nor the row of a document: its passages are searched, each with the title, and the row would only repeat them.
+    """
     spec = pack.node_types.get(node["type"])
-    return spec is None or spec.writer != "tool-only"
+    return node["type"] != DOCUMENT and (spec is None or spec.writer != "tool-only")
 
 
 def derive_term_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:

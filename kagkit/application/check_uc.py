@@ -126,7 +126,7 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
         if adapter[s["name"]] != "code" and {s["kind"], adapter[s["name"]]} & split and s["name"] not in chunked and s["name"] not in unreached]
     missing = [f"chunks=0 from {', '.join(silent)}"] if silent else []
     code = [name for name, kind in adapter.items() if kind == "code"]
-    if any(node["type"] != INDEX for node in rows.table("node")):  # that a source was read is no fact from it
+    if any(node["type"] not in (INDEX, DOCUMENT) for node in rows.table("node")):  # that a source or a document was read is no fact from it
         missing += ["evidence=0"] if not rows.table("evidence") else []
         missing += ["term_rules=0"] if not term_rules else []
     elif code:
