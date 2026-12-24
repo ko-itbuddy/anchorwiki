@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -65,6 +66,26 @@ class FindingsTest(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as conn:
             plan = " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN SELECT said FROM finding WHERE kind = 'x' AND key IN (SELECT value FROM json_each('[]'))"))
         self.assertIn("SEARCH finding USING PRIMARY KEY (kind=? AND key=?)", plan)
+
+
+class OneReadTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / "notes" / "findings.db")
+        FindingsStore(self.path).write_findings([("stale", f"node:{n}", [n]) for n in range(300)])
+
+    def test_the_file_is_opened_once_however_many_keys_are_asked(self) -> None:
+        opened: list[object] = []
+        real = sqlite3.connect
+        with mock.patch.object(sqlite3, "connect", lambda place, *a, **k: (opened.append(place), real(place, *a, **k))[1]):
+            found = Found(FindingsStore(self.path), "stale")
+            self.assertEqual([found[f"node:{n}"] for n in range(300)], [[n] for n in range(300)])
+        self.assertEqual([str(place) for place in opened if place != ":memory:"], [self.path])
+
+    def test_a_file_put_in_its_place_is_read_anew(self) -> None:
+        store = FindingsStore(self.path)
+        self.assertEqual(store.findings("stale", ["node:1"]), {"node:1": [1]})
+        FindingsStore(self.path).write_findings([("stale", "node:1", ["other"])])
+        self.assertEqual(store.findings("stale", ["node:1", "node:2"]), {"node:1": ["other"]})
 
 
 if __name__ == "__main__":

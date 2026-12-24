@@ -185,6 +185,7 @@ def _moved(old: list[DumpLine], new: list[DumpLine], backup: object, wanted: Ans
         *_left_out(wanted, tells, kb_dir),
         *(f"{table}: before {before[table]}, after {after[table]}" for table in _ALL),
         f"the old files are in {backup}; to go back, put its dumps/ and kb.toml in their old place and use the version of AnchorWiki you had",
+        "when all is well, delete that folder: text that is removed from the wiki later can still be read in it",
         "next: commit kb.toml and dumps/",
         _accounted(old, wanted.count, len(wanted.out)),
     ]

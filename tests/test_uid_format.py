@@ -45,6 +45,7 @@ def one_of_each() -> Rows:
         concept_rel=[{"src": "order", "rel": "synonym", "dst": "purchase", **said}],
         term=[{"term": "buy", "concept": "order", "origin": "agent", **said}],
         node_concept=[{"node_id": "g", "concept": "order", **said}],
+        former_name=[{"name": "old_g", "node": "g"}],
     )
 
 

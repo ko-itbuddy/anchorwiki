@@ -350,7 +350,9 @@ class SqliteStore:
             stored = None
         if stored is None:
             backup = self._copy_aside("legacy")
-            return f"existing database has no content hash (older version); copied to {backup} and rebuilt"
+            return (
+                f"the database was made by another version, so rows that stand in it alone cannot be told; copied to {backup} and rebuilt. "
+                "When nothing is missing, delete that copy: text that was removed from the wiki can still be read in it")
         if stored[0] == current or discard:
             return None
         backup = self._copy_aside("recovery")

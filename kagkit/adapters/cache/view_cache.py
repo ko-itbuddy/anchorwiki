@@ -7,6 +7,7 @@ Whether they still fit the dumps and the originals is decided by `application/vi
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -28,7 +29,11 @@ _ABANDONED_SECONDS = 3600
 
 def program_id() -> str:
     """Hash of the installed program: another version may check or index differently."""
-    root = Path(__file__).resolve().parents[3]
+    return _hash_of(Path(__file__).resolve().parents[3])
+
+
+@functools.cache  # a process runs the program that it was started with
+def _hash_of(root: Path) -> str:
     h = hashlib.sha256(sys.version.encode("utf-8") + b"\0")
     for path in sorted(p for part in ("kagkit", "scripts") for p in (root / part).rglob("*.py")):
         h.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
