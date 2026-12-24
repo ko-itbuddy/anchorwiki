@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import unittest
 from datetime import datetime, timezone
 
@@ -9,7 +10,7 @@ from kagkit.adapters.clock import FixedClock
 from kagkit.adapters.row_ids import RowIds
 from kagkit.domain import tsid
 from kagkit.domain.model import Rows
-from kagkit.domain.row_uids import assign, first_key
+from kagkit.domain.row_uids import assign, first_key, key_of, one_row_each, settle_lines
 
 NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
@@ -76,6 +77,43 @@ class Write(unittest.TestCase):
         held = [("node", node("f"), 77), ("review", kept, 78)]
         after = self.given({"node": [node("f")], "review": [{**kept, "round": 2}]}, held=held)
         self.assertEqual(after, {("node", ("f",)): 77, ("review", ("node:f", 2)): 78})
+
+
+class Merge(unittest.TestCase):
+    def test_equal_counts_both_stay_and_the_stricter_verdict_is_the_later(self) -> None:
+        rows, uids = [review("f", 1, "refuted"), review("f", 1, "pass")], [5, 9]
+        self.assertEqual([(r["round"], r["verdict"], u) for r, u in zip(*settle_lines("review", rows, uids))], [(1, "pass", 9), (2, "refuted", 5)])
+
+    def test_the_order_of_the_lines_does_not_matter(self) -> None:
+        lines = [(proof("f", 1, "a.py"), 5), (proof("f", 2, "b.py"), 9), (proof("f", 2, "c.py"), 7), (proof("f", 2, "c.py", line=8), 7), (proof("g", 1, "a.py"), 3)]
+        ends = {str(settle_lines("evidence", *map(list, zip(*order)))) for order in itertools.permutations(lines)}
+        self.assertEqual(len(ends), 1)
+        rows, uids = settle_lines("evidence", *map(list, zip(*lines)))
+        self.assertEqual([(r["row_key"], r["seq"], u) for r, u in zip(rows, uids)], [("node:f", 1, 5), ("node:f", 2, 7), ("node:f", 3, 9), ("node:g", 1, 3)])
+
+    def test_one_piece_of_evidence_that_says_two_things_is_left_to_a_person(self) -> None:
+        with self.assertRaisesRegex(ValueError, "say different things"):
+            settle_lines("evidence", [proof("f", 1, "a.py"), proof("f", 1, "b.py")], [5, 5])
+
+    def test_of_two_numbers_of_one_row_the_one_from_an_earlier_name_stays_else_the_smaller(self) -> None:
+        own, brought = first("node", node("g")), first("node", node("f"))
+        self.assertEqual(settle_lines("node", [node("g"), node("g")], [own, brought])[1], [brought])
+        self.assertEqual(settle_lines("node", [node("g"), node("g")], [tsid.FIRST + 9, tsid.FIRST + 5])[1], [tsid.FIRST + 5])
+
+    def test_of_two_rows_with_one_number_the_renamed_one_keeps_it_and_it_is_told(self) -> None:
+        shared = first("node", node("f"))
+        for rows in ([node("f"), node("g")], [node("g"), node("f")]):
+            uids = {"node": [shared, shared]}
+            told = one_row_each({"node": rows}, uids)
+            self.assertEqual(dict(zip([r["id"] for r in rows], uids["node"])), {"g": shared, "f": first("node", node("f"), 1)})
+            self.assertEqual(told, [
+                f"node:f has the number {tsid.to_text(first('node', node('f'), 1))} now: {tsid.to_text(shared)} belongs to node:g, which had it first; "
+                "the next command that writes stores this"])
+        self.assertEqual(key_of("node", node("f")), ("node", ("f",)))
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 if __name__ == "__main__":
