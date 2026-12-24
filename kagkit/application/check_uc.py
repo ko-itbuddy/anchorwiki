@@ -418,7 +418,7 @@ def run_checks(
             if c9_fails:
                 results.append(CheckResult(C9, False, "; ".join(c9_fails[:5])))
             else:
-                # Older versions let a model confirm these. Only named: a check changes nothing in a KB.
+                # In an older KB a model may have confirmed these. Only named: a check changes nothing in a KB.
                 bare = [key for key, by in confirmed_without_evidence(rows).items() if by != PERSON]
                 detail = str(len(confirmed_items))
                 if bare:

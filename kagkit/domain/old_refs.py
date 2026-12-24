@@ -1,6 +1,6 @@
-"""Rows that still name a node by its pre-0.2.0 id after that node is gone (pure).
+"""Rows that still name a node by its id of the old form after that node is gone (pure).
 
-A teammate on 0.1.0 can add links, evidence and reviews that git merges into a migrated KB
+A teammate whose program writes the old form can add links, evidence and reviews that git merges into a migrated KB
 without the node rows they point at. The migration tables say where those ids went.
 """
 

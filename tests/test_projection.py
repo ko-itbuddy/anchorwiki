@@ -70,7 +70,7 @@ class TestProjection(unittest.TestCase):
 
     def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
         """The reader is light in both. In the plugin the writer and the reviewer name none and so run on the main model:
-        a weaker reviewer may let a false fact pass, and accuracy comes before cost (decision for 0.4.2)."""
+        a weaker reviewer may let a false fact pass, and accuracy comes before cost."""
         agent_src = LocalFS(ROOT).load_agent_src()
         read_only = "Read, Grep, Glob, Bash"
         for light in ("haiku", "another-light-model"):
