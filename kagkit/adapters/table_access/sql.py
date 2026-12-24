@@ -108,6 +108,12 @@ def _is_hole(token: Token) -> bool:
     return token.token_type == TokenType.VAR and token.text.startswith(HOLE) and token.text[len(HOLE):].isdigit()
 
 
+def only_holes(text: str) -> bool:
+    """The statement itself comes from a variable."""
+    front, *numbers = text.split(HOLE)
+    return bool(numbers) and not front.strip() and all(number.strip().isdigit() for number in numbers)
+
+
 def holes_are_values(text: str, dialect: str = "mysql") -> bool:
     """Whether each variable part stands where a value does; anywhere else it can hold more of the statement."""
     found = tokens(text, dialect)

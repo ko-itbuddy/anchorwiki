@@ -6,6 +6,7 @@
 #         file = one file; zip / tar = one archive. `sha256` is the download's.
 # size    bytes on disk for npm, bytes to download otherwise (measured 2026-12-22)
 # command {python} = the Python that runs AnchorWiki, {home} = install folder, {data} = a private folder of one run
+# java    the oldest Java that runs it; the oldest Node of an npm server is read from its lock file
 # on_path a program already on this machine that is used when nothing is installed here
 
 [servers.typescript]
@@ -33,6 +34,7 @@ kind = "tar"
 sha256 = "338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64"
 size = 51037522
 needs = ["java"]
+java = 21
 command = ["{python}", "{home}/bin/jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
 on_path = ["jdtls", "--jvm-arg=-Xmx1G", "-data", "{data}"]
 
@@ -46,6 +48,7 @@ kind = "zip"
 sha256 = "f22eccc8e34a23d2e3ead3fa397fe5836de09971157ae46dea033b8c031e5ac7"
 size = 87757590
 needs = ["java"]
+java = 25
 command = ["java", "-Xmx1G", "-Dsts.lsp.client=vscode", "-Dspring.config.location=classpath:/application.properties", "-Dspring.main.web-application-type=NONE", "-jar", "{home}/extension/language-server/spring-boot-language-server-2.6.0-SNAPSHOT-exec.jar"]
 
 [servers.php]

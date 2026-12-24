@@ -7,14 +7,13 @@ Models are followed through files that load Mongoose with `import`; nothing is r
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function
-from kagkit.adapters.table_access.mongoose_names import IMPORTS, REQUIRES, collection_of
+from kagkit.adapters.route_map.ts_calls import Project, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function, grammar_of
+from kagkit.adapters.table_access.mongoose_names import CODE, REQUIRE, collection_of, loaded_by
 from kagkit.adapters.table_access.typescript import _value
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.now_reading import one_by_one
@@ -38,8 +37,6 @@ from kagkit.domain.table_access import (
 
 READS = {"npm": ("mongoose",)}  # the libraries it reads, as adapters/libraries/known.toml names them
 
-_CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
-
 # What a call of a model, or of a query of it, does: tried word by word against Mongoose 9.13.6
 # (lib/model.js, lib/query.js). `count`, `remove`, `update` and `..AndRemove` are words of older releases.
 _READS = frozenset("""find findOne findById exists count countDocuments estimatedDocumentCount distinct aggregate
@@ -62,7 +59,6 @@ Connection = tuple[str, int, int]
 _DEFAULT: Connection = ("", 0, 0)  # the connection of `mongoose` itself
 _OPEN = "open"  # an option that may be set: nobody can say from the code
 
-_SITES = re.compile(rf"\.\s*(?:{'|'.join(sorted(_WORDS))})\s*(?:<[^<>()]*>)?\(")
 _PIPELINE = "aggregate(): the pipeline is no literal"
 _NAMELESS = "model name from a variable"
 _OUTSIDE = "model given from outside"
@@ -74,7 +70,6 @@ _UNKNOWN_SAVE = "save() on an object of unknown origin"
 # What a document does, apart from `save`: it is gone, or it is changed.
 _DOCUMENT = {"deleteOne": DELETE, "remove": DELETE, "updateOne": UPDATE, "replaceOne": UPDATE}
 _FROM = frozenset("findOne findById create insertOne".split())  # what these give back is a document
-_DELETION = re.compile(r"delete|remove", re.IGNORECASE)
 NEW, FOUND, TYPED = "new", "found", "typed"  # where a document came from; TYPED: only its type says it
 
 
@@ -123,23 +118,30 @@ def _type_argument(node: Node) -> Node | None:
     return named(holder)[0] if holder is not None and named(holder) else None
 
 
+def _is_site(node: Node) -> bool:
+    """`Order.find(..)`"""
+    function = child(node, "function") if node.type == "call_expression" else None
+    return function is not None and function.type == "member_expression" and text(child(function, "property")) in _WORDS
+
+
 class MongooseReader:
     name = "mongoose"
     version = f"1+{grammar_version('tree-sitter-typescript')}"
 
     def language(self, rel_path: str) -> str | None:
-        if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(_CODE):
+        if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(CODE):
             return None
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts")) else "javascript"
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITES.findall(source)) for source in files.values() if "mongoose" in source)
+        return sum(_is_site(node) for name, source in files.items() if "mongoose" in source
+                   for node in walk(parse_loosely(grammar_of(name), source.encode("utf-8"))))
 
     def read(self, files: dict[str, str]) -> TableUse:
         use = TableUse()
         if not any("mongoose" in source for source in files.values()):
             return use
-        old = {name for name, source in files.items() if REQUIRES.search(source) and not IMPORTS.search(source)}
+        old = {name for name, source in files.items() if loaded_by(name, source) == {REQUIRE}}
         _Reader({name: source for name, source in files.items() if name not in old}, use).run()
         # With nothing else found, the note that nothing was read says it: see `count_sites`.
         if use.accesses or use.unsure:
@@ -562,7 +564,7 @@ class _Reader:
         """The first argument of `pre` names a call that deletes."""
         node = _unwrap(at.node)
         if node.type == "regex":
-            return bool(_DELETION.search(text(node)))
+            return any(word in text(node).lower() for word in ("delete", "remove"))
         words = named(node) if node.type == "array" else [node]
         return any(_EFFECTS.get(self._constant(at.at(word)) or "") == DELETE for word in words)
 

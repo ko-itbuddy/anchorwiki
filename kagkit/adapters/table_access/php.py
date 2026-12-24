@@ -7,17 +7,17 @@ table prefix in the source says otherwise or the plural of the word has exceptio
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.signs import is_word
 from kagkit.domain.table_access import (
     CALL,
     CREATE,
@@ -80,8 +80,8 @@ _ONE = frozenset("find findOrFail first firstOrFail firstWhere create firstOrCre
 _BUILDERS = frozenset({"Illuminate\\Database\\Eloquent\\Builder", "Illuminate\\Database\\Query\\Builder"})
 _JOINS = frozenset("join leftJoin rightJoin crossJoin from".split())
 _SUBQUERIES = frozenset("joinSub leftJoinSub rightJoinSub fromSub fromRaw union unionAll whereHas orWhereHas with load joinRelationship".split())
-_SITES = re.compile(r"\bDB::(?:table|select|insert|update|delete|statement|connection)\b|extends\s+(?:Model|Authenticatable|Pivot)\b")
-_ALIAS = re.compile(r"\s++(?:as\s++)?\w++\s*+$", re.IGNORECASE)
+_SITES = frozenset("table select insert update delete statement connection".split())
+_KEEPING = ("delet", "trash", "archiv")  # what the name of a trait holds that may keep deleted rows
 _CLASS_NODES = ("class_declaration", "trait_declaration", "interface_declaration", "enum_declaration")
 _ROUTINES = ("method_declaration", "function_definition")
 
@@ -206,6 +206,27 @@ def _does(links: list[tuple[str, list[Node]]]) -> str:
     return READ if names & (_READS | {n for n, rel in _SQL_CALLS.items() if rel == READ}) and not names & _BOTH else EITHER
 
 
+def _is_site(node: Node) -> bool:
+    """`DB::table(..)`, `class Order extends Model`"""
+    if node.type == "scoped_call_expression":
+        return text(child(node, "scope")).rpartition("\\")[2] == "DB" and text(child(node, "name")) in _SITES
+    return node.type == "base_clause" and any(text(n) in ("Model", "Authenticatable", "Pivot") for n in named(node))
+
+
+def _relation_calls(method: Node) -> list[Node]:
+    """`$this->hasMany(..)`"""
+    return [n for n in walk(method) if n.type == "member_call_expression"
+            and text(child(n, "object")) == "$this" and text(child(n, "name")) in _RELATIONS]
+
+
+def _without_alias(table: str) -> str:
+    """`orders` of `orders as o` and `orders o`."""
+    words = table.split()
+    if len(words) < 2 or not is_word(words[-1]):
+        return table
+    return " ".join(words[:-2] if len(words) > 2 and words[-2].lower() == "as" else words[:-1])
+
+
 class PhpTableReader:
     name = "php-tables"
     version = f"5+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
@@ -214,7 +235,8 @@ class PhpTableReader:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITES.findall(t)) for t in files.values())
+        return sum(_is_site(node) for source in files.values() if "DB::" in source or "extends" in source
+                   for node in walk(parse_loosely("php", source.encode("utf-8"))))
 
     def read(self, files: dict[str, str]) -> TableUse:
         return _Source(files).use
@@ -238,7 +260,7 @@ class _Source:
         self.models = {n: replace(self._model(c[0]), keeps=self._keeps(n)) for n, c in self.classes.items() if len(c) == 1 and self._is_model(n)}
         self.relation_names = {
             text(child(n, "name")) for f in self.files for n in walk(f.root)
-            if n.type == "method_declaration" and re.search(r"\$this\s*->\s*(?:" + "|".join(_RELATIONS) + r")\s*\(", text(n))
+            if n.type == "method_declaration" and _relation_calls(n)
         }
         for file in self.files:
             for around in self._routines(file):
@@ -354,8 +376,9 @@ class _Source:
                     full = self._full(self.by_path[kind.path], used)
                     if full == _SOFT_DELETES:
                         return SOFT_DELETE
-                    if full not in self.classes and re.search(r"delet|trash|archiv", full.rpartition("\\")[2], re.IGNORECASE):
-                        unread = f"trait {full.rpartition(chr(92))[2]} not read"
+                    name = full.rpartition("\\")[2]
+                    if full not in self.classes and any(word in name.lower() for word in _KEEPING):
+                        unread = f"trait {name} not read"
         return unread
 
     def _model(self, kind: _Class) -> _Model:
@@ -386,7 +409,7 @@ class _Source:
 
     @staticmethod
     def _table(name: str) -> TableName:
-        schema, _, table = _ALIAS.sub("", name.strip()).rpartition(".")
+        schema, _, table = _without_alias(name.strip()).rpartition(".")
         return TableName(schema, table)
 
     # places
@@ -508,13 +531,14 @@ class _Source:
         if self._is_current_user(node, around):
             return self.user
         if node.type in ("member_call_expression", "scoped_call_expression"):
-            call, start = node, node
+            call, start, links = node, node, set()
             while start.type == "member_call_expression":
+                links.add(text(child(start, "name")))
                 start = child(start, "object")
             if start is not node and start.type == "scoped_call_expression" and text(child(node, "name")) in ("first", "firstOrFail", "sole"):
                 # `Order::where(...)->first()`: one order, unless a relation comes in between.
-                model, between = self._full(around.file, child(start, "scope")), text(node)
-                if model in self.models and not any(re.search(rf"->\s*{n}\(", between) for n in self.relation_names):
+                model = self._full(around.file, child(start, "scope"))
+                if model in self.models and not links & self.relation_names:
                     return model
             if text(child(call, "name")) in ("create", "find", "findOrFail", "first", "firstOrFail", "save") and call.type == "member_call_expression":
                 holder = required(call, "object")
@@ -559,10 +583,7 @@ class _Source:
             if method is None:
                 continue
             file = self.by_path[kind.path]
-            calls = [
-                n for n in walk(method)
-                if n.type == "member_call_expression" and text(child(n, "object")) == "$this" and text(child(n, "name")) in _RELATIONS
-            ]
+            calls = _relation_calls(method)
             returns = [n for n in walk(method) if n.type == "return_statement"]
             if len(calls) != 1 or len(returns) != 1:
                 return None
@@ -705,7 +726,7 @@ class _Source:
             return None
         if node.type in ("string", "encapsed_string", "heredoc", "nowdoc"):
             self.used_text.add((around.file.path, node.start_byte))
-            return re.sub(r"\\n|\\t", " ", _body(node, lambda c: hole(c.start_byte)))
+            return _body(node, lambda c: hole(c.start_byte)).replace("\\n", " ").replace("\\t", " ")
         if node.type == "parenthesized_expression":
             return self._text(named(node)[0], around, depth + 1)
         if node.type == "binary_expression" and any(c.type == "." for c in node.children):

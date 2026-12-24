@@ -7,9 +7,7 @@ the rest are gaps.
 
 from __future__ import annotations
 
-import re
-
-from kagkit.adapters.route_map.backend import VERBS, finished, placeholders, slashed, variables, with_server
+from kagkit.adapters.route_map.backend import ABSOLUTE, VERBS, finished, placeholders, slashed, variables, with_server
 from kagkit.adapters.route_map.java_code import (
     REST_CLIENT,
     REST_TEMPLATE,
@@ -24,7 +22,7 @@ from kagkit.adapters.route_map.messages import uses_of
 from kagkit.adapters.route_map.spring_queues import SpringQueues, is_settings
 from kagkit.adapters.route_map.spring_schedules import schedules
 from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mark
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit, literal_text
 from kagkit.domain.now_reading import one_by_one
@@ -47,10 +45,15 @@ _EXCHANGE = {"GetExchange": "GET", "PostExchange": "POST", "PutExchange": "PUT",
              "DeleteExchange": "DELETE"}
 _FEIGN = "org.springframework.cloud.openfeign.FeignClient"
 _SERVICE = "org.springframework.web.service.annotation."
-_ABSOLUTE = re.compile(r"https?://")
-_SITE = re.compile(
-    r"\.(?:getFor(?:Object|Entity)|postFor(?:Object|Entity|Location)|patchForObject|headForHeaders)\s*\("
-    r"|\.(?:get|post|put|patch|delete|head|options)\(\)\s*\.uri\(|@FeignClient\b|@(?:Get|Post|Put|Patch|Delete)Exchange\b")
+
+
+def _is_site(node: Node) -> bool:
+    """`template.getForObject(..)`, `client.get().uri(..)`, `@FeignClient`, `@GetExchange`"""
+    if node.type in ("annotation", "marker_annotation"):
+        return text(child(node, "name")).rpartition(".")[2] in ("FeignClient", *_EXCHANGE)
+    if node.type != "method_invocation" or (holder := child(node, "object")) is None:
+        return False
+    return label(node) in _TELLING or label(node) == "uri" and holder.type == "method_invocation" and label(holder) in VERBS and not args(holder)
 
 
 class SpringClientReader:
@@ -68,7 +71,8 @@ class SpringClientReader:
         return "spring-config" if is_settings(rel_path) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(source)) for source in files.values())
+        return sum(_is_site(node) for name, source in files.items() if name.endswith(".java")
+                   for node in walk(parse_loosely("java", source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         return with_server(self._servers, repo, "java", files, lambda server: self._read(repo, files, config, server))
@@ -104,8 +108,8 @@ class SpringClientReader:
 
 def _verb(java: JavaCode, file: str, node: Node) -> str:
     """`HttpMethod.POST`, or `POST` through a static import."""
-    found = re.fullmatch(r"(?:[\w.]*\bHttpMethod\.)?([A-Z]+)", text(node))
-    return found.group(1) if found and found.group(1).lower() in VERBS else ""
+    holder, _, name = text(node).rpartition(".")
+    return name if holder.rpartition(".")[2] in ("", "HttpMethod") and name.isupper() and name.lower() in VERBS else ""
 
 
 def _template_call(java: JavaCode, repo: str, file: str, call: Node) -> Call | Gap | None:
@@ -206,7 +210,7 @@ def _feign_base(java: JavaCode, mark: _Mark) -> tuple[Value, Value]:
         return OPAQUE, front
     value = placeholders(url or name or "")
     written = literal_text(value)
-    if written is not None and not _ABSOLUTE.match(written):
+    if written is not None and not written.startswith(ABSOLUTE):
         value = lit("http://" + written)
     return value, front
 

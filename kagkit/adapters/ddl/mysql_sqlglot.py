@@ -9,7 +9,6 @@ fails the whole statement on PARTITION BY RANGE with two partitions.
 from __future__ import annotations
 
 import logging
-import re
 from bisect import bisect_right
 
 import sqlglot
@@ -19,7 +18,11 @@ from sqlglot.errors import SqlglotError
 from kagkit.adapters.ddl.mysql_lexer import (
     RawStatement,
     Token,
-    blank_comments,
+    inside,
+    line_starts,
+    phrases,
+    pieces,
+    spoken,
     closing,
     split,
     split_items,
@@ -99,15 +102,7 @@ _OTHER = frozenset(
     OPTIMIZE CHECK REPAIR GRANT REVOKE TRUNCATE SHOW CALL PREPARE EXECUTE DEALLOCATE DO DESCRIBE DESC
     EXPLAIN""".split()
 )
-_DDL_TEXT = re.compile(
-    r"\b(?:(?:create|alter|drop|rename)\s+table|(?:create|drop)\s+(?:unique\s+)?index)\b", re.IGNORECASE
-)
-_CREATE_TABLE = re.compile(r"(?<!show )\bcreate\s+table\b", re.IGNORECASE)
-_DOWN_PART = re.compile(
-    r"^[ \t]*--\s*(?:\+goose|\+migrate|migrate:)\s*down\b.*?"
-    r"(?=^[ \t]*--\s*(?:\+goose|\+migrate|migrate:)\s*up\b|\Z)",
-    re.IGNORECASE | re.DOTALL | re.MULTILINE,
-)
+DDL_PHRASES = ("CREATE TABLE", "ALTER TABLE", "DROP TABLE", "RENAME TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX", "DROP INDEX", "DROP UNIQUE INDEX")
 # MySQL applies the parts of one ALTER TABLE together; this order gives the same result.
 _RANK: dict[type, int] = {
     DropForeignKey: 0,
@@ -271,12 +266,12 @@ class MySqlDdlReader:
         logging.getLogger("sqlglot").setLevel(logging.CRITICAL)
 
     def read(self, source: str, file: str, text: str) -> FileDdl:
-        starts = [0, *(m.end() for m in re.finditer("\n", text))]
+        starts = line_starts(text)
         statements: list[Statement] = []
         for raw in split(text):
             statements += _StatementReader(source, file, starts, raw).read()
-        up_text = _DOWN_PART.sub("", text)
-        return FileDdl(tuple(statements), len(_CREATE_TABLE.findall(blank_comments(up_text))))
+        words = ["", *spoken(pieces(text))]
+        return FileDdl(tuple(statements), sum(words[at - 1] != "SHOW" for at in phrases(words, "CREATE TABLE")))
 
 
 class _StatementReader:
@@ -365,10 +360,10 @@ class _StatementReader:
         else:
             self.kind = ""  # may be any text, so it is not repeated
             raise _Unread("unsupported-statement")
-        inside = " ".join(t.value for t in self.tokens[1:])
-        if _DDL_TEXT.search(inside):
+        said = list(inside(self.tokens[1:], pieces))
+        if phrases([t.upper for t in said], *DDL_PHRASES):
             self._gap(self.tokens, _Unread("dynamic-ddl"))
-            return [self._made("unread", mentions=frozenset(re.findall(r"[\w$]+", inside)))]
+            return [self._made("unread", mentions=frozenset(t.value for t in said if t.kind in ("word", "name")))]
         return [self._made("skipped")]
 
     def _each(self, index: int, action: str, **more: object) -> list[Statement]:

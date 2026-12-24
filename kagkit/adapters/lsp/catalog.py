@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import re
+import string
 import subprocess
 import sys
 import tomllib
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.on_path import on_path
-from kagkit.domain.signs import is_hex
+from kagkit.domain.signs import is_hex, is_number, is_word
 from kagkit.ports.lsp import ServerFailed
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -22,9 +22,8 @@ LOCKS = Path(__file__).resolve().parent / "locks"
 _KINDS = ("npm", "file", "zip", "tar")
 _KEYS = {
     "title", "languages", "version", "license", "source", "kind", "sha256", "size", "command",
-    "needs", "packages", "lock", "on_path", "version_flag", "version_from",
+    "needs", "java", "packages", "lock", "on_path", "version_flag", "version_from",
 }
-_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
 @dataclass(frozen=True)
@@ -40,6 +39,7 @@ class Pinned:
     size: int
     command: tuple[str, ...]
     needs: tuple[str, ...] = ()
+    java: int = 0  # the oldest Java it runs on
     packages: tuple[str, ...] = ()
     lock: str = ""
     on_path: tuple[str, ...] = ()
@@ -74,9 +74,9 @@ def load_catalog(path: Path = CATALOG) -> dict[str, Pinned]:
             raise ValueError(f"{path.name}: unknown keys in {name}: {unknown}")
         lists = {k: tuple(v) if isinstance(v, list) else v for k, v in entry.items()}
         server = Pinned(name=name, **lists)
-        if not _NAME.fullmatch(name) or server.kind not in _KINDS:
+        if not name[:1].isalpha() or not is_word(name, "-") or name != name.lower() or server.kind not in _KINDS:
             raise ValueError(f"{path.name}: bad name or kind of {name}")
-        if not is_hex(server.sha256, 64) or not re.fullmatch(r"[\w.-]+", server.version):
+        if not is_hex(server.sha256, 64) or not is_word(server.version, "_.-"):
             raise ValueError(f"{path.name}: {name} needs a sha256 and an exact version")
         if not server.source.startswith("https://"):
             raise ValueError(f"{path.name}: {name} needs an https source")
@@ -92,6 +92,18 @@ def missing_programs(server: Pinned) -> list[str]:
     return [program for program in server.needs if on_path(program) is None]
 
 
+def _is_version(text: str) -> bool:
+    """`21.0`, `5.9.3`, `1.2rc1`"""
+    first, _, rest = text.partition(".")
+    return is_number(first) and is_number(rest[:1]) and is_word(rest, "_.")
+
+
+def version_in(said: str) -> str:
+    """The first version that a program names: `20.11.1` of `v20.11.1`."""
+    words = "".join(c if is_word(c, "_.") else " " for c in said).split()
+    return next((w for word in words if _is_version(w := word.lstrip("_." + string.ascii_letters))), "")
+
+
 def _version_on_path(server: Pinned) -> str:
     if server.version_from:
         command = list(server.version_from)
@@ -100,8 +112,7 @@ def _version_on_path(server: Pinned) -> str:
     else:
         # A package manager keeps the version in the real path of the program.
         real = os.path.realpath(on_path(server.on_path[0]) or "")
-        found = re.search(r"[/\\](\d+\.\d+[\w.]*)[/\\]", real)
-        return found.group(1) if found else ""
+        return next((part for part in real.replace("\\", "/").split("/")[1:-1] if _is_version(part)), "")
     program = on_path(command[0])
     if program is None:
         return ""
@@ -109,8 +120,7 @@ def _version_on_path(server: Pinned) -> str:
         done = subprocess.run([program, *command[1:]], capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    found = re.search(r"\d+\.\d+[\w.]*", done.stdout)
-    return found.group(0) if found else ""
+    return version_in(done.stdout)
 
 
 def find(server: Pinned, installed: Path | None) -> Ready:

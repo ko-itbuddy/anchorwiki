@@ -6,12 +6,11 @@ change tables, and a call of a function of the source that does, are gaps.
 
 from __future__ import annotations
 
-import re
 from bisect import bisect_right
 
-from kagkit.adapters.ddl.mysql_lexer import RawStatement, closing, split_items
-from kagkit.adapters.ddl.mysql_sqlglot import _DDL_TEXT, _DOWN_PART, _RANK, Tokens, _name, _Unread, _words
-from kagkit.adapters.ddl.postgres_lexer import blank, split
+from kagkit.adapters.ddl.mysql_lexer import RawStatement, Token, closing, inside, line_starts, phrases, split_items, spoken
+from kagkit.adapters.ddl.mysql_sqlglot import _RANK, DDL_PHRASES, Tokens, _name, _Unread, _words
+from kagkit.adapters.ddl.postgres_lexer import pieces, split
 from kagkit.domain.db_schema import (
     POSTGRES,
     Action,
@@ -38,7 +37,6 @@ from kagkit.domain.db_schema import (
 )
 from kagkit.ports.ddl import FileDdl
 
-_CREATE_TABLE = re.compile(r"\bcreate\s+(?:unlogged\s+|foreign\s+)?table\b", re.IGNORECASE)
 _LONG_TYPES = (
     ("NATIONAL", "CHARACTER", "VARYING"), ("NATIONAL", "CHAR", "VARYING"), ("NATIONAL", "CHARACTER"), ("NATIONAL", "CHAR"),
     ("DOUBLE", "PRECISION"), ("CHARACTER", "VARYING"), ("CHAR", "VARYING"), ("BIT", "VARYING"),
@@ -59,7 +57,6 @@ _OTHER = frozenset(
     """SET SELECT WITH LOCK START BEGIN COMMIT ROLLBACK SAVEPOINT RELEASE RESET ANALYZE GRANT REVOKE SHOW CALL PREPARE EXECUTE
     DEALLOCATE EXPLAIN ABORT END VACUUM REINDEX CLUSTER SECURITY REFRESH REASSIGN DISCARD COMMENT VALUES NOTIFY LISTEN
     UNLISTEN CHECKPOINT DECLARE FETCH CLOSE LOAD""".split())
-_CALLED = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 _TIMING = ("NOT DEFERRABLE", "DEFERRABLE", "INITIALLY DEFERRED", "INITIALLY IMMEDIATE")
 
 
@@ -70,6 +67,12 @@ def _skip(words: tuple[str, ...], index: int, *phrases: str) -> tuple[int, bool]
         if words[index : index + len(wanted)] == wanted:
             return index + len(wanted), True
     return index, False
+
+
+def _called(tokens: list[Token]) -> tuple[str, ...]:
+    """The names that a bracket follows."""
+    return tuple(dict.fromkeys(
+        t.text.lower() for t, after in zip(tokens, tokens[1:]) if t.kind == "word" and not t.text[0].isdigit() and after.text == "("))
 
 
 def _table(tokens: Tokens, index: int) -> tuple[TableName, int]:
@@ -141,7 +144,7 @@ class PostgresDdlReader:
     name = "postgres-ddl/1"
 
     def read(self, source: str, file: str, text: str) -> FileDdl:
-        starts = [0, *(m.end() for m in re.finditer("\n", text))]
+        starts = line_starts(text)
         statements: list[Statement] = []
         for raw in split(text):
             reader = _StatementReader(source, file, starts, raw)
@@ -153,7 +156,8 @@ class PostgresDdlReader:
                 statements.append(reader.made("unread", table=None))
                 break
             statements += reader.read()
-        return FileDdl(tuple(statements), len(_CREATE_TABLE.findall(blank(_DOWN_PART.sub("", text)))))
+        made = phrases(spoken(pieces(text)), "CREATE TABLE", "CREATE UNLOGGED TABLE", "CREATE FOREIGN TABLE")
+        return FileDdl(tuple(statements), len(made))
 
 
 class _StatementReader:
@@ -280,20 +284,21 @@ class _StatementReader:
             index, _ = _skip(w, w.index("VIEW") + 1, "IF NOT EXISTS")
             self.table, _ = _table(self.tokens, index)
             return [self.made("view")]
-        inside = " ".join(t.value for t in self.tokens if t.kind in ("body", "string"))
-        words = frozenset(re.findall(r"[\w$]+", inside))
+        said = list(inside((t for t in self.tokens if t.kind in ("body", "string")), pieces))
+        words = frozenset(t.text if t.kind == "word" else t.value for t in said if t.kind in ("word", "name"))
+        changes = bool(phrases([t.upper for t in said], *DDL_PHRASES))
         if self.kind in ("CREATE FUNCTION", "CREATE PROCEDURE"):
             # Runs when it is called: it changes tables itself, or through another function.
-            inner = () if _DDL_TEXT.search(inside) else tuple(dict.fromkeys(c.lower() for c in _CALLED.findall(inside)))
-            if inner or _DDL_TEXT.search(inside):
+            inner = () if changes else _called(said)
+            if inner or changes:
                 at = min(w.index(x) for x in ("FUNCTION", "PROCEDURE") if x in w)
                 return [self.made("defines", name=_table(self.tokens, at + 1)[0].name, calls=inner)]
-        elif self.kind == "DO" and _DDL_TEXT.search(inside):
+        elif self.kind == "DO" and changes:
             self.gap(self.tokens, _Unread("dynamic-ddl"))
             return [self.made("unread", mentions=words)]
         elif w[0] in ("SELECT", "CALL", "DO"):
-            code = inside if w[0] == "DO" else " ".join(t.text for t in self.tokens if t.kind != "string")
-            return [self.made("calls", calls=tuple(dict.fromkeys(c.lower() for c in _CALLED.findall(code))), mentions=words)]
+            code = said if w[0] == "DO" else [t for t in self.tokens if t.kind != "string"]
+            return [self.made("calls", calls=_called(code), mentions=words)]
         return [self.made("skipped")]
 
     def _comment(self) -> list[Statement]:

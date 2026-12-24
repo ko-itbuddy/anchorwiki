@@ -8,11 +8,11 @@ https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/
 
 from __future__ import annotations
 
-import re
 import urllib.parse
 from typing import Any, Callable
 
 from kagkit.adapters.connectors._http import ServiceRefused, filter_headers_for_url, same_origin
+from kagkit.domain.signs import is_word
 
 GATEWAY = "https://api.atlassian.com"
 SCOPES = {
@@ -20,7 +20,6 @@ SCOPES = {
     "confluence": "read:page:confluence, read:space:confluence, read:attachment:confluence and read:comment:confluence",
 }
 _REFUSED = frozenset({401, 403, 404})  # 404 too: a site can answer so to somebody it does not know
-_CLOUD_ID = re.compile(r"[0-9A-Za-z-]{8,64}")
 
 
 def is_cloud(url: str) -> bool:
@@ -77,7 +76,7 @@ class CloudDoor:
         except (OSError, ValueError):
             raise refused from None
         number = str(told.get("cloudId") or "") if isinstance(told, dict) else ""
-        if not _CLOUD_ID.fullmatch(number):
+        if not (8 <= len(number) <= 64 and number.isascii() and is_word(number, "-")):
             raise refused
         place = f"{GATEWAY}/ex/{self._app}/{number}"
         try:

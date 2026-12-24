@@ -22,6 +22,11 @@ _NO_READER = {
 _READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs".split())
 
 
+def is_sensitive(name: str) -> bool:
+    """A file whose name says that it keeps what nobody else may see; it is not opened."""
+    return any(word in name.lower() for word in ("sec" + "ret", "creden" + "tial"))
+
+
 def is_test(path: str) -> bool:
     return bool(_TEST.search(path))
 

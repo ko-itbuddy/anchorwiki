@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterator
 
 from kagkit.adapters.route_map.backend import Spot, placeholders, variables
@@ -10,6 +9,7 @@ from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _argument
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
+from kagkit.domain.signs import at_humps, begins_with
 
 _WEB = "org.springframework.web."
 REST_TEMPLATE = _WEB + "client.RestTemplate"
@@ -49,7 +49,7 @@ def around(node: Node, kinds: Collection[str]) -> Node | None:
 
 def kebab(name: str) -> str:
     """`baseUrl` -> `base-url`, the form Spring compares setting names in."""
-    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", name).lower()
+    return at_humps(name, "-").lower()
 
 
 class JavaCode(_Java):
@@ -82,7 +82,7 @@ class JavaCode(_Java):
 
     def full(self, file: str, written: str, wanted: Collection[str]) -> str:
         """The one of `wanted` that a type name stands for in this file, else ""."""
-        written = re.sub(r"<.*", "", written, flags=re.DOTALL).strip()
+        written = written.partition("<")[0].strip()
         if written in wanted:
             return written
         head, _, rest = written.partition(".")
@@ -295,7 +295,7 @@ class JavaCode(_Java):
             for mark in _annotation_nodes(cls):
                 if _simple(mark) == "ConfigurationProperties":
                     prefix = next((self.literal(where, v[0]) for k, v in _arguments(mark) if k in ("value", "prefix")), None)
-                    part = re.sub(r"^(get|is)(?=[A-Z])", "", name)
+                    part = next((name[len(w):] for w in ("get", "is") if name != w and begins_with(name, (w,))), name)
                     return (("name", f"{prefix}.{kebab(part[:1].lower() + part[1:])}"),) if prefix else OPAQUE
         body = child(method, "body")
         returned = [n for n in walk(body) if n.type == "return_statement" and named(n)] if body is not None else []
@@ -306,7 +306,7 @@ class JavaCode(_Java):
     def _formatted(self, file: str, pattern: Value, given: list[Node], depth: int) -> Value:
         if len(pattern) != 1 or pattern[0][0] != "lit":
             return OPAQUE
-        parts = re.split(r"%[sd]", pattern[0][1])
+        parts = pattern[0][1].replace("%d", "%s").split("%s")
         if len(parts) != len(given) + 1 or any("%" in p for p in parts):
             return OPAQUE
         found: Value = lit(parts[0])

@@ -5,18 +5,17 @@ A server has no page it was loaded from, so a bare `/path` without a known base 
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from kagkit.adapters.route_map.ts_values import OPAQUE, Unreadable, Value, assemble, lit, literal_text
 from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, Lines
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
-_BRACES = re.compile(r"\{([^{}/]*)\}")
-_PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")
+ABSOLUTE = ("http://", "https://")
 VERBS = ("get", "post", "put", "patch", "delete", "head", "options")
 
 
@@ -32,6 +31,24 @@ class Spot:
     function_lines: Lines
 
 
+def holes(text: str, opening: str = "{") -> Iterator[tuple[int, int, str]]:
+    """(start, end, what stands inside) of every `{..}` with no other bracket in it."""
+    end = 0
+    while (close := text.find("}", end)) >= 0:
+        begin, end = end, close + 1
+        inside = text.rfind("{", begin, close) + 1
+        if inside and inside - len(opening) >= begin and text.startswith(opening, inside - len(opening)):
+            yield inside - len(opening), end, text[inside:close]
+
+
+def settings_in(text: str) -> Iterator[tuple[int, int, str, str | None]]:
+    """(start, end, name, default) of every `${name}` and `${name:default}` with no other one in it."""
+    for start, end, inside in holes(text, "${"):
+        name, colon, default = inside.partition(":")
+        if name and "$" not in inside:
+            yield start, end, name, default if colon else None
+
+
 def variables(value: Value) -> Value:
     """`{id}` of a URL template as a runtime value."""
     found: list = []
@@ -40,9 +57,10 @@ def variables(value: Value) -> Value:
             found.append(part)
             continue
         end = 0
-        for hole in _BRACES.finditer(part[1]):
-            found += [("lit", part[1][end:hole.start()]), ("value", hole.group(1) or "{}")]
-            end = hole.end()
+        for start, after, name in holes(part[1]):
+            if "/" not in name:
+                found += [("lit", part[1][end:start]), ("value", name or "{}")]
+                end = after
         found.append(("lit", part[1][end:]))
     return tuple(p for p in found if p != ("lit", ""))
 
@@ -53,9 +71,9 @@ def placeholders(text: str) -> Value:
         return OPAQUE
     found: list = []
     end = 0
-    for hole in _PLACEHOLDER.finditer(text):
-        found += [("lit", text[end:hole.start()]), ("name", hole.group(1).strip())]
-        end = hole.end()
+    for start, after, name, _ in settings_in(text):
+        found += [("lit", text[end:start]), ("name", name.strip())]
+        end = after
     found.append(("lit", text[end:]))
     if any("${" in p[1] for p in found if p[0] == "lit"):
         return OPAQUE
@@ -68,15 +86,16 @@ def joined(base: Value, url: Value, default: str | None = None) -> Value:
     That drops the last segment of the base, or its whole path for `/x`. `default` is the
     value the source itself gives a setting; without it the result is not certain.
     """
-    if url and url[0][0] == "lit" and re.match(r"[a-zA-Z][\w+.-]*://", url[0][1]):
-        return url
     head = url[0][1] if url and url[0][0] == "lit" else ""
+    scheme, colon, _ = head.partition("://")
+    if colon and scheme[:1].isalpha() and is_word(scheme, "_+.-"):
+        return url
     text = literal_text(base)
     if text is not None:
         if not head and url:
             return (*lit(urljoin(text, ".")), *url)
         return (*lit(urljoin(text, head)), *url[1:])
-    if len(base) != 1 or base[0][0] != "name" or default is None or not re.match(r"https?://", default):
+    if len(base) != 1 or base[0][0] != "name" or default is None or not default.startswith(ABSOLUTE):
         return OPAQUE
     path = default.split("//", 1)[1].partition("/")[2]
     if head.startswith("/"):
@@ -104,7 +123,7 @@ def finished(spot: Spot, verb: str, url: Value, base: Value | None = None) -> Ca
     try:
         if not verb:
             raise Unreadable("dynamic_verb")
-        if len(url) > 1 and url[0][0] == "lit" and re.fullmatch(r"https?://", url[0][1]) and url[1][0] == "name" \
+        if len(url) > 1 and url[0][0] == "lit" and url[0][1] in ABSOLUTE and url[1][0] == "name" \
                 and (len(url) == 2 or (url[2][0] == "lit" and url[2][1].startswith("/"))):
             url = url[1:]  # "http://" + host setting + "/path": the setting names the server
         if base is not None and len(base) > 1 and base[0][0] == "name" and url and url[0][0] == "lit" \

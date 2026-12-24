@@ -15,7 +15,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version,
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
     _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
-    enclosing_function,
+    enclosing_function, grammar_of,
 )
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
@@ -85,22 +85,18 @@ class ExpressRouteReader:
             if name.endswith(".json"):
                 continue
             try:
-                project.load(name, parse(_grammar(name), source))
+                project.load(name, parse(grammar_of(name), source))
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         _Reading(repo, project, config, result).run()
         return result
 
 
-def _grammar(name: str) -> str:
-    return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
-
-
 def _nodes(name: str, source: str) -> list[Node]:
     """The nodes of a file that can have to do with Express."""
     if name.endswith(".json") or "express" not in source:
         return []  # cheap: without the word nothing is taken from the package
-    return list(walk(parse_loosely(_grammar(name), source.encode("utf-8"))))
+    return list(walk(parse_loosely(grammar_of(name), source.encode("utf-8"))))
 
 
 def _takes_express(node: Node) -> bool:

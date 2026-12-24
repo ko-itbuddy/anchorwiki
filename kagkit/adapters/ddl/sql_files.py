@@ -2,23 +2,21 @@
 
 from __future__ import annotations
 
-import re
+from collections.abc import Iterator
 
-from kagkit.adapters.ddl.mysql_lexer import blank_comments
-from kagkit.adapters.ddl.mysql_sqlglot import _DDL_TEXT, MySqlDdlReader
+from kagkit.adapters.ddl import mysql_lexer, postgres_lexer
+from kagkit.adapters.ddl.mysql_lexer import phrases, spoken
+from kagkit.adapters.ddl.mysql_sqlglot import DDL_PHRASES, MySqlDdlReader
 from kagkit.adapters.ddl.postgres import PostgresDdlReader
-from kagkit.adapters.ddl.postgres_lexer import blank
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, Place, Statement
 from kagkit.ports.ddl import FileDdl
 
-# Words that only one of the two servers accepts, looked for outside comments and strings.
-_MYSQL = re.compile(
-    r"`|/\*!|\bengine\s*=|\bauto_increment\b|\bunsigned\b|\b(?:medium|long)(?:text|blob)\b|\bmediumint\b|\bcharset\b"
-    r"|\bon\s+duplicate\s+key\b|\b(?:modify|change)\s+column\b|^\s*delimiter\s", re.IGNORECASE | re.MULTILINE)
-_POSTGRES = re.compile(
-    r"::\s*[a-z]|\b(?:big|small)serial\b|\bjsonb\b|\btimestamptz\b|\bbytea\b|\blanguage\s+'?plpgsql\b|\bcreate\s+extension\b"
-    r"|\bsearch_path\b|\bpg_catalog\b|\bpartition\s+of\b|\binherits\s*\(|\busing\s+(?:gin|gist|brin)\b|\bindex\s+concurrently\b"
-    r"|\bfrom\s+stdin\b|\balter\s+table\s+only\b|\bowner\s+to\b|\$(?:[a-z_]\w*)?\$\s*(?:begin|declare)\b", re.IGNORECASE)
+# What only one of the two servers accepts, looked for outside comments and strings.
+_MYSQL = ("ENGINE =", "AUTO_INCREMENT", "UNSIGNED", "MEDIUMTEXT", "MEDIUMBLOB", "LONGTEXT", "LONGBLOB", "MEDIUMINT", "CHARSET",
+          "ON DUPLICATE KEY", "MODIFY COLUMN", "CHANGE COLUMN")
+_POSTGRES = ("BIGSERIAL", "SMALLSERIAL", "JSONB", "TIMESTAMPTZ", "BYTEA", "LANGUAGE PLPGSQL", "CREATE EXTENSION", "SEARCH_PATH",
+             "PG_CATALOG", "PARTITION OF", "INHERITS (", "USING GIN", "USING GIST", "USING BRIN", "INDEX CONCURRENTLY", "FROM STDIN",
+             "ALTER TABLE ONLY", "OWNER TO")
 
 
 class SqlDdlReader:
@@ -28,22 +26,37 @@ class SqlDdlReader:
 
     def dialects(self, file: str, text: str) -> frozenset[str]:
         """The dialects whose own words the file uses."""
-        plain = blank_comments(text)
-        found = {MYSQL} if _MYSQL.search(plain) else set()
-        # A dollar-quoted body goes with `blank`, so its opening words are looked for in the text itself.
-        return frozenset(found | ({POSTGRES} if _POSTGRES.search(blank_dashes(text)) else set()))
+        return frozenset(({MYSQL} if _is_mysql(text) else set()) | ({POSTGRES} if any(map(_is_postgres, _with_bodies(text))) else set()))
 
     def read(self, source: str, file: str, text: str, dialect: str = "") -> FileDdl:
         if dialect:
             return self._readers[dialect].read(source, file, text)
-        made = len(re.findall(r"\bcreate\s+table\b", blank(text), re.IGNORECASE))
-        if not _DDL_TEXT.search(blank(text)):
+        words = spoken(postgres_lexer.pieces(text))
+        made = len(phrases(words, "CREATE TABLE"))
+        if not phrases(words, *DDL_PHRASES):
             return FileDdl((), 0)
         place = Place(file, 1, 1, source)
         gap = Gap("dialect-unknown", place, "", "mysql or postgres: set it as ddl.dialect of the source")
         return FileDdl((Statement("unread", place, gaps=(gap,)),), made)
 
 
-def blank_dashes(text: str) -> str:
-    """The text without comments and plain strings; function bodies stay."""
-    return re.sub(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", "''", text, flags=re.DOTALL)
+def _is_mysql(text: str) -> bool:
+    found = [t for t in mysql_lexer.pieces(text) if t.kind != "comment"]
+    return any(t.kind == "open" or t.text[0] == "`" for t in found) or bool(phrases([t.upper for t in found], *_MYSQL)) or any(
+        t.upper == "DELIMITER" and not text[text.rfind("\n", 0, t.start) + 1:t.start].strip() for t in found)
+
+
+def _with_bodies(text: str) -> Iterator[list[mysql_lexer.Token]]:
+    """The tokens of the file, and those of each function body in it."""
+    found = [t for t in postgres_lexer.pieces(text) if t.kind != "comment"]
+    yield found
+    for token in found:
+        if token.kind == "body":
+            yield from _with_bodies(token.value)
+
+
+def _is_postgres(found: list[mysql_lexer.Token]) -> bool:
+    return bool(phrases([t.upper for t in found], *_POSTGRES)) or any(
+        t.upper == "::" and after.kind == "word" or t.kind == "body" and next(
+            (one.upper for one in postgres_lexer.pieces(t.value) if one.kind != "comment"), "") in ("BEGIN", "DECLARE")
+        for t, after in zip(found, [*found[1:], *found[-1:]]))

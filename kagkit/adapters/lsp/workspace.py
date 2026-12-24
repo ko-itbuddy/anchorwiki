@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import posixpath
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -69,7 +69,7 @@ def _named_imports(source: str) -> Iterator[tuple[str, str]]:
                     yield module, text(name)
 
 
-def _compiler_options(files: dict[str, str], name: str, seen: frozenset[str] = frozenset()) -> dict[str, Any]:
+def _compiler_options(files: Mapping[str, str], name: str, seen: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Only `baseUrl` and `paths`, made relative to the config, following `extends` inside the source."""
     try:
         data = read_jsonc(files[name])
@@ -240,10 +240,8 @@ class Workspace:
         if parts.scheme != "file":
             return None
         # Servers write the drive of Windows as `c%3A`, which url2pathname there takes for the name of a folder.
-        path = parts.path
-        if path[2:6].lower() == "%3a/":
-            path = f"{path[:2]}:{path[5:]}"
-        path = url2pathname(path)  # undoes the other percent signs itself
+        drive = parts.path[2:6].upper() == "%3A/" and parts.path[1].isalpha()
+        path = url2pathname(f"{parts.path[:2]}:{parts.path[5:]}" if drive else parts.path)  # undoes the other percent signs itself
         try:
             return Path(path).resolve().relative_to(self.root).as_posix()
         except (ValueError, OSError):

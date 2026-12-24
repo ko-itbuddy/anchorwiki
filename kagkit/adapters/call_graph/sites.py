@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
@@ -17,6 +16,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, pa
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, SymbolFact
 from kagkit.domain.qualified_name import parts
+from kagkit.domain.signs import begins_with, is_word
 
 ANONYMOUS = "<anonymous>"
 
@@ -215,13 +215,17 @@ def _called(node: Node) -> tuple[Node, str] | None:
     return None
 
 
-_HANDLER = re.compile(r"on[A-Z]\w*$")
 HANDED_OVER = "handed to a component"  # which may call it, or never does
+
+
+def is_handler(attribute: str) -> bool:
+    """`onClick`"""
+    return attribute != "on" and begins_with(attribute, ("on",)) and is_word(attribute)
 
 
 def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
     """(name node, form, why unsure) of the functions named in `onClick={save}`."""
-    if node.type != "jsx_attribute" or len(named(node)) != 2 or not _HANDLER.match(text(named(node)[0])):
+    if node.type != "jsx_attribute" or len(named(node)) != 2 or not is_handler(text(named(node)[0])):
         return
     holder = child(node.parent, "name")
     host = holder is not None and holder.type == "identifier" and text(holder)[:1].islower()

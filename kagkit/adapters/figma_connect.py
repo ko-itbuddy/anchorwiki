@@ -55,7 +55,7 @@ class FigmaConnectReader(TsFunctionCallReader):
     asks_implementations = False
 
     def language(self, rel_path: str) -> str | None:
-        return "typescript-config" if ts_calls._CONFIG.search(rel_path) else super().language(rel_path)
+        return "typescript-config" if ts_calls.configures_typescript(rel_path) else super().language(rel_path)
 
     def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
         project = ts_packages.Linked(files)

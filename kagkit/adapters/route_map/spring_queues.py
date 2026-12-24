@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import posixpath
-import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from kagkit.adapters.route_map.backend import Spot
+from kagkit.adapters.route_map.backend import Spot, settings_in
 from kagkit.adapters.route_map.java_code import JavaCode, args, invocations, label
 from kagkit.adapters.route_map.messages import (
     CONSUMES,
@@ -21,21 +20,18 @@ from kagkit.adapters.route_map.messages import (
     message_gap,
 )
 from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _arguments, _simple
-from kagkit.adapters.route_map.spring_settings import same_key
+from kagkit.adapters.route_map.spring_settings import ends_private, same_key, settings_place
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.redaction import find_values
+from kagkit.domain.signs import is_word
 
 READS = {"java": (
     "org.springframework.amqp", "org.springframework.kafka", "io.awspring.cloud.sqs", "org.apache.kafka.clients.producer")}  # the libraries it reads, as adapters/libraries/known.toml names them
 
-_CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
-_PRIVATE_NAME = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|secret)key)\d*$")
-_PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")
-_QUEUE_HOST = re.compile(r"sqs\.([a-z0-9-]+)\.amazonaws\.com")
 _AMQP = "org.springframework.amqp."
 _RABBIT = (_AMQP + "rabbit.core.RabbitTemplate", _AMQP + "core.AmqpTemplate", _AMQP + "rabbit.core.RabbitOperations",
            _AMQP + "rabbit.core.RabbitMessagingTemplate")
@@ -78,10 +74,11 @@ def _queue_name(written: str) -> str:
         url = urlsplit(written)
     except ValueError:
         raise _Unsure("name_not_literal") from None
-    host, path = _QUEUE_HOST.fullmatch(url.netloc.lower()), url.path.split("/")
-    if url.scheme != "https" or host is None or len(path) != 3 or not path[1] or not path[2]:
+    service, _, host = url.netloc.lower().partition(".")
+    region, path = host.removesuffix(".amazonaws.com"), url.path.split("/")
+    if url.scheme != "https" or service != "sqs" or region == host or not is_word(region, "-") or len(path) != 3 or not path[1] or not path[2]:
         raise _Unsure("name_not_literal")
-    return f"{host.group(1)}/{path[2]}"
+    return f"{region}/{path[2]}"
 
 
 @dataclass
@@ -99,21 +96,24 @@ class _Settings:
         if depth > 10 or "#{" in written:
             raise _Unsure("name_from_expression")
 
-        def one(hole: re.Match[str]) -> str:
-            found = self.values.get(same_key(hole.group(1)), set())
+        def one(name: str, default: str | None) -> str:
+            found = self.values.get(same_key(name), set())
             if self.unread or None in found:
                 raise _Unsure("setting_not_certain")
             if len(found) > 1:
                 raise _Unsure("setting_has_several_values")
-            value = next(iter(found)) if found else hole.group(2)
+            value = next(iter(found)) if found else default
             if value is None:
                 raise _Unsure("setting_not_found")
-            name = hole.group(1).strip()
-            if _PRIVATE_NAME.search(same_key(name)) or find_values(f"{name}: {value}") or find_values(value):
+            if ends_private(same_key(name)) or find_values(f"{name.strip()}: {value}") or find_values(value):
                 raise _Unsure("setting_is_private")
             return self.text(value, depth + 1) if found else value
 
-        filled = _PLACEHOLDER.sub(one, written)
+        filled, at = "", 0
+        for start, end, name, default in settings_in(written):
+            filled += written[at:start] + one(name, default)
+            at = end
+        filled += written[at:]
         if "${" in filled:
             raise _Unsure("name_from_expression")
         return filled
@@ -145,7 +145,7 @@ def _module(path: str) -> str:
 
 
 def is_settings(path: str) -> bool:
-    return bool(_CONFIG.search(path))
+    return settings_place(path, ("application", "bootstrap")) is not None
 
 
 class SpringQueues:

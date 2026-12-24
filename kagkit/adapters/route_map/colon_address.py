@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-import re
-
 from kagkit.domain.route_map import PARAM, Path, split_path
+from kagkit.domain.signs import is_word
 
-_PARAMETER = re.compile(r":\w+(?:\([^/]*\))?")
+
+def _is_parameter(segment: str) -> bool:
+    """`:id`, `:id([0-9]+)`"""
+    name, bracket, pattern = segment[1:].partition("(")
+    return segment.startswith(":") and is_word(name) and (not bracket or pattern.endswith(")"))
 
 
 def colon_segments(written: str) -> Path | None:
     """None when a parameter takes several parts of an address, or only a piece of one."""
-    found = tuple(PARAM if _PARAMETER.fullmatch(s) else s for s in split_path(written))
-    return None if any(s != PARAM and re.search(r"[:*?(){}+]", s) for s in found) else found
+    found = tuple(PARAM if _is_parameter(s) else s for s in split_path(written))
+    return None if any(s != PARAM and set(":*?(){}+") & set(s) for s in found) else found

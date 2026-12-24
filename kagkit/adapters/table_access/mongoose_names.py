@@ -1,5 +1,4 @@
-"""What a text search and the names of Mongoose say: which files load it, and how it names the
-collection of a model whose code names none.
+"""Which files load Mongoose, and how it names the collection of a model whose code names none.
 
 The endings and the words without a plural follow Mongoose 9.13.6, lib/helpers/pluralize.js and
 toCollectionName of lib/utils.js (MIT License, Copyright (c) 2010-2013 LearnBoost,
@@ -11,8 +10,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-IMPORTS = re.compile(r"""\bfrom\s*["']mongoose["']""")
-REQUIRES = re.compile(r"""\brequire\(\s*["']mongoose["']\s*\)""")
+from kagkit.adapters.route_map.syntax import field, parse_loosely, text, walk
+from kagkit.adapters.route_map.ts_calls import _arguments, _string, grammar_of
+
+CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
+IMPORT, REQUIRE = "import", "require"
 _AS_THEY_ARE = frozenset({"system.profile", "system.indexes"})
 _NO_PLURAL = frozenset("""advice energy excretion digestion cooperation health justice labour machinery equipment
     information pollution sewage paper money species series rain rice fish sheep moose deer news expertise status
@@ -57,6 +59,26 @@ def collection_of(model: str) -> str:
     return pattern.sub(plural, word)
 
 
+def loaded_by(name: str, source: str) -> set[str]:
+    """How a file loads Mongoose: IMPORT, REQUIRE, both, or not at all."""
+    if "mongoose" not in source or not name.endswith(CODE):
+        return set()
+    found = set()
+    for node in walk(parse_loosely(grammar_of(name), source.encode("utf-8"))):
+        if node.type in ("import_statement", "export_statement", "import_require_clause"):
+            given, how = [field(node, "source")], REQUIRE if node.type == "import_require_clause" else IMPORT
+        elif node.type == "call_expression" and text(field(node, "function")) == "require":
+            given, how = _arguments(node)[:1], REQUIRE
+        else:
+            continue
+        found |= {how for one in given if one is not None and one.type == "string" and _string(one) == "mongoose"}
+    return found
+
+
 def loads_mongoose(files: Mapping[str, str]) -> bool:
-    """A file loads Mongoose. With `require` it is not read, and that is said only when the reading runs."""
-    return any(IMPORTS.search(source) or REQUIRES.search(source) for source in files.values())
+    """A file loads Mongoose. With `require`, or with an error in the file, it is not read, and that is said only when the reading runs."""
+    return any(loaded_by(name, source) or _is_damaged(name, source) for name, source in files.items())
+
+
+def _is_damaged(name: str, source: str) -> bool:
+    return "mongoose" in source and name.endswith(CODE) and parse_loosely(grammar_of(name), source.encode("utf-8")).has_error

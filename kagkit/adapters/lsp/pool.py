@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import shutil
 import tempfile
 import time
@@ -11,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
@@ -22,6 +22,7 @@ from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
 from kagkit.adapters.route_map.ts_calls import script_of
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse, Symbol
 from kagkit.ports.route_map import Readings
 
@@ -35,8 +36,18 @@ _SUFFIXES = {
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
         ".cjs": "javascript", ".java": "java",
         ".html": "html", ".php": "php", ".py": "python", ".vue": "vue"}
-_CLASS_FILE = re.compile(r"jdt://contents/[^/]+/([\w.]+)/(\w+)\.(?:class|java)\b")
 _SPRING = "org.springframework."
+
+
+def _library_class(uri: str) -> str:
+    """`java.util.List` of `jdt://contents/rt.jar/java.util/List.class?..`; "" for any other address."""
+    parts = urlsplit(uri)
+    *_, package, file = ["", "", *parts.path.split("/")]
+    name, _, ending = file.partition(".")
+    known = parts.scheme == "jdt" and parts.netloc == "contents" and ending in ("class", "java") and is_word(name) and is_word(package, "_.")
+    return f"{package}.{name}" if known else ""
+
+
 # One question with a known answer for each source, asked before any answer is believed.
 _CANARY = {
     "typescript": (
@@ -186,8 +197,8 @@ class ServerSession:
     def _place(self, item: dict[str, Any]) -> Place | None:
         """None for a file that is not there: the TypeScript server names one for a broken import."""
         uri = item.get("targetUri") or item["uri"]
-        if (compiled := _CLASS_FILE.match(uri)) is not None:
-            return Place("", 0, 0, 0, f"{compiled.group(1)}.{compiled.group(2)}")
+        if compiled := _library_class(uri):
+            return Place("", 0, 0, 0, compiled)
         name = self.space.name_of(uri)
         span = item.get("targetSelectionRange") or item["range"]
         if name is None:

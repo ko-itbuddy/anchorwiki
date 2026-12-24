@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-import re
 import textwrap
 from collections.abc import Iterable
 
+from kagkit.adapters.route_map.backend import holes
 from kagkit.adapters.route_map.syntax import Node, named, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.redaction import holds_value
+from kagkit.domain.signs import is_word, leading_word
 from kagkit.domain.whole_html import WholeHtml
 
 MOST_LETTERS = 300
@@ -17,16 +18,13 @@ MOST_READ = 2_000  # letters of a comment; its first sentences stand far before 
 MOST_TAGS = 100  # `html.parser` needs the square of the time for many tags that never end
 MORE = " …"  # ends a comment that was longer
 
-_SAYS = re.compile(r"@(?:description|desc|summary|brief)\b[ :]*", re.IGNORECASE)
-_TAG = re.compile(r"@\w|[:\\]\w+\b[^:]*:(?:\s|$)")
-_SECTION = re.compile(
-    r"(?:Args|Arguments|Parameters|Params|Returns?|Raises|Throws|Yields|Examples?|Attributes|See Also) ?:?$",
-    re.IGNORECASE)
-_INLINE = re.compile(r"\{@\w+\b([^{}]*)\}")
-_NO_DESCRIPTION = re.compile(
-    r"copyright|all rights reserved|SPDX-|licen[sc]ed under|@licen[sc]e|@fileoverview|@overview\b|@file\b"
-    r"|eslint-|@ts-|prettier-ignore|istanbul ignore|c8 ignore",
-    re.IGNORECASE)
+_SAYS = ("description", "desc", "summary", "brief")  # tags whose text is the description itself
+_SECTIONS = frozenset(
+    "args|arguments|parameters|params|return|returns|raises|throws|yields|example|examples|attributes|see also".split("|"))
+# Of a comment that speaks of the whole file, or to a tool.
+_NO_DESCRIPTION = ("copyright", "all rights reserved", "spdx-", "licensed under", "licenced under", "eslint-", "prettier-ignore",
+                   "istanbul ignore", "c8 ignore", "@ts-", "@license", "@licence", "@fileoverview")
+_OF_THE_FILE = ("overview", "file")
 _COMMENTS = ("comment", "block_comment", "line_comment")
 # What a definition may be the first part of, with the comment above the whole.
 _AROUND = ("variable_declaration", "lexical_declaration", "export_statement", "expression_statement")
@@ -124,20 +122,42 @@ def _without_markup(text: str) -> str:
     return "".join(words.said)
 
 
+def _describes_nothing(raw: str) -> bool:
+    raw = raw.lower()
+    return any(sign in raw for sign in _NO_DESCRIPTION) or any(leading_word(part) in _OF_THE_FILE for part in raw.split("@")[1:])
+
+
+def _begins_tag(line: str) -> bool:
+    """`@param id`, `:param id: the order`, `\\param id: ..`"""
+    name, colon, rest = line[1:].partition(":")
+    return is_word(name[:1]) and (line[0] == "@" or line[0] in ":\\" and bool(colon) and not rest[:1].strip())
+
+
+def _without_links(text: str) -> str:
+    """`{@link Order}` as `Order`."""
+    made, at = "", 0
+    for start, end, inside in holes(text):
+        if inside.startswith("@") and (tag := leading_word(inside[1:])):
+            made, at = made + text[at:start] + inside[1 + len(tag):], end
+    return made + text[at:]
+
+
 def described(raw: str) -> str:
     """What a doc comment says about the definition below it, on one line; empty when it says nothing of it."""
     raw = raw.strip()[:MOST_READ]
-    if _NO_DESCRIPTION.search(raw) or raw.count("<") > MOST_TAGS:
+    if _describes_nothing(raw) or raw.count("<") > MOST_TAGS:
         return ""
     said: list[str] = []
     for line in raw.removeprefix("/**").removesuffix("*/").rstrip("*").splitlines():
-        line = _SAYS.sub("", line.strip().removeprefix("*").strip(), count=1)
-        if _TAG.match(line) or _SECTION.match(line):
+        line = line.strip().removeprefix("*").strip()
+        if line.startswith("@") and (tag := leading_word(line[1:])).lower() in _SAYS:
+            line = line[1 + len(tag):].lstrip(" :")
+        if _begins_tag(line) or line.removesuffix(":").removesuffix(" ").lower() in _SECTIONS:
             break
         said.append(line)
-    words = _without_markup(_INLINE.sub(r"\1", " ".join(said))).replace("/*", " ").replace("*/", " ")
+    words = _without_markup(_without_links(" ".join(said))).replace("/*", " ").replace("*/", " ")
     words = " ".join(words.split())
-    return words if re.search(r"[^\W\d_]", words) else ""
+    return words if any(c.isalpha() for c in words) else ""
 
 
 def joined(parts: Iterable[str]) -> str:

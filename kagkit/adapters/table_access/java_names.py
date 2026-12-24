@@ -1,14 +1,23 @@
-"""Whether Java code may name its tables in classes; a plain text search that needs no parser."""
+"""Whether Java code names its tables in classes."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 
-_ENTITY, _TABLE = re.compile(r"@(?:[\w.]+\.)?Entity\b"), re.compile(r"@(?:[\w.]+\.)?Table\b")
+from kagkit.adapters.route_map.syntax import field, parse_loosely, text, walk
+from kagkit.domain.qualified_name import last
+
+_MARKS = {"Entity", "Table"}
 
 
 def names_tables(files: Mapping[str, str]) -> bool:
-    return any(
-        "RelationalPathBase" in source or bool(_ENTITY.search(source) and _TABLE.search(source))
-        for name, source in files.items() if name.endswith(".java"))
+    return any("RelationalPathBase" in source or _is_entity(source) for name, source in files.items() if name.endswith(".java"))
+
+
+def _is_entity(source: str) -> bool:
+    """Also for a file with an error in it that has both words: the reader then names it as not read."""
+    if not all(mark in source for mark in _MARKS):
+        return False
+    root = parse_loosely("java", source.encode("utf-8"))
+    return root.has_error or _MARKS <= {
+        last(text(field(node, "name"))) for node in walk(root) if node.type in ("annotation", "marker_annotation")}

@@ -8,18 +8,19 @@ Django loads when an attribute is read.
 from __future__ import annotations
 
 import ast
-import re
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import count
 
-from kagkit.adapters.route_map.python_clients import _Module, _Param
+from kagkit.adapters.route_map.python_clients import _Module, _Param, code_lines
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHEMY, Model, Models, Names, Relation
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
 
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.signs import is_word
 from kagkit.domain.table_access import (
     CALL,
     CREATE,
@@ -40,7 +41,6 @@ from kagkit.domain.table_access import (
 READS = {"python": (
     "sqlalchemy", "django.db", "sqlite3", "psycopg", "asyncpg", "pymysql")}  # the libraries it reads, as adapters/libraries/known.toml names them
 
-_SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
 _RUNS = frozenset("execute executemany executescript exec_driver_sql read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
 _ALWAYS_SQL = frozenset("execute executemany executescript exec_driver_sql".split())
 _DRIVERS = {
@@ -133,6 +133,14 @@ def unroll(node: ast.AST) -> tuple[ast.AST, list[Link]]:
             return node, links[::-1]
 
 
+def _sites(line: list[str]) -> int:
+    """`x.execute(`, `x.query(`, `Order.objects.`, `select(Order`, `__tablename__`"""
+    return sum(
+        before == "." and (name in ("execute", "executemany", "executescript", "query") and sign == "(" or name == "objects" and sign == ".")
+        or name in ("select", "insert", "update", "delete") and sign == "(" and after[:1].isupper() or name == "__tablename__"
+        for before, name, sign, after in zip(["", *line], line, [*line[1:], ""], [*line[2:], "", ""]))
+
+
 class PythonTableReader:
     name = "python-tables"
     version = f"3+{SQL_VERSION}"
@@ -141,7 +149,7 @@ class PythonTableReader:
         return "python" if rel_path.endswith(".py") else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITES.findall(t)) for t in files.values())
+        return sum(_sites(line) for source in files.values() for line in code_lines(source))
 
     def read(self, files: dict[str, str]) -> TableUse:
         use, modules = TableUse(), {}
@@ -161,6 +169,7 @@ class PythonTableReader:
 class _Reader:
     def __init__(self, modules: dict[str, _Module], use: TableUse) -> None:
         self.use = use
+        self.numbers = count()  # of the holes in a text
         self.names = Names(modules)
         self.models = Models(self.names)
         self.model_users: dict[str, bool] = {}
@@ -257,11 +266,18 @@ class _Reader:
                 if found is None and len(bound) == 1 and isinstance(bound[0], ast.expr):
                     return self._text(file, bound[0], seen, depth + 1)
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-                left = self._text(file, node.left, seen, depth + 1)
-                return left + re.sub(r"anc_hole_(\d+)", lambda m: hole(int(m[1]) + 100 * (depth + 1)), self._text(file, node.right, seen, depth + 1))
+                return self._text(file, node.left, seen, depth + 1) + self._text(file, node.right, seen, depth + 1)
         value: Value = self.names.value(file, node) if isinstance(node, ast.expr) else ()
         seen |= {id(n) for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-        return "".join(str(p[1]) if p[0] in ("lit", "base") else hole(i) for i, p in enumerate(value))
+        return "".join(str(p[1]) if p[0] in ("lit", "base") else hole(next(self.numbers)) for p in value)
+
+    def _filled(self, text: str) -> str:
+        """`%s` and `%(name)s` stand for values that the driver fills in."""
+        made, *parts = text.replace("%s", "%()s").split("%(")
+        for part in parts:
+            name, end, rest = part.partition(")s")
+            made += hole(next(self.numbers)) + rest if end and (not name or is_word(name)) else "%(" + part
+        return made
 
     def _sql(self, around: _Around, node: ast.Call) -> bool:
         name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ""
@@ -273,14 +289,12 @@ class _Reader:
         seen: set[int] = set()
         text = self._text(around.file, given, seen)
         if not looks_like_sql(text):
-            if name in _ALWAYS_SQL and self.drivers[around.file] and re.fullmatch(r"\s*(?:anc_hole_\d+\s*)+", text) and not self._is_statement(around.file, given):
+            if name in _ALWAYS_SQL and self.drivers[around.file] and only_holes(text) and not self._is_statement(around.file, given):
                 self._unsure(around, node, EITHER, "SQL from a variable")
             return False
         self.used |= seen
         base, why = self._connection(around.file, node)
-        # `%s`, `%(name)s` stand for values that the driver fills in.
-        count = iter(range(10_000, 20_000))
-        found = read_sql(re.sub(r"%s|%\(\w+\)s", lambda _: hole(next(count)), text))
+        found = read_sql(self._filled(text))
         for rel, table, word in found.uses:
             if why:
                 self._unsure(around, node, rel, why)

@@ -8,7 +8,6 @@ in by method name when it does not know a type.
 from __future__ import annotations
 
 import ast
-import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -32,8 +31,13 @@ from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
-# A bundle or a minified library: its calls are not the source's own.
-_GENERATED = re.compile(r"__webpack_require__|[^\n]{5000}")
+
+
+def _is_generated(source: str) -> bool:
+    """A bundle or a minified library: its calls are not the source's own."""
+    return "__webpack_require__" in source or any(len(line) >= 5000 for line in source.split("\n"))
+
+
 _MOST_WRAPPED = 20  # `memo(memo(...))`; more is a name that is given to itself
 Target = tuple[str, str]
 Fallback = Callable[[str, Site], "Target | None"]
@@ -312,7 +316,7 @@ class _Reader:
         for name, source in one_by_one(sorted(files.items())):
             if self.language(name) in (None, "typescript-config"):
                 continue
-            if _GENERATED.search(source):
+            if _is_generated(source):
                 read.errors[name] = "generated_file"
                 continue
             try:
@@ -576,7 +580,7 @@ class AngularTemplateReader(_Reader):
         read = _Read()
         self._of: dict[str, list[Component]] = {}
         for name, source in one_by_one(sorted(files.items())):
-            if self.language(name) != "typescript" or _GENERATED.search(source):
+            if self.language(name) != "typescript" or _is_generated(source):
                 continue
             try:
                 code = parse_code(name, source, "typescript")
@@ -592,7 +596,7 @@ class AngularTemplateReader(_Reader):
                     code.sites += template_sites(item.template, source, item.start, item.name)
             read.add(name, code)
         for name, source in one_by_one(sorted(files.items())):
-            if name in self._of and name.endswith(".html") and not _GENERATED.search(source):
+            if name in self._of and name.endswith(".html") and not _is_generated(source):
                 read.add(name, FileCode(sites=template_sites(source, source, 0, "")))
         return read
 

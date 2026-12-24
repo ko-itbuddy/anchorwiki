@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
+from itertools import takewhile
 
 from kagkit.adapters.route_map.java_code import JavaCode
 from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _arguments
@@ -19,8 +19,6 @@ _PACKAGE = "org.springframework.scheduling.annotation."
 _SCHEDULED, _SEVERAL = _PACKAGE + "Scheduled", _PACKAGE + "Schedules"
 _TIMES = ("cron", "fixedRate", "fixedRateString", "fixedDelay", "fixedDelayString")
 _MORE = ("initialDelay", "initialDelayString", "timeUnit", "zone")
-_NUMBER = re.compile(r"[\d_]+[lL]?(\s*\*\s*[\d_]+[lL]?)*")
-_SETTING = re.compile(r"\$\{([^${}:]+)")
 
 
 def _marks(java: JavaCode, file: str, method: Node) -> Iterator[Node]:
@@ -33,17 +31,24 @@ def _marks(java: JavaCode, file: str, method: Node) -> Iterator[Node]:
                 yield from (v for v in values if v.type == "annotation")
 
 
+def _is_number(value: Node) -> bool:
+    """`5_000L`, `60 * 1000`"""
+    if value.type == "binary_expression":
+        return text(child(value, "operator")) == "*" and _is_number(child(value, "left")) and _is_number(child(value, "right"))
+    return value.type in ("decimal_integer_literal", "octal_integer_literal")
+
+
 def _said(java: JavaCode, file: str, key: str, value: Node) -> tuple[str, list[str]]:
     """(the value, settings it needs); a value that is not written in the code is unknown."""
     written = text(value)
     if key == "timeUnit":
         return written.rsplit(".", 1)[-1], []
-    if _NUMBER.fullmatch(written):
+    if _is_number(value):
         return written, []
     found = java.literal(file, value)
     if found is None or "#{" in found:
         return UNKNOWN, []
-    names = _SETTING.findall(found)
+    names = [name for part in found.split("${")[1:] if (name := "".join(takewhile(lambda c: c not in "${}:", part)))]
     return (UNKNOWN if names else found), names
 
 

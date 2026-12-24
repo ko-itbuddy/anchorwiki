@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import os
-import re
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -26,7 +25,6 @@ from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, page_at
 from kagkit.ports.protocols import BinaryAssetCachePort
 
-_SPACE_IN_PATH = re.compile(r"/(?:spaces|display)/([^/?#]+)/")
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
 BytesGetter = Callable[[str, dict[str, str]], bytes]
@@ -51,7 +49,10 @@ def _space_of(page: dict[str, Any], origin_url: str) -> str:
     if key := str((page.get("space") or {}).get("key") or ""):
         return key
     addresses = (str((page.get("_links") or {}).get("webui") or ""), urllib.parse.urlsplit(origin_url).path)
-    return next((urllib.parse.unquote(found[1]) for at in addresses if (found := _SPACE_IN_PATH.search(at))), "")
+    parts = [urllib.parse.urlsplit(at).path.split("/") for at in addresses]
+    return next((
+        urllib.parse.unquote(key) for one in parts for before, key, _ in zip(one[1:], one[2:], one[3:])
+        if before in ("spaces", "display") and key), "")
 
 
 class ConfluenceConnector:

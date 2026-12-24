@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
-from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
+from kagkit.domain.code_files import SKIPPED_FOLDERS, is_sensitive, is_test
 from kagkit.domain.route_map import Unread
 from kagkit.ports.route_map import SourceFiles, Wants
 
-_SENSITIVE = re.compile("sec" + "ret|creden" + "tial", re.IGNORECASE)
 _MAX_BYTES = 1_000_000
 
 
@@ -24,7 +22,7 @@ def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
         return "", "no_reader"
     if is_test(rel):
         return "", "test_file"
-    if _SENSITIVE.search(name):
+    if is_sensitive(name):
         return "", "sensitive_name"
     return language, ""
 

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import posixpath
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -36,11 +36,39 @@ _RESOURCE = (
     ("show", "GET", PARAM), ("edit", "GET", PARAM + "/edit"), ("update", "PUT", PARAM),
     ("update", "PATCH", PARAM), ("destroy", "DELETE", PARAM),
 )
-_ROUTE_FILE = re.compile(r"(^|/)routes/.+\.php$")
-_CONTROLLER = re.compile(r"(^|/)app/Http/Controllers/.+\.php$")
-_BOOTSTRAP = re.compile(r"(^|/)(app/Providers/[^/]+\.php|bootstrap/app\.php)$")
-_SITE = re.compile(r"(?:Route::|\$router->)(?:get|post|put|patch|delete|options|any|match|resource|apiResource)\s*\(")
+_CONTROLLERS = "app/Http/Controllers"
+_SITES = frozenset({*_VERBS, "match", "resource", "apiResource"})
 _Link = tuple[str, list[Node], int]  # (method, arguments, line)
+
+
+def _below(path: str, *folders: str) -> tuple[str, str] | None:
+    """(the module in front, the path inside) of the first of these folders that `path` goes through."""
+    whole = f"/{path}"
+    found = [(whole.index(f"/{f}/"), f) for f in folders if f"/{f}/" in whole]
+    if not found:
+        return None
+    at, folder = min(found)
+    return f"{whole[:at]}/"[1:], whole[at + len(folder) + 2:]
+
+
+def _is_route_file(path: str) -> bool:
+    return path.endswith(".php") and _below(path, "routes") is not None
+
+
+def _is_controller(path: str) -> bool:
+    return path.endswith(".php") and _below(path, _CONTROLLERS) is not None
+
+
+def _is_bootstrap(path: str) -> bool:
+    folder, name = posixpath.split(f"/{path}")
+    return folder.endswith("/bootstrap") and name == "app.php" or folder.endswith("/app/Providers") and name.endswith(".php")
+
+
+def _is_site(node: Node) -> bool:
+    """`Route::get(..)`, `$router->get(..)`"""
+    if node.type == "scoped_call_expression":
+        return text(child(node, "scope")) == "Route" and text(child(node, "name")) in _SITES
+    return node.type == "member_call_expression" and text(child(node, "object")) == "$router" and text(child(node, "name")) in _SITES
 
 
 @dataclass(frozen=True)
@@ -117,10 +145,10 @@ class _Controllers:
         self.imports: dict[str, dict[str, str]] = {}  # file -> short name -> full name
         for name, tree in trees.items():
             space = next((text(child(n, "name")) for n in named(tree) if n.type == "namespace_definition"), "")
-            if _ROUTE_FILE.search(name):
+            if _is_route_file(name):
                 self.imports[name] = dict(self._imports(tree))
-            elif (at := _CONTROLLER.search(name)) is not None:
-                module = name[: at.start()] + at.group(1)
+            elif _is_controller(name) and (at := _below(name, _CONTROLLERS)) is not None:
+                module = at[0]
                 for node in named(tree):
                     if node.type == "class_declaration":
                         methods = {text(child(m, "name")): lines(m) for m in named(child(node, "body"))
@@ -225,10 +253,11 @@ def _variants(path: str) -> list[tuple[str, ...]]:
     """One path per optional parameter present or absent."""
     variants: list[tuple[str, ...]] = [()]
     for segment in split_path(path):
-        parameter = re.fullmatch(r"\{\w+(?::\w+)?(\?)?\}", segment)
-        if parameter is None and any(c in segment for c in "{}"):
+        name, colon, key = segment[1:-1].removesuffix("?").partition(":")  # `{order}`, `{order:number}`, `{order?}`
+        parameter = segment[:1] + segment[-1:] == "{}" and is_word(name) and (not colon or is_word(key))
+        if not parameter and any(c in segment for c in "{}"):
             raise _Unreadable("unsupported_pattern")
-        if parameter and parameter.group(1):
+        if parameter and segment.endswith("?}"):
             variants += [(*v, PARAM) for v in variants]
         else:
             variants = [(*v, PARAM if parameter else segment) for v in variants]
@@ -236,8 +265,8 @@ def _variants(path: str) -> list[tuple[str, ...]]:
 
 
 def _module_of(path: str) -> str:
-    found = re.search(r"(^|/)(routes|app/Providers|bootstrap)/", path)
-    return path[: found.start()] + "/" if found and found.start() else ""
+    found = _below(path, "routes", "app/Providers", "bootstrap")
+    return found[0] if found is not None else ""
 
 
 def _file_named(node: Node, current: str) -> str | None:
@@ -470,10 +499,11 @@ class LaravelRouteReader:
     def language(self, rel_path: str) -> str | None:
         if self._servers is not None and rel_path.endswith(".php") and not rel_path.endswith(".blade.php"):
             return "php"  # the server finds a controller wherever it is written
-        return "php" if any(p.search(rel_path) for p in (_ROUTE_FILE, _BOOTSTRAP, _CONTROLLER)) else None
+        return "php" if _is_route_file(rel_path) or _is_bootstrap(rel_path) or _is_controller(rel_path) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(s)) for n, s in files.items() if _ROUTE_FILE.search(n))
+        return sum(_is_site(node) for name, source in files.items() if _is_route_file(name)
+                   for node in walk(parse_loosely("php", source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         server = self._servers.open(repo, "php", files) if self._servers is not None else None
@@ -510,13 +540,12 @@ class LaravelRouteReader:
                     pending.append((target, context))
 
         for name, tree in trees.items():
-            if _BOOTSTRAP.search(name) and any(n.type == "name" and text(n) in ("Route", "withRouting")
-                                               for n in walk(tree)):
+            if _is_bootstrap(name) and any(n.type == "name" and text(n) in ("Route", "withRouting") for n in walk(tree)):
                 found: list[tuple[str, _Context]] = []
                 _Walker(repo, name, result, found, True, controllers=controllers).walk(tree, _Context())
                 mount(found)
         for name in trees:
-            if not _ROUTE_FILE.search(name):
+            if not _is_route_file(name):
                 continue
             declared = source.file_prefixes.get(name.removeprefix(_module_of(name)))
             if declared is not None:
@@ -535,9 +564,9 @@ class LaravelRouteReader:
 
         while pending:
             name, context = pending.pop(0)
-            if name in trees and _ROUTE_FILE.search(name):
+            if name in trees and _is_route_file(name):
                 read_file(name, context)
         for name in trees:
-            if _ROUTE_FILE.search(name) and name not in walked:
+            if _is_route_file(name) and name not in walked:
                 read_file(name, _Context(broken="unmapped_route_prefix"))
         return result

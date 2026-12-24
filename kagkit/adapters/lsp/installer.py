@@ -25,7 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
 
-from kagkit.adapters.lsp.catalog import Pinned, missing_programs, share_dir
+from kagkit.adapters.lsp.catalog import Pinned, share_dir
+from kagkit.adapters.lsp.runtimes import unmet
 from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
@@ -144,8 +145,8 @@ class Installer:
         final = self.root / server.name / server.version
         if final.exists() or final.is_symlink():
             raise ServerFailed(f"{final} is already there; run `anc uninstall {server.name}` first")
-        if lacking := missing_programs(server):
-            raise ServerFailed(f"needs {', '.join(lacking)} on PATH")
+        if wrong := unmet(server):
+            raise ServerFailed(wrong)
         self.root.mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix=".new-", dir=self.root))
         try:

@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from kagkit.adapters.ddl.mysql_lexer import _SECTION, RawStatement, Token
+from kagkit.adapters.ddl.mysql_lexer import RawStatement, Token, section_of
 
 
 @dataclass(frozen=True)
@@ -41,19 +41,46 @@ _TOKEN = re.compile(
     """,
     re.VERBOSE | re.DOTALL,
 )
-_COMMENT_MARK = re.compile(r"/\*|\*/")
-_ARGUMENT = re.compile(r"[^\s\\]+")
-_COPY_END = re.compile(r"^\\\.[ \t]*$", re.MULTILINE)
+_KINDS = ("space", "comment", "block", "body", "string", "name", "word", "broken", "punct")
 
 
 def _block_end(text: str, start: int) -> int:
     """End of a comment that may hold other comments; -1 when it never closes."""
-    depth = 0
-    for mark in _COMMENT_MARK.finditer(text, start):
-        depth += 1 if mark.group() == "/*" else -1
+    depth, at = 0, start
+    while (closes := text.find("*/", at)) >= 0:
+        opens = text.find("/*", at, closes)
+        depth, at = (depth + 1, opens + 2) if opens >= 0 else (depth - 1, closes + 2)
         if depth == 0:
-            return mark.end()
+            return at
     return -1
+
+
+def _token_at(text: str, position: int) -> tuple[str, int]:
+    """(kind, end) of what stands there: `space`, `comment`, `broken` for what never closes, or a kind of token."""
+    found = _TOKEN.match(text, position)
+    assert found is not None  # `punct` takes any character
+    kind = next(k for k in _KINDS if found[k] is not None)
+    if kind != "block":
+        return kind, found.end()
+    end = _block_end(text, position)
+    return ("broken", found.end()) if end < 0 else ("comment", end)
+
+
+def _arguments(text: str, start: int, end: int) -> Iterator[PgToken]:
+    """The words of a psql command."""
+    for word in text[start:end].replace("\\", " ").split():
+        start = text.index(word, start) + len(word)
+        yield PgToken("word", word, start - len(word), start)
+
+
+def _after_rows(text: str, start: int) -> int:
+    """The end of the line `\\.` that closes the rows of a `COPY`."""
+    while (at := text.find("\n\\.", start)) >= 0:
+        start = text.find("\n", at + 1)
+        start = len(text) if start < 0 else start
+        if not text[at + 3:start].strip():
+            return start
+    return len(text)
 
 
 def split(text: str) -> Iterator[RawStatement]:
@@ -73,38 +100,37 @@ def split(text: str) -> Iterator[RawStatement]:
             end = text.find("\n", position)
             end = len(text) if end < 0 else end
             tokens = [PgToken("punct", "\\", position, position + 1)]
-            tokens += [PgToken("word", m.group(), m.start(), m.end()) for m in _ARGUMENT.finditer(text, position + 1, end)]
+            tokens += _arguments(text, position + 1, end)
             yield from finish()
             position = end
             continue
-        found = _TOKEN.match(text, position)
-        assert found is not None  # `punct` takes any character
-        end = found.end()
-        kind = next(k for k in ("space", "comment", "block", "body", "string", "name", "word", "broken", "punct") if found[k] is not None)
-        if kind == "block":
-            end = _block_end(text, position)
-            kind = "broken" if end < 0 else "comment"
-        elif kind == "comment" and (section := _SECTION.match(found.group())):
+        kind, end = _token_at(text, position)
+        shown = text[position:end]
+        if kind == "comment" and (section := section_of(shown)):
             yield from finish()
-            down = section.group(1).lower() == "down"
+            down = section == "down"
         if kind == "broken":
-            tokens.append(PgToken("punct", found.group(), position, found.end()))
+            tokens.append(PgToken("punct", shown, position, end))
             yield from finish(broken=True)
             return
-        if kind == "punct" and found.group() == ";" and depth <= 0:
+        if kind == "punct" and shown == ";" and depth <= 0:
             words = [t.upper for t in tokens]
             copied = words[:1] == ["COPY"] and "STDIN" in words
             yield from finish()
             if copied:
-                last = _COPY_END.search(text, end)
-                end = last.end() if last else len(text)
+                end = _after_rows(text, end)
         elif kind not in ("space", "comment"):
-            depth += (found.group() == "(") - (found.group() == ")") if kind == "punct" else 0
-            tokens.append(PgToken(kind, found.group(), position, end))
+            depth += (shown == "(") - (shown == ")") if kind == "punct" else 0
+            tokens.append(PgToken(kind, shown, position, end))
         position = end
     yield from finish()
 
 
-def blank(text: str) -> str:
-    """The text without comments, strings and function bodies, for counting words independently."""
-    return re.sub(r"\$([A-Za-z_]\w*|)\$.*?\$\1\$|'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", " ", text, flags=re.DOTALL)
+def pieces(text: str) -> Iterator[Token]:
+    """All tokens and comments of a text, whatever statement they are in, also behind a quote that never closes."""
+    position = 0
+    while position < len(text):
+        kind, end = _token_at(text, position)
+        if kind != "space":
+            yield PgToken("punct" if kind == "broken" else kind, text[position:end], position, end)
+        position = end
