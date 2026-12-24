@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from kagkit.adapters.store.living import holds_only
@@ -25,6 +26,8 @@ _META = "view.json"
 _PROOF = "proof.json"  # what only a new check reads
 _KB = "kb.path"
 _ABANDONED_SECONDS = 3600
+_ROWS = ".rows"  # the living database; it alone may hold the texts of passages
+_AWAY_SECONDS = 30 * 24 * 3600  # how long it outlives its wiki, counted from its last write: a disk may be connected again
 
 
 def program_id() -> str:
@@ -57,14 +60,23 @@ def _private(folder: Path) -> bool:
     return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
 
 
+def _last_write(folder: Path) -> float:
+    """0.0 for a folder that is not there or holds nothing."""
+    last = 0.0
+    for file in folder.glob("*"):
+        with suppress(FileNotFoundError):  # SQLite takes its own files beside the database away
+            last = max(last, file.stat().st_mtime)
+    return last
+
+
 class FolderViewCache:
     """`work` is the folder a command searches in; one copy of it is kept per KB, named by its key."""
 
-    def __init__(self, base: Path, kb_dir: Path, work: Path) -> None:
+    def __init__(self, base: Path, kb_dir: Path, work: Path, now: Callable[[], float] = time.time) -> None:
         self.base = base
         self.kb_dir = kb_dir.resolve()
         self.kept = base / hashlib.sha256(str(self.kb_dir).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-        self.work = work
+        self.work, self._now = work, now
         self.program = program_id()
 
     def _note(self, folder: Path) -> dict[str, Any] | None:
@@ -140,13 +152,13 @@ class FolderViewCache:
     def rows_folder(self) -> Path | None:
         """The place of the living database. It goes with all other copies in `forget`."""
         try:
-            return self.kept / ".rows" if self._made() else None
+            return self.kept / _ROWS if self._made() else None
         except OSError:
             return None
 
     def rows_there(self) -> Path | None:
         """`rows_folder` for who only looks: nothing is made."""
-        folder = self.kept / ".rows"
+        folder = self.kept / _ROWS
         try:
             return folder if all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)) else None
         except OSError:
@@ -157,23 +169,28 @@ class FolderViewCache:
 
         `rows`: the living database may stay when it holds this state and nothing older. `building`: the build that takes the old
         text out of it follows at once."""
-        if not building and (rows is None or not holds_only(self.kept / ".rows", rows)):
+        if not building and (rows is None or not holds_only(self.kept / _ROWS, rows)):
             shutil.rmtree(self.kept, ignore_errors=True)
             return not self.kept.exists()
-        views = [f for f in self.kept.iterdir() if f.is_dir() and f.name != ".rows"] if self.kept.is_dir() else []
+        views = [f for f in self.kept.iterdir() if f.is_dir() and f.name != _ROWS] if self.kept.is_dir() else []
         for old in views:
             shutil.rmtree(old, ignore_errors=True)
         return not any(old.exists() for old in views)
 
     def _tidy(self, key: str) -> None:
-        """Drop older copies of this KB, and the copies of KBs that no longer exist."""
+        """Drop older copies of this KB, and the copies of KBs whose folder is not here. Their databases stay for a while."""
         for old in self.kept.iterdir():
             if not old.is_dir() or old.name == key or old.name.startswith("."):
                 continue
             # A young `new-*` may belong to a command that still runs.
-            if not old.name.startswith("new-") or time.time() - old.stat().st_mtime > _ABANDONED_SECONDS:
+            if not old.name.startswith("new-") or self._now() - old.stat().st_mtime > _ABANDONED_SECONDS:
                 shutil.rmtree(old, ignore_errors=True)
         for other in self.base.iterdir():
             note = other / _KB
-            if note.is_file() and not Path(note.read_text(encoding="utf-8")).is_dir():
+            if not note.is_file() or Path(note.read_text(encoding="utf-8")).is_dir():
+                continue
+            if self._now() - _last_write(other / _ROWS) > _AWAY_SECONDS:
                 shutil.rmtree(other, ignore_errors=True)
+                continue
+            for made in (f for f in other.iterdir() if f.is_dir() and f.name != _ROWS):
+                shutil.rmtree(made, ignore_errors=True)
