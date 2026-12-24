@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("migrate")  # before an import that such a Python cannot do
 
+from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.personal_data import find_personal  # noqa: E402
 from kagkit.adapters.codec.old_dumps import OldWiki  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
@@ -65,6 +68,20 @@ def _parse_paths(values: list[str]) -> tuple[tuple[str, str, str], ...]:
     return tuple(moves)
 
 
+def _may_stand(ctx, rows, texts: list[str]) -> list[bool]:  # noqa: ANN001
+    """For each text of a line that is left out, whether a committed file may hold its words. When in doubt it may not."""
+    if ctx.peers is None or ctx.peers.blind():
+        return [False] * len(texts)
+    names = [peer.name for peer in ctx.peers.known.peers]
+    named = re.compile("|".join([r"ext\.kb\.|\bkb\.[a-z0-9-]+/", *(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])" for name in names)]), re.I)
+    told = ctx.peers.telling(rows, {("left", (str(at),)): [text] for at, text in enumerate(texts)})
+    return [
+        mask_values(text) == text and not find_personal(text, ctx.cfg.personal.patterns) and not named.search(text)
+        and ("left", (str(at),)) not in told
+        for at, text in enumerate(texts)
+    ]
+
+
 def _move_format(kb: str, answers_file: str | None = None) -> int:
     folder = str(Path(kb).resolve())
     again = f"then run this{in_powershell(folder)}: uv run scripts/migrate.py --format --kb {quoted(folder)}"
@@ -72,7 +89,8 @@ def _move_format(kb: str, answers_file: str | None = None) -> int:
         ctx = load_kb_context(kb, sources="skip", moving=True)
         wiki = OldWiki(ctx.kb_dir, ctx.codec)
         for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
-                                answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None):
+                                answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
+                                may_stand=lambda rows, texts: _may_stand(ctx, rows, texts)):
             print(one_line(line))
     except LinesLeft as left:
         print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)

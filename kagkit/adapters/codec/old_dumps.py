@@ -262,6 +262,16 @@ class OldWiki:
                 return lines
         return []
 
+    def note_beside(self, name: str, head: str, text: str) -> Path:
+        """Writes `<kb>/<name>`, a file that git takes in. A file of that name that does not begin with `head` is the user's."""
+        path = self.kb_dir / name
+        if path.exists() and not path.read_bytes().startswith(head.encode("utf-8")):
+            raise ValueError(f"{path} is a file of yours: give it another name, then run the command again")
+        part = path.with_name(f"{name}.part")
+        part.write_bytes(text.encode("utf-8", "replace"))
+        os.replace(part, path)
+        return path
+
     def notes_of_move(self, name: str) -> dict[str, Any]:
         """A file of `.state/move/`, {} where there is none or it holds no JSON object."""
         try:
