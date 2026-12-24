@@ -11,8 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.domain.answer_lines import result_warnings  # noqa: E402
+from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
 from kagkit.domain.names import exact_names  # noqa: E402
-from scripts import build, fetch, query  # noqa: E402
+from scripts import answer, build, fetch, query  # noqa: E402
 from tests.test_log_write import LogThere  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 
@@ -36,6 +38,11 @@ class LongerNameTest(unittest.TestCase):
             with self.subTest(typed=typed, text=text):
                 self.assertEqual(name.in_text(text), written)
                 self.assertEqual(name.is_other(written), other)
+
+    def test_a_suggestion_that_ends_in_a_dot_gets_no_second_one(self) -> None:
+        (line,) = result_warnings(QueryOutcome(ok=True, exit_code=0, question="q", result=NOTHING, near=["The oven stopped."]))
+        self.assertNotIn("..", line)
+        self.assertIn("The oven stopped. 이 말로", line)
 
 
 class AskedTest(LogThere):
@@ -125,6 +132,13 @@ class NumberTest(AskedTest):
                 self.assertNotIn("left out:", out)
         out, _, marked = self.ask("BAKE-99999 반죽")  # what holds another word of the question is still shown, marked
         self.assertTrue(any("BAKE-101 " in line for line in marked), out)
+
+    def test_no_text_of_another_number_is_suggested(self) -> None:
+        for command in (query, answer):
+            with self.subTest(command.__name__):
+                code, out = run(command, "BAKE-99999", "--kb", str(self.kb))
+                self.assertEqual(code, 0, out)
+                self.assertEqual([word for word in ("BAKE-101", "BAKE-202", "BAKE-1010") if word in out], [], out)
 
 
 if __name__ == "__main__":

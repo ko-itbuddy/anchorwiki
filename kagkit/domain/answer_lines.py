@@ -41,6 +41,15 @@ def filter_lines(done: Filtered, listing: bool, passages: int) -> list[str]:
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
+LOOK = "아래 발췌에 답이 없으면 원본을 찾아봐야 함 (no excerpt states the answer: look in the originals):"
+
+
+def look_there(words: Sequence[str], folders: Mapping[str, object]) -> str:
+    """Where to look when no row covers the question: the words that no row holds, and the folders of the originals."""
+    lacking = f"어느 행에도 없는 낱말: {', '.join(words)}" if words else "질문에 꼭 맞는 행이 없음"
+    return f"{LOOK} {lacking}. 원본 폴더: {', '.join(f'{name}={place}' for name, place in folders.items())}"
+
+
 def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
     """What the head of the answer says of the search: words that are missing, filters, other words that were searched."""
     listing = not (found.question or "").strip()
@@ -55,7 +64,7 @@ def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
 def result_warnings(found: QueryOutcome) -> list[str]:
     """What is said when the search did not simply find an answer."""
     if found.result == NOTHING:
-        hint = f"비슷한 기록어: {', '.join(found.near)}. 이 말로 다시 물어보세요." if found.near else "비슷한 기록어도 없습니다."
+        hint = f"비슷한 기록어: {', '.join(found.near).rstrip('.')}. 이 말로 다시 물어보세요." if found.near else "비슷한 기록어도 없습니다."
         return ["조건에 맞는 기록이 없습니다." if found.filtered else f"맞는 기록이 없습니다. {hint}"]
     if found.result == WEAK:
         shown = any(d.get("items") or d.get("chunk_hits") for d in found.bundle.values())

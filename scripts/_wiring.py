@@ -479,6 +479,14 @@ def program_version() -> str:
     return program_id()
 
 
+def cache_or_none(name: str) -> Any:
+    """The cache of excerpts; a question is answered without one too."""
+    try:
+        return make_cache(name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:
     if name == "null":
         from kagkit.adapters.cache.null_cache import NullCache
