@@ -1,0 +1,160 @@
+"""The stored tables as Peewee sees them. Their columns come from `TABLE_SPECS`, `SIDE_SPECS` and `REFERENCES`: there is no second list.
+
+An empty database gets from them the tables, keys, rules and indexes that `tables.py` makes, without the triggers. `note` and
+`deleted_row` stand only in the files of a knowledge base; `tables.py` makes no table of them. No command uses this module yet.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import peewee as pw
+
+from kagkit.adapters.store.tables import _BLANK
+from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS
+from kagkit.domain.stored_tables import NAMED, REFERENCES
+
+# What the lists of columns do not say: which may be empty, which counts from one, and which vocabulary holds its values.
+_NULLABLE = {
+    "source": ("main_branch",), "chunk": ("parent_id",), "row_time": ("created_at", "updated_at"),
+    "deleted_row": ("deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "content"),
+}
+_COUNTED = ("seq", "round")
+_VOCABULARY = {"type": "node_type", "kind": "evidence_kind", "rel": "rel", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
+_KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migration")  # it stands in row keys: no `|`, no line end
+# Indexes over plain columns; the two of `chunk` are below.
+_INDEXES: dict[str, tuple[tuple[str, ...], ...]] = {
+    "node": (("node_by_type", "type", "confidence"), ("node_by_label", "label")),
+    "edge": (("edge_by_dst", "dst", "rel"),),
+    "evidence": (("evidence_by_source", "source"),),
+    "chunk_node": (("chunk_node_by_node", "node", "chunk"),),
+    "concept": (("concept_by_phrase", "phrase"),),
+    "concept_rel": (("concept_rel_by_dst", "dst"),),
+    "term": (("term_by_concept", "concept"),),
+    "node_concept": (("node_concept_by_concept", "concept"),),
+    "former_name": (("former_name_by_node", "node"),),
+}
+
+
+class _Stored(pw.Model):
+    class Meta:
+        legacy_table_names = False
+        strict_tables = True
+
+
+def _model(table: str, fields: Mapping[str, pw.Field], rules: Sequence[pw.Node] = ()) -> type[pw.Model]:
+    meta = type("Meta", (), {"table_name": table, "constraints": list(rules)})
+    return type(table, (_Stored,), {**fields, "Meta": meta})
+
+
+def _number() -> pw.IntegerField:
+    return pw.IntegerField(primary_key=True, null=True)  # `INTEGER PRIMARY KEY`, the row id: SQLite gives it, never empty
+
+
+def _field(column: str, **options: Any) -> pw.Field:
+    """A column that refers to nothing. The stubs want `null` as written out; a mapping of options lets it be computed."""
+    return pw.IntegerField(**options) if column in INT_COLUMNS else pw.TextField(**options)
+
+
+def _unique(table: str, columns: Sequence[str]) -> pw.SQL:
+    return pw.SQL(f'CONSTRAINT "{table}_natural" UNIQUE ({", ".join(columns)})')
+
+
+# Tables that rows refer to and that a build makes: the vocabularies of a pack, and the numbers of all rows.
+VOCABULARIES = {name: _model(f"vocab_{name}", {"key": pw.TextField(primary_key=True)}) for name in (*_VOCABULARY.values(), "concept_rel")}
+ITEM = _model("item", {"uid": _number(), "row_key": pw.TextField()}, (_unique("item", ("row_key",)),))
+
+
+def _checks(table: str, column: str) -> list[pw.Node]:
+    """The rules of one column that its name tells."""
+    if column.endswith("_json"):
+        more = f" AND json_type({column}) = 'object'" if column == "attrs_json" else ""
+        return [pw.Check(f"json_valid({column}){more}", column)]
+    if column in _COUNTED:
+        return [pw.Check(f"{column} >= 1", "count_from_one")]
+    if (table, column) == ("term", "term"):
+        return [pw.Check("term = lower(term)", "word_small")]
+    if column == "row_sha256":
+        return [pw.Check(f"length({column}) = 64 AND {column} NOT GLOB '*[^0-9a-f]*' AND instr({column}, char(0)) = 0", "review_hash")]
+    return []
+
+
+def _rules(table: str, columns: Sequence[str]) -> list[pw.Node]:
+    """The rules of a stored row as a whole."""
+    rules: list[pw.Node] = []
+    if table in _KEY_IS_A_TEXT:
+        key = TABLE_SPECS[table][1][0]
+        rules.append(pw.Check(f"instr({key}, '|') = 0 AND instr({key}, char(10)) = 0 AND instr({key}, char(13)) = 0", "key_form"))
+    if table == "concept":
+        rules.append(pw.Check(f"trim(key, char({_BLANK})) <> ''", "key_empty"))
+    if "confidence" in columns:
+        by_tool = " OR origin = 'extract'" if "origin" in columns else ""
+        rules.append(pw.Check(f"confidence <> 'tool-checked'{by_tool}", "tool_checked_by_tool"))
+    if table == "edge":
+        rules.append(pw.Check("src <> dst OR src = 0", "to_itself"))
+    return rules
+
+
+def _row_model(table: str, made: Mapping[str, type[pw.Model]]) -> type[pw.Model]:
+    columns, key = TABLE_SPECS[table]
+    refers = REFERENCES.get(table, {})
+    fields: dict[str, pw.Field] = {"uid": _number()}
+    for column in columns:
+        name, null = refers[column][1] if column in refers else column, column in _NULLABLE.get(table, ())
+        target: Any = None  # a model, or "self"
+        if column in refers:
+            kind = refers[column][0]
+            target = ITEM if kind == "item" else "self" if kind == table else made[kind]
+        elif column in _VOCABULARY:
+            target = VOCABULARIES["concept_rel" if (table, column) == ("concept_rel", "rel") else _VOCABULARY[column]]
+        if target is not None:
+            link: dict[str, Any] = {"column_name": name, "null": null, "index": False, "backref": "+"}
+            fields[name] = pw.ForeignKeyField(target, **link)
+        else:
+            fields[name] = _field(column, null=null, constraints=_checks(table, column))
+    natural = [refers[c][1] if c in refers else c for c in key]
+    return _model(f"{table}_row" if refers else table, fields, [*_rules(table, columns), _unique(table, natural)])
+
+
+def _row_models() -> dict[str, type[pw.Model]]:
+    made: dict[str, type[pw.Model]] = {}
+    for table in sorted(TABLE_ORDER, key=lambda t: t not in NAMED):  # those that others refer to come first
+        made[table] = model = _row_model(table, made)
+        for name, *columns in _INDEXES.get(table, ()):
+            model.add_index(model.index(*(getattr(model, c) for c in columns), name=name))
+    chunk: Any = made["chunk"]
+    chunk.add_index(chunk.index(chunk.source, pw.fn.json_extract(chunk.locator_json, pw.SQL("'$.doc_id'")), name="chunk_by_doc"))
+    chunk.add_index(chunk.index(chunk.parent, name="chunk_by_parent").where(chunk.parent.is_null(False)))
+    return made
+
+
+def _time_model() -> type[pw.Model]:
+    """In the files a line of `row_time` names its row and says whether it is `said` elsewhere; the table holds the number of the row."""
+    columns, _ = SIDE_SPECS["row_time"]
+    stored = {"row_key": "uid", "said": "elsewhere"}
+    fields: dict[str, pw.Field] = {}
+    for column in columns:
+        name = stored.get(column, column)
+        if column == "row_key":
+            fields[name] = pw.ForeignKeyField(ITEM, column_name=name, primary_key=True, null=True, on_delete="CASCADE", backref="+")
+        elif column == "said":
+            fields[name] = pw.IntegerField(constraints=[pw.Check(f"{name} IN (0, 1)")])
+        else:
+            fields[name] = _field(column, null=column in _NULLABLE["row_time"])
+    return _model("row_time", fields)
+
+
+def _side_model(table: str) -> type[pw.Model]:
+    """A table of the files that has a number and a natural key like a row."""
+    columns, key = SIDE_SPECS[table]
+    fields: dict[str, pw.Field] = {"uid": _number()}
+    for column in columns:
+        fields[column] = _field(column, null=column in _NULLABLE.get(table, ()))
+    return _model(table, fields, (_unique(table, key),))
+
+
+# By the name of the table in `TABLE_SPECS` and `SIDE_SPECS`.
+MODELS: dict[str, type[pw.Model]] = {
+    **_row_models(), **{table: _time_model() if table == "row_time" else _side_model(table) for table in SIDE_SPECS},
+}

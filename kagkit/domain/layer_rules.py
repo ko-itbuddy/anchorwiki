@@ -60,6 +60,9 @@ FORBIDDEN_IO_MODULES: frozenset[str] = frozenset(
 # Modules beside the pure ones that the domain may import, by their whole name: they cut or quote text.
 DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"shlex", "urllib.parse"})
 
+# The library that maps rows to objects: the store alone imports it, so nothing else depends on how rows are held.
+STORE_ONLY: frozenset[str] = frozenset({"peewee", "playhouse"})
+
 REQUIRED_LAYERS: tuple[str, ...] = (
     "domain",
     "ports",
@@ -188,7 +191,9 @@ def check_module_imports(layer: str, module: str, source: str) -> list[LayerViol
 
     for lineno, target in imports:
         v: LayerViolation | None = None
-        if layer == "domain":
+        if _top_level(target) in STORE_ONLY and not (layer == "adapters" and module.startswith("store/")):
+            v = LayerViolation(layer, module, lineno, target, "only kagkit/adapters/store may import peewee")
+        elif layer == "domain":
             v = _check_domain_import(layer, module, lineno, target)
         elif layer == "ports":
             v = _check_ports_import(layer, module, lineno, target)
