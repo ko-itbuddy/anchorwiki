@@ -74,12 +74,14 @@ LIST, ONE = "route.api/GET /v1/orders", "route.api/GET /v1/orders/{}"
 BIND = "bind.web/API_URL"
 SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # the PHP server is missing in these tests
 FALLBACK = SHOP_ONLY + 'web = "test"\napi = "test"\n'
-SUFFIXES = {"typescript": (".ts", ".js"), "java": (".java",), "php": (".php",), "python": (".py",)}
+SUFFIXES = {"typescript": (".ts", ".js", ".vue"), "java": (".java",), "php": (".php",), "python": (".py",)}
 PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0", "python": "5.0"}
 
 
 class StandIn:
     """Language servers that start and answer "I do not know", or fail the way `states` says."""
+
+    templates = False
 
     def __init__(self, states: dict[str, str], versions: dict[str, str]) -> None:
         self.states, self.versions = states, {**PINNED, **versions}

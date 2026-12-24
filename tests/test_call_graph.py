@@ -123,6 +123,8 @@ def reasons(facts) -> dict[int, str]:
 class Failing:
     """Servers whose server answers once and then stops."""
 
+    templates = False
+
     def __init__(self) -> None:
         self.asked = self.finished = 0
 
@@ -144,6 +146,10 @@ class Failing:
 
 @unittest.skipUnless(HAS_PARSERS, "parsers missing")
 class TestParsingOnly(unittest.TestCase):
+    def test_a_call_inside_a_function_without_a_name(self) -> None:
+        facts = TsFunctionCallReader().read("s", {"a.js": "function go() {}\nrun(function () { go(); });\n"})
+        self.assertEqual(calls(facts)[("a.js", 2)], ("a.js", "go"))
+
     def test_only_what_the_text_itself_makes_certain(self) -> None:
         self.assertEqual(calls(JavaCallReader().read("s", JAVA)), {
             ("src/p/Service.java", 7): ("src/p/Service.java", "Service.check()")})

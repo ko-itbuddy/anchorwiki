@@ -14,6 +14,7 @@ from kagkit.adapters.call_graph.markup import (
 from kagkit.adapters.call_graph.sites import FileCode, Site
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.code_facts import USES_COMPONENT
 
 NOT_CERTAIN = "not certain what the template names"
 # Vue closes a tag only where it is written; of HTML it keeps the tags without content, in small letters.
@@ -109,10 +110,33 @@ def _of_tag(tag: Tag, scope: Scope) -> tuple[Scope, list[Use]]:
     return Scope(own, slot), uses
 
 
-def _uses(data: bytes) -> tuple[bool, list[Use]]:
-    """(the file has a `<script setup>`, calls and handlers of its template)."""
+def _spellings(tag: str) -> tuple[str, str, str]:
+    """The names a tag may have in the script: `the-box`, `theBox`, `TheBox`."""
+    first, *rest = tag.split("-")
+    camel = first + "".join(part[:1].upper() + part[1:] for part in rest)
+    return tag, camel, camel[:1].upper() + camel[1:]
+
+
+def _registered(root: Node) -> dict[str, tuple[int, int]]:
+    """`components: {..}` of the component: name -> where the script names its value, at the import when there is one."""
+    found: dict[str, tuple[int, int]] = {}
+    imports = {text(part): tuple(part.start_point) for node in named(root) if node.type == "import_statement"
+               for part in walk(node) if part.type == "identifier"}
+    for node in named(root):
+        options = _object(child(node, "value") or next(iter(named(node)), None)) if node.type == "export_statement" else None
+        member = _member(options, "components") if options is not None else None
+        held = child(member, "value") if member is not None else None
+        for one in named(held) if held is not None and held.type == "object" else ():
+            label, value = child(one, "key") or one, child(one, "value") or one
+            found[text(label).strip("'\"")] = imports.get(text(value), tuple(value.start_point))
+    return found
+
+
+def _uses(data: bytes) -> tuple[bool, list[Use], list[tuple[str, int]]]:
+    """(the file has a `<script setup>`, calls and handlers of its template, its tags with the place of their names)."""
     setup, done = False, False
     uses: list[Use] = []
+    tags: list[tuple[str, int]] = []
     around: list[Scope | None] = []
     scope: Scope | None = None  # None outside the template, and where `v-pre` keeps the text as it is
     for what, one in markup(data, _shown, _EMPTY):
@@ -130,6 +154,7 @@ def _uses(data: bytes) -> tuple[bool, list[Use]]:
             elif scope is not None and "v-pre" in names:
                 inner = None
             elif scope is not None:
+                tags.append((one.name, one.at))
                 inner, found = _of_tag(one, scope)
                 uses += found
             if not one.empty:
@@ -137,21 +162,33 @@ def _uses(data: bytes) -> tuple[bool, list[Use]]:
                 scope = inner
         elif what == "close":
             scope = around.pop()
-    return setup, uses
+    return setup, uses, tags
 
 
 def vue_sites(source: str, root: Node, code: FileCode) -> list[Site]:
     data = source.encode("utf-8")
     wide, blanks = widened(data)
-    setup, uses = _uses(wide)
+    setup, uses, tags = _uses(wide)
     known, starts = _known(setup, root, code), line_starts(data)
     sites: dict[int, Site] = {}
     for use in uses:
         at = use.at - bisect_left(blanks, use.at)
         line = bisect_right(starts, at)
+        written = (line - 1, at - starts[line - 1]) if data.startswith(use.name.encode("utf-8"), at) else None
         if use.form == "bare" and use.sure and use.name in known:
             row, column, form, owner = known[use.name]
-            sites[at] = Site(use.name, row, column, line, line, "", owner, form)
+            sites[at] = Site(use.name, row, column, line, line, "", owner, form, written=written)
         else:
-            sites[at] = Site(use.name, line - 1, 0, line, line, "", "", "other", NOT_CERTAIN)
+            sites[at] = Site(use.name, line - 1, 0, line, line, "", "", "other", NOT_CERTAIN, written=written)
+    bound = {name: (row, column) for name, (row, column, _, _) in known.items()} | _registered(root)
+    code.tags = []
+    for name, use_at in tags:
+        at = use_at - bisect_left(blanks, use_at)
+        line = bisect_right(starts, at)
+        own = name != name.lower() or "-" in name  # written as no tag of HTML is
+        script = next((bound[one] for one in _spellings(name) if one in bound), None)
+        if own or script is not None:
+            row, column = script if own and script is not None else (-1, -1)
+            code.tags.append(Site(name, row, column, line, line, "", "", "other", rel=USES_COMPONENT,
+                                  written=(line - 1, at - starts[line - 1])))
     return [sites[at] for at in sorted(sites)]

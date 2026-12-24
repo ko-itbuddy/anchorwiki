@@ -145,6 +145,8 @@ def server_line(use: ServerUse) -> str:
     """What one language server did for one source."""
     name = f"{use.server}@{use.version}" if use.version else use.server
     done = f"answered {use.answered} of {use.asked} questions, {use.seconds:.1f} s" if use.state == "used" else use.reason
+    if use.state == "used" and use.reason:
+        done += f"; {use.reason}"  # what it did not read
     return f"{use.source}: {name} {use.state}, {done}"
 
 

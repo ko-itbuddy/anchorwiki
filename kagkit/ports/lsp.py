@@ -59,6 +59,8 @@ class ServerUse:
 
 
 class LanguageServer(Protocol):
+    templates: bool  # a .vue file is there whole, so a place in its template can be asked about
+
     def definition(self, file: str, row: int, column: int) -> list[Place]:
         """Declarations of the name there; [] = the server does not know. Raises ServerFailed."""
         ...
