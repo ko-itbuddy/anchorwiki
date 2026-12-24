@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import base64
-import json
 import os
 import urllib.parse
-import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
+from kagkit.adapters.connectors._http import NotSetUp, filter_headers_for_url, safe_get_bytes, safe_get_json, same_origin
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
@@ -59,21 +58,26 @@ class ConfluenceConnector:
         self._get_json = http_get_json or _default_get_json
         self._get_bytes = http_get_bytes or _default_get_bytes
         self._cache = image_cache
+        self.left_out: tuple[str, ...] = ()
+        self.answer: dict[str, Any] = {}
 
     def _resolve_base_url(self) -> str:
         raw = self._base_url if self._base_url is not None else os.environ.get("CONFLUENCE_BASE_URL", "")
         if not raw and self._get_json is _default_get_json:
-            raise RuntimeError(
+            raise NotSetUp(
                 "CONFLUENCE_BASE_URL environment variable is not set; export CONFLUENCE_BASE_URL "
                 "and CONFLUENCE_TOKEN in your shell before syncing Confluence pages."
             )
         return raw.rstrip("/")
 
+    def keep_images_in(self, folder: Path) -> None:
+        self._cache = DesignImageCache(folder)
+
     def _headers(self) -> dict[str, str]:
         tok = self._token if self._token is not None else os.environ.get("CONFLUENCE_TOKEN", "")
         email = self._email if self._email is not None else os.environ.get("CONFLUENCE_EMAIL", "")
         if not tok and self._get_json is _default_get_json:
-            raise RuntimeError(
+            raise NotSetUp(
                 "CONFLUENCE_TOKEN environment variable is not set; export CONFLUENCE_TOKEN "
                 "(and CONFLUENCE_EMAIL for Cloud Basic auth) in your shell."
             )
@@ -93,6 +97,23 @@ class ConfluenceConnector:
             base = (self._base_url or os.environ.get("CONFLUENCE_BASE_URL", "")).rstrip("/")
             info["origin_url"] = f"{base}/pages/viewpage.action?pageId={info['page_id']}" if base else ""
         return info
+
+    def _all_results(self, answer: dict[str, Any], base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
+        """The results of an answer and of every further part it names. The token goes to the own service only."""
+        seen: set[str] = set()
+        while True:
+            yield from (item for item in answer.get("results") or [] if isinstance(item, dict))
+            further = str((answer.get("_links") or {}).get("next") or "")
+            if not further:
+                return
+            place = urllib.parse.urlsplit(base)
+            if further.startswith("/"):
+                inside = not place.path or further.startswith(f"{place.path}/")
+                further = f"{place.scheme}://{place.netloc}{further}" if inside else f"{base}{further}"
+            if not same_origin(further, base) or further in seen:
+                raise ValueError("the service names a next part of the list that cannot be followed, so the list is not complete")
+            seen.add(further)
+            answer = self._get_json(further, headers)
 
     def _page_revision(self, page_id: str) -> str | None:
         base = self._resolve_base_url()
@@ -140,12 +161,11 @@ class ConfluenceConnector:
             rev = self._page_revision(page_id)
             origin_url = str(target.get("origin_url") or f"{base}/pages/viewpage.action?pageId={page_id}")
             return [{"page_id": page_id, "title": target.get("slug") or page_id, "origin_url": origin_url, "unit_kind": "page", "version": f"v{rev}" if rev else "v1"}]
-        qs = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 50, "expand": "version"})
-        data = self._get_json(f"{base}/rest/api/content?{qs}", self._headers())
+        qs = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 200, "expand": "version"})
+        headers = self._headers()
+        data = self._get_json(f"{base}/rest/api/content?{qs}", headers)
         out: list[dict[str, Any]] = []
-        for item in data.get("results") or []:
-            if not isinstance(item, dict):
-                continue
+        for item in self._all_results(data, base, headers):
             pid = str(item.get("id") or "")
             ver = (item.get("version") or {}).get("number")
             webui = str((item.get("_links") or {}).get("webui") or "")
@@ -177,7 +197,7 @@ class ConfluenceConnector:
         headers = self._headers()
         data = self._get_json(
             f"{base}/rest/api/content/{urllib.parse.quote(page_id)}"
-            "?expand=body.storage,version,metadata.labels,children.attachment",
+            "?expand=body.storage,version,metadata.labels,children.attachment,children.comment",
             headers,
         )
         title = str(data.get("title") or f"Page {page_id}").strip()
@@ -194,28 +214,20 @@ class ConfluenceConnector:
         origin_url = resolve_and_validate_origin_url("confluence", raw_origin, page_id=page_id)
 
         xhtml = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
-        raw_body, attached_names = confluence_storage_to_markdown(xhtml)
+        away: list[str] = []
+        raw_body, attached_names = confluence_storage_to_markdown(xhtml, away)
         refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
         if refusal:
             raise RefusedContent(refusal)
-        body = ensure_structured_unit_body(
-            "confluence",
-            raw_body,
-            origin_url=origin_url,
-            extra_meta={"page_id": page_id},
-        )
-
         labels = [
             str(lb.get("name") or "")
-            for lb in ((data.get("metadata") or {}).get("labels") or {}).get("results") or []
-            if isinstance(lb, dict)
+            for lb in self._all_results((data.get("metadata") or {}).get("labels") or {}, base, headers)
         ]
         keywords = normalize_keywords(labels)
 
         att_map: dict[str, str] = {}
-        for att in ((data.get("children") or {}).get("attachment") or {}).get("results") or []:
-            if not isinstance(att, dict):
-                continue
+        children = data.get("children") or {}
+        for att in self._all_results(children.get("attachment") or {}, base, headers):
             fname = str(att.get("title") or "")
             dl = ((att.get("_links") or {}).get("download") or "")
             if fname and dl:
@@ -245,6 +257,20 @@ class ConfluenceConnector:
                 cached_rel, img_sha, width, height = rel, sha, w, h
             else:
                 extra_rels.append(rel)
+
+        got = 1 + len(extra_rels) if cached_rel else 0
+        if got < len(attached_names):
+            away.append(f"본문의 그림 {len(attached_names) - got}개")
+        if unread := len(att_map.keys() - set(attached_names)):
+            away.append(f"본문에 그림으로 넣지 않은 첨부 {unread}개")
+        comments = children.get("comment") or {}
+        if count := len(comments.get("results") or []):
+            more = " 이상" if (comments.get("_links") or {}).get("next") else ""
+            away.append(f"댓글 {count}개{more}는 읽지 않음")
+        self.answer = data
+        self.left_out = tuple(away)
+        facts = {"page_id": page_id, LEFT_OUT: ", ".join(away)}
+        body = with_facts(ensure_structured_unit_body("confluence", raw_body, origin_url=origin_url, extra_meta=facts), facts)
 
         spec = DesignUnitSpec(
             unit_id=uid,
