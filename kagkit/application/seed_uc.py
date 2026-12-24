@@ -32,6 +32,7 @@ from kagkit.domain.alignment import (
 from kagkit.domain.decision import arranged, not_in_force
 from kagkit.domain.filters import TIMES, FilterError, Filtered, Page, Where, parse_condition, settled
 from kagkit.domain.found_rows import by_name_first
+from kagkit.domain.model import Rows
 from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread
 from kagkit.domain.relations import TABLE_WORDS, beside_its_type
@@ -50,6 +51,13 @@ class Question:
     start: tuple[Any, str] | None  # the value and the id behind which the page begins
     listing: bool  # no words: all that the filter leaves
     align: bool
+
+    def words(self, wiki: Wiki, text: str) -> tuple[Expansion, list[Rows]]:
+        """(the words to search for, the concepts that were read for them)."""
+        if not self.align:
+            return Expansion(tokenize_question(text)), []
+        concepts = wiki.store.concepts_in(text)
+        return expand(text, concepts, wiki.store.term_rules), [concepts]
 
 
 @dataclass(frozen=True)
@@ -70,7 +78,8 @@ class _Rows:
     """Rows that a search found, each with its score."""
 
     typed: Scores
-    added: Scores
+    added: Scores  # by other words of the concepts of the question
+    by_added: set[str]  # the passages with these words
     named: Scores  # by a concept of the question
     called: set[str]  # just what the question names
     tables: dict[str, str]  # those of them that are a table -> the word for it
@@ -291,8 +300,8 @@ class _Scale:
         return sum(self.holding.get(one, {}).values())
 
 
-def _by_words(search: Search, terms: list[str], sorting: Mapping[str, Any], ends: list[str]) -> Scores:
-    """Rows found by their own words, or by a chunk that is linked to them."""
+def _by_words(search: Search, terms: list[str], sorting: Mapping[str, Any], ends: list[str]) -> tuple[Scores, set[str]]:
+    """(rows found by their own words, or by a chunk that is linked to them; these chunks)."""
     wiki, most = search.wiki, search.wiki.pack.max_rows
     hits = wiki.store.search_nodes(terms, types=search.types, limit=most, **search.filters, **sorting)
     if sorting and len(hits) == most:
@@ -304,7 +313,7 @@ def _by_words(search: Search, terms: list[str], sorting: Mapping[str, Any], ends
     for hit in passages:
         for nid in filter(search.may, rows_of[hit["chunk_id"]]):
             found[nid] = max(found.get(nid, 0.0), float(hit["score"]) * 0.8)
-    return found
+    return found, {*rows_of}
 
 
 def _called(search: Search, text: str, names: _Names, align: bool) -> tuple[set[str], dict[str, str], list[str]]:
@@ -344,13 +353,13 @@ def _rows(search: Search, question: Question, text: str, words: Expansion, names
     sorting = {"page": page, "start": question.start} if page and page.by else {}
     search.wiki.nodes.read(words.nodes)
     named = {nid: weight for nid, weight in words.nodes.items() if search.may(nid)}
-    typed = _by_words(search, words.typed, sorting, ends)
-    added = _by_words(search, words.added, sorting, ends) if words.added else {}
+    typed, _ = _by_words(search, words.typed, sorting, ends)
+    added, by_added = _by_words(search, words.added, sorting, ends) if words.added else ({}, set())
     called, tables, meant = _called(search, text, names, question.align)
     typed.update(dict.fromkeys(called, max(typed.values(), default=1.0)))
     for nid in meant:
         typed.setdefault(nid, min(typed.values(), default=1.0))
-    return _Rows(typed, added, named, called, tables, ends)
+    return _Rows(typed, added, by_added, named, called, tables, ends)
 
 
 def _scored(wiki: Wiki, rows: _Rows, looks_alike: Scores, keep: Collection[str]) -> Scores:
@@ -361,11 +370,9 @@ def _scored(wiki: Wiki, rows: _Rows, looks_alike: Scores, keep: Collection[str])
 
 def _judged(search: Search, words: Expansion, names: _Names, scale: _Scale, rows: _Rows, hits: list[Row], withheld: list[Row]) -> tuple[set[str], Scores, dict[str, list[str]], Any]:
     """(all that was found, what is an answer, what is weak -> the words it holds, the two sides of `by_name_first`). What the filter cannot judge is noted."""
-    store, filters = search.wiki.store, search.filters
-    offered = {*rows.typed, *rows.added, *rows.named, *(c["chunk_id"] for c in hits)}
-    by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=search.limit, **filters)} if words.added else set()
+    offered, by_added = {*rows.typed, *rows.added, *rows.named, *(c["chunk_id"] for c in hits)}, rows.by_added
     if search.free and words.added:
-        by_added |= {c["chunk_id"] for c in store.search_chunks(words.added, limit=search.limit, where=Where(sources=search.where.sources, passages=True))} & offered
+        by_added |= {c["chunk_id"] for c in search.wiki.store.search_chunks(words.added, limit=search.limit, where=Where(sources=search.where.sources, passages=True))} & offered
     strong, faint = scale.fit(offered, {*rows.named, *rows.added, *by_added})
     strong, faint, halves = by_name_first(strong, faint, scale.holding, scale.subject, offered, names=names.known, longer=names.longer, called=rows.called, led_to=rows.named)
     if withheld:
@@ -434,14 +441,12 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
     if question.listing:
         return _listed(question, search, so_far)
     so_far.searched.append(text)
-    words, names = Expansion(tokenize_question(text)), _Names()
+    words, concepts = question.words(wiki, text)
+    so_far.named += words.named
+    so_far.concepts += concepts
+    names = _names(search, text, words, so_far) if question.align else _Names()
     if question.align:
-        concepts = wiki.store.concepts_in(text)
-        words = expand(text, concepts, wiki.store.term_rules)
-        names = _names(search, text, words, so_far)
         _note_missing(wiki, text, names, words, so_far)
-        so_far.named += words.named
-        so_far.concepts.append(concepts)
     scale = _Scale(wiki, text, words, names)
     hits, withheld = _passages(search, words, names)
     rows = _rows(search, question, text, words, names)

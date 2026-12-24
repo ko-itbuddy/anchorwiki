@@ -129,8 +129,7 @@ def refresh_evidence(
     doc_ev_groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     ev_list = list(working.table("evidence"))
     for idx, ev in enumerate(ev_list):
-        kind_spec = pack.evidence_kinds.get(ev["kind"])
-        ad_name = kind_spec.adapter if kind_spec else ev["kind"]
+        ad_name = pack.adapter_of(ev["kind"])
         if ad_name != "doc" or (only is not None and ev["source"] not in only):
             continue
         loc_obj = json.loads(ev["locator_json"])
@@ -212,8 +211,7 @@ def refresh_evidence(
         if idx in handled_ev_indices or (only is not None and ev["source"] not in only):
             updated_ev.append(ev)
             continue
-        kind_spec = pack.evidence_kinds.get(ev["kind"])
-        adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
+        adapter_name = pack.adapter_of(ev["kind"])
         adapter = evidence_adapters.get(adapter_name)
         src = src_map.get(ev["source"])
         if adapter is None or src is None:

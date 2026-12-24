@@ -120,8 +120,7 @@ def _superseded(rows: Rows, pack: Pack, adapters: dict[str, EvidenceAdapter], kb
     sources = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     out: dict[tuple[str, int], str] = {}
     for row in rows.table("evidence"):
-        spec = pack.evidence_kinds.get(row["kind"])
-        name = spec.adapter if spec else row["kind"]
+        name = pack.adapter_of(row["kind"])
         if name not in adapters or row["source"] not in sources:
             continue
         place = Locator(name, json.loads(row["locator_json"]))

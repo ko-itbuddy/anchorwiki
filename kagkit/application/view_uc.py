@@ -221,11 +221,6 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str,
         return "", ""
 
 
-def _adapter_name(pack: Pack, kind: str) -> str:
-    spec = pack.evidence_kinds.get(kind)
-    return spec.adapter if spec else kind
-
-
 def _state(adapters: dict[str, EvidenceAdapter], name: str, src: Source) -> str | None:
     tell = getattr(adapters.get(name), "state", None)
     return tell(src) if tell else None
@@ -290,8 +285,8 @@ def open_view(
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
     shown = peers.compared(dump.rows) if peers else Readable(dump.rows)
     links, passed = view_links(shown.rows)
-    used = {(str(e["source"]), _adapter_name(pack, str(e["kind"]))) for e in dump.rows.table("evidence")}
-    used |= {(n, _adapter_name(pack, sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
+    used = {(str(e["source"]), pack.adapter_of(str(e["kind"]))) for e in dump.rows.table("evidence")}
+    used |= {(n, pack.adapter_of(sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
 
     def states() -> list[list[str | None]]:
         # Evidence without a registered source or a reader is never checked: nothing to compare.
@@ -458,7 +453,7 @@ def build_view(
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
     rows = without_calculated(without(with_doubts(rows, refuted), refuted - shown), pack)  # a group is no fact: no answer is made of one
     cut: dict[str, str] = {}
-    adapter_of = {str(s["name"]): _adapter_name(pack, str(s["kind"])) for s in own_sources(rows.table("source"))}
+    adapter_of = {str(s["name"]): pack.adapter_of(str(s["kind"])) for s in own_sources(rows.table("source"))}
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
         # Without a state nobody can tell whether the source is what it was: it is cut again.
         state = (states or {}).get((name, adapter_of.get(name, "")))
@@ -482,7 +477,7 @@ def build_view(
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
-        adapter_name = _adapter_name(pack, kind)
+        adapter_name = pack.adapter_of(kind)
         adapter = evidence_adapters.get(adapter_name)
         src = sources.get(str(record["source"]))
         readable = adapter is not None and src is not None
@@ -533,7 +528,7 @@ def build_view(
         return record
 
     code = {
-        n: s for n, s in sources.items() if _adapter_name(pack, s.kind) == "code"
+        n: s for n, s in sources.items() if pack.adapter_of(s.kind) == "code"
     }
     kind_of = {name: src.kind for name, src in sources.items()}
     found = {
@@ -544,7 +539,7 @@ def build_view(
         (key_of(evidence_adapters.get(name), name, table, record), record)
         for table, items in found.items()
         for _, _, kind, record in items
-        if (name := _adapter_name(pack, kind)) in evidence_adapters and str(record["source"]) in sources
+        if (name := pack.adapter_of(kind)) in evidence_adapters and str(record["source"]) in sources
     ]
     view.same = group(keyed, {str(s["name"]): s for s in own_sources(rows.table("source"))})
     if proven is not None:

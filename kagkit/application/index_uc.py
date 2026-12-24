@@ -256,8 +256,7 @@ def source_status(
 
     found: list[SourceStatus] = []
     for raw in own_sources(rows.table("source")):
-        kind = pack.evidence_kinds.get(raw["kind"])
-        if (kind.adapter if kind else raw["kind"]) != "code":
+        if pack.adapter_of(raw["kind"]) != "code":
             continue
         src = resolve_source(raw, kb_dir, fs)
         index = indexes.get(src.name, {})

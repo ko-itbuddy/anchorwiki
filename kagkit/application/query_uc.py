@@ -21,7 +21,7 @@ from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
 from kagkit.domain.addresses import Address
-from kagkit.domain.alignment import LEADS, WEAK, expand_terms, nearest
+from kagkit.domain.alignment import LEADS, WEAK, nearest
 from kagkit.domain.decision import Standing, is_open, place
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.derived import compute_fingerprint
@@ -118,8 +118,8 @@ def _chunks(wiki: Wiki, so_far: SoFar, args: Args, question: Question) -> Row:
         collect(search.best_of(labels, 10, at_hand, of_source))
     collect(hits)
     if not collected and question.text.strip() and question.text not in so_far.searched:  # nothing to start from: the words of the plan's question
-        terms, _ = expand_terms(question.text, wiki.store.concepts_in(question.text), wiki.store.term_rules, use_alignment=question.align)
-        collect(search.best_of(terms, min(int(args.get("limit", 10)), most), at_hand, of_source))
+        words = question.words(wiki, question.text)[0]
+        collect(search.best_of([*words.typed, *words.added], min(int(args.get("limit", 10)), most), at_hand, of_source))
     return {"kind": "chunks", "items": list(collected.values())[:most]}
 
 

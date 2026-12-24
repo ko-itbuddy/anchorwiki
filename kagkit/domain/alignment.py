@@ -545,20 +545,6 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
     return result
 
 
-def expand_terms(
-    question: str,
-    rows: Rows,
-    term_rules: TermRules | None = None,
-    *,
-    use_alignment: bool = True,
-) -> tuple[list[str], set[str]]:
-    """All search words of a question and the rows its concepts name, without weights."""
-    if not use_alignment:
-        return tokenize_question(question), set()
-    found = expand(question, rows, term_rules)
-    return found.typed + found.added, set(found.nodes)
-
-
 def rank(
     typed: dict[str, float],
     added: dict[str, float],

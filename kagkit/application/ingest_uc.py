@@ -125,11 +125,6 @@ def _sha256_text(text: str) -> str:
 NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", "design": "file"}
 
 
-def _adapter_name(pack: Pack, kind: str) -> str:
-    spec = pack.evidence_kinds.get(kind)
-    return spec.adapter if spec else kind
-
-
 def _reviewed_chunk_ids(rows: Rows) -> set[str]:
     pinned = {str(cn["chunk_id"]) for cn in rows.table("chunk_node") if cn.get("confidence") == "confirmed"}
     for table in ("evidence", "review"):
@@ -240,8 +235,7 @@ def chunk_rows(
         if raw["name"] in away:
             continue
         src = resolve_source(raw, kb_dir, fs)
-        kind_spec = pack.evidence_kinds.get(src.kind)
-        adapter_name = kind_spec.adapter if kind_spec else src.kind
+        adapter_name = pack.adapter_of(src.kind)
         adapter = evidence_adapters.get(adapter_name)
         vcs = vcs_by_kind.get(adapter_name) or vcs_by_kind.get("none")
         if vcs is None:
@@ -428,7 +422,7 @@ def chunk_rows(
     back_sources = {source for source, _ in kept_back}
     gave = {str(c["source"]) for c in new_chunks} | refused_sources | back_sources | set(away)  # before the old chunks of unread files are added
     if unread:
-        names_file = {str(s["name"]): NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
+        names_file = {str(s["name"]): NAMES_FILE.get(pack.adapter_of(str(s["kind"])), "") for s in sources}
         nameless = {source for source, _ in unread if not names_file[source]}
         places = {(c["source"], c["locator_json"]) for c in new_chunks}
         for old_chunk in rows.table("chunk"):
