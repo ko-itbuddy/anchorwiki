@@ -47,8 +47,10 @@ from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
     from scripts._wiring import KBContext
@@ -61,16 +63,40 @@ def _chunk_kind(ctx, source: str) -> str:
 
 def _cited(ctx, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
-    from kagkit.application.cite_uc import evidence_at
+    from kagkit.application.cite_uc import NotInDocument, evidence_at
 
     if not values:
         return []
     adapters = make_evidence_adapters(ctx.kb_dir)
-    found = evidence_at(values, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
+    read: set[str] = set()
+    while True:
+        try:
+            found = evidence_at(values, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
+            break
+        except NotInDocument as exc:
+            if exc.source in read:
+                raise
+            read.add(exc.source)
+            _read_again(ctx, exc.source, adapters)
     for ev in found:
         normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
             k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
     return found
+
+
+def _read_again(ctx: KBContext, source: str, adapters: dict[str, Any]) -> None:
+    """What `update` does for this source, told in notes. ValueError: it cannot be read now."""
+    from kagkit.application.cite_uc import read_again
+
+    done = read_again(
+        source, ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), adapters,
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
+    )
+    print(f"note record source {source!r} was read again, because a place asked for is not in the pieces read last")
+    for entry in done.refused:
+        print(f"note record {one_line(entry.format())}")
+    tell_personal(done.personal)
+    tell_cleared(ctx, "record", done.gone, done.held)
 
 
 def _masked_fields(row: dict) -> list[str]:
