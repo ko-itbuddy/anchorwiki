@@ -26,6 +26,11 @@ _BEFORE, _AFTER = r"(?<![A-Za-z0-9])(?<![0-9][.-])", r"(?![A-Za-z0-9])(?![.-][0-
 _MOBILE = re.compile(_BEFORE + r"(?P<start>\+82[-. ]?1[016789]|01[016789])(?P<a>[-. ]?)(?P<middle>[0-9]{3,4})(?P<b>[-. ]?)[0-9]{4}" + _AFTER)
 _RESIDENT = re.compile(_BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER)
 
+# The parts of a locator that name the document, and the start of a web piece that its text holds in full.
+_NAMES_DOCUMENT = ("doc_id", "path", "file", "doi", "url")
+_NOT_CONTENT = (*_NAMES_DOCUMENT, "fragment")
+
+
 @dataclass(frozen=True)
 class Found:
     kind: str  # email, kr_mobile, kr_resident_number, or the name of a pattern of kb.toml
@@ -139,3 +144,13 @@ def values_by_kind(text: str, own: tuple[tuple[str, str], ...] = ()) -> set[tupl
 
 def values_of(text: str, own: tuple[tuple[str, str], ...] = ()) -> set[str]:
     return {hashed for _, hashed in values_by_kind(text, own)}
+
+
+def document_of(locator: Mapping[str, object]) -> str:
+    """The document that a stored piece is cut from, as an allowed entry names it."""
+    return next((str(locator[key]) for key in _NAMES_DOCUMENT if locator.get(key)), "")
+
+
+def piece_texts(text: str, locator: Mapping[str, object]) -> list[str]:
+    """What a stored piece holds of its document: its text, and the headings and fields of its locator."""
+    return [text, *(value for key, value in locator.items() if key not in _NOT_CONTENT and isinstance(value, str))]
