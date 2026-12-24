@@ -100,6 +100,11 @@ def _changed(ctx: KBContext, only: set[str] | None, limit: int | None = None) ->
     return changed_rows(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), only=only, limit=limit)
 
 
+def _see_changed(kb: str, row_key: str) -> str:
+    return (f"see the old and the new text and what can be done{in_powershell(kb, row_key)}: "
+            f"uv run scripts/review.py changed --row-key {quoted(row_key)} --kb {quoted(kb)}")
+
+
 def _text(value: str, piece: Piece) -> str:
     """Masked first, then cut: a key that is cut in two is not found any more."""
     value = mask_values(value, code=piece.kind == "code" or is_code_path(piece.place.rpartition(":")[0]))
@@ -214,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
             print("ok review next none")
             if args.row_key and (why := why_not_offered(rows, args.row_key)):
                 print(why)
+            if args.row_key and _changed(ctx, {args.row_key}).rows:
+                print(_see_changed(args.kb, args.row_key))
             return 0
         payload = {
             "row_key": item.row_key,
@@ -251,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             if problems:
                 for problem in problems:
                     print(f"FAIL review add {problem}", file=sys.stderr)
+                if _changed(ctx, {args.row_key}).rows:
+                    print(_see_changed(args.kb, args.row_key), file=sys.stderr)
                 return 1
         res = add_review_verdict(
             ctx.codec,
