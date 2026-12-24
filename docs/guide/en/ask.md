@@ -64,11 +64,10 @@ When you ask with an exact name, you can rely on the number of relations.
 When you do not know which wiki has the answer, say "ask all my wikis". As a command:
 
 ```bash
-uv run scripts/answer.py --every-kb "How long can I ask for a refund?"
-uv run scripts/answer.py --kb shop --kb library "How long can I ask for a refund?"
+uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb "How long can I ask for a refund?"
 ```
 
-`--every-kb` asks every wiki on your list (`peers.py list`). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.
+With `--every-kb` in place of `--kb` it asks every wiki on your list (`peers.py list`). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.
 
 ## See from screen to table at once
 
