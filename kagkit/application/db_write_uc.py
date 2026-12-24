@@ -28,13 +28,13 @@ from kagkit.domain.table_access import (
     CREATE,
     DELETE,
     READ,
-    SOFT_DELETE,
     UPDATE,
     WRITE,
     WRITES,
     AccessGap,
     Spot,
     TableLink,
+    apart,
     asks_for,
     says_the_same,
 )
@@ -211,7 +211,7 @@ class _Drawer:
         for source, links in self.facts.links.items():
             for link in links:
                 src, dst = self._function(source, link.access.spot), table_id(link.table)
-                rel, soft = link.access.rel, link.access.said == SOFT_DELETE
+                rel, kind = link.access.rel, apart(link.access.said)
                 if rel not in self.pack.rels:
                     self.unnamed.add(rel)
                     rel = WRITE
@@ -222,9 +222,9 @@ class _Drawer:
                 # A cited class name says that the table has the framework's default name for it.
                 why = [self._evidence(source, at.file, at.line, at.line_end, at.by_default)] if at else []
                 key = self._put("edge", {"src": src, "rel": rel, "dst": dst}, [proof, *why], link.exact)
-                # A row that is only marked as deleted is told apart from other changes: each has its line.
+                # Marking a row as deleted and restoring it are told apart from other changes: each has its line.
                 seen = self.statements.setdefault(key, {})
-                if seen and not any((json.loads(p[0]["locator_json"]).get("said") == SOFT_DELETE) == soft for p in seen.values()):
+                if seen and not any(apart(json.loads(p[0]["locator_json"]).get("said", "")) == kind for p in seen.values()):
                     self.rows[key][2].append(proof)
                 seen.setdefault(_hash(proof), [proof, *why])
                 self.joined.setdefault((src, rel, _hash(proof)), set()).add(dst)

@@ -14,6 +14,7 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.application import answer_uc
 from kagkit.domain.model import DUMP_FORMATS
+from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
 from scripts import add_source, answer, build, delete, extract, fetch, ingest, init, query, review
@@ -60,6 +61,39 @@ class AskedForTest(unittest.TestCase):
         only_read = grouped(close[2:], {"writes": "in"}, names)
         self.assertEqual([(g["rel"], g["asked"], g["total"]) for g in only_read], [("writes", True, 0), ("reads", False, 1)])
         self.assertEqual([g["rel"] for g in grouped(close, {"deletes": "in"}, names) if g["asked"]], ["deletes"])
+
+    def test_what_is_done_to_a_table_is_a_kind_of_its_own(self) -> None:
+        known = (*self.KNOWN, "creates", "updates", "deletes", "restores")
+        for question, right in (
+            ("a_b 테이블을 누가 지워?", {"deletes": "in"}), ("a_b 에서 행을 삭제하는 곳", {"deletes": ""}), ("a_b 는 어디서 삭제돼?", {"deletes": "in"}),
+            ("who deletes from a_b?", {"deletes": "in"}), ("where is a_b deleted?", {"deletes": "in"}), ("what removes a_b?", {"deletes": "in"}),
+            ("a_b 에 누가 넣어?", {"creates": "in"}), ("a_b 에 행을 추가하는 함수", {"creates": "in"}), ("who creates a_b?", {"creates": "in"}), ("who inserts into a_b?", {"creates": "in"}),
+            ("a_b 를 누가 고쳐?", {"updates": "in"}), ("a_b 를 바꾸는 곳", {"updates": "in"}), ("who changes a_b?", {"updates": "in"}), ("who updates a_b?", {"updates": "in"}),
+            ("a_b 를 누가 되살려?", {"restores": "in"}), ("who restores a_b?", {"restores": "in"}),
+            ("a_b 가 뭘 지워?", {"deletes": "out"}), ("a_b 가 고치는 테이블", {"updates": "out"}), ("what does a_b delete?", {"deletes": "out"}), ("what does a_b insert?", {"creates": "out"}),
+            ("a_b 를 누가 넣고 지워?", {"creates": "in", "deletes": "in"}),
+            ("삭제된 a_b 를 누가 읽어?", {"reads": "in"}), ("who reads deleted a_b?", {"reads": "in"}), ("who calls the changed a_b?", {"calls": "in"}),
+        ):
+            with self.subTest(question):
+                self.assertEqual(asked_for(question, "a_b", ["a_b"], known, ["table", "테이블"]), right)
+
+    def test_who_deletes_keeps_marks_and_unknown_kinds_in_lists_of_their_own(self) -> None:
+        close = [self.entry("deletes", "f.a", "writes"), self.entry("updates", "f.b", "writes"), {**self.entry("updates", "f.c", "writes"), "apart": MARKS},
+                 {**self.entry("updates", "f.b", "writes"), "apart": MARKS}, {**self.entry("updates", "f.d", "writes"), "apart": RESTORES},
+                 {**self.entry("updates", "f.e", "writes"), "apart": UNKNOWN_VALUE}, self.entry("writes", "f.g"), self.entry("creates", "f.h", "writes")]
+        names = dict.fromkeys(("creates", "reads", "updates", "deletes", "writes"), "")
+
+        def lists(asked: str) -> list[tuple[str, str, list[str]]]:
+            return [(g["rel"], g.get("apart", ""), [i["id"] for i in g["items"]]) for g in grouped(close, {asked: "in"}, names) if g["asked"]]
+
+        marks, back, value, unknown = ("updates", MARKS, ["f.c", "f.b"]), ("updates", RESTORES, ["f.d"]), ("updates", UNKNOWN_VALUE, ["f.e"]), ("writes", "", ["f.g"])
+        self.assertEqual(lists("deletes"), [("deletes", "", ["f.a"]), marks, unknown, value])
+        self.assertEqual(lists("creates"), [("creates", "", ["f.h"]), unknown])
+        self.assertEqual(lists("updates"), [("updates", "", ["f.b"]), marks, back, unknown, value])
+        self.assertEqual(lists("restores"), [back, unknown, value])
+        self.assertCountEqual(lists("writes"), [("creates", "", ["f.h"]), ("updates", "", ["f.b"]), marks, back, value, ("deletes", "", ["f.a"]), unknown])
+        close = close[1:2]
+        self.assertEqual(lists("deletes"), [("deletes", "", [])])  # none, said with 0; that something changes rows is no answer
 
     def test_one_place_is_listed_once_and_keeps_what_a_person_confirmed(self) -> None:
         entries = [self.entry("writes", "f.a", grade="confirmed", confirmed_by="person"), self.entry("deletes", "f.a", "writes"),
