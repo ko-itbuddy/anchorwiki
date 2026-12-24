@@ -208,15 +208,6 @@ def graded(
     return marked
 
 
-def _known_words(rows: Rows) -> set[str]:
-    """Every word a question could name: terms, concepts and the names of rows."""
-    return (
-        {str(t["term"]) for t in rows.table("term") if not t["concept"].startswith(OWN_WORDS)}
-        | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"] and not c["key"].startswith(OWN_WORDS)}
-        | {str(n["label"]) for n in rows.table("node") if n["label"]}
-    )
-
-
 NO_TIMES = "this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells"
 
 
@@ -1213,7 +1204,7 @@ def execute_query(
         result = WEAK
         lines.append("RESULT weak: no row matches the filter, but there are passages of the originals, see above")
     elif empty:
-        result, near = NOTHING, mask_tree(nearest(" ".join(searched), _known_words(rows)))
+        result, near = NOTHING, mask_tree(nearest(" ".join(searched), store.sharing))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
             lines.append(f"  known words that look alike: {', '.join(map(in_text, near))}; ask again with one of them" if near
