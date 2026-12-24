@@ -23,7 +23,7 @@ from kagkit.domain.chunking import (
     glob_matches,
 )
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
-from kagkit.domain.not_seen import FOLDER_CLOSED
+from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
@@ -135,9 +135,11 @@ def chunk_rows(
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
-    `go_on`: a source without anything to chunk is no error, and loses the chunks it had. A file that
-    cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
-    user may not open, always: it is named there with a "/" at its end.
+    `go_on`: a source without anything to chunk is no error, and loses the chunks it had.
+
+    A file that cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
+    user may not open: it is named there with a "/" at its end. Where the chunks do not name their file, the whole
+    source stays as it was.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -179,7 +181,12 @@ def chunk_rows(
             snap_dir = fs.join_path(kb_dir, "snapshots")
             files = fs.list_files(snap_dir, "*.txt") + fs.list_files(snap_dir, "*.md")
             for fpath in files:
-                text = fs.read_text(fpath)
+                name = "snapshots/" + fpath.replace("\\", "/").rsplit("/", 1)[-1]
+                try:
+                    text = fs.read_text(fpath)
+                except (OSError, ValueError) as exc:
+                    unread[(src.name, name)] = why_unreadable(exc)
+                    continue
                 meta_path = fpath + ".meta.json"
                 retrieved_at = ""
                 url = src.location
@@ -188,7 +195,6 @@ def chunk_rows(
                     retrieved_at = str(meta.get("retrieved_at", ""))
                     url = str(meta.get("url", url))
                 sha = _sha256_text(text)
-                name = "snapshots/" + fpath.replace("\\", "/").rsplit("/", 1)[-1]
                 split = [c for c in chunk_web_sections(src.name, url, text) if says_something(c.text)]
                 if find_values(url):
                     refused.append(Refusal("chunk", "chunk", src.name, f"{name}.meta.json:1", "url_credential"))
@@ -218,10 +224,7 @@ def chunk_rows(
             errors.append(f"source {src.name!r}: {exc}")
             continue
         for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
-            if adapter_name in _NAMES_FILE:
-                unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
-            else:
-                errors.append(f"source {src.name!r}: {folder}/: {FOLDER_CLOSED}")
+            unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
         def rule_for(rel: str, rules: list[ChunkerRule] = rules) -> ChunkerRule | None:
             return next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None)
 
@@ -232,12 +235,7 @@ def chunk_rows(
             try:
                 text = vcs.show(src, sha, rel)
             except (RuntimeError, OSError, ValueError) as exc:
-                if not go_on:
-                    raise
-                if adapter_name in _NAMES_FILE:
-                    unread[(src.name, rel)] = str(exc)
-                else:
-                    errors.append(f"source {src.name!r}: {rel}: {exc}")
+                unread[(src.name, rel)] = why_unreadable(exc)
                 continue
             if is_lfs_pointer(text) and _had_text(rows, src.name, _NAMES_FILE.get(adapter_name, ""), rel):
                 not_here[rel] = LFS_POINTER
@@ -314,15 +312,18 @@ def chunk_rows(
                 )
 
         for rel, why in not_here.items():
-            if adapter_name in _NAMES_FILE:
-                unread[(src.name, rel)] = why
-            else:
-                errors.append(f"source {src.name!r}: {rel}: {why}")
+            unread[(src.name, rel)] = why
 
     gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
     if unread:
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
+        had_before = {str(c["source"]) for c in rows.table("chunk")}
+        as_it_was = {source for source, _ in unread if not names_file[source] and source in had_before}
+        new_chunks = [c for c in new_chunks if c["source"] not in as_it_was]
         for old_chunk in rows.table("chunk"):
+            if old_chunk["source"] in as_it_was:
+                new_chunks.append(dict(old_chunk))
+                continue
             where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
             if any(source == old_chunk["source"] and (where == at or at.endswith("/") and str(where).startswith(at)) for source, at in unread):
                 new_chunks.append(dict(old_chunk))
@@ -341,7 +342,7 @@ def chunk_rows(
                     lost[name] = len(out)
             elif had:
                 lost[name] = len(had)
-            elif name in of_text and not go_on:
+            elif name in of_text and name not in half_read and not go_on:
                 without_text.append(name)
 
     # Identical blocks under identical headings would share an id: number the repeats.
