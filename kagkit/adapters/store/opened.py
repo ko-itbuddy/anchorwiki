@@ -28,6 +28,13 @@ def among(values: Collection[Any]) -> Any:
 from kagkit.adapters.store.stored_text import unquoted
 
 
+def ask(conn: sqlite3.Connection, query: Any) -> sqlite3.Cursor:
+    """No statement passes the logger of Peewee, which would show values of rows, and what SQLite gives stays as it is."""
+    cursor = conn.cursor()
+    cursor.row_factory = None
+    return cursor.execute(*_SPELLING.get_sql_context().sql(query).query())
+
+
 class Opened:
     def __init__(self, db_path: str) -> None:
         self.db_path = Path(db_path)
@@ -61,22 +68,15 @@ class Opened:
         conn.create_function("holds_text", 2, lambda held, part: str(part).lower() in str(held).lower(), deterministic=True)
         return conn
 
-    @staticmethod
-    def _ask(conn: sqlite3.Connection, query: Any) -> sqlite3.Cursor:
-        """No statement passes the logger of Peewee, which would show values of rows, and what SQLite gives stays as it is."""
-        cursor = conn.cursor()
-        cursor.row_factory = None
-        return cursor.execute(*_SPELLING.get_sql_context().sql(query).query())
-
     def pairs(self, query: Any) -> list[tuple[Any, ...]]:
         """What a query finds, each line as its values."""
         with self._read() as conn:
-            return self._ask(conn, query).fetchall()
+            return ask(conn, query).fetchall()
 
     def dicts(self, query: Any) -> list[dict[str, Any]]:
         """What a query finds, each line as column -> value in the order of the query."""
         with self._read() as conn:
-            found = self._ask(conn, query)
+            found = ask(conn, query)
             names = [column[0] for column in found.description]
             return [dict(zip(names, line)) for line in found]
 
