@@ -63,7 +63,10 @@ from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
+from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
+from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
 from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
 from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
@@ -109,6 +112,9 @@ SHOWN = 20  # items of a preview; the rest is counted
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
     return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers), \
+        FastApiRouteReader(servers), \
+        NestRouteReader(servers), \
+        ExpressRouteReader(servers), \
         SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
 
 
@@ -429,6 +435,12 @@ def draw_into_kb(
         print(one_line(f"  the comment in the code has changed, review it again: {key}"))
     for old, new in sorted(written.renamed.items()):
         print(one_line(f"  renamed {old} -> {new}"))
+    if written.schedules_left_out:
+        print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
+              "them. To have them, add to its types.toml:\n"
+              '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
+              '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
+              '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
     passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason == "generated_file"]
     for item in passed_over[:_NAMED]:
         why = _GENERATED if item.reason == "generated_file" else item.reason.removeprefix("parse_error: ")
