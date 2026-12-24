@@ -1,8 +1,8 @@
 """CLI: uv run scripts/security_audit.py [--include-git-history]
 
-Audits tracked files (and optionally git commit history) for forbidden sensitive
+Audits tracked files (and optionally git history: added lines and commit messages) for forbidden sensitive
 filenames, live API token patterns, private keys, and accidental internal terms.
-Never prints matched token text.
+Never prints matched token text; a finding in the history names the commit only.
 
 Exit codes:
   0 = clean (zero findings, complete scan)
@@ -14,6 +14,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import sys
@@ -78,10 +79,34 @@ def _scan_text(label: str, text: str, findings: list[dict[str, str]], markers: l
             findings.append({"target": label, "kind": kind})
 
 
+def _commit_messages() -> list[tuple[str, str]] | None:
+    """Every commit with its message, or None when one of them could not be read.
+
+    A message may hold any line, so git gives each commit with its size and no mark in the text is looked for."""
+    ids = run_git(ROOT, ["log", "--all", "--format=%H"])
+    if ids.returncode != 0:
+        return None
+    done = run_git(ROOT, ["cat-file", "--batch"], input=ids.stdout)
+    if done.returncode != 0:
+        return None
+    messages: list[tuple[str, str]] = []
+    rest = io.BytesIO(done.stdout)
+    for commit in ids.stdout.decode("ascii").split():
+        head = rest.readline().decode("ascii", errors="replace").split()
+        if len(head) != 3 or head[:2] != [commit, "commit"]:
+            return None
+        body = rest.read(int(head[2]))
+        if len(body) != int(head[2]):
+            return None
+        rest.read(1)  # the line end that git puts behind each object
+        messages.append((commit, body.partition(b"\n\n")[2].decode("utf-8", errors="ignore")))
+    return messages
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit repository files and git history for leaked tokens or markers.")
-    parser.add_argument("--include-git-history", action="store_true", help="Also scan added lines across git log -p --all")
+    parser.add_argument("--include-git-history", action="store_true", help="Also scan the added lines and the message of every commit on every branch")
     args = parser.parse_args(argv)
 
     try:
@@ -135,12 +160,12 @@ def main(argv: list[str] | None = None) -> int:
 
     commits_scanned = 0
     if args.include_git_history:
-        args = ["log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"]
-        log_cp = run_git(ROOT, args, text=True, encoding="utf-8", errors="ignore")
-        if log_cp.returncode != 0:
+        log_cp = run_git(ROOT, ["log", "--all", "--pretty=format:__COMMIT__%h", "-p", "--no-color"], text=True, encoding="utf-8", errors="ignore")
+        messages = _commit_messages() if log_cp.returncode == 0 else None
+        if messages is None:
             err_report = {
                 "ok": False,
-                "error": f"git log --all -p failed (rc={log_cp.returncode})",
+                "error": f"git log --all -p failed (rc={log_cp.returncode})" if log_cp.returncode else "the commit messages could not be read",
                 "files_tracked": len(tracked),
                 "files_scanned": files_scanned,
                 "files_skipped": files_skipped,
@@ -157,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             if line.startswith("+") and not line.startswith("+++" ):
                 _scan_text(f"commit:{cur_commit}", line[1:], findings, markers)
+
+        for commit, message in messages:
+            _scan_text(f"commit-message:{commit[:12]}", message, findings, markers)
 
     deduped = list({(f["target"], f["kind"]): f for f in findings}.values())
     ok = len(deduped) == 0

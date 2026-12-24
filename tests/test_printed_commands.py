@@ -8,8 +8,10 @@ import os
 import re
 import shlex
 import shutil
+import string
 import subprocess
 import unittest
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -51,11 +53,20 @@ _OURS = {
     # files that the installer writes with the folder of the program itself, quoted there in their own way
     *(("scripts/anc.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
     *(("kagkit/adapters/projection/_hook_command.py", name) for name in ("root", "path", "agent")),
+    # the versions of Python and the short program that the hook starts, all written in that file
+    *(("kagkit/adapters/projection/_hook_command.py", name) for name in ("ask", "oldest")),
+    ("scripts/release_notes.py", "version"), ("scripts/release_notes.py", "REPO_URL"),  # digits and dots, and our own address
+    # what quotes a value itself: for a shell, and for SQL
+    ("kagkit/domain/shell_words.py", """text.replace("'", '\\'"\\'"\\'')"""), ("kagkit/domain/shell_words.py", """re.sub("(['\u2018\u2019\u201a\u201b])", '\\\\1\\\\1', text)"""),
+    ("kagkit/domain/validator.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
+    ("kagkit/adapters/which_kb.py", "option"), ("kagkit/domain/shown_groups.py", "more"),  # one of two fixed texts, or nothing
+    ("kagkit/application/skill_budget_uc.py", "'\\n'.join(disabled)"),  # lines of a file, below a comment
     # the name of an option or of a command in a message, and no command to paste
     ("kagkit/adapters/vcs/git_env.py", "how_to_trust(question.folder, question.facts)"),
     ("kagkit/application/deleted_list_uc.py", "most"), ("kagkit/application/deleted_list_uc.py", "way"), ("kagkit/application/deleted_list_uc.py", "after"),
     ("kagkit/application/query_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
     ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
+    ("kagkit/application/links_uc.py", "there"),  # quoted in the line above; another function there uses the name for something else
     ("kagkit/application/update_uc.py", "value"),  # looked for in SQL
     ("kagkit/adapters/which_kb.py", "name"),  # a name on the list of the user: letters, digits and "-" only
     ("kagkit/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
@@ -66,47 +77,152 @@ _OURS = {
 _SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}
 
 
-def _pieces(node: ast.JoinedStr) -> Iterator[tuple[str, ast.expr | None]]:
+class Text:
+    """The texts of one file as they are printed, however they are put together: f"", +, %, .format, .join and the words of print."""
+
+    def __init__(self, source: str) -> None:
+        self.tree = ast.parse(source)
+        given: dict[str, list[ast.expr]] = {}
+        for one in ast.walk(self.tree):
+            if isinstance(one, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and one.value is not None:
+                for target in one.targets if isinstance(one, ast.Assign) else [one.target]:
+                    for name in ast.walk(target):
+                        if isinstance(name, ast.Name):
+                            given.setdefault(name.id, []).append(one.value)
+        bound = Counter(one.id for one in ast.walk(self.tree) if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store))
+        bound.update(one.arg for one in ast.walk(self.tree) if isinstance(one, ast.arg))
+        # A name for one fixed text is that text; a name that is given a quoted value and nothing else is quoted.
+        self.fixed = {name: values[0].value for name, values in given.items() if bound[name] == 1 and isinstance(values[0], ast.Constant) and isinstance(values[0].value, str)}
+        self.quoted = {name for name, values in given.items() if all("quoted(" in ast.unparse(value) for value in values)}
+
+    def parts(self, node: ast.expr) -> list[str | ast.expr] | None:
+        """Text and values in their order; None for what is no text put together here. Raises ValueError when it is one and cannot be read."""
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) else None
+        if isinstance(node, ast.Name) and node.id in self.fixed:
+            return [self.fixed[node.id]]
+        if isinstance(node, ast.JoinedStr):
+            return [part for one in node.values for part in (self.parts(one) or [one] if isinstance(one, ast.Constant) else self.value(one.value))]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self.parts(node.left), self.parts(node.right)
+            return None if left is None and right is None else [*(left or [node.left]), *(right or [node.right])]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            text = self.parts(node.left)
+            return None if text is None else self.percent(text, node.right)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "format" and (text := self.parts(node.func.value)) is not None:
+                return self.formatted(text, node)
+            if node.func.attr == "join" and (text := self.parts(node.func.value)) is not None and len(node.args) == 1 and isinstance(node.args[0], (ast.List, ast.Tuple)):
+                return self.between(text, node.args[0].elts)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
+            given = next((one.value for one in node.keywords if one.arg == "sep"), None)
+            return self.between([" "] if given is None or isinstance(given, ast.Constant) and given.value is None else self.value(given), node.args)
+        return None
+
+    def value(self, node: ast.expr) -> list[str | ast.expr]:
+        return self.parts(node) or ([str(node.value)] if isinstance(node, ast.Constant) else [node])
+
+    def between(self, mark: list[str | ast.expr], values: list[ast.expr]) -> list[str | ast.expr]:
+        return [part for n, one in enumerate(values) for part in ([*mark] if n else []) + self.value(one)]
+
+    def percent(self, text: list[str | ast.expr], given: ast.expr) -> list[str | ast.expr]:
+        named = {key.value: value for key, value in zip(given.keys, given.values) if isinstance(key, ast.Constant)} if isinstance(given, ast.Dict) else None
+        waiting = list(given.elts) if isinstance(given, ast.Tuple) else [given]
+        found: list[str | ast.expr] = []
+        for part in text:
+            if not isinstance(part, str):
+                raise ValueError("a value stands in the text before %")
+            end = 0
+            for mark in re.finditer(r"%(?:\((\w+)\))?[-+ #0]*[\d.]*([a-zA-Z%])|%", part):
+                found.append(part[end:mark.start()])
+                end = mark.end()
+                if mark[2] == "%":
+                    found.append("%")
+                elif mark[2] is None or (mark[1] is None) != (named is None) or (mark[1] not in named if named is not None else not waiting):
+                    raise ValueError("a mark after % has no value")
+                else:
+                    one = named[mark[1]] if named is not None else waiting.pop(0)
+                    if isinstance(one, ast.Starred):
+                        raise ValueError("the values after % are not written there")
+                    found += self.value(one)
+            found.append(part[end:])
+        if named is None and waiting:
+            raise ValueError("a value after % has no mark")
+        return found
+
+    def formatted(self, text: list[str | ast.expr], node: ast.Call) -> list[str | ast.expr]:
+        if any(not isinstance(part, str) for part in text):
+            raise ValueError("a value stands in the text before .format")
+        if any(isinstance(one, ast.Starred) for one in node.args) or any(one.arg is None for one in node.keywords):
+            raise ValueError("the values of .format are not written there")
+        named, count = {one.arg: one.value for one in node.keywords}, 0
+        found: list[str | ast.expr] = []
+        for before, field, spec, _ in string.Formatter().parse("".join(text)):
+            found.append(before)
+            if field is None:
+                continue
+            first = re.split(r"[.\[]", field)[0]
+            if not first:
+                first, count = str(count), count + 1
+            value = named.get(first) if not first.isdigit() else node.args[int(first)] if int(first) < len(node.args) else None
+            if value is None or "{" in (spec or ""):
+                raise ValueError(f"the mark {{{field}}} of .format has no value that can be read")
+            found += self.value(value) if first == field or not field else [value]
+        return found
+
+    def all(self) -> Iterator[tuple[int, list[str | ast.expr] | str]]:
+        """(line, parts) of each whole text, or (line, why it cannot be read). A piece of a text is not told again by itself."""
+        waiting: list[ast.AST] = [self.tree]
+        while waiting:
+            node = waiting.pop()
+            try:
+                parts = self.parts(node) if isinstance(node, ast.expr) else None
+            except ValueError as why:
+                yield node.lineno, f"{why}: {ast.unparse(node)[:80]}"
+                parts = None
+            if parts is None:
+                waiting += ast.iter_child_nodes(node)
+                continue
+            yield node.lineno, parts
+            waiting += [child for part in parts if isinstance(part, ast.expr) for child in ([part] if part is not node else ast.iter_child_nodes(node))]
+            waiting += [one.value for one in node.keywords] if isinstance(node, ast.Call) else []
+
+
+def _pieces(parts: list[str | ast.expr]) -> Iterator[tuple[str, ast.expr]]:
     """(the text before it, the value) for each value, with every earlier value as one letter."""
     before = ""
-    for part in node.values:
-        if isinstance(part, ast.Constant):
-            before += str(part.value)
-        elif isinstance(part, ast.FormattedValue):
-            yield before, part.value
+    for part in parts:
+        if isinstance(part, str):
+            before += part
+        else:
+            yield before, part
             before += "x"
 
 
 def unquoted(text: str, name: str) -> list[str]:
     found = []
-    tree = ast.parse(text)
-    safe = {  # a name that is given a quoted value and nothing else
-        target.id for one in ast.walk(tree) if isinstance(one, ast.Assign) for target in ast.walk(one.targets[0])
-        if isinstance(target, ast.Name) and "quoted(" in ast.unparse(one.value)}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.JoinedStr):
+    texts = Text(text)
+    for line, parts in texts.all():
+        if isinstance(parts, str):
+            found.append(f"{name}:{line} cannot be read: {parts}")
             continue
-        whole = [p.value if isinstance(p, ast.Constant) else "" for p in node.values]
-        for before, value in _pieces(node):
-            alone = whole == ["'", "", "'"]  # made to be joined into a command
+        alone = [part if isinstance(part, str) else "" for part in parts] == ["'", "", "'"]  # made to be joined into a command
+        for before, value in _pieces(parts):
             said = ast.unparse(value)
             call = value.func.id if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) else ""
-            if (alone or _IN_COMMAND.search(before)) and call not in _SAFE_CALLS and said not in safe and (name, said) not in _OURS:
-                found.append(f"{name}:{node.lineno} {before[-40:]!r} {{{said}}}")
+            if (alone or _IN_COMMAND.search(before)) and call not in _SAFE_CALLS and said not in texts.quoted and (name, said) not in _OURS:
+                found.append(f"{name}:{line} {before[-40:]!r} {{{said}}}")
     return found
 
 
 def between_marks(text: str, name: str) -> list[str]:
     """Quoted values between backticks: copied with the marks, a backtick in the value ends them for a shell, inside quotes too."""
-    tree = ast.parse(text)
-    holds = {
-        target.id for one in ast.walk(tree) if isinstance(one, ast.Assign) for target in ast.walk(one.targets[0])
-        if isinstance(target, ast.Name) and "quoted(" in ast.unparse(one.value)}
+    texts = Text(text)
     return [
-        f"{name}:{node.lineno} {before[-40:]!r} {{{ast.unparse(value)}}}"
-        for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for before, value in _pieces(node)
+        f"{name}:{line} {before[-40:]!r} {{{ast.unparse(value)}}}"
+        for line, parts in texts.all() if not isinstance(parts, str) for before, value in _pieces(parts)
         if before.count("`") % 2 and not ast.unparse(value).startswith("span(")  # it writes another mark for a backtick
-        and ("quoted(" in ast.unparse(value) or isinstance(value, ast.Name) and value.id in holds)]
+        and ("quoted(" in ast.unparse(value) or isinstance(value, ast.Name) and value.id in texts.quoted)]
 
 
 class TestEveryPrintedCommand(unittest.TestCase):
@@ -119,6 +235,25 @@ class TestEveryPrintedCommand(unittest.TestCase):
             self.assertEqual(len(unquoted(text, "x.py")), 1, text)
         for text in ('f"restore.py {quoted(key)} brings it back"', 'f"delete.py is refused: {why}"', 'f"{key} was deleted"', 'f"{name!r} is no kind"'):
             self.assertEqual(unquoted(text, "x.py"), [], text)
+
+    def test_a_command_is_read_however_it_is_put_together(self) -> None:
+        shapes = (
+            """"uv run scripts/restore.py " + {} + " brings it back\"""", '"uv run scripts/restore.py {{}} brings it back".format({})', '"uv run scripts/restore.py %s brings it back" % {}',
+            '" ".join(["uv run scripts/restore.py", {}])', 'print("uv run scripts/restore.py", {})',
+            '"%s restore.py %s" % ("uv run", {})', '"restore.py %(key)s" % {{"key": {}}}', '"restore.py {{0}} {{key}}".format(1, key={})', 'NEXT = "restore.py "\nNEXT + {}',
+            'print("restore.py", {}, sep=" --kb ")', '"restore.py " + f"--kb {{{}}}"',
+        )
+        for shape in shapes:
+            with self.subTest(shape):
+                self.assertEqual(len(unquoted(shape.format("key"), "x.py")), 1)
+                self.assertEqual(unquoted(shape.format("quoted(key)"), "x.py"), [])
+        for text in ('"a" + key', '"%s is no kind" % key', '"{} was deleted".format(key)', '", ".join([key, why])', 'print(key, why)', "3 % n", "a + b", "out.format(key)"):
+            self.assertEqual(unquoted(text, "x.py"), [], text)
+
+    def test_a_text_that_cannot_be_read_is_named(self) -> None:
+        for text in ('"restore.py %s" % (*keys,)', '"restore.py {}".format(*keys)', '"restore.py {key}".format(**row)', '"restore.py %s %s" % keys', '"restore.py {key}".format(a=1)'):
+            found = unquoted(text, "x.py")
+            self.assertEqual((len(found), "x.py:1 cannot be read: " in found[0]), (1, True), text)
 
     def test_no_value_stands_in_a_command_without_the_helper(self) -> None:
         found = []
