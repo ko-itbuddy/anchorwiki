@@ -195,7 +195,7 @@ class WhatAListMayMissTest(unittest.TestCase):
     def lists(self, question: str) -> dict[str, set[str]]:
         """What the answer lists for the kind asked for: relation, and what is apart -> the names of the functions or tables."""
         packet = json.loads(self.run_it(answer, question, "--format", "json")[1])
-        return {g["rel"] + (f", {g['apart']}" if g.get("apart") else ""): {re.split(r"::Shop\.|/", i["id"])[-1] for i in g["items"]}
+        return {g["rel"] + (f", {g['apart']}" if g.get("apart") else ""): {re.split(r"::Shop\.|/", i["id"])[-1].partition("(")[0] for i in g["items"]}
                 for one in packet["relations"] for g in one["groups"] if g["asked"] and g["items"]}
 
     def test_who_creates_changes_deletes_and_restores(self) -> None:

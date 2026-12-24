@@ -108,7 +108,7 @@ class ReuseTest(_KeptCase):
             self.assertIn("twenty", changed)
         (self.notes / "other.md").write_text("# Other\n\nThis file stays.\n", encoding="utf-8")  # an emptied folder counts as away
         guide.unlink()
-        self.assertIn("gone: 1 item(s)", self.ok("query", "window"))
+        self.assertIn("gone: 2 item(s)", self.ok("query", "window"))  # the rule, and the row of the document itself
 
     def test_changed_dumps_make_a_new_view(self) -> None:
         self.ok("query", "refund")

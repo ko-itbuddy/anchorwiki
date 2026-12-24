@@ -43,7 +43,8 @@ def main(argv: list[str] | None = None) -> int:
 
     vcs = make_vcs_by_kind()
     followed = follow_documents(
-        ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs["doc"], vcs["code"], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+        ctx.fs, ctx.codec, ctx.clock, ctx.pack, ctx.check_rows, vcs["doc"], vcs["code"],
+        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
     for old, new in sorted(followed.renamed.items()):
         print(one_line(f"  renamed {old} -> {new}"))
     for key in followed.deleted:
