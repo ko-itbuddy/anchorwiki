@@ -59,6 +59,28 @@ class GitCallCountTest(GitKBCase):
         self.assertEqual(few_rows, many_files)
 
 
+class ListedNamesTest(GitKBCase):
+    def test_the_files_of_a_commit_are_listed_once_in_a_command(self) -> None:
+        vcs, src = GitVersionControl(), Source(name="own", kind="code", location=str(self.author), main_branch="main")
+        listed, real_run = [], subprocess.run
+
+        def counting_run(argv, *rest, **kwargs):
+            if "ls-tree" in argv and "--name-only" in argv:
+                listed.append(argv)
+            return real_run(argv, *rest, **kwargs)
+
+        with mock.patch("subprocess.run", counting_run), git_facts.command_scope():
+            first = vcs.list_files(src)
+            first.append("changed by the one who asked")
+            again = vcs.list_files(src)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(again, first[:-1])
+            self.assertEqual([*vcs.entries(src, "main")], again)
+            git_facts.forget()
+            self.assertEqual(vcs.list_files(src), again)
+            self.assertEqual(len(listed), 2)
+
+
 class PrefetchTest(unittest.TestCase):
     def test_what_is_read_together_is_what_git_says_for_each_file(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
