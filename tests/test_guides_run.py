@@ -40,9 +40,9 @@ class GuidesTest(PeersCase):
 
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
-        line = line.replace("../", f"{self.tmp}/").replace(" eval.try.json", f" {self.tmp}/eval.try.json")
+        line = line.replace("../", f"{self.tmp.as_posix()}/").replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
         if not line.startswith("uv run "):
-            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=self.tmp)
+            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
         words = shlex.split(line)
@@ -52,7 +52,7 @@ class GuidesTest(PeersCase):
         return said
 
     def git(self, *args: str) -> str:
-        return subprocess.run(["git", "-C", str(self.tmp / "team-wiki"), *args], check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", "-C", str(self.tmp / "team-wiki"), *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
     def test_every_guide_is_known(self) -> None:
         for folder in GUIDES.values():
@@ -123,11 +123,11 @@ class GuidesTest(PeersCase):
         (kb / "kb.db").write_bytes(b"")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "start")
-        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --ids --kb {kb}"))  # a preview writes nothing
+        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --ids --kb {kb.as_posix()}"))  # a preview writes nothing
         self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\n")
-        said = self.one(f"uv run scripts/migrate.py --ids --apply --kb {kb}")
+        said = self.one(f"uv run scripts/migrate.py --ids --apply --kb {kb.as_posix()}")
         self.assertIn("kb.db", (kb / ".gitignore").read_text(encoding="utf-8"))
         command = re.search(r"on the disk: (git .*)", said)
-        self.one(command[1])
+        self.one(command[1].replace("\\", "/"))  # bash reads it here, and on Windows it is written for PowerShell
         self.assertNotIn("kb.db", self.git("ls-files"))
         self.assertTrue((kb / "kb.db").exists())
