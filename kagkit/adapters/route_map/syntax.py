@@ -22,12 +22,14 @@ class ParseFailed(ValueError):
 def _parser(grammar: str) -> Any:
     try:
         import tree_sitter
+        import tree_sitter_html
         import tree_sitter_java
         import tree_sitter_php
         import tree_sitter_typescript
     except ImportError as error:
         raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
     language = {
+        "html": tree_sitter_html.language,
         "java": tree_sitter_java.language,
         "php": tree_sitter_php.language_php,
         "typescript": tree_sitter_typescript.language_typescript,
@@ -58,6 +60,11 @@ def parse(grammar: str, text: str) -> Node:
     if root.has_error:
         raise ParseFailed("syntax error")
     return root
+
+
+def parse_loosely(grammar: str, data: bytes) -> Node:
+    """Root node, errors and all: `has_error` says whether the text was read whole."""
+    return _parser(grammar).parse(data).root_node
 
 
 def walk(node: Node) -> Iterator[Node]:

@@ -52,7 +52,7 @@ MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the fir
 STARTS = re.compile(r"\.github/.*|(?:.*/)?hooks/.*|(?:.*/)?hooks\.json|(?:.*/)?\.?mcp\.json|\.[a-z]+/(?:settings(?:\.local)?\.json|config\.toml)|\.[a-z]+-plugin/.*|gemini-extension\.json"
                     r"|(?:.*/)?(?:pyproject\.toml|uv\.(?:lock|toml)|\.python-version|sitecustomize\.py)|lsp-servers\.toml|tests/(?:__init__|ready_for_pr|verify)\.py")
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
-PARSERS = ("tree_sitter", "yaml", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
+PARSERS = ("tree_sitter", "tree_sitter_html", "yaml", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
 HISTORY = re.compile(r"(?<![\w&])#\d{1,5}(?![0-9A-Za-z])|\bGH-\d+|(?:\b(?:issues?|PR)|이슈)[ /#]*\d+|\bpull/\d+|(?<![\w.])v?\d+\.\d+\.\d+(?!\.?\d)", re.I)  # the number of an issue or of a version; an address such as 127.0.0.1 and a color of six digits are neither
 SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
 

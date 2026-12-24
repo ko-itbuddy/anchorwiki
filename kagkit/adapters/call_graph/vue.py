@@ -7,26 +7,17 @@ language server needs no knowledge of templates.
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterator
+from bisect import bisect_left, bisect_right
 
+from kagkit.adapters.call_graph.markup import (
+    Expression, Scope, Shown, Tag, Use, calls_in, line_starts, markup, parameters, piece, split_at, widened)
 from kagkit.adapters.call_graph.sites import FileCode, Site
-from kagkit.adapters.call_graph.templates import _CALL, _COMMENT, _TEXT, _blank
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
 NOT_CERTAIN = "not certain what the template names"
-_SCRIPTS = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
-_TEMPLATE = re.compile(r"^<template\b([^>]*)>(.*)^</template\s*>", re.DOTALL | re.MULTILINE)
-_SETUP = re.compile(r"<script\b[^>]*\ssetup\b", re.IGNORECASE)
-_BINDING = re.compile(r"""(?<=[\s"'])((?:@|:|#|v-)[\w.:@\[\]-]*|slot-scope)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
-_SHOWN = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
-_NAME = re.compile(r"[A-Za-z_$][\w$]*")
-_HANDLER = re.compile(r"\s*([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*;?\s*$")
-# Each part starts once per word and takes no sign twice: a long line must not grow the time with its square.
-_PARAMS = re.compile(
-    r"\(([^()]*)\)\s*=>|(?<![\w$])([\w$]++)\s*+=>|\bfunction\b(?:(?!\bfunction\b)[^(])*+\(([^()]*)\)|\b(?:const|let|var)\s+([\w$]+)")
-_NOT_CALLS = frozenset("if for while switch catch return typeof function in of new await void delete".split())
+# Vue closes a tag only where it is written; of HTML it keeps the tags without content, in small letters.
+_EMPTY = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 Known = dict[str, tuple[int, int, str, str]]  # name -> row, column, form, owner
 
 
@@ -39,13 +30,17 @@ def _object(node: Node | None) -> Node | None:
 
 
 def _member(holder: Node, name: str) -> Node | None:
-    return next((n for n in named(holder) if text(child(n, "key") or child(n, "name")) == name), None)
+    for one in named(holder):
+        label = child(one, "key") or child(one, "name")  # neither in `...others`
+        if label is not None and text(label) == name:
+            return one
+    return None
 
 
-def _known(source: str, root: Node, code: FileCode) -> Known:
+def _known(setup_script: bool, root: Node, code: FileCode) -> Known:
     places = {(d.row, d.column): d for d in code.definitions}
     found: Known = {}
-    if _SETUP.search(source):
+    if setup_script:
         for node in named(root):
             if node.type == "import_statement":
                 for part in walk(node):
@@ -57,7 +52,7 @@ def _known(source: str, root: Node, code: FileCode) -> Known:
                     found[text(label)] = (*label.start_point, "bare", "")
     for node in named(root):
         options = _object(child(node, "value") or next(iter(named(node)), None)) if node.type == "export_statement" else None
-        if options is None or not re.match(r"export\s+default\b", text(node)):
+        if options is None or all(n.type != "default" for n in node.children):
             continue
         methods, setup = _member(options, "methods"), _member(options, "setup")
         held = child(methods, "value") if methods is not None else None
@@ -81,61 +76,82 @@ def _returned(setup: Node) -> list[str]:
         if given is not None and given.type == "object" else []
 
 
-def _expressions(template: str) -> Iterator[tuple[int, str, bool]]:
-    """(where it starts, expression, it is an event handler)."""
-    for found in _BINDING.finditer(template):
-        name, group = found.group(1), 2 if found.group(2) is not None else 3
-        value, start = found.group(group), found.start(group)
-        if name.startswith(("#", "v-slot", "slot-scope")):
-            continue
-        if name == "v-for":
-            split = re.search(r"\s(?:in|of)\s", value)
-            if split is None:
-                continue
-            start, value = start + split.end(), value[split.end():]
-        yield start, value, name.startswith(("@", "v-on"))
-    for found in _SHOWN.finditer(template):
-        yield found.start(1), found.group(1), False
+def _shown(data: bytes, at: int, end: int) -> Shown | None:
+    start = data.find(b"{{", at, end)
+    stop = data.find(b"}}", start + 2) if start >= 0 else -1
+    return Shown("shown", start, start + 2, stop, stop + 2) if stop >= 0 else None
 
 
-def _declared(template: str) -> set[str]:
-    """Names that the template itself gives a meaning somewhere: loop, slot and function variables."""
-    found: set[str] = set()
-    for one in _BINDING.finditer(template):
-        name, value = one.group(1), one.group(2) or one.group(3) or ""
-        if name == "v-for":
-            found.update(_NAME.findall(re.split(r"\s(?:in|of)\s", value)[0]))
-        elif name.startswith(("#", "v-slot", "slot-scope")):
-            found.update(_NAME.findall(value))
-        for params in _PARAMS.findall(value):
-            found.update(_NAME.findall(" ".join(params)))
-    return found
+def _of_tag(tag: Tag, scope: Scope) -> tuple[Scope, list[Use]]:
+    """The names that hold inside the tag, and the calls of its attributes."""
+    own, slot, uses = Scope(scope), set(), []
+    given = [(name, value) for name, value in tag.attributes if value is not None]
+    for name, value in given:
+        if name == "v-for" and (parts := split_at(value, ("in", "of"))) is not None:
+            names, defaults = parameters(parts[0])
+            own.names |= names
+            uses += [*defaults.calls(scope), *calls_in(parts[1], scope)]
+        elif name == "slot-scope":
+            names, defaults = parameters(value)
+            own.names |= names
+            uses += defaults.calls(scope)
+    for name, value in given:
+        if name.startswith(("#", "v-slot")):
+            names, defaults = parameters(value)
+            slot |= names
+            uses += defaults.calls(own)
+        elif name.startswith(("@", "v-on")):
+            read = Expression(value, statements=True)
+            whole = read.handler(own)
+            uses += read.calls(own, filters=True) if whole is None else [whole]
+        elif name.startswith((":", ".", "v-")) and name != "v-for":
+            uses += calls_in(value, own, filters=True)
+    return Scope(own, slot), uses
+
+
+def _uses(data: bytes) -> tuple[bool, list[Use]]:
+    """(the file has a `<script setup>`, calls and handlers of its template)."""
+    setup, done = False, False
+    uses: list[Use] = []
+    around: list[Scope | None] = []
+    scope: Scope | None = None  # None outside the template, and where `v-pre` keeps the text as it is
+    for what, one in markup(data, _shown, _EMPTY):
+        if isinstance(one, Shown):
+            if scope is not None:
+                uses += calls_in(piece(data, one.begin, one.end), scope, filters=True)
+        elif isinstance(one, Tag):
+            inner, names = scope, dict(one.attributes)
+            if not around and one.name == "script":
+                setup = setup or "setup" in names
+            elif not around and one.name == "template" and not done:
+                done = True
+                language = names.get("lang")
+                inner = Scope() if language is None or language.data == b"html" else None
+            elif scope is not None and "v-pre" in names:
+                inner = None
+            elif scope is not None:
+                inner, found = _of_tag(one, scope)
+                uses += found
+            if not one.empty:
+                around.append(scope)
+                scope = inner
+        elif what == "close":
+            scope = around.pop()
+    return setup, uses
 
 
 def vue_sites(source: str, root: Node, code: FileCode) -> list[Site]:
-    clear = _COMMENT.sub(_blank, _SCRIPTS.sub(_blank, source))
-    block = _TEMPLATE.search(clear)
-    if block is None or "lang=" in block.group(1):
-        return []
-    known, template, start = _known(source, root, code), block.group(2), block.start(2)
-    declared = _declared(template)
+    data = source.encode("utf-8")
+    wide, blanks = widened(data)
+    setup, uses = _uses(wide)
+    known, starts = _known(setup, root, code), line_starts(data)
     sites: dict[int, Site] = {}
-
-    def add(at: int, name: str, plain: bool) -> None:
-        line = source.count("\n", 0, start + at) + 1
-        if plain and name in known and name not in declared:
-            row, column, form, owner = known[name]
-            sites[at] = Site(name, row, column, line, line, "", owner, form)
+    for use in uses:
+        at = use.at - bisect_left(blanks, use.at)
+        line = bisect_right(starts, at)
+        if use.form == "bare" and use.sure and use.name in known:
+            row, column, form, owner = known[use.name]
+            sites[at] = Site(use.name, row, column, line, line, "", owner, form)
         else:
-            sites[at] = Site(name, line - 1, 0, line, line, "", "", "other", NOT_CERTAIN)
-
-    for offset, expression, handler in _expressions(template):
-        whole = _HANDLER.match(expression) if handler else None
-        if whole is not None:
-            path = [p.strip() for p in whole.group(1).split(".")]
-            add(offset + whole.start(1), path[-1], len(path) == 1)
-            continue
-        for call in _CALL.finditer(_TEXT.sub(_blank, expression)):
-            if call.group(1) not in _NOT_CALLS:
-                add(offset + call.start(1), call.group(1), not expression[: call.start()].rstrip().endswith("."))
+            sites[at] = Site(use.name, line - 1, 0, line, line, "", "", "other", NOT_CERTAIN)
     return [sites[at] for at in sorted(sites)]

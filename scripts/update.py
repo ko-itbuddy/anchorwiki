@@ -109,7 +109,7 @@ from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
-_PARSERS = ("tree_sitter", "yaml", "sqlglot")
+_PARSERS = ("tree_sitter", "tree_sitter_html", "yaml", "sqlglot")
 
 
 class NeedsParsers(Exception):

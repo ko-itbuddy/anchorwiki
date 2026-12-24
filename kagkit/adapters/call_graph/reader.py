@@ -352,7 +352,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"7+{grammar_version('tree-sitter-typescript')}"
+    version = f"8+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_implementations = True
 
@@ -516,7 +516,7 @@ class AngularTemplateReader(_Reader):
     """Calls written in templates, to the methods of their component and what those reach."""
 
     name = "angular-templates"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "angular"
 
     def language(self, rel_path: str) -> str | None:
