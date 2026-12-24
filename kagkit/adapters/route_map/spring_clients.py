@@ -22,6 +22,7 @@ from kagkit.adapters.route_map.java_code import (
 )
 from kagkit.adapters.route_map.messages import uses_of
 from kagkit.adapters.route_map.spring_queues import SpringQueues, is_settings
+from kagkit.adapters.route_map.spring_schedules import schedules
 from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mark
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
@@ -49,7 +50,7 @@ _SITE = re.compile(
 
 class SpringClientReader:
     name = "spring-clients"
-    version = f"2+{grammar_version('tree-sitter-java')}"
+    version = f"3+{grammar_version('tree-sitter-java')}"
     side = "call"
     servers: tuple[str, ...] = ("java",)
 
@@ -91,7 +92,7 @@ class SpringClientReader:
         for item in dict.fromkeys(found):
             (result.calls if isinstance(item, Call) else result.gaps).append(item)
         uses, gaps = uses_of(SpringQueues(repo, java, files).result, config)
-        result.uses += uses
+        result.uses += [*uses, *schedules(repo, java)]
         result.gaps += gaps
         return result
 

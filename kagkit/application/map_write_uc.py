@@ -24,9 +24,9 @@ from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VO
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
-_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes"})
+_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
-_THINGS = frozenset({"route", "queue"})  # drawn only by the map
+_THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
 _CALL_RELS = frozenset({"calls", "overrides"})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
@@ -46,7 +46,14 @@ class MapOutcome:
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
     refused: tuple[Refusal, ...] = ()
+    schedules_left_out: int = 0  # the pack has no place for them
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
+
+
+def holds_schedules(pack: Pack) -> bool:
+    """A pack that people keep themselves may not have this kind; the rest of the map does not need it."""
+    kinds = [k for k in pack.evidence_kinds.values() if k.adapter == "code" and k.node_types]
+    return "schedule" in pack.node_types and "runs_at" in pack.rels and all({"*", "schedule"} & set(k.node_types) for k in kinds)
 
 
 class _MapError(ValueError):
@@ -90,9 +97,10 @@ class _Drawer:
             self.drawn.rows[key] = (table, row, evidence)
         return key
 
-    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool) -> str:
+    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool,
+              more: list[dict[str, Any]] | None = None) -> str:
         row = {"id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}
-        self._put("node", row, [ev], exact)
+        self._put("node", row, [ev, *(more or [])], exact)
         return node_id
 
     def place(self, at: CodePlace, exact: bool) -> str:
@@ -110,7 +118,9 @@ class _Drawer:
         if f"node:{node_id}" in self.drawn.rows:
             raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
         attrs = {"method": route.method, "path": route.template}
-        self._node(node_id, "route", name, f"{name} in {route.path}", attrs, evidence, route.exact)
+        summary = f"{name} in {route.path}" + (f" ({route.environment})" if route.environment else "")
+        settings = [self._evidence(route.source, file, line, line, "") for file, line in route.settings]
+        self._node(node_id, "route", name, summary, attrs, evidence, route.exact, settings)
         if route.handler is not None:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)
@@ -447,6 +457,10 @@ def write_map(
     rows = codec.read(dump_dir)
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
+    left_out = 0
+    if not holds_schedules(pack):
+        kept = tuple(u for u in found.uses if u.type != "schedule")
+        left_out, found = len(found.uses) - len(kept), replace(found, uses=kept)
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
     rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
@@ -510,6 +524,7 @@ def write_map(
     refused = () if dry_run else codec.write(dump_dir, updated)
     return replace(
         stored_counts(updated),
+        schedules_left_out=left_out,
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),

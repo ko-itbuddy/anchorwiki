@@ -1,6 +1,7 @@
 """Client calls, server routes and the rule that joins them. Nothing is guessed.
 
-A path is a tuple of segments; `PARAM` stands for one whole path parameter. A call is
+A path is a tuple of segments; `PARAM` stands for one whole path parameter, and `{name}` for one
+that is known by the setting that fills it. A call is
 linked only when a configured binding ties its base URL to a server source and that
 server has exactly one route for it; everything else becomes a gap with a reason code.
 """
@@ -12,6 +13,7 @@ from dataclasses import dataclass, field
 
 PARAM = "{}"
 ANY_VERB = "ANY"
+DEFAULT_ENVIRONMENT = "기본"  # of a value in a settings file that names no environment
 SAME_ORIGIN = "/"  # base of a call written as a bare absolute path
 Path = tuple[str, ...]
 Lines = tuple[int, int]  # first and last line, 1-based; (0, 0) = not known
@@ -82,6 +84,8 @@ class Route:
     lines: Lines = (0, 0)  # the declaration, annotations included
     handler_file: str = ""  # empty: the handler was not found in the source
     handler_lines: Lines = (0, 0)
+    environment: str = ""  # where the path holds, when settings files give several
+    settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
 
 
 @dataclass(frozen=True)
@@ -146,7 +150,7 @@ class Unread:
 
 def _path_matches(call: Path, route: Path) -> bool:
     # A literal call segment may fill a route parameter, never the other way round.
-    return len(call) == len(route) and all(r == PARAM or r == c for c, r in zip(call, route))
+    return len(call) == len(route) and all(r.startswith("{") or r == c for c, r in zip(call, route))
 
 
 def _at(route: Route) -> str:
@@ -252,4 +256,9 @@ def join(
             gap(call, "ambiguous_route", path, binding.server, matches)
         else:
             gap(call, "verb_mismatch" if same_path else "no_route", path, binding.server, same_path)
-    return links, gaps, [route for route in routes if route not in reached]
+    # A route that has one path for each environment is called when one of them is.
+    called = {(r.repo, r.file, r.line, r.verb, r.handler) for r in reached if r.environment}
+    return links, gaps, [
+        r for r in routes
+        if r not in reached and not (r.environment and (r.repo, r.file, r.line, r.verb, r.handler) in called)
+    ]

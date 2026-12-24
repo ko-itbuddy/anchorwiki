@@ -1,5 +1,29 @@
 # 변경 기록 (Changelog)
 
+## 0.8.0
+
+[English](#080-in-english)
+
+### 고친 점
+
+- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
+- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
+- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
+- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
+- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
+- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
+
+### 0.8.0 in English
+
+#### Fixed
+
+- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
+- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
+- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
+- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
+- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
+- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
+
 ## 0.4.2
 
 [English](#042-in-english)
