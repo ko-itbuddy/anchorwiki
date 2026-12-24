@@ -7,7 +7,8 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
@@ -28,7 +29,7 @@ from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, NamedTable, Spot, TableUse, Unsure
 
 
 def _names(prefixes: str, words: str) -> frozenset[str]:
@@ -38,6 +39,8 @@ def _names(prefixes: str, words: str) -> frozenset[str]:
 _JPA = "jakarta.persistence javax.persistence"
 _ENTITY = _names(_JPA, "Entity")
 _JPA_TABLE = _names(_JPA, "Table")
+_COLUMN = _names(_JPA, "Column")
+_QUERYDSL_TABLE = _names("com.querydsl.sql", "RelationalPathBase")
 _ROW_TABLE = _names("org.springframework.data.relational.core.mapping", "Table")
 _MANAGER = _names(_JPA, "EntityManager") | _names("org.hibernate", "Session")
 _REPOSITORIES = _names("org.springframework.data.repository", """Repository CrudRepository ListCrudRepository
@@ -106,7 +109,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"2+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"3+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -172,6 +175,7 @@ class _Source:
         }
         for kind in self.types.all():
             self._type(kind)
+        self._named_tables()
         self._generated()
         self._xml()
         self._left_over()
@@ -230,6 +234,42 @@ class _Source:
         holder = argument(mark, "catalog") or argument(mark, "schema")
         schema = self._constant(holder, kind) if holder is not None else ""
         return TableName(schema, name) if schema is not None else f"{kind.qualname} names its schema with a variable"
+
+    def _named_tables(self) -> None:
+        found = []
+        for kind in self.types.all():
+            table = self.entities.get(kind.full_name)
+            if isinstance(table, TableName) and not self.named[kind.full_name].by_default and self._marked(kind, kind.node, _ENTITY):
+                found.append(NamedTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind))))
+            elif any(self.types.could_be(kind.file, split_generic(p)[0], _QUERYDSL_TABLE, kind) for p in kind.parents()):
+                found += self._querydsl_table(kind)
+        # With several connections nothing says that two classes mean the same table.
+        times = Counter(item.table.name for item in found)
+        self.use.named = [item for item in found if not self.connections or times[item.table.name] == 1]
+
+    def _entity_columns(self, kind: JavaType) -> Iterator[tuple[str, int, int]]:
+        for member in kind.members:
+            mark = self._marked(kind, member, _COLUMN)
+            value = argument(mark, "name") if mark is not None else None
+            name = (self._constant(value, kind) or "").strip("`\"") if value is not None else ""
+            if name and (name := spring_physical(name) if self.naming == "snake" else name):
+                yield name, *lines(mark)
+
+    def _querydsl_table(self, kind: JavaType) -> list[NamedTable]:
+        """`super(QOrder.class, forVariable(variable), "null", "orders")`; the text "null" is no schema."""
+        said: dict[TableName, NamedAt] = {}
+        columns = []
+        for node in walk(kind.node):
+            if node.type == "explicit_constructor_invocation" and text(node).startswith("super"):
+                given = named(child(node, "arguments"))
+                if len(given) >= 4 and all(a.type == "string_literal" for a in given[-2:]):
+                    schema, name = (self._literal(a) or "" for a in given[-2:])
+                    said.setdefault(TableName("" if schema == "null" else schema, name), NamedAt(kind.file.path, *lines(node)))
+            elif node.type == "method_invocation" and text(child(node, "name")) == "named":
+                holder, given = child(node, "object"), named(child(node, "arguments"))
+                if holder is not None and text(holder).rpartition(".")[2] == "ColumnMetadata" and given and (name := self._literal(given[0])):
+                    columns.append((name, *lines(node)))
+        return [NamedTable(table, at, tuple(columns)) for table, at in said.items() if table.name] if len(said) == 1 else []
 
     def _entity_of(self, kind: JavaType, given: dict[str, str], depth: int) -> str | None:
         """Full name of the entity a repository is for ("" = unknown); None: not a repository."""
