@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
+from kagkit.application.blocked_uc import blocking_of, named_by_key
 from kagkit.application.query_uc import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
@@ -32,6 +33,7 @@ def direct_relations(
 
     `shown` is the store that the answer is made of; `view.full` has the relations with changed evidence too.
     """
+    called = {**named_by_key(view.full, question), **called}
     if not called:
         return []
     reading = getattr(view.full, "reading", None)
@@ -162,7 +164,9 @@ def _collected(
             out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
                         **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels)})
             continue
+        blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place)
         out.append({
+            **({"blocking": blocking} if blocking else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
             "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels),
         })

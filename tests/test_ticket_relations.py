@@ -11,7 +11,7 @@ from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.connectors.jira import JiraConnector
-from scripts import add_source, build, extract, fetch, ingest, init
+from scripts import add_source, answer, build, extract, fetch, ingest, init, query
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 
@@ -121,6 +121,67 @@ class Stored(Wiki):
         self.take_in()
         self.assertEqual(self.relations(), [])
         self.assertEqual([n["id"] for n in self.rows().table("node")], ["ticket.jira-shop-7"])
+
+
+class Asked(Wiki):
+    def waiting(self, question: str, script=query) -> str:
+        """The part of the answer about what waits for what."""
+        written = self.script(script, question)
+        lines, inside = [], 0
+        for line in written.splitlines():
+            if inside and len(line) - len(line.lstrip()) <= inside:
+                inside = 0
+            if not inside and line.strip().lstrip("-* ").startswith(("waits for", "once this is done", "기다리는 일", "이 일이 끝나면")):
+                inside = len(line) - len(line.lstrip())
+                lines.append(line.strip())
+            elif inside:
+                lines.append(line.strip())
+        return "\n".join(lines)
+
+    def chain(self, first: tuple[str, str] = DOING) -> None:
+        self.ticket("SHOP-6", first, (out(BLOCKS, "SHOP-7"),))
+        self.ticket("SHOP-7", DOING, (into(BLOCKS, "SHOP-6"), out(BLOCKS, "SHOP-8")))
+        self.ticket("SHOP-8", TODO, (into(BLOCKS, "SHOP-7"),))
+        self.start()
+
+    def test_the_key_of_a_ticket_names_it_and_the_chain_is_followed(self) -> None:
+        self.chain()
+        said = self.waiting("SHOP-8 누가 막고 있어?")
+        self.assertRegex(said, r"SHOP-7\W+not done \(In Progress\)")
+        self.assertRegex(said, r"SHOP-6\W+not done \(In Progress\)")
+        korean = self.waiting("SHOP-8 왜 기다려?", answer)
+        self.assertRegex(korean, r"SHOP-7\W+아직 안 끝남")
+
+    def test_a_ticket_that_is_done_or_given_up_blocks_no_more(self) -> None:
+        self.ticket("SHOP-7", ("Won't Do", "done"), (out(BLOCKS, "SHOP-8"),))
+        self.ticket("SHOP-8", TODO, (into(BLOCKS, "SHOP-7"),))
+        self.start()
+        said = self.waiting("SHOP-8 누가 막고 있어?")
+        self.assertIn("nothing that is not done", said)
+        self.assertRegex(said, r"SHOP-7\W+done \(Won't Do\)")
+
+    def test_tickets_that_block_each_other_are_told_and_the_walk_ends(self) -> None:
+        self.ticket("SHOP-7", links=(out(BLOCKS, "SHOP-8"), into(BLOCKS, "SHOP-8")))
+        self.ticket("SHOP-8", links=(out(BLOCKS, "SHOP-7"), into(BLOCKS, "SHOP-7")))
+        self.start()
+        self.assertIn("block each other", self.waiting("SHOP-8 누가 막고 있어?"))
+
+    def test_a_blocker_that_was_never_read_is_not_taken_for_none(self) -> None:
+        self.ticket("SHOP-8", links=(into(BLOCKS, "SHOP-7"),))
+        self.start()
+        said = self.waiting("SHOP-8 누가 막고 있어?")
+        self.assertRegex(said, r"SHOP-7\W+not read")
+        self.assertNotIn("nothing that is not done", said)
+
+    def test_what_can_start_once_this_is_done(self) -> None:
+        self.ticket("SHOP-6", links=(out(BLOCKS, "SHOP-10"),))
+        self.ticket("SHOP-7", links=(out(BLOCKS, "SHOP-8"), out(BLOCKS, "SHOP-10")))
+        self.ticket("SHOP-8", links=(into(BLOCKS, "SHOP-7"),))
+        self.ticket("SHOP-10", links=(into(BLOCKS, "SHOP-6"), into(BLOCKS, "SHOP-7")))
+        self.start()
+        said = self.waiting("SHOP-7 끝나면 뭐 할 수 있어?")
+        self.assertRegex(said, r"SHOP-8\W+can start")
+        self.assertRegex(said, r"SHOP-10\W+also waits for\W+SHOP-6")
 
 
 if __name__ == "__main__":
