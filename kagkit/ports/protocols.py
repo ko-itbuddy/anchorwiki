@@ -184,13 +184,13 @@ class AsksInSql(Protocol):
 
 
 class OpenOnce(Protocol):
-    """Optional for a store that is slow to open: a search makes all its reads inside `reading`."""
+    """A search makes all its reads inside `reading`."""
 
     def reading(self) -> AbstractContextManager[None]: ...
 
 
 class Filters(Protocol):
-    """Optional for a store that can filter. Its searches then take `where` too, and apply it before their limit;
+    """Searches take `where` too, and apply it before their limit;
     `search_chunks` finds the passages that are linked to a matching row, or with `where.passages` those of its sources."""
 
     def matching(self, where: Where) -> set[str]:
@@ -199,6 +199,10 @@ class Filters(Protocol):
 
     def unknown(self, where: Where) -> dict[str, int]:
         """Field of a condition -> the nodes that match all the rest and have no value for it."""
+        ...
+
+    def values(self, field: str, ids: Collection[str] | None = None) -> dict[str, Any]:
+        """Row -> its value for a field that rows are filtered by; of the rows `ids`, or of every row that has one."""
         ...
 
     def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
@@ -231,7 +235,7 @@ class GroupWords(Protocol):
 
 
 class WordHolders(Protocol):
-    """Optional for a store that can tell how common a word is; without it no minimum applies."""
+    """How common a word is, and what a question reads by the words, names and ids in it."""
 
     def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do)).
@@ -291,6 +295,10 @@ class WordHolders(Protocol):
     def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """Like `search_nodes`, in the unreviewed everyday words only."""
         ...
+
+
+class SearchStore(KnowledgeStore, OpenOnce, Filters, WordHolders, Protocol):
+    """What a question needs of a store."""
 
 
 class EvidenceAdapter(Protocol):

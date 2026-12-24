@@ -3,11 +3,26 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Anchor, Source
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceCache, WorkspaceFS
+
+
+def prune_unservable(cache: SourceCache, sources: Mapping[str, Source], adapters: Mapping[str, EvidenceAdapter]) -> int:
+    def is_servable(name: str, kind: str, anchor_json: str) -> bool:
+        source, adapter = sources.get(name), adapters.get(kind)
+        if source is None or adapter is None:
+            return False
+        try:
+            anchor = Anchor(kind=kind, data=json.loads(anchor_json))
+        except ValueError:
+            return False
+        return adapter.is_servable(source, anchor, as_of=None)
+
+    return cache.prune(is_servable)
 
 
 def prune_cache_for_kb(
@@ -20,22 +35,7 @@ def prune_cache_for_kb(
     dump_dir: str,
 ) -> int:
     rows = codec.read(dump_dir)
-    src_map: dict[str, Source] = {}
-    for raw in own_sources(rows.table("source")):
-        src_map[str(raw["name"])] = resolve_source(raw, kb_dir, fs)
-
-    def _is_servable(src_name: str, kind: str, anchor_json: str) -> bool:
-        src = src_map.get(src_name)
-        ad = evidence_adapters.get(kind)
-        if src is None or ad is None:
-            return False
-        try:
-            anc = Anchor(kind=kind, data=json.loads(anchor_json))
-        except ValueError:
-            return False
-        return ad.is_servable(src, anc, as_of=None)
-
-    return cache.prune(_is_servable)
+    return prune_unservable(cache, {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}, evidence_adapters)
 
 
 def cache_stats(cache: SourceCache) -> dict[str, Any]:

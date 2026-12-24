@@ -67,7 +67,7 @@ _OURS = {
     # the name of an option or of a command in a message, and no command to paste
     ("kagkit/adapters/vcs/git_env.py", "how_to_trust(question.folder, question.facts)"),
     ("kagkit/application/deleted_list_uc.py", "most"), ("kagkit/application/deleted_list_uc.py", "way"), ("kagkit/application/deleted_list_uc.py", "after"),
-    ("kagkit/application/query_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
+    ("kagkit/application/query_uc.py", "page.after"), ("kagkit/application/seed_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
     ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
     ("kagkit/application/links_uc.py", "there"),  # quoted in the line above; another function there uses the name for something else
     ("kagkit/application/update_uc.py", "value"),  # looked for in SQL

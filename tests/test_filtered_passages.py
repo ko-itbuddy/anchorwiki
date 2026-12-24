@@ -24,7 +24,7 @@ from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application import query_uc  # noqa: E402
+from kagkit.application import wiki_reads  # noqa: E402
 from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.filters import Condition, Where, read_where  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
@@ -204,7 +204,7 @@ class MixedTest(unittest.TestCase):
 
     def test_the_only_one_that_fits_is_found_however_low_it_ranks(self) -> None:
         dates = {"free": SourceDate("2026-07-01T09:00:00+09:00"), "linked": SourceDate("2026-05-01T09:00:00+09:00"), "other": SourceDate("2026-05-01T09:00:00+09:00")}
-        with mock.patch.object(query_uc, "AT_FIRST", 1):
+        with mock.patch.object(wiki_reads, "AT_FIRST", 1):
             for lone in ("linked", "free", "other"):
                 late = {key: dates["free"] if key == lone else dates["other"] for key in dates}
                 with self.subTest(lone):

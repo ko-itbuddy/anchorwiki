@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.application import query_uc  # noqa: E402
+from kagkit.application import wiki_reads  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
 from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row  # noqa: E402
@@ -128,14 +128,14 @@ class TestRefutedRows(unittest.TestCase):
         self.ok(query, "--plan", plan)
         self.refute(f"chunk_node:{link['chunk_id']}|{link['node_id']}")
         used: list[tuple[str, str]] = []
-        real = query_uc.row_key_for_row
+        real = wiki_reads.row_key_for_row
 
         def look(table, row):
             if table == "chunk_node":
                 used.append((row["chunk_id"], row["node_id"]))
             return real(table, row)
 
-        with mock.patch.object(query_uc, "row_key_for_row", look):
+        with mock.patch.object(wiki_reads, "row_key_for_row", look):
             self.ok(query, "--plan", plan)
         self.assertIn((link["chunk_id"], link["node_id"]), used)  # it was derived again, and then compared
 

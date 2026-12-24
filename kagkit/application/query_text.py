@@ -1,0 +1,184 @@
+"""The results of a question as text, for a reader and for a model."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from kagkit.application.source_dates_uc import Cited, chunk_as_cited
+from kagkit.application.wiki_reads import SoFar, Wiki
+from kagkit.domain.addresses import address_note
+from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.decision import place, stands_beside
+from kagkit.domain.filters import Filtered
+from kagkit.domain.found_rows import marks_of
+from kagkit.domain.read_from import read_from
+from kagkit.domain.record_date import RecordDate, describe_record
+from kagkit.domain.redaction import mask_values
+from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.same_name import SEVERAL
+from kagkit.domain.source_date import CHANGED, SourceDate, describe
+from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, option_in_text, quotation
+
+Row = Mapping[str, Any]
+ROWS, PASSAGES = 20, 10  # how many of one step are written out
+
+
+def lines_of_filter(one: Filtered, listing: bool) -> list[str]:
+    lines = [f"filter: {in_text(one.said)} (rows matched: {one.matched})"]
+    lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
+    if one.passages:
+        lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
+    if one.texts:
+        lines.append("  the originals have passages too, which are judged by the filter only with words: ask with words to see them")
+    if one.short:
+        lines.append(f"  may be short: no reader knows {', '.join(one.short[:3])}{f' and {len(one.short) - 3} more' if len(one.short) > 3 else ''}")
+    if one.next:
+        lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
+    return lines
+
+
+def lines_of_what_is_missing(so_far: SoFar, related: bool) -> list[str]:
+    """What the results do not say by themselves. `related`: the relations of the rows asked for by name are listed apart."""
+    out, lines = so_far.outcome, []
+    if out.stands:
+        lines.append("no place holds all of it: " + "; ".join(f"{in_text(', '.join(one['words']))} in {in_text(', '.join(one['in']))}" for one in out.stands))
+    lines += [f"{in_text(name)} is written {in_text(', '.join(found))} here" for name, found in out.spelled.items()]
+    for count, what in (
+        (out.no_place, "match(es) for which there was no place; --limit shows more"), (out.called_left_out, "row(s) of the very name asked for; --limit shows more"),
+        (so_far.edges_of_others if related else 0, "relation(s) of other rows"), (0 if related else out.edges_left_out, "relation(s)"),
+    ):
+        if count:
+            lines.append(f"left out: {count} more {what}")
+    if too_little := len(so_far.left_out - so_far.no_place):
+        lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
+    if out.missing:
+        parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in out.only_parts.items()}
+        lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in out.missing)}")
+    return lines + [f"searched {in_text(w)}" for w in out.widened]
+
+
+class ResultText:
+    """Writes the result of each step. `marks` says what stands beside a row, `related` as above, `names` those of the repositories."""
+
+    def __init__(self, wiki: Wiki, marks: Mapping[str, str], related: bool, names: Mapping[str, str]) -> None:
+        self._wiki, self._marks, self._related, self._names = wiki, marks, related, names
+        self._said: set[str] = set()
+        self._everywhere = ""
+        self.dates: Mapping[Cited, SourceDate] = {}
+        self.written: Mapping[str, RecordDate] = {}
+
+    def cited(self, results: Sequence[Row]) -> list[Row]:
+        """All evidence that is written out, and the passages in the form of evidence."""
+        found: list[Row] = []
+        for data in results:
+            kind, items = data.get("kind"), data.get("items", [])
+            if kind in ("nodes", "graph"):
+                found += [ev for n in items[:ROWS] for ev in self._wiki.evidence_of(n["id"])]
+            elif kind == "chunks":
+                found += [chunk_as_cited(ch, self._wiki.sources) for ch in items[:PASSAGES]]
+            elif kind == "sources":
+                found += [ev for s in items for ev in self._behind(s)]
+        return found
+
+    def _behind(self, excerpt: Row) -> list[Row]:
+        if excerpt["id"] in self._wiki.passages:
+            return [chunk_as_cited(self._wiki.passages[excerpt["id"]], self._wiki.sources)]
+        return [ev for ev in self._wiki.evidence.get(excerpt.get("row_key"), []) if ev["seq"] == excerpt["seq"]]
+
+    def read_from(self, cited: Sequence[Row]) -> list[str]:
+        """Where all code of the answer was read from is said once."""
+        origins = {self._origin(ev) for ev in cited} - {None}
+        self._everywhere = (origins.pop() or "") if len(origins) == 1 else ""
+        return [f"code read from {in_text(self._everywhere)}"] if self._everywhere else []
+
+    def _origin(self, ev: Row) -> str | None:
+        """Where a piece of code was read from; None for what is no code."""
+        if self._wiki.adapter_of_source(ev["source"]) != "code":
+            return None
+        return mask_values(read_from(ev["source"], json.loads(ev["anchor_json"]), self._names))
+
+    def _at_origin(self, ev: Row | None, cite: str) -> str:
+        origin = "" if self._everywhere or ev is None else self._origin(ev)
+        return f"{origin} {cite}" if origin else cite
+
+    def _when(self, key: str, seq: int) -> str:
+        return f" · {describe(self.dates[key, seq], self._wiki.clock.now())}" if (key, seq) in self.dates else ""
+
+    def node(self, n: Row) -> str:
+        key = format_row_key("node", (n["id"],))
+        cites = [in_text(self._at_origin(ev, self._wiki.citation(ev)) + self._when(key, int(ev["seq"]))) for ev in self._wiki.evidence_of(n["id"])]
+        written = f"; {describe_record(self.written[key])}" if key in self.written else ""
+        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(cites) or '미확인'}{written}{inert(marks_of(n, self._said) + self._marks.get(key, ''))}"
+
+    def step(self, name: str, data: Row) -> list[str]:
+        """The lines of one step."""
+        kind, items = data.get("kind"), data.get("items", [])
+        writes: dict[Any, tuple[str, Callable[[Sequence[Row]], list[str]]]] = {
+            "nodes": ("node(s)", self._nodes), "graph": ("node(s)", self._nodes), "sources": ("source excerpt(s)", self._excerpts), "chunks": ("chunk(s)", self._passages),
+            "drifts": ("drift check(s)", self._drifts), "edges": ("path edge(s)", self._edges),
+        }
+        if kind == "counts":
+            return [f"[{name}] counts: {in_text(items)}"]
+        if kind == "graph" and self._related:
+            return [f"[{name}] {len(items)} node(s) in all: those related to what was named are listed above"]
+        if kind not in writes:
+            return []
+        what, lines_of = writes[kind]
+        beside = ", text of the sources and no reviewed rows" if kind == "chunks" and any(c.get("beside") for c in items) else ""
+        return [f"[{name}] {len(items)} {what}{beside}", *lines_of(items)]
+
+    def _nodes(self, items: Sequence[Row]) -> list[str]:
+        """What holds, what is open, what is no longer in force: among the answers and among the weak rows each."""
+        lines: list[str] = []
+        parts: dict[tuple[bool, int], list[Row]] = defaultdict(list)
+        for n in items[:ROWS]:
+            parts[bool(n.get("weak")), place(self._wiki.decisions.get(n["id"]))].append(n)
+        under_open = apart_from_name = False
+        for (faint, stands), group in sorted(parts.items(), key=lambda part: part[0]):
+            if faint and self._related and not apart_from_name:
+                lines.append("  these only share words with the question:")
+                apart_from_name = True
+            if stands == 1:
+                lines.append(f"  not decided yet: {len(group)}, no basis for a statement of fact")
+            elif under_open:  # so that nobody reads these as open
+                lines.append(f"  {'no longer in force' if stands > 1 else 'decided or no decision, but only a part of the question'}: {len(group)}")
+            under_open = stands == 1
+            lines += map(self.node, group)
+        return lines
+
+    def _excerpts(self, items: Sequence[Row]) -> list[str]:
+        lines = []
+        for s in items:
+            key, behind = s.get("row_key") or s["id"], next(iter(self._behind(s)), None)
+            lines.append(f"  - {grade_badge(s)} {in_text(self._at_origin(behind, s['citation']))}{self._when(key, s.get('seq', 0))} ({in_text(s['label'])}){inert(marks_of(s, self._said) + self._marks.get(key, ''))}")
+            lines += [f"      <read error: {in_text(s['read_error'])}>"] if s.get("read_error") else quotation(str(s["text"]), 4, "      ")
+        return lines
+
+    def _passages(self, items: Sequence[Row]) -> list[str]:
+        lines = []
+        for ch in items[:PASSAGES]:
+            key, first_line = ch["chunk_id"], str(ch["text"]).splitlines()[0] if ch["text"] else ""
+            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{inert(self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
+        return lines
+
+    def _drifts(self, items: Sequence[Row]) -> list[str]:
+        return [f"  - {d['status']} {in_text(d['citation'])}{' -> ' + in_text(d['new_anchor']) if d['new_anchor'] else ''} ({in_text(d['detail'])})" for d in items]
+
+    def _edges(self, items: Sequence[Row]) -> list[str]:
+        lines = []
+        for e in items:
+            said = address_note(e) + stands_beside(e, self._wiki.decisions) + self._marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "") + marks_of(e)
+            lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
+        return lines
+
+
+def lines_of_dates(stated: Mapping[Cited, str], dates: Mapping[Cited, SourceDate]) -> list[str]:
+    lines = []
+    for url in dict.fromkeys(stated.values()):
+        lines.append(f"link given in the document, not checked: {url} (for {', '.join(map(in_text, dict.fromkeys(key for (key, _), of_one in stated.items() if of_one == url)))})")
+    if any(d.meaning == CHANGED and d.at for d in dates.values()):
+        lines.append("dates: the last commit that changed the cited lines in this repository; copied code may be older")
+    return lines

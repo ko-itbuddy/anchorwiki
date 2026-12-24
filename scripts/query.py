@@ -20,7 +20,7 @@ from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
-from kagkit.application.query_uc import NOTHING  # noqa: E402
+from kagkit.domain.found_rows import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.application.wide_uc import search_wide, wide_text  # noqa: E402
 from kagkit.application.words_first_uc import quick_text, search_words  # noqa: E402

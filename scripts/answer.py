@@ -27,7 +27,7 @@ from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
-from kagkit.application.query_uc import NOTHING  # noqa: E402
+from kagkit.domain.found_rows import NOTHING  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
     not_covered,

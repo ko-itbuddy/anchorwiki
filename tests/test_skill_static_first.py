@@ -182,7 +182,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
         rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
         printed = "".join((ROOT / name).read_text(encoding="utf-8") for name in (
-            "kagkit/application/query_uc.py", "kagkit/application/answer_uc.py", "kagkit/domain/answer_schema.py", "kagkit/domain/decision.py",
+            "kagkit/domain/found_rows.py", "kagkit/application/query_uc.py", "kagkit/application/query_text.py", "kagkit/application/answer_uc.py", "kagkit/domain/answer_schema.py", "kagkit/domain/decision.py",
             "kagkit/domain/links.py", "kagkit/domain/shown_groups.py", "scripts/query.py"))
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
         self.assertGreaterEqual(len(listed), 16)
