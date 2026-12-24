@@ -271,7 +271,7 @@ class InAKnowledgeBase(unittest.TestCase):
         return done[1] + done[2]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
 
     def edges(self, rel: str) -> set[tuple[str, str]]:
         return {(e["src"], e["dst"]) for e in self.rows().table("edge") if e["rel"] == rel}

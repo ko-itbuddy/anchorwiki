@@ -66,7 +66,6 @@ class GitKBCase(unittest.TestCase):
         self.kb = self.tmp / "kb"
         self.kb.mkdir()
         self._write_kb_toml(ROOT / "packs" / "code-repo")
-        (self.kb / "dumps").mkdir()
 
     def _write_kb_toml(self, pack: Path) -> None:
         (self.kb / "kb.toml").write_text(

@@ -16,6 +16,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.review_help import searched_name  # noqa: E402
+from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 ORDERS = "def round_price(p):\n    return round_price(p)\n\n\ndef add_fee(p):\n    return p + 300\n\n\ndef add_fees(p):\n    return p\n"
@@ -52,7 +53,7 @@ class ReviewHelpTest(GitKBCase):
         git(self.user, "pull", "-q", "origin", "main")
         self.ok("add_source", "shop", str(self.user / "shop"), "--kind", "code", "--branch", "main")
         away = self.user.parent / "away"
-        git(self.author, "clone", "-q", git(self.author, "remote", "get-url", "origin"), str(away))
+        git(self.author, "clone", "-q", f"{HOST}remote.git", str(away))
         self.ok("add_source", "away", str(away), "--kind", "code", "--branch", "main")
         shutil.rmtree(away)
         found = self.next("--row-key", self.describe("round_price", 1))["name_in_code"]
