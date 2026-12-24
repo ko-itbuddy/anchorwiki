@@ -8,6 +8,7 @@ import functools
 import json
 import os
 import signal
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -35,6 +36,7 @@ from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import FollowingStore, seeded_view
+from kagkit.adapters.store.living import NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
@@ -793,6 +795,29 @@ def what_is_open(kb_dir: Path) -> list[Question]:
     return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True, old_too=True)
 
 
+def bring_missing_texts(ctx: KBContext, again: bool = False) -> None:
+    """The texts of passages that this computer lacks, from the originals that `ctx` may read. Where none is missing, one look by index is
+    all. `again`: also what was looked for in the same state of its source, for a command that has just fetched.
+
+    A command goes on without them, also where nothing can be kept: what stays missing is found by `Look.missing_texts`."""
+    try:
+        with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:
+            if not look.missing_texts():
+                return
+    except (OSError, ValueError, NotLiving, sqlite3.Error):
+        return  # rows that cannot be read: the command says it when it asks for them
+    from kagkit.application.texts_uc import bring_texts
+
+    vcs = make_vcs_by_kind()
+    try:
+        with step("texts"):
+            bring_texts(
+                ctx.codec, ctx.codec, ctx.fs, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir), vcs["code"],
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), closed=ctx.unseen(), again=again)
+    except (RuntimeError, OSError, ValueError, NotLiving, sqlite3.Error) as exc:
+        _warn(f"texts that are missing on this computer were not read again: {one_line(mask_values(str(exc)))}")
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -858,7 +883,7 @@ def load_kb_context(
         if sources == "read":
             fs = LocalFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names
-    return KBContext(
+    ctx = KBContext(
         snapshotted=snapshotted,
         unreached=unreached or {},
         notes=notes,
@@ -876,3 +901,6 @@ def load_kb_context(
         store=store,
         peers=peers,
     )
+    if sources == "read":
+        bring_missing_texts(ctx)
+    return ctx

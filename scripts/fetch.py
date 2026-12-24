@@ -15,7 +15,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("fetch", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import add_kb_option, bring_missing_texts, closes_snapshots, load_kb_context, make_vcs_by_kind  # noqa: E402
 
 
 @closes_snapshots("fetch")
@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         for err in res.errors:
             print(f"FAIL fetch {err}", file=sys.stderr)
         return 1
+    bring_missing_texts(ctx, again=True)  # the originals may hold more of their history now
     summary = ", ".join(f"{k}={v[:7]}" for k, v in sorted(res.fetched.items()))
     print(f"ok fetch {summary}")
     return 0
