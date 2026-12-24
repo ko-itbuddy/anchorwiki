@@ -132,6 +132,22 @@ def _source_problem(codec: DumpCodec, dump_dir: str, before: Rows, after: Rows, 
     return f"{', '.join(bare[:5])}: no row without a source; {SOURCE_FIRST}" if bare else ""
 
 
+def _stored(
+    codec: DumpCodec, dump_dir: str, before: Rows, after: Rows, changes: list[Change], allow_confirmed: bool, result: ApplyResult,
+) -> ApplyResult:
+    """Writes what `record_row` has found good, unless it cites nothing or the files refuse it."""
+    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
+    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
+    # Cited just now: the text holds again, also when an earlier change of it was noted.
+    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+    if problem := _source_problem(codec, dump_dir, before, after, by_hand):
+        return ApplyResult(ok=False, error=problem)
+    refused = codec.write(dump_dir, after, by_hand, seen=Seen(holds=cited), whole=True)
+    if refused:
+        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
+    return result
+
+
 def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
     """What is wrong with the rows that a change writes, and what is wrong with others because of it. An old fault of another row stops nothing."""
     looked_at = with_parents(after, touched)
@@ -443,13 +459,4 @@ def record_row(
             return filled
     if not result.ok:
         return result
-    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
-    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
-    # Cited just now: the text holds again, also when an earlier change of it was noted.
-    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
-    if problem := _source_problem(codec, dump_dir, rows, updated, by_hand):
-        return ApplyResult(ok=False, error=problem)
-    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited), whole=True)
-    if refused:
-        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
-    return result
+    return _stored(codec, dump_dir, rows, updated, changes, allow_confirmed, result)

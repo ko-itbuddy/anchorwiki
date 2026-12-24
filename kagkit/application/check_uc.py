@@ -155,6 +155,31 @@ def stored_personal(pieces: Collection[Mapping[str, object]], settings: Settings
     return sorted((*key, number) for key, number in counts.items())
 
 
+def _inputs_check(own: Rows, missing: list[str], n_sources: int, n_nodes: int, n_chunks: int, n_ev: int, n_tr: int) -> CheckResult:
+    """C3: the sources gave what they should. `own` are the rows without the stand-ins of other knowledge bases."""
+    bare = stored_without_source(own)
+    # Rows that an older version stored without evidence are only named: they turn no wiki with sources red.
+    only_named = bool(bare and n_sources) and missing in ([], ["evidence=0"])
+    if (missing or not n_ev) and not only_named:
+        if missing and n_sources:
+            fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
+        elif n_nodes:
+            fix = SOURCE_FIRST
+        else:
+            fix = ("expected on a new KB — clear with: "
+                   "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules")
+        why = "; ".join(missing) or "no fact with evidence is recorded yet"
+        return CheckResult(C3, False, f"empty input ({why}; {fix})", empty=not missing)
+    else:
+        detail = f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_tr}"
+        if bare:
+            more = f" and {len(bare) - 5} more" if len(bare) > 5 else ""
+            detail += (
+                f"; {len(bare)} row(s) cite no source and answers show them as unconfirmed: {', '.join(bare[:5])}{more}. "
+                "Cite what says it: uv run scripts/record.py <node or edge> --json <the row> --evidence <source>:<document>:<heading>")
+        return CheckResult(C3, True, detail, warning=bool(bare))
+
+
 def run_checks(
     *,
     fs: WorkspaceFS,
@@ -237,27 +262,7 @@ def run_checks(
         unreadable, store, term_rules = str(exc), None, []
     n_tr = len(term_rules)
     missing = missing_inputs(own, pack, n_tr or int(bool(unreadable)), unreached)
-    bare = stored_without_source(own)
-    # Rows that an older version stored without evidence are only named: they turn no wiki with sources red.
-    only_named = bool(bare and n_sources) and missing in ([], ["evidence=0"])
-    if (missing or not n_ev) and not only_named:
-        if missing and n_sources:
-            fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
-        elif n_nodes:
-            fix = SOURCE_FIRST
-        else:
-            fix = ("expected on a new KB — clear with: "
-                   "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules")
-        why = "; ".join(missing) or "no fact with evidence is recorded yet"
-        results.append(CheckResult(C3, False, f"empty input ({why}; {fix})", empty=not missing))
-    else:
-        detail = f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_tr}"
-        if bare:
-            more = f" and {len(bare) - 5} more" if len(bare) > 5 else ""
-            detail += (
-                f"; {len(bare)} row(s) cite no source and answers show them as unconfirmed: {', '.join(bare[:5])}{more}. "
-                "Cite what says it: uv run scripts/record.py <node or edge> --json <the row> --evidence <source>:<document>:<heading>")
-        results.append(CheckResult(C3, True, detail, warning=bool(bare)))
+    results.append(_inputs_check(own, missing, n_sources, n_nodes, n_chunks, n_ev, n_tr))
 
     # C4: Store fresh
     expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
