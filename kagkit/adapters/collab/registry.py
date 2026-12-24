@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from kagkit.adapters.collab.command import AgentCliCollabAdapter
 from kagkit.adapters.collab.herdr_cli import HerdrCliCollabAdapter
 from kagkit.adapters.collab.herdr_core import HerdrCoreCollabAdapter
 from kagkit.adapters.collab.orca_cli import OrcaCollabAdapter
 
 
 def detect_collab_runtimes() -> dict[str, bool]:
-    adapters = [
+    adapters: list[HerdrCoreCollabAdapter | AgentCliCollabAdapter] = [
         HerdrCoreCollabAdapter(),
         HerdrCliCollabAdapter(),
         OrcaCollabAdapter(),
