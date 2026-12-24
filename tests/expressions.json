@@ -66,7 +66,6 @@
  "kagkit/adapters/table_access/mongoose_names.py": 3,
  "kagkit/adapters/table_access/mybatis_xml.py": 4,
  "kagkit/adapters/table_access/php.py": 6,
- "kagkit/adapters/table_access/prisma_schema.py": 8,
  "kagkit/adapters/table_access/python.py": 4,
  "kagkit/adapters/table_access/typescript.py": 4,
  "kagkit/adapters/vcs/all_settings.py": 5,
