@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -63,6 +65,19 @@ def fitting(lessons: Lessons, *, project: str = "", files: Sequence[str] = (), f
         holds = lessons.holds_for(one)
         ranks[holds] = min(rank, ranks.get(holds, rank))
     return sorted(ranks, key=lambda i: ranks[i])
+
+
+_TURNED = re.compile(r"않|말[고아라]|마라|마세요|금지|(?:^|\s)(?:안|못)(?=\s)|\b(?:not|no|never|without|cannot)\b|n't\b")
+_ALIKE = 0.75
+
+
+def nearly_the_same(one: str, other: str) -> bool:
+    """Whether two lessons say the same but for small words. Another number or a "not" more is another lesson, however alike the rest is."""
+    a, b = (unicodedata.normalize("NFC", text).casefold() for text in (one, other))
+    if any(sorted(sign.findall(a)) != sorted(sign.findall(b)) for sign in (re.compile(r"\d+"), _TURNED)):
+        return False
+    pairs = [{word[at:at + 2] for word in re.findall(r"\w+", text) for at in range(max(len(word) - 1, 1))} for text in (a, b)]
+    return 2 * len(pairs[0] & pairs[1]) >= _ALIKE * (len(pairs[0]) + len(pairs[1])) > 0
 
 
 def _words(text: object) -> str:

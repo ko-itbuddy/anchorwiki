@@ -10,6 +10,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, read_log, source_of
 from kagkit.application.review_uc import add_review_verdict, promote_row
 from kagkit.application.sources import resolve_source
+from kagkit.domain.log_lessons import nearly_the_same
 from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed, read_day
 from kagkit.domain.model import TOOL_CHECKED
 from kagkit.domain.pack_schema import Pack
@@ -17,6 +18,14 @@ from kagkit.domain.row_hash import compute_row_sha256
 from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
 
 _TRIES = 5
+
+
+class SaidAlready(CannotIndex):
+    """A line of the log says nearly the same as one that was to be written."""
+
+    def __init__(self, line: Line) -> None:
+        super().__init__(f"^{line.line_id} says nearly the same ({line.doc}:{line.number})")
+        self.line = line
 
 
 @locks_dumps
@@ -32,10 +41,12 @@ def add_lines(
     given: Sequence[Line],
     by: str,
     new_id: Callable[[], str],
+    once: bool = False,
 ) -> list[str]:
     """All of these lines go into the file of the day, or none; the lines as they stand there now.
 
     `by` is for those that do not say it. Raises `CannotIndex`. The rows come with the next index.
+    `once`: raises `SaidAlready` when a line of the same type and project says nearly the same, unless the new one corrects it.
     """
     stored = codec.read(dump_dir)
     folder = resolve_source(source_of(stored, pack), kb_dir, fs).location
@@ -47,6 +58,8 @@ def add_lines(
         days = [read_day(name, log.texts[name]) for name in sorted(log.texts)]
         before = {x.line_id for x in fitting(days)[0] if x.line_id}
         taken = in_kb | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}
+        if once and (there := next((x for line in given for day in days for x in day.lines if _says(x, line)), None)):
+            raise SaidAlready(there)
         rows, ids = [], []
         for line in given:
             if line.line_id in taken:
@@ -65,6 +78,10 @@ def add_lines(
         if fs.create_private(path, text.encode("utf-8")) if old is None else fs.exchange_bytes(path, old.encode("utf-8"), text.encode("utf-8")):
             return rows
     raise CannotIndex(f"{doc} was changed again and again while it was written; nothing was added. Run this again")
+
+
+def _says(there: Line, new: Line) -> bool:
+    return (there.type, there.project) == (new.type, new.project) and there.line_id not in new.refs("corrects") and nearly_the_same(there.said, new.said)
 
 
 def _refuse_what_does_not_fit(texts: dict[str, str], doc: str, rows: list[str], ids: list[str], before: set[str]) -> None:

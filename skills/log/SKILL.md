@@ -39,6 +39,19 @@ The work log is the user's private knowledge base of what they did, decided, put
 
 Exit 4 means that a person has to do something first, such as `init`: pass on the message with its command.
 
+## Learn at once
+
+Unasked and without a yes, the moment the user corrects your work, a failure came twice and you found its cause, or another way solved it. Only what helps in later work, only what you know:
+
+```bash
+anc log learn '<what happened>' '<what to do next time>' --project '<project>' --when '<work it applies to>' --files '<file>,<file>'
+```
+
+- That is all: no `index`, no `anc build`. Leave `--files` out when it is about none. No names of people.
+- Tell the user in one sentence what you stored, and that you take it out if they want: the printed command does.
+- `nothing stored`: follow the lesson it names. That one is wrong: once more with `--corrects '<id>'`.
+- Exit 4, no log: go on and say nothing about it.
+
 ## Ask
 
 `anc log ask` with:
