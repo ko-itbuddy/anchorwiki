@@ -20,12 +20,13 @@ from kagkit.adapters.lsp.patience import Patience
 from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
+from kagkit.adapters.route_map.ts_calls import script_of
 from kagkit.domain.now_reading import one_by_one
 from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse, Symbol
 from kagkit.ports.route_map import Readings
 
 _SUFFIXES = {
-    "typescript": (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
+    "typescript": (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue"),
     "java": (".java",),
     "angular": (".ts", ".html"),
     "php": (".php",),
@@ -33,7 +34,7 @@ _SUFFIXES = {
 }
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
         ".cjs": "javascript", ".java": "java",
-        ".html": "html", ".php": "php", ".py": "python"}
+        ".html": "html", ".php": "php", ".py": "python", ".vue": "vue"}
 _CLASS_FILE = re.compile(r"jdt://contents/[^/]+/([\w.]+)/(\w+)\.(?:class|java)\b")
 _SPRING = "org.springframework."
 # One question with a known answer for each source, asked before any answer is believed.
@@ -67,6 +68,11 @@ _CANARY = {
         "anchorwiki-canary/b.py", ((1, 0, "anchorwiki-canary/anchorwiki_canary_a.py"),)),
 }
 
+# Asked too when .vue files are given whole: without the plugin nothing answers in a template.
+_VUE_CANARY = {"anchorwiki-canary/c.vue": "<script setup lang=\"ts\">\nimport { target } from './a';\n</script>\n"
+                                          "<template><b @click=\"target()\" /></template>\n"}
+_PLUGIN = "node_modules/@vue/typescript-plugin/package.json"
+_UNREAD_TEMPLATES = "templates of .vue files were read by the parser alone"
 
 Question = tuple[str, str, int, int]  # what is asked, file, row, column
 _MOST_BLAMED = 3  # files of one source and language left out because of a question about them; each needs new servers
@@ -78,9 +84,16 @@ _NOT_KNOWN = "code -32601"  # the server does not know the question itself
 class ServerSession:
     """One running server and the private copy of the files it reads."""
 
-    def __init__(self, client: LspClient, space: Workspace, language: str, can: dict[str, Any] | None = None) -> None:
-        """`can`: what the server said of itself when it started."""
+    def __init__(
+        self, client: LspClient, space: Workspace, language: str, can: dict[str, Any] | None = None,
+        shown: dict[str, str] | None = None, note: str = "",
+    ) -> None:
+        """`can`: what the server said of itself when it started. `shown`: file of the source -> its name in the copy,
+        where only the script of a .vue file is there. `note`: what this server does not read."""
         self.client, self.space, self.language, self.can = client, space, language, can or {}
+        self._shown, self.note = shown or {}, note
+        self._real = {there: here for here, there in self._shown.items()}
+        self.templates = any(n.endswith(".vue") for n in space.files)  # a template can be asked about
         self.routes: list[FrameworkRoute] | None = None
         self.asked = self.answered = 0
         self.failure = ""
@@ -102,6 +115,7 @@ class ServerSession:
         return self.routes
 
     def symbols(self, file: str) -> tuple[Symbol, ...]:
+        file = self._shown.get(file, file)
         if file in self._symbols:
             return self._symbols[file]
         if self.failure:
@@ -124,6 +138,7 @@ class ServerSession:
         return found
 
     def _ask(self, question: str, file: str, row: int, column: int) -> list[Place]:
+        file = self._shown.get(file, file)
         key = (question, file, row, column)
         if key in self._known:
             return self._known[key]
@@ -179,7 +194,7 @@ class ServerSession:
         _, end = self.space.from_server(name, span["end"])
         if name.startswith(STUB_DIR + "/"):
             return Place("", row, column, end, self._library(name, row, column, end))
-        return Place(name, row, column, end)
+        return Place(self._real.get(name, name), row, column, end)
 
     def _library(self, name: str, row: int, column: int, end: int) -> str:
         """`module::Type.member` of a declaration in the supplied library stubs."""
@@ -208,9 +223,16 @@ def _content(name: str, text: str) -> str:
     return hashlib.sha256(f"{Path(name).suffix}\0{text}".encode("utf-8", "surrogateescape")).hexdigest()
 
 
+def _known_files(language: str, files: dict[str, str]) -> dict[str, str]:
+    vue = _VUE_CANARY if any(n.endswith(".vue") for n in files) else {}
+    return {**_CANARY[language][0], **vue}
+
+
 def _ask_the_known(session: ServerSession) -> None:
     _, asks, answers = _CANARY[session.language]
-    for row, column, target in answers:
+    questions = [(asks, row, column, target) for row, column, target in answers]
+    questions += [(name, 3, 21, "anchorwiki-canary/a.ts") for name in _VUE_CANARY if name in session.space.files]
+    for asks, row, column, target in questions:
         places = session.definition(asks, row, column)
         if not any(p.file == target or (target == STUB_DIR and p.library) for p in places):
             raise ServerFailed("gave no answer to a question with a known answer")
@@ -239,9 +261,34 @@ class LocalServers:
         self._alone: dict[tuple[str, str], dict[str, str]] = {}  # (source, language) -> content -> why
         self._blamed: dict[tuple[str, str], int] = {}  # files left out because the server failed at a question about them
         self._lost: set[tuple[str, str]] = set()  # (source, language) whose server is missing or failed
+        self._plugin_failed = ""
+
+    def _vue_plugin(self) -> tuple[str, str]:
+        """(the folder whose pinned plugin reads .vue files, "") or ("", why templates are not asked)."""
+        server = self._catalog.get("vue")
+        home = self._installer.home(server) if server else None
+        if self._plugin_failed:
+            return "", self._plugin_failed
+        if home is None or not (home / _PLUGIN).is_file():
+            return "", f"{_UNREAD_TEMPLATES}: the Vue plugin is not installed; run `anc install vue --yes`"
+        return str(home), ""
+
+    def _start(self, server: Pinned, space: Workspace, folder: Path, **more: Any) -> tuple[LspClient, dict[str, Any]]:
+        vue = self._vue_plugin()[0] if any(n.endswith(".vue") for n in space.files) else ""
+        ready = find(server, self._installer.home(server))
+        return start(ready, space.root, folder / "data", self._patience, vue=vue, **more)
 
     def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
+        shown: dict[str, str] = {}
+        note = ""
+        if language == "typescript" and any(n.endswith(".vue") for n in wanted):
+            plugin, note = self._vue_plugin()
+            if not plugin:  # only the script, with every line where it was
+                for name in [n for n in wanted if n.endswith(".vue")]:
+                    script, grammar = script_of(wanted.pop(name))
+                    shown[name] = f"{name}.ts" if grammar == "typescript" else f"{name}.js"
+                    wanted[shown[name]] = script
         wanted = {n: t for n, t in wanted.items() if n not in self._refused.get((source, language), {})}
         if not wanted:
             return None
@@ -269,9 +316,8 @@ class LocalServers:
                 shutil.rmtree(folder, ignore_errors=True)
                 return None  # the reader is asked again without them
             space = self._space(folder, language, wanted, libraries(framework) if framework else ())
-            client, can = start(
-                ready, space.root, folder / "data", self._patience, bundles=bundles(framework) if framework else ())
-            session = ServerSession(client, space, language, can)
+            client, can = self._start(server, space, folder, bundles=bundles(framework) if framework else ())
+            session = ServerSession(client, space, language, can, shown, note)
             _ask_the_known(session)
             if framework is not None:
                 session.routes = self._list_routes(source, framework, session, folder)
@@ -279,6 +325,9 @@ class LocalServers:
             if client is not None:
                 client.close()
             shutil.rmtree(folder, ignore_errors=True)
+            if client is not None and any(n.endswith(".vue") for n in wanted) and not self._plugin_failed:
+                self._plugin_failed = f"{_UNREAD_TEMPLATES}: with the Vue plugin the server failed ({error})"
+                return self.open(source, language, files, routes=routes)  # once more, the scripts alone
             if client is not None and self._leave_out(source, language, wanted):
                 return None  # the reader is asked again without them
             self._lost.add((source, language))
@@ -294,7 +343,7 @@ class LocalServers:
 
     def _space(self, folder: Path, language: str, files: dict[str, str], extra: Sequence[Path] = ()) -> Workspace:
         (folder / "data").mkdir()
-        return Workspace(folder / "source", language, {**files, **_CANARY[language][0]}, extra)
+        return Workspace(folder / "source", language, {**files, **_known_files(language, files)}, extra)
 
     def _leave_out(self, source: str, language: str, files: dict[str, str]) -> bool:
         """Look for the files that keep the server from answering; False when it is the server itself."""
@@ -347,7 +396,7 @@ class LocalServers:
         client = None
         try:
             space = self._space(folder, language, files)
-            client, _ = start(find(server, self._installer.home(server)), space.root, folder / "data", self._patience)
+            client, _ = self._start(server, space, folder)
             session = ServerSession(client, space, language)
             _ask_the_known(session)
             if asks is not None:
@@ -415,7 +464,7 @@ class LocalServers:
         for index, running, _, begun in self._running:
             if running is session:
                 source = self._uses[index].source
-                kept = {n: t for n, t in session.space.files.items() if n not in _CANARY[session.language][0]}
+                kept = {n: t for n, t in session.space.files.items() if not n.startswith("anchorwiki-canary/")}
                 if not session.failure:
                     self._account(index, session, begun)
                     self._idle.append((source, session.language, kept, session))
@@ -431,7 +480,7 @@ class LocalServers:
     def _account(self, index: int, session: ServerSession, begun: float) -> None:
         self._uses[index] = replace(
             self._uses[index], asked=session.asked, answered=session.answered,
-            state="failed" if session.failure else "used", reason=session.failure,
+            state="failed" if session.failure else "used", reason=session.failure or session.note,
             seconds=time.monotonic() - begun)
 
     def _stop(self, session: ServerSession) -> None:

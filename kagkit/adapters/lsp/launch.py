@@ -52,13 +52,15 @@ def _tsserver(ready: Ready) -> str:
     raise ServerFailed("no TypeScript beside the server")
 
 
-def _options(ready: Ready, data: Path) -> dict[str, Any]:
+def _options(ready: Ready, data: Path, vue: str) -> dict[str, Any]:
     name = ready.server.name
     if name == "typescript":
+        plugin = {"name": "@vue/typescript-plugin", "location": vue, "languages": ["vue"]}
         return {
             "disableAutomaticTypingAcquisition": True,  # it would download type packages
             # The syntax-only helper answers "nothing found" while the project loads.
             "tsserver": {"path": _tsserver(ready), "useSyntaxServer": "never"},
+            **({"plugins": [plugin]} if vue else {}),
         }
     if name == "java":
         return {"settings": _JAVA, "extendedClientCapabilities": {
@@ -73,15 +75,15 @@ def _options(ready: Ready, data: Path) -> dict[str, Any]:
 def start(
     ready: Ready, root: Path, data: Path, patience: Patience = Patience(), *, bundles: Sequence[str] = (),
     relay: Callable[[str, Any], Any] | None = None, partners: Sequence[LspClient] = (),
-    started: list[LspClient] | None = None,
+    started: list[LspClient] | None = None, vue: str = "",
 ) -> tuple[LspClient, dict[str, Any]]:
     """(client, what the server says it can do); the caller closes the client.
 
-    `bundles` are extensions JDT LS loads, `partners` the servers this one asks. A client with a `relay` may be asked before it is
+    `vue` is the installed folder whose TypeScript plugin reads .vue files. `bundles` are extensions JDT LS loads, `partners` the servers this one asks. A client with a `relay` may be asked before it is
     initialized, so it is put into `started` at once.
     """
     settings = _SETTINGS.get(ready.server.name, {})
-    options = _options(ready, data)
+    options = _options(ready, data, vue)
     if bundles:
         options["bundles"] = list(bundles)
     command = [part.replace("{data}", str(data)) for part in ready.command]

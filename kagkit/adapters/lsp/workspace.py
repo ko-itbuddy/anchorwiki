@@ -121,7 +121,8 @@ class Workspace:
         self._typescript(stubs=False)
 
     def _typescript(self, stubs: bool = True) -> None:
-        for stub in sorted((_STUBS / "ts").glob("*.d.ts")) if stubs else []:
+        folders_of_stubs = ["ts", *(["vue"] if any(n.endswith(".vue") for n in self.files) else [])]
+        for stub in [s for kind in folders_of_stubs for s in sorted((_STUBS / kind).glob("*.d.ts"))] if stubs else []:
             self._write(f"{STUB_DIR}/{stub.name}", stub.read_text(encoding="utf-8"))
         configs = [n for n in self.files if is_ts_config(n)]
         folders = {posixpath.dirname(n): n for n in sorted(configs)}  # tsconfig wins over jsconfig

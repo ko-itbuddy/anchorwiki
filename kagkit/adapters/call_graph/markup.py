@@ -115,6 +115,7 @@ class Tag:
     name: str
     attributes: tuple[tuple[str, Piece | None], ...]
     empty: bool  # nothing stands inside it
+    at: int = 0  # where its name begins
 
 
 # (text, from, to) -> the first thing that starts there, wherever it ends
@@ -199,7 +200,7 @@ def _tag(data: bytes, node: Node, name: _Name, empty: bool) -> Tag:
                 quoted = last.type == "quoted_attribute_value"
                 value = piece(data, last.start_byte + quoted, last.end_byte - quoted)
             found.append((label.decode("utf-8", "replace").strip(), value))
-    return Tag(name.text, tuple(found), empty or node.type == "self_closing_tag")
+    return Tag(name.text, tuple(found), empty or node.type == "self_closing_tag", node.start_byte + 1)
 
 
 def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple[str, Tag | Shown | None]]:

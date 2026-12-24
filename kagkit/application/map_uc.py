@@ -73,7 +73,7 @@ def _one_each(uses: Sequence[ServerUse]) -> list[ServerUse]:
         if before is use or before.state != "used":
             continue
         found[(use.source, use.language)] = use if use.state != "used" else replace(
-            use, asked=before.asked + use.asked, answered=before.answered + use.answered, seconds=before.seconds + use.seconds)
+            use, reason=before.reason or use.reason, asked=before.asked + use.asked, answered=before.answered + use.answered, seconds=before.seconds + use.seconds)
     return list(found.values())
 
 

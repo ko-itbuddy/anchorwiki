@@ -123,6 +123,8 @@ def reasons(facts) -> dict[int, str]:
 class Failing:
     """Servers whose server answers once and then stops."""
 
+    templates = False
+
     def __init__(self) -> None:
         self.asked = self.finished = 0
 

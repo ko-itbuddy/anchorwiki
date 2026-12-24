@@ -16,6 +16,7 @@ import posixpath
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from html.parser import HTMLParser
 
 from kagkit.adapters.route_map.react import names_around, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
@@ -47,7 +48,6 @@ _CLASSES = ("class_declaration", "class", "abstract_class_declaration")
 _SCOPES = ("program", "statement_block")
 _ENV_OBJECT = re.compile(r"(env|environment|config|settings)$", re.IGNORECASE)
 _HTTPISH = re.compile(r"fetch|request|http|api", re.IGNORECASE)
-_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.DOTALL | re.IGNORECASE)
 _CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")
 _DEPTH = 40
 _LIBRARIES = {
@@ -64,14 +64,42 @@ _SITE = re.compile(
 )
 
 
+class _Scripts(HTMLParser):
+    """Where the script blocks of a .vue file begin and end, and the language each one names."""
+
+    def __init__(self, source: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.blocks: list[tuple[int, int, str]] = []
+        self._open: tuple[int, str] | None = None
+        self._starts = [0]
+        while (at := source.find("\n", self._starts[-1])) >= 0:
+            self._starts.append(at + 1)
+        try:
+            self.feed(source)
+        except AssertionError:  # `<![` with a word it does not know: what was found before it stands
+            pass
+
+    def _at(self) -> int:
+        number, column = self.getpos()
+        return self._starts[number - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self._open = self._at() + len(self.get_starttag_text() or ""), dict(attrs).get("lang") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._open:
+            self.blocks.append((self._open[0], self._at(), self._open[1]))
+            self._open = None
+
+
 def script_of(source: str) -> tuple[str, str]:
     """The script blocks of a .vue file, everything else blanked so lines stay put."""
     kept = [c if c == "\n" else " " for c in source]
-    typed = False
-    for block in _SCRIPT.finditer(source):
-        kept[block.start(2):block.end(2)] = source[block.start(2):block.end(2)]
-        typed = typed or bool(re.search(r"lang=['\"]ts['\"]", block.group(1)))
-    return "".join(kept), "typescript" if typed else "tsx"
+    blocks = _Scripts(source).blocks
+    for start, end, _ in blocks:
+        kept[start:end] = source[start:end]
+    return "".join(kept), "typescript" if any(language == "ts" for *_, language in blocks) else "tsx"
 
 
 @dataclass(frozen=True)
@@ -163,27 +191,9 @@ def _type_name(annotated: Node) -> str:
     return next((text(n) for n in walk(annotation) if n.type == "type_identifier"), "")
 
 
-def server_name(name: str, typed: bool) -> str:
-    """The script of `x.vue` is shown to the server as `x.vue.ts`, which `./x.vue` imports."""
-    return f"{name}.ts" if typed else f"{name}.js"
-
-
-def for_server(files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-    """(files as the server gets them, name in the source -> name at the server where they differ)."""
-    given, shown = {}, {}
-    for name, source in files.items():
-        if name.endswith(".vue"):
-            source, grammar = script_of(source)
-            shown[name] = server_name(name, grammar == "typescript")
-        given[shown.get(name, name)] = source
-    return given, shown
-
-
 class Project:
-    def __init__(self, server: LanguageServer | None = None, shown: dict[str, str] | None = None) -> None:
+    def __init__(self, server: LanguageServer | None = None) -> None:
         self.server = server
-        self._shown = shown or {}  # file -> its name at the server, when that differs
-        self._real = {v: k for k, v in self._shown.items()}
         self.modules: dict[str, Module] = {}
         self.interceptor: Interceptor | None = None
         self.default_bases: list[Value] = []
@@ -205,10 +215,10 @@ class Project:
             return []
         point = at.node.start_point
         column = point.column + (at.node.type == "string")
-        return self.server.definition(self._shown.get(at.file, at.file), point.row, column)
+        return self.server.definition(at.file, point.row, column)
 
     def _name_node(self, place: Place) -> Ref | None:
-        module = self.modules.get(self._real.get(place.file, place.file))
+        module = self.modules.get(place.file)
         if module is None:
             return None
         node = module.root.node.descendant_for_point_range(
@@ -1224,25 +1234,22 @@ class TsCallReader:
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         if self._servers is None:
-            return self._read(repo, files, None, {})
-        given, shown = for_server(files)
-        server = self._servers.open(repo, "typescript", given)
+            return self._read(repo, files, None)
+        server = self._servers.open(repo, "typescript", files)
         if server is None:
-            return self._read(repo, files, None, {})
+            return self._read(repo, files, None)
         try:
-            return self._read(repo, files, server, shown)
+            return self._read(repo, files, server)
         except ServerFailed:
-            return self._read(repo, files, None, {})  # nothing of a failed server is kept
+            return self._read(repo, files, None)  # nothing of a failed server is kept
         finally:
             self._servers.done(server)
 
-    def _read(
-        self, repo: str, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
-    ) -> ReadResult:
+    def _read(self, repo: str, files: dict[str, str], server: LanguageServer | None) -> ReadResult:
         from kagkit.adapters.route_map.ts_screens import ScreenWords  # it reads with the `Project` of this file
 
         result = ReadResult()
-        project = Project(server, shown)
+        project = Project(server)
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue

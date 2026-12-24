@@ -46,6 +46,7 @@ class Site:
     unsure: str = ""  # why this is no certain call, whatever the name turns out to be
     rel: str = "calls"  # or USES_COMPONENT
     holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
+    written: tuple[int, int] | None = None  # row and column where a template writes the name
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class FileCode:
     imported: set[tuple[int, int]] = field(default_factory=set)  # where import statements write names
     aliases: set[str] = field(default_factory=set)  # names that imports give to something else
     others: list[OtherName] = field(default_factory=list)
+    tags: list[Site] = field(default_factory=list)  # tags of a template that may be components; a server decides
 
 
 @dataclass(frozen=True)
