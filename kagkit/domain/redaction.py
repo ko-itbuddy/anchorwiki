@@ -216,17 +216,23 @@ def _headers(lines: list[str], at: int, front: str) -> int:
     return at
 
 
-def _of_key(lines: list[str], at: int, inside: bool) -> int:
-    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above."""
+def _of_key(lines: list[str], at: int, inside: bool, front: str) -> int:
+    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above.
+
+    `front` stands before the first line of the key: signs of a comment such as // could be signs of a key as well."""
+    def ways(n: int) -> tuple[str, ...]:
+        return (lines[at + n], lines[at + n].removeprefix(front)) if at + n < len(lines) else ()
+
     def there(n: int, what: re.Pattern[str]) -> bool:
         return at + n < len(lines) and bool(what.search(lines[at + n]))
 
     def alone(n: int, what: re.Pattern[str]) -> bool:
-        return at + n < len(lines) and bool(what.fullmatch(lines[at + n]))
+        return any(what.fullmatch(line) for line in ways(n))
 
     def closes(n: int) -> bool:
-        end = _KEY_END.search(lines[at + n]) if at + n < len(lines) else None
-        return bool(end and _KEY_FRONT.fullmatch(lines[at + n], 0, end.start()) and _KEY_BEHIND.fullmatch(lines[at + n], end.end()))
+        return any(
+            (end := _KEY_END.search(line)) and _KEY_FRONT.fullmatch(line, 0, end.start()) and _KEY_BEHIND.fullmatch(line, end.end()) for line in ways(n)
+        )
 
     if closes(0) or inside and there(0, _KEY_END):
         return 1
@@ -264,7 +270,7 @@ def _mask_key_blocks(text: str) -> str:
         at = _headers(lines, top, front)
         while True:
             key = _behind_empty(lines, at, front)  # these belong to the key only when a line of it follows
-            many = _of_key(lines, key, at > top) if key < len(lines) else 0
+            many = _of_key(lines, key, at > top, front) if key < len(lines) else 0
             if not many:
                 break
             at = key + many
