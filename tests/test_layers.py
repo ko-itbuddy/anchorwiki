@@ -99,6 +99,21 @@ def _whole_calls(source: str) -> int:
                and "codec" in ast.unparse(node.func.value) for node in ast.walk(ast.parse(source)))
 
 
+# What Peewee offers to write one row at a time, or to put a new row in the place of an old one, which loses its uid.
+ROW_BY_ROW = frozenset({"save", "create", "get_or_create", "replace_many", "on_conflict_replace", "bulk_create", "bulk_update", "on_conflict_ignore"})
+
+
+def _row_by_row(source: str) -> list[str]:
+    """The calls of `ROW_BY_ROW` in a file that imports Peewee."""
+    tree = ast.parse(source)
+    names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    if not any(name.split(".")[0] in ("peewee", "playhouse") for name in names):
+        return []
+    return sorted(node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                  and node.func.attr in ROW_BY_ROW)
+
+
 class TestLayers(unittest.TestCase):
     def test_repo_layers_have_no_violations(self) -> None:
         fs = LocalFS(ROOT)
@@ -154,6 +169,13 @@ class TestLayers(unittest.TestCase):
                  if not path.is_relative_to(ROOT / "kagkit" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
         self.assertEqual({name: count for name, count in found.items() if count > LEFT_WHOLE.get(name, 0)}, {},
                          "a new call takes `codec.look` or `codec.change`")
+
+    def test_rows_are_written_many_at_once(self) -> None:
+        self.assertEqual(_row_by_row("import peewee as pw\n\n\ndef keep(row):\n    row.save()\n    Item.create(a=1)\n"), ["create", "save"])
+        self.assertEqual(_row_by_row("def keep(row):\n    row.save()\n"), [])
+        for path in sorted((ROOT / "kagkit").rglob("*.py")):
+            with self.subTest(path.relative_to(ROOT).as_posix()):
+                self.assertEqual(_row_by_row(path.read_text(encoding="utf-8")), [], "use insert_many in batches")
 
     def test_empty_layer_fails(self) -> None:
         valid_min = {layer: {"dummy.py": "x = 1\n"} for layer in REQUIRED_LAYERS}
