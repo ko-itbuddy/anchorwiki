@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from contextvars import copy_context
 from functools import partial
 from pathlib import Path
@@ -19,7 +20,13 @@ from typing import NoReturn
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts, server_turns
-from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
+from kagkit.adapters.vcs.git_env import (
+    _Repository,
+    is_address,
+    not_accepted,
+    repository_at,
+    run_git,
+)
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
@@ -53,7 +60,10 @@ def _there(path: Path) -> bool:
 
 
 def _is_empty(folder: Path) -> bool:
-    return folder.is_dir() and all(p.name == ".git" for p in folder.iterdir())
+    try:
+        return folder.is_dir() and all(p.name == ".git" for p in folder.iterdir())
+    except PermissionError:
+        return False
 
 
 class GitWorktreeSnapshotter:
@@ -133,8 +143,9 @@ class GitWorktreeSnapshotter:
         target = Path(location).resolve()
         repo = self._repo_root(name, target)
         if repo is None:
-            if target.exists():
-                self._untracked.add(name)
+            with suppress(PermissionError):  # whoever reads it says that it is out of reach
+                if _there(target):
+                    self._untracked.add(name)
             return None
         # A source in the KB's own repository moves with the KB: the commit here is read, not that of origin.
         if repo == self._kb_repo or not self._has_origin(repo):
@@ -262,8 +273,9 @@ class GitWorktreeSnapshotter:
         target = Path(location).resolve()
         repo = self._repo_root(name, target)
         if repo is None:
-            if target.exists():
-                self._untracked.add(name)
+            with suppress(PermissionError):  # whoever reads it says that it is out of reach
+                if _there(target):
+                    self._untracked.add(name)
             return
         if not self._here(repo, "HEAD"):
             if _is_empty(target):

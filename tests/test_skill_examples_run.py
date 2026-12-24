@@ -125,6 +125,8 @@ class SkillExamplesTest(PeersCase):
         self.ok(pack, "lint", str(made))
         lines = re.findall(r"^   \d\. `uv run scripts/(\w+)\.py ([^`]*)`", text_of("skills/new-pack/SKILL.md"), re.M)
         self.assertEqual([name for name, _ in lines], ["init", "add_source", "update", "check", "eval"])
+        subprocess.run(["git", "-C", str(self.tmp), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a pack"], check=True)
         for name, words in lines:
             args = [word.replace("packs/<name>", str(made)).replace("<name>", "tea") for word in shlex.split(words)]
             code, said = run(COMMANDS[name], *args)
