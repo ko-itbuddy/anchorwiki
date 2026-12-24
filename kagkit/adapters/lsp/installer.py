@@ -225,7 +225,7 @@ class Installer:
             if item.path.is_symlink() or self.root.resolve() not in item.path.resolve().parents:
                 raise ServerFailed(f"{item.path} is not inside {self.root}; nothing was removed")
             data = self._receipt(item.path) or {}
-            folders = set()
+            folders: set[Path] = set()
             for relative in [*data.get("files", []), RECEIPT]:
                 path = item.path / _inside(relative)
                 if item.path.resolve() not in (path.parent.resolve() / path.name).parents:
