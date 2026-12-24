@@ -39,6 +39,12 @@ label_ko = "명세"
 src = ["requirement", "decision"]
 dst = ["ticket"]
 
+# `specifies` from a decision is read as this; it stays for the rows that have it.
+[rels.decides]
+label_ko = "정함"
+src = ["decision"]
+dst = ["ticket"]
+
 [rels.replaces]
 label_ko = "대체"
 src = ["decision"]

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import tempfile
 import threading
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,31 @@ def is_empty(place: Path) -> bool:
             return next(entries, None) is None
     except (OSError, ValueError):
         return False
+
+
+def _packs(cfg_path: Path, said: Any) -> tuple[str, ...]:
+    packs = (said,) if isinstance(said, str) else tuple(said) if isinstance(said, list) else ()
+    if not packs or not all(isinstance(p, str) and p.strip() for p in packs):
+        raise ValueError(f'{cfg_path}: pack is one folder, or a list of folders like pack = ["packs/code-repo", "packs/jira-tickets"]')
+    return packs
+
+
+def pack_line(packs: Sequence[str]) -> str:
+    """How `kb.toml` names its packs: one as a plain string, which every version reads."""
+    return f'pack = "{packs[0]}"' if len(packs) == 1 else f"pack = {json.dumps(list(packs), ensure_ascii=False)}"
+
+
+_PACK_LINE = re.compile(r"""^pack[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*'|\[[^\]]*\])""", re.MULTILINE)
+
+
+def with_packs(text: str, packs: Sequence[str]) -> str:
+    """`kb.toml` with other packs and every other character as it was. ValueError when that cannot be done safely."""
+    line = pack_line(packs)
+    changed, count = _PACK_LINE.subn(lambda _: line, text, count=1)
+    before, after = tomllib.loads(text), tomllib.loads(changed) if count else {}
+    if after != {**before, **tomllib.loads(line)}:
+        raise ValueError(f"kb.toml: the line `pack = ...` is written in a way that is not changed here; write this yourself: {line}")
+    return changed
 
 
 class LocalFS:
@@ -123,7 +149,7 @@ class LocalFS:
         if missed not in ("on", "off"):
             raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
         return KBConfig(
-            pack=str(data["pack"]),
+            pack=_packs(cfg_path, data["pack"]),
             store=str(data.get("store", "sqlite")),
             codec=str(data.get("codec", "sqldump")),
             cache=str(data.get("cache", "sqlite-cache")),
@@ -137,7 +163,7 @@ class LocalFS:
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:
         content = (
-            f'pack = "{cfg.pack}"\n'
+            f"{pack_line(cfg.pack)}\n"
             f'store = "{cfg.store}"\n'
             f'codec = "{cfg.codec}"\n'
             f'cache = "{cfg.cache}"\n'

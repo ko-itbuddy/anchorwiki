@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import uuid
 from dataclasses import replace
@@ -24,19 +23,9 @@ from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
-from scripts._wiring import add_kb_option, make_codec, resolve_pack_path  # noqa: E402
+from scripts._wiring import add_kb_option, make_codec, pack_as_written, resolve_pack_path  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
-
-
-def _as_written(pack: Path, kb_dir: Path) -> str:
-    """The path of a pack for `kb.toml`: a short one that also holds on another computer, where there is one."""
-    repo = next((d for d in (kb_dir, *kb_dir.parents) if (d / ".git").exists()), kb_dir)
-    near = next((top for top in (ROOT, kb_dir, kb_dir.parent) if pack.is_relative_to(top)), None)
-    if near is None and not pack.is_relative_to(repo):
-        return pack.as_posix()
-    ref = Path(os.path.relpath(pack, near or kb_dir)).as_posix()
-    return ref if resolve_pack_path(ref, kb_dir) == pack else pack.as_posix()  # another folder of that name comes first
 
 
 @plain_output()
@@ -63,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     kb_dir = Path(args.kb).resolve()
-    pack_rel = _as_written(pack_abs, kb_dir)
+    pack_rel = pack_as_written(pack_abs, kb_dir)
     fs = LocalFS(ROOT)
     loader = TomlPackLoader()
     codec = make_codec(args.codec)

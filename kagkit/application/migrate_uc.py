@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,7 +17,8 @@ from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
-from kagkit.domain.pack_schema import MigrationSpec, Pack
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered, unknown_step
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
@@ -53,25 +55,19 @@ def check_migrations(rows: Rows, pack: Pack) -> list[str]:
     if not pack.migrations:
         return ["empty input"]
 
-    versions = [m.version for m in pack.migrations]
-    nums = sorted(int(v) for v in versions if v.isdigit())
-    if nums != list(range(1, len(pack.migrations) + 1)):
-        errors.append(f"migration numbering gap or invalid version: {versions}")
-
+    errors += number_gaps(pack)
     recorded = {r["version"]: r for r in rows.table("schema_migration")}
-    pack_by_ver = {m.version: m for m in pack.migrations}
+    wanted = numbered(pack, recorded.values())
 
     for ver, rec in sorted(recorded.items()):
-        if ver not in pack_by_ver:
-            errors.append(f"recorded migration {ver} missing from pack")
-        elif rec["sha256"] != pack_by_ver[ver].sha256:
-            errors.append(
-                f"migration {ver} sha256 mismatch (recorded {rec['sha256'][:12]}, pack {pack_by_ver[ver].sha256[:12]})"
-            )
+        if ver not in wanted:
+            errors.append(unknown_step(pack, rec))
+        elif rec["sha256"] != (sha := wanted[ver][1].sha256):
+            errors.append(f"migration {ver} sha256 mismatch (recorded {rec['sha256'][:12]}, pack {sha[:12]})")
 
-    for mig in pack.migrations:
-        if mig.version not in recorded:
-            errors.append(f"pending migration {mig.version}_{mig.slug}")
+    for ver, (_, mig) in wanted.items():
+        if ver not in recorded:
+            errors.append(f"pending migration {ver}_{mig.slug}")
     return errors
 
 
@@ -175,45 +171,42 @@ def migrate_rows(rows: Rows, pack: Pack, now_iso: str) -> tuple[Rows, MigrationS
     if not pack.migrations:
         return rows, MigrationStatus(ok=False, applied=[], errors=["empty input: pack has zero migrations"])
 
-    versions = [m.version for m in pack.migrations]
-    nums = sorted(int(v) for v in versions if v.isdigit())
-    if nums != list(range(1, len(pack.migrations) + 1)):
-        return rows, MigrationStatus(
-            ok=False,
-            applied=[],
-            errors=[f"migration numbering gap or invalid version: {versions}"],
-        )
+    if gaps := number_gaps(pack):
+        return rows, MigrationStatus(ok=False, applied=[], errors=gaps)
 
     recorded = {r["version"]: r for r in rows.table("schema_migration")}
-    pack_by_ver = {m.version: m for m in pack.migrations}
+    wanted = numbered(pack, recorded.values())
     errors: list[str] = []
     for ver, rec in sorted(recorded.items()):
-        if ver not in pack_by_ver:
-            errors.append(f"recorded migration {ver} missing from pack")
-        elif rec["sha256"] != pack_by_ver[ver].sha256:
+        if ver not in wanted:
+            errors.append(unknown_step(pack, rec))
+        elif rec["sha256"] != wanted[ver][1].sha256:
             errors.append(f"migration {ver} sha256 mismatch (history was edited)")
     if errors:
         return rows, MigrationStatus(ok=False, applied=[], errors=errors)
 
     applied: list[str] = []
     working = rows.copy()
-    pending: list[MigrationSpec] = [m for m in pack.migrations if m.version not in recorded]
-    for mig in pending:
+    for ver, (part, mig) in wanted.items():
+        if ver in recorded:
+            continue
         try:
             for step in mig.steps:
                 _apply_step(working, step.op, step.params)
         except ValueError as exc:
-            return rows, MigrationStatus(ok=False, applied=applied, errors=[f"migration {mig.version}: {exc}"])
+            return rows, MigrationStatus(ok=False, applied=applied, errors=[f"migration {ver}: {exc}"])
         working.upsert(
             "schema_migration",
             {
-                "version": mig.version,
-                "pack": pack.name,
+                "version": ver,
+                "pack": part.name,
                 "applied_at": now_iso,
                 "sha256": mig.sha256,
             },
         )
-        applied.append(f"{mig.version}_{mig.slug}")
+        if pack.parts and not any(r["pack"] == part.name for r in recorded.values()) and mig is part.migrations[0]:
+            add_seed_words(working, part)  # with its first change, so that a pack is never there by half
+        applied.append(f"{ver}_{mig.slug}")
 
     if applied:
         # Ensure mutated rows remain structurally clean for review keys.
@@ -221,10 +214,10 @@ def migrate_rows(rows: Rows, pack: Pack, now_iso: str) -> tuple[Rows, MigrationS
     return working, MigrationStatus(ok=True, applied=applied, errors=[])
 
 
-def upgraded_rows(rows: Rows, pack: Pack, seen: Collection[str]) -> Rows:
-    """Rows from a deletion, taken through the steps of the pack that they have not seen."""
+def upgraded_rows(rows: Rows, pack: Pack, seen: Collection[str], recorded: Iterable[Mapping[str, Any]] = ()) -> Rows:
+    """Rows from a deletion, taken through the steps that they have not seen. `recorded`: the changes of the KB, for its numbers."""
     working = rows.copy()
-    for mig in (m for m in pack.migrations if m.version not in seen):
+    for mig in (m for ver, (_, m) in numbered(pack, recorded).items() if ver not in seen):
         for step in mig.steps:
             _apply_step(working, step.op, step.params)
     return working

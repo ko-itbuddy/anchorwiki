@@ -226,7 +226,7 @@ class CachePolicy:
 
 @dataclass(frozen=True)
 class KBConfig:
-    pack: str
+    pack: tuple[str, ...]  # one or several; `kb.toml` writes one as a plain string
     store: str = "sqlite"
     codec: str = "sqldump"
     cache: str = "sqlite-cache"
@@ -237,6 +237,10 @@ class KBConfig:
     identity_problems: tuple[str, ...] = ()
     timezone: str = ""  # which day a time belongs to when a search names a day; "" = the zone of the computer
     missed: bool = False  # keep the questions without an answer in a list on this machine
+
+    def __post_init__(self) -> None:
+        if isinstance(self.pack, str):
+            object.__setattr__(self, "pack", (self.pack,))
 
 
 @dataclass(frozen=True)

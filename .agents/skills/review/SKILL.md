@@ -9,7 +9,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 1. Fetch the next unreviewed row: `uv run scripts/review.py next --kb <dir>`. After filling the map, take only the filled rows: add `--filled`, or `--row-key '<key>'` for one.
    Many descriptions written by an AI: start with `uv run scripts/review.py next --kb <dir> --sample` and review the drawn `row_keys` one by one with `--row-key`. When `review_all_from_refuted` or more of them are refuted, review all the others too. Otherwise tell the user how many were not reviewed; they stay `미확인`.
-2. Invoke `kb-reviewer` with ONLY the returned JSON and the pack's `reviewer.md` (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.
+2. Invoke `kb-reviewer` with ONLY the returned JSON and the file its `checklist` names (no writer notes). It must not be the agent that wrote the row, and do not tell it the verdict you expect, also when asking again.
 3. Record the verdict: `uv run scripts/review.py add --kb <dir> --row-key '<key>' --verdict <pass|refuted|unresolved> --reason '<reason>'`. It counts as a model's verdict. Never use `--by-person`: when the user wants to confirm a row personally, give them the command to run in their own terminal.
    A node or relation whose `evidence` is empty cannot pass by a model's review, and `review.py add` refuses it. Record `unresolved`, have its source recorded with `record.py ... --evidence '<place>'`, and review it again. No source to be found: show the user the row and give them the command with `--by-person` to run in their own terminal.
 4. Act on the verdict:

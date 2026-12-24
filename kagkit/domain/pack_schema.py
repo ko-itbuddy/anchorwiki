@@ -29,6 +29,11 @@ VALID_WRITERS: frozenset[str] = frozenset({"", "tool", "tool-only"})
 VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
+# What a type is, across domains. The catalogue of relations says which roles a relation joins.
+ROLES = (
+    "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
+)
+ANY = "*"
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
 }
@@ -58,6 +63,42 @@ class NodeTypeSpec:
     fields: dict[str, FieldSpec] = field(default_factory=dict)
     writer: str = ""
     role: str = ""  # DECISION: rows with a state, see domain/decision.py
+    part: str = ""  # `role`, or what the catalogue of relations says of a type with this name
+
+
+@dataclass(frozen=True)
+class Names:
+    """What a list is called that is seen from one end of a relation."""
+
+    ko: str
+    en: str
+
+
+TWO_WAY = "two"
+
+
+@dataclass(frozen=True)
+class RelationMeaning:
+    """See domain/relation_catalogue.py. `src` is the end that acts, names or claims."""
+
+    name: str
+    purpose: str = ""
+    means: str = ""
+    way: str = "one"
+    at_src: Names | None = None
+    at_dst: Names | None = None
+    between: tuple[tuple[str, str], ...] = ()  # pairs of roles
+    writer: str = ""
+    proof: str = ""  # "both": a quote for each end
+    waits: str = ""  # the end that waits while the other one is not done
+    follows: str = ""  # the end to look at when the other one changes
+    under: str = ""  # the wider relation it belongs to
+    weak: bool = False  # says only that there is something
+    now: dict[str, str] = field(default_factory=dict)  # role of the source, or ANY -> the name that is used instead
+    fields: dict[str, FieldSpec] = field(default_factory=dict)
+
+    def joins(self, src: str, dst: str) -> bool:
+        return (src, dst) in self.between or (self.way == TWO_WAY and (dst, src) in self.between)
 
 
 @dataclass(frozen=True)
@@ -68,6 +109,15 @@ class RelSpec:
     dst: tuple[str, ...]
     writer: str = ""
     role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
+    said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
+    own: RelationMeaning | None = None  # read from `said`
+    # What the catalogue says of this name, each for a role of the source or ANY. Ask `Pack.meaning`, never this.
+    shared: tuple[tuple[str, RelationMeaning], ...] = ()
+    # Of several packs read as one: the pairs of types that it joins, and who writes each. None: every `src` with every `dst`.
+    pairs: dict[tuple[str, str], str] | None = None
+
+    def allows(self, src: str, dst: str) -> bool:
+        return src in self.src and dst in self.dst if self.pairs is None else (src, dst) in self.pairs
 
 
 @dataclass(frozen=True)
@@ -150,9 +200,22 @@ class Pack:
     has_eval: bool
     raw_fingerprint: str = ""
     gap_reasons: dict[str, str] = field(default_factory=dict)  # reason code -> who may close it
+    parts: tuple[Pack, ...] = ()  # the packs that were merged into this one, see domain/pack_merge.py
 
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
+
+    def meaning(self, rel: str, src: str, dst: str) -> RelationMeaning | None:
+        """What `rel` means between these two types. None: one-way, with the label of the pack and nothing else.
+
+        The name alone does not decide: a relation of somebody's own may have a name of the catalogue by chance.
+        """
+        spec = self.rels.get(rel)
+        if spec is None:
+            return None
+        a, b = (self.node_types[t].part if t in self.node_types else "" for t in (src, dst))
+        fits = (meant for role, meant in spec.shared if role in (ANY, a) and meant.joins(a, b))
+        return next(fits, spec.own)
 
 
 def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[str]) -> None:
@@ -164,7 +227,7 @@ def _role_errors(pack: Pack) -> list[str]:
     errors: list[str] = []
     decisions = {key for key, spec in pack.node_types.items() if spec.role == DECISION}
     for key, spec in sorted(pack.node_types.items()):
-        if spec.role not in ("", DECISION):
+        if spec.role not in ("", *ROLES):
             errors.append(f"node type {key!r} has invalid role {spec.role!r}")
         if spec.role == DECISION:
             for name, wanted in _DECISION_FIELDS.items():
@@ -189,6 +252,19 @@ def reserved_names(pack: Pack) -> list[str]:
 
 
 CHECKLIST_OF_A_PERSON = f"checklist_version in pack.toml may not be {PERSON!r}: a review that says so is one that a person gave. Write another value there, for example \"1\""
+
+
+def _migration_errors(pack: Pack) -> list[str]:
+    errors, numbers = [], []
+    for mig in pack.migrations:
+        if not re.match(r"^\d{4}$", mig.version):
+            errors.append(f"migration version {mig.version!r} must be 4 digits")
+            continue
+        numbers.append(int(mig.version))
+        errors += [f"migration {mig.version} has unknown op {step.op!r}" for step in mig.steps if step.op not in VALID_MIGRATION_OPS]
+    if numbers and sorted(numbers) != (expected := list(range(1, len(numbers) + 1))):
+        errors.append(f"migration numbering gap or duplicate: got {sorted(numbers)}, expected {expected}")
+    return errors
 
 
 def lint_pack(pack: Pack) -> list[str]:
@@ -272,23 +348,10 @@ def lint_pack(pack: Pack) -> list[str]:
 
     if not pack.migrations:
         errors.append("migrations/ has zero migration files (empty input)")
-    else:
-        seen_nums: list[int] = []
-        for mig in pack.migrations:
-            if not re.match(r"^\d{4}$", mig.version):
-                errors.append(f"migration version {mig.version!r} must be 4 digits")
-                continue
-            num = int(mig.version)
-            seen_nums.append(num)
-            for step in mig.steps:
-                if step.op not in VALID_MIGRATION_OPS:
-                    errors.append(f"migration {mig.version} has unknown op {step.op!r}")
-        if seen_nums:
-            expected = list(range(1, len(seen_nums) + 1))
-            if sorted(seen_nums) != expected:
-                errors.append(
-                    f"migration numbering gap or duplicate: got {sorted(seen_nums)}, expected {expected}"
-                )
+    for part in pack.parts or (pack,):
+        errors.extend(_migration_errors(part))
+        if part.term_seeds and not part.migrations:
+            errors.append(f"pack {part.name!r}: terms.toml has seed words, and only a first change (migrations/0001_...toml) brings them into a KB")
 
     if not pack.has_examples:
         errors.append("examples/ directory missing or empty")

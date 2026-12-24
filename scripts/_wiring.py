@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -54,10 +54,11 @@ from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.disclosure import Guard
+from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
+from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.repository import repository_in
 from kagkit.domain.shell_words import quoted
@@ -74,7 +75,7 @@ class KBContext:
     kb_dir: Path
     dump_dir: Path
     cfg: KBConfig
-    pack_path: Path
+    pack_paths: tuple[Path, ...]
     pack: Pack
     fs: LocalFS
     clock: SystemClock
@@ -407,12 +408,12 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
         kb_dir, fs = Path(entry.path).resolve(), LocalFS(REPO_ROOT)
         try:
             sources = own_sources(folders.read(kb_id).sources.values())
-            pack_path = resolve_pack_path(fs.read_kb_config(str(kb_dir)).pack, kb_dir)
+            pack_paths = resolve_packs(fs.read_kb_config(str(kb_dir)), kb_dir)
             places = [(s, Path(fs.resolve_path(str(kb_dir), str(s["location"])))) for s in sources if not str(s["location"]).startswith(("http://", "https://"))]
-            packs = [] if pack_path.is_relative_to(REPO_ROOT) else [pack_path]
+            packs = [place for place in pack_paths if not place.is_relative_to(REPO_ROOT)]
             if linked_folders(kb_dir) or open_questions(kb_dir, [place for _, place in places], packs):
                 return "it names places or settings that you have not accepted on this machine"
-            pack = TomlPackLoader().load(str(pack_path))
+            pack = open_packs(TomlPackLoader(), pack_paths)
             vcs, closed = last_fetched(kb_dir, [
                 (str(s["name"]), place, s["main_branch"], (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code")
                 for s, place in places
@@ -526,6 +527,34 @@ def resolve_pack_path(pack_ref: str, kb_dir: Path | None = None) -> Path:
     raise FileNotFoundError(f"pack directory not found: {spelled(pack_ref)}{looked}")
 
 
+def resolve_packs(cfg: KBConfig, kb_dir: Path | None = None) -> list[Path]:
+    return [resolve_pack_path(ref, kb_dir) for ref in cfg.pack]
+
+
+def open_packs(loader: TomlPackLoader, places: Sequence[Path]) -> Pack:
+    """The packs of a KB, read as one."""
+    return merge_packs([loader.load(str(place), beside=len(places) > 1) for place in places], loader.catalogue())
+
+
+def packs_that_know(part: str, key: str) -> str:
+    """The packs of the program that have this type, relation or kind of evidence, and how one gets into the KB; "" for none."""
+    loader, having = TomlPackLoader(), []
+    if not key.startswith(RESERVED):
+        places = sorted(p.parent for p in (REPO_ROOT / "packs").glob("*/pack.toml"))
+        having = [f"packs/{p.name}" for p in places if key in getattr(loader.load(str(p)), part)]
+    return f". It is in {', '.join(having)}: `uv run scripts/pack.py add <pack> --kb <dir>` brings a pack into this KB" if having else ""
+
+
+def pack_as_written(pack: Path, kb_dir: Path) -> str:
+    """The path of a pack for `kb.toml`: a short one that also holds on another computer, where there is one."""
+    repo = next((d for d in (kb_dir, *kb_dir.parents) if (d / ".git").exists()), kb_dir)
+    near = next((top for top in (REPO_ROOT, kb_dir, kb_dir.parent) if pack.is_relative_to(top)), None)
+    if near is None and not pack.is_relative_to(repo):
+        return pack.as_posix()
+    ref = Path(os.path.relpath(pack, near or kb_dir)).as_posix()
+    return ref if resolve_pack_path(ref, kb_dir) == pack else pack.as_posix()  # another folder of that name comes first
+
+
 def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
     places = [str(row["location"]) for row in own_sources(codec.read_table(str(kb_dir / "dumps"), "source"))]
@@ -533,8 +562,7 @@ def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
 
 
 def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
-    pack = resolve_pack_path(cfg.pack, kb_dir)
-    packs = [] if pack.is_relative_to(REPO_ROOT) else [pack]
+    packs = [pack for pack in resolve_packs(cfg, kb_dir) if not pack.is_relative_to(REPO_ROOT)]
     return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
 
 
@@ -580,14 +608,14 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     clock = SystemClock()
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
-    pack_path = resolve_pack_path(cfg.pack, kb_dir)
+    pack_paths = resolve_packs(cfg, kb_dir)
     if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):  # before the sources are read from the dumps
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     if questions := _about_state(kb_dir):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
-    pack = loader.load(str(pack_path))
+    pack = open_packs(loader, pack_paths)
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     codec = make_codec(cfg.codec, peers.refuse, clock)
@@ -625,7 +653,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         kb_dir=kb_dir,
         dump_dir=kb_dir / "dumps",
         cfg=cfg,
-        pack_path=pack_path,
+        pack_paths=tuple(pack_paths),
         pack=pack,
         fs=fs,
         clock=clock,
