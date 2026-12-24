@@ -185,7 +185,7 @@ class KbCase(unittest.TestCase):
             self.assertEqual(done[0], 0, done)
 
     def rows(self):
-        return SqlDumpCodec("sqldump-3").read(self.dumps)
+        return SqlDumpCodec("sqldump-4").read(self.dumps)
 
     def bytes(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in Path(self.dumps).iterdir()}
@@ -572,7 +572,7 @@ class TestFillingUncertainCalls(KbCase):
             rows.upsert("node", {"id": name, "type": "module", "label": name, "summary": "", "attrs_json": "{}",
                                  "origin": "agent", "confidence": "heuristic", **fields})
             with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):
-                SqlDumpCodec("sqldump-3").write(self.dumps, rows)  # as an older program or a hand edit left it
+                SqlDumpCodec("sqldump-4").write(self.dumps, rows)  # as an older program or a hand edit left it
             with self.subTest(name):
                 code, out, err = run(record.main, "show", "--row", f"node:{name}", "--kb", str(self.kb))
                 self.assertEqual((code, out), (1, ""))
@@ -589,20 +589,20 @@ class TestFillingUncertainCalls(KbCase):
                                  "origin": "extract", "confidence": "tool-checked"})
         rows.upsert("evidence", {"row_key": f"node:{self.MAIL}", "seq": 1, **self.cite(2)[0]})
         rows.upsert("edge", old)
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         before = self.bytes()
         self.assertIn(f"FAIL C16_hand_relations {key}: no gap was filled by it", self.c16())
         self.assertIn("review.py add --verdict refuted", self.c16())
         self.assertIn("record.py show --row", self.c16())
         for shown in (old, {**old, "confidence": "confirmed"}):  # what it prints can be given back
             rows.upsert("edge", shown)
-            SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+            SqlDumpCodec("sqldump-4").write(self.dumps, rows)
             done = run(record.main, "show", "--row", key, "--kb", str(self.kb))
             self.assertEqual((done[0], json.loads(done[1])), (0, old), done)
         self.assertEqual(run(record.main, "show", "--row", f"{key}x", "--kb", str(self.kb))[0], 1)
         self.assertEqual(run(record.main, "show", "--row", "nonsense", "--kb", str(self.kb))[0], 1)
         rows.upsert("edge", old)
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         self.assertIn("(origin owner) cite the document", self.c16())  # its line alone is refused below
         self.assertIn("from a registered document", self.record(
             "edge", {**old, "origin": "owner"}, "", "--evidence", json.dumps(self.cite(5)))[2])
@@ -633,7 +633,7 @@ class TestFillingUncertainCalls(KbCase):
         rows.upsert("edge", row)
         for n, item in enumerate(evidence, 1):
             rows.upsert("evidence", {"row_key": f"edge:{src}|calls|{dst}", "seq": n, **item})
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         return {**row, "confidence": "heuristic"}
 
     def test_which_line_keeps_a_call_from_before_gaps(self) -> None:
@@ -660,7 +660,7 @@ class Job {
             rows.upsert("node", {"id": base + name, "type": "function", "label": name, "summary": "", "attrs_json": "{}",
                                  "origin": "extract", "confidence": "tool-checked"})
             rows.upsert("evidence", {"row_key": f"node:{base}{name}", "seq": 1, **self.cite(first, last)[0]})
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         for src, dst, places, right in (
             ("Job.run", "Mail.send", ["12"], True), ("Job.run", "Mail.send", ["./12"], True),
             ("Job.run", "Mail.send", ["5"], False), ("Job.run", "Mail.send", ["4"], False), ("Job.run", "Mail.send", ["1-13"], False),
@@ -678,14 +678,14 @@ class Job {
                 for item in [e for e in left.table("evidence") if e["row_key"] == key]:
                     left.delete("evidence", (key, item["seq"]))
                 left.delete("edge", (base + src, "calls", base + dst))
-                SqlDumpCodec("sqldump-3").write(self.dumps, left)
+                SqlDumpCodec("sqldump-4").write(self.dumps, left)
 
     def test_a_kept_call_leaves_its_stale_lines_behind(self) -> None:
         rows = self.rows()
         for one in (self.RUN, self.MAIL):
             rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
                                  "origin": "extract", "confidence": "tool-checked"})
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         row = self.old_call(self.RUN, self.MAIL, self.cite(6))
         commit(self.root / "api", {"src/Jobs.java": GAPS.replace("next(mail.stop());", "next(0);")})
         key = f"edge:{self.RUN}|calls|{self.MAIL}"
@@ -710,7 +710,7 @@ class Job {
         for one in (self.RUN, self.MAIL):
             rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
                                  "origin": "extract", "confidence": "tool-checked"})
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         key = f"edge:{self.RUN}|calls|{self.MAIL}"
         self.old_call(self.RUN, self.MAIL, self.cite(1))
         self.judge(key, "pass")
@@ -732,7 +732,7 @@ class Job {
         rows.upsert("edge", {**row, "confidence": "confirmed"})
         for review_row in [r for r in rows.table("review") if r["row_key"].endswith(self.POST)]:
             rows.delete("review", (review_row["row_key"], review_row["round"]))
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         self.assertRegex(self.c16(), "FAIL C16.*a second answer to the gap")
 
     def test_another_spelling_of_the_path_is_the_same_line(self) -> None:
@@ -756,7 +756,7 @@ class Job {
         self.assertRegex(status, r"api: .* drawn by tool=\d+ model=1 person=0 \| open gaps .*call-unresolved=5")
         self.assertRegex(status, r"relations drawn by tool=\d+ model=1 person=0, not reviewed 1 \| open \d+, for a model \d+")
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.MAIL}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.MAIL}").ok)
         before = self.bytes()
         self.assertIn(" lowered=0 ", self.full())
         self.assertEqual(self.bytes(), before)
@@ -811,7 +811,7 @@ class Job {
         self.fill(self.send_gap(), self.MAIL)
         self.review("pass")
         key = f"edge:{self.RUN}|calls|{self.MAIL}"
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, key).ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, key).ok)
         commit(self.root / "api", {"src/Jobs.java": GAPS.replace("{ T mail;", "{ Post mail;")})
         said = next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C7" in x)
         self.assertTrue(said.startswith("FAIL") and key in said, said)
@@ -867,7 +867,7 @@ class Job {
         self.assertIn("ok C16", self.c16())
         rows = self.rows()
         rows.delete("evidence", (f"node:{gap['id']}", 2))
-        SqlDumpCodec("sqldump-3").write(self.dumps, rows)
+        SqlDumpCodec("sqldump-4").write(self.dumps, rows)
         self.assertRegex(self.c16(), "WARN C16.*add --evidence")  # stored by an earlier version
         self.none(gap)
         self.assertIn("ok C16", self.c16())
@@ -913,7 +913,7 @@ class Job {
         self.full()
         self.assertEqual(self.bytes(), before)
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, f"node:{gap['id']}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{gap['id']}").ok)
         self.assertRegex(self.map("--status")[0], r"not reviewed 0 ")
         commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("class Post { void send() {} }", "class Post { }")})
         self.map()  # fewer candidates and other lines: still none of them
@@ -955,7 +955,7 @@ class Job {
                 self.none(gap)
                 if reviewed:
                     self.review("pass")
-                    self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, f"node:{gap['id']}").ok)
+                    self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{gap['id']}").ok)
                 commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
                 self.map()
                 left = self.stored_gap(gap["id"])
@@ -982,7 +982,7 @@ class Job {
         links = self.edges("requests")
         self.assertTrue(links)
         self.assertTrue(add_review_verdict(
-            SqlDumpCodec("sqldump-3"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
+            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
         gone = refuted_rows(self.rows())
         self.assertLessEqual({f"edge:{a}|requests|{b}" for a, b in links}, gone)
         self.map()
@@ -1034,7 +1034,7 @@ class Job {
         gap = self.send_gap()
         self.fill(gap, self.POST)
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.POST}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.POST}").ok)
         self.sure = "Mail"
         out = self.full()
         self.assertIn(f"  contradicted edge:{self.RUN}|calls|{self.POST}", out)
@@ -1085,10 +1085,10 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(self.gaps("base-unbound"), [])
 
         done = add_review_verdict(
-            SqlDumpCodec("sqldump-3"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="pass", reason="read both"
+            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="pass", reason="read both"
         )
         self.assertTrue(done.ok, done.error)
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-3"), self.dumps, PACK, f"node:{BIND}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{BIND}").ok)
         self.map()
         self.assertEqual(self.edges("requests"), dict.fromkeys(links, "tool-checked"))
         before = self.bytes()

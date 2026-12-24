@@ -83,7 +83,8 @@ flowchart TB
 
 - id는 소스 이름·파일 경로·전체 이름만으로 정합니다: `mod.<source>/<path>`, `fn.<source>/<path>::<qualname>`, `cla.<source>/<path>::<qualname>`. 소스를 더하거나 나눠 추출해도 바뀌지 않고, 파일을 옮기면 바뀝니다.
 - 호출 연결은 분석기(`CodeAnalyzer` 포트)가 대상을 확인한 것만 만듭니다. Python은 표준 라이브러리 `ast`로 같은 파일의 정의, `self.m()`, 파일 하나로 정해지는 import를 확인합니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않습니다.
-- 0.1.0에서 만든 KB는 `uv run --extra map scripts/migrate.py --ids --kb <dir>`로 미리 보고 `--apply`로 옮깁니다. 대상이 하나로 정해지지 않는 행은 옛 id에 `held`로 남습니다.
+- 이전 형식의 KB는 `uv run scripts/migrate.py --format --kb <dir>`로 한 번 옮깁니다. 백업을 먼저 만들고, 새 파일을 옛 파일과 줄마다 비교한 뒤에만 바꿉니다. 0.2.0 전의 KB는 먼저 AnchorWiki 0.5.0의 `uv run --extra map scripts/migrate.py --ids --apply --kb <dir>`로 옮깁니다.
+- 원본 파일의 이름이 바뀌면 `uv run scripts/migrate.py --ids --resolve-path '<소스>:<옛 경로>=<새 경로>' --kb <dir>`로 미리 보고 `--apply`로 행을 따라 옮깁니다.
 
 > 참고: `jsonfile` 저장소와 `jsonl` 코덱은 유지보수 단순화를 위해 제거되었습니다. 기본 런타임은 **`sqlite` + `sqldump`** 조합이며, 헥사고날 포트 계약을 만족하는 어떤 DB·코덱으로도 교체할 수 있습니다.
 
@@ -120,7 +121,7 @@ flowchart TB
 | 지식 그래프 | `node`, `edge`, `evidence` | 개념/화면/페이지/함수 노드, 타입 검증 관계, 불변 근거 앵커 |
 | **키워드 스키마** | `concept`, `concept_rel`, `term`, `node_concept` | 동의어·상하위(`isA`, `partOf`, `causes`, `synonym`) 개념망과 일상어↔노드 정렬 |
 | 신뢰·이력 | `review`, `schema_migration` | 추가 전용(append-only) 독립 검토 판정(1~3라운드), 팩 마이그레이션 이력 |
-| 시간·삭제 | `row_time`, `note`, `deleted_row` | 행을 적고 고친 때, 원본이 바뀐 것을 알아챈 때, 지우고 되살린 기록. SQL 텍스트 파일에만 있음(`sqldump-3`) |
+| 시간·삭제 | `row_time`, `note`, `deleted_row` | 행을 적고 고친 때, 원본이 바뀐 것을 알아챈 때, 지우고 되살린 기록. SQL 텍스트 파일에만 있음 |
 | 파생 인덱스 (SQLite) | `node_fts`, `chunk_fts`, `term_rule`, `chunk_node_rule` | `build.py`가 재생성하는 FTS5 전문 검색(한글은 두 글자씩 끊어 색인, 제목과 본문은 따로)과 규칙 기반 키워드 인덱스 |
 
 ### 무코드 커스터마이징 (`packs/<이름>/`)

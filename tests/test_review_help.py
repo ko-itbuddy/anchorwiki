@@ -81,7 +81,7 @@ class ReviewHelpTest(GitKBCase):
 
 class SampleTest(GitKBCase):
     def fill(self, count: int) -> None:
-        codec, dumps = SqlDumpCodec("sqldump"), str(self.kb / "dumps")
+        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.kb / "dumps")
         rows = codec.read(dumps)
         rows.set_table("node", rows.table("node") + [
             {"id": f"rule.{n}", "type": "concept", "label": f"rule {n}", "summary": f"text {n}", "attrs_json": "{}",
@@ -103,7 +103,7 @@ class SampleTest(GitKBCase):
         wrong = {f"node:rule.{n}" for n in range(0, 60, 10)}  # 6 of 60
         self.assertGreaterEqual(len(wrong.intersection(first["row_keys"])), first["review_all_from_refuted"])
         self.assertIn(self.next_key(), {f"node:rule.{n}" for n in range(60)})
-        self.assertEqual({n["confidence"] for n in SqlDumpCodec("sqldump").read(str(self.kb / "dumps")).table("node") if n["id"].startswith("rule.")}, {"heuristic"})
+        self.assertEqual({n["confidence"] for n in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("node") if n["id"].startswith("rule.")}, {"heuristic"})
 
     def next_key(self) -> str:
         return json.loads(self.ok("review", "next"))["row_key"]

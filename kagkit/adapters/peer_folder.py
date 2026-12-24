@@ -23,7 +23,7 @@ from kagkit.adapters.codec.sqldump import rows_in
 from kagkit.adapters.peers import read_list
 from kagkit.adapters.seen_kbs import seen
 from kagkit.domain.disclosure import Peer
-from kagkit.domain.model import DUMP_FORMATS, Rows
+from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, Rows
 from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
 from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
@@ -37,6 +37,7 @@ MAX_DUMPS = 256 * 1024 * 1024  # all files that are read of one KB
 EMPTY = "its dumps are empty: no item is recorded there"
 _TRIES, _PAUSE = 5, 0.1
 _NEWER = "it was written by a newer version of AnchorWiki; update this one"
+_OLDER = "it has an older format; whoever keeps it runs scripts/migrate.py --format"
 
 
 class _NotRead(Exception):
@@ -137,6 +138,8 @@ def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:
     if who.id != entry.id:
         raise _NotRead("another KB lies in its folder now (the id differs)")
     codec = data.get("codec", "sqldump")
+    if isinstance(codec, str) and codec in OLD_FORMATS:
+        raise _NotRead(_OLDER)
     if not isinstance(codec, str) or codec not in DUMP_FORMATS:
         raise _NotRead(_NEWER)
     return who, DUMP_FORMATS[codec]

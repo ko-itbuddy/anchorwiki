@@ -128,7 +128,7 @@ class KnowledgeBase(unittest.TestCase):
         return self.run_script("ingest", code=code)
 
     def pieces(self) -> list[str]:
-        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk")
+        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk")
         return sorted(str(chunk["text"]) for chunk in rows)
 
     def assert_nowhere(self, output: str, *values: str) -> None:

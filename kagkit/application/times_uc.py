@@ -8,7 +8,7 @@ from datetime import datetime
 
 from kagkit.application.migrate_uc import set_codec
 from kagkit.application.record_dates_uc import dates_of_all
-from kagkit.domain.model import Rows, way_to_times
+from kagkit.domain.model import Rows, older_format
 from kagkit.domain.record_date import Seen
 from kagkit.domain.row_time import SINCE, as_text, lines_from_history, timed_keys, with_merge_attributes
 from kagkit.domain.source_date import in_future
@@ -52,9 +52,7 @@ def migrate_times(
 ) -> TimesMigration:
     """`codec`: the one of the new format; `stored_as`: the format of the KB; `unknown`: do not read the history."""
     if stored_as not in ("sqldump-2", WITH_TIMES):
-        return TimesMigration(
-            f"the KB has the format {stored_as}, in which functions have older names; {way_to_times(stored_as)}"
-        )
+        return TimesMigration(older_format(stored_as))
     with codec.locked(dump_dir):
         state = codec.load(dump_dir)
         if state.format_errors:

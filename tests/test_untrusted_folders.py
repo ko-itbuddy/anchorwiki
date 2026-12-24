@@ -1253,7 +1253,7 @@ class TestStateFolder(Case):
         (kb / ".gitignore").write_text("mine.txt", encoding="utf-8")
         self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))[0], 0)
         self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\nkb.db\nkb.db-*\n")
-        SqlDumpCodec("sqldump-3").read(str(kb / "dumps"))
+        SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
         self.assertTrue((kb / ".state").is_dir())
         for name in ("kb.db", "kb.db-wal", "kb.db-shm"):
             (kb / name).write_bytes(b"built")
@@ -1274,7 +1274,7 @@ class TestStateFolder(Case):
         git(self.tmp, "init", "-q", "-b", "main", str(home))
         kb = home / "kb"
         self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))
-        SqlDumpCodec("sqldump-3").read(str(kb / "dumps"))
+        SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
         self.assertNotIn("one machine only", self.run_main("check", "--kb", str(kb))[1])
         git(home, "add", "-f", "kb/.state")
         self.assertIn("one machine only", self.run_main("check", "--kb", str(kb))[1])

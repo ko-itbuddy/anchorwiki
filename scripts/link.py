@@ -105,7 +105,7 @@ def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
     done = scan_links(
         ctx.codec, str(ctx.dump_dir), ctx.pack, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir),
-        name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec, apply=args.apply,
+        name=args.name, kept=Kept(address, folder), apply=args.apply,
     )
     if done.error:
         print(f"FAIL link scan {done.error}", file=sys.stderr)
@@ -171,7 +171,7 @@ def _none(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
     done = answer_none(
         ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir), value=args.value,
-        reason=args.reason, ask_again=args.ask_again, name=args.name, kept=Kept(address, folder), stored_as=ctx.cfg.codec,
+        reason=args.reason, ask_again=args.ask_again, name=args.name, kept=Kept(address, folder),
     )
     if done.error:
         print(f"FAIL link none {done.error}", file=sys.stderr)
@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
         res = add_link(
             ctx.codec, dumps, ctx.pack, reading, node=args.node, item_id=args.item, rel=RESERVED + args.rel, itself=ctx.cfg.identity.id,
-            name=args.name, kept=Kept(address, folder, tuple(map(stored_address, args.address)), args.branch), stored_as=ctx.cfg.codec,
+            name=args.name, kept=Kept(address, folder, tuple(map(stored_address, args.address)), args.branch),
         )
         if res.ok and first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
             print(f"note: both knowledge bases are private. Whoever can read this one will see the name of the linked item of {peer}")

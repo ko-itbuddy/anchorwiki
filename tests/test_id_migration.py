@@ -63,7 +63,7 @@ class _KB:
         self.clock = FixedClock(datetime(2026, 12, 1, tzinfo=timezone.utc))
         init_kb(
             self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.dir),
-            pack_rel=f"packs/{pack_name}", pack_abs=str(ROOT / "packs" / pack_name), codec_name="sqldump",
+            pack_rel=f"packs/{pack_name}", pack_abs=str(ROOT / "packs" / pack_name), codec_name="sqldump-4",
         )
         self.dumps = str(self.dir / "dumps")
 
@@ -164,7 +164,7 @@ class _Case(unittest.TestCase):
         second = kb.migrate(**{k: v for k, v in options.items() if k == "hold_unreadable"})
         self.assertTrue(second.ok, second.errors)
         self.assertEqual((second.applied, snapshot(kb.rows())), (0, after))
-        self.assertIn('codec = "sqldump-2"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn('codec = "sqldump-4"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
         return first
 
     def reused_ids(self) -> _KB:
@@ -585,58 +585,6 @@ def _copy_of(kb: _KB, directory: Path) -> _KB:
     other = object.__new__(_KB)
     other.__dict__.update(kb.__dict__, dir=directory, dumps=str(directory / "dumps"))
     return other
-
-
-class ShopExampleTest(_Case):
-    """The example KB in its old form, its anchors pointed at a commit of the same example code."""
-
-    def test_migration_keeps_reviews_and_every_correct_call(self) -> None:
-        kb = _KB(self.tmp)
-        shop = self.tmp / "shop"
-        for folder in ("code", "docs"):
-            shutil.copytree(ROOT / "examples" / "shop" / folder, shop / folder)
-        commit(shop / "code", {})
-        shutil.rmtree(kb.dir / "dumps")
-        shutil.copytree(ROOT / "tests" / "fixtures" / "shop-0.1.0", kb.dir / "dumps")
-        rows = kb.rows()
-        head = git(shop / "code", "rev-parse", "HEAD")
-        for table in ("evidence", "chunk"):
-            for item in rows.table(table):
-                anchor = json.loads(item["anchor_json"])
-                if "commit" in anchor:
-                    rows.upsert(table, dict(item, anchor_json=json.dumps(dict(anchor, commit=head), sort_keys=True, separators=(",", ":"))))
-        for name, folder in (("shop-code", "code"), ("shop-docs", "docs")):
-            rows.upsert("source", dict(rows.get("source", (name,)), location=str(shop / folder)))
-        kb.codec.write(kb.dumps, rows)
-
-        key = "node:fn.shop-code/refunds.py::check_refund_window"
-        old_review = reviews(kb.rows(), "node:fn.refunds.check_refund_window")
-        result = self.applied(kb)
-        rows = kb.rows()
-        self.assertEqual((result.deleted, result.held, result.lowered), ((), {}, ()))
-        self.assertEqual(reviews(rows, key), [(1, "pass", sha(rows, key))])
-        self.assertNotEqual(reviews(rows, key), old_review)
-        self.assertEqual(rows.get("node", (key[5:],))["confidence"], "confirmed")
-        self.assertEqual(evidence(rows, key), [(1, "shop-code", "refunds.py", 12, 14)])
-        self.assertEqual(confirmed_problems(rows), {})
-
-        def short(node_id: str) -> str:
-            return node_id.split("/", 1)[1]
-
-        calls = {(short(e["src"]), short(e["dst"])) for e in rows.table("edge") if e["rel"] == "calls"}
-        self.assertEqual(
-            calls,
-            {
-                ("coupons.py::apply_coupon", "coupons.py::get_coupon_discount"),
-                ("orders.py::create_order", "orders.py::Order"),
-                ("refunds.py::compute_refundable_amount", "coupons.py::apply_coupon"),
-                ("refunds.py::request_refund", "refunds.py::check_refund_window"),
-                ("refunds.py::request_refund", "refunds.py::compute_refundable_amount"),
-                ("refunds.py::request_refund", "payments.py::refund_payment"),
-            },
-        )
-        call = "edge:fn.shop-code/refunds.py::request_refund|calls|fn.shop-code/payments.py::refund_payment"
-        self.assertEqual(evidence(rows, call), [(1, "shop-code", "refunds.py", 29, 29)])
 
 
 if __name__ == "__main__":

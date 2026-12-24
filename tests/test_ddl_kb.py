@@ -123,7 +123,7 @@ class TestTablesInKb(unittest.TestCase):
         return done[1] + done[2]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
 
     def bytes(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir()}
@@ -206,7 +206,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def test_a_group_keeps_no_table_that_is_gone(self) -> None:
         self.ddl()
-        codec, pack = SqlDumpCodec("sqldump-3"), map_cli.load_kb_context(str(self.kb)).pack
+        codec, pack = SqlDumpCodec("sqldump-4"), map_cli.load_kb_context(str(self.kb)).pack
         done = run_grouping(codec, str(self.kb / "dumps"), pack, "one", lambda nodes, edges, seed=0: ("one", "1", [Group("all", "all", tuple(n.id for n in nodes))]))
         self.assertTrue(done.ok, done.error)
         self.assertIn("table.db/shop/order_item", {dst for _, _, dst in self.edges("groups")})
@@ -531,7 +531,7 @@ COMMENT ON TABLE orders IS 'what was sold';
 
     def confirm(self, binding: str) -> None:
         """As the gateway stores it after a review by a model that found the lines."""
-        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.kb / "dumps")
+        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.kb / "dumps")
         ctx = map_cli.load_kb_context(str(self.kb))
         rows = codec.read(dumps)
         if not any(e["row_key"] == f"node:{binding}" for e in rows.table("evidence")):

@@ -15,7 +15,7 @@ from tests.test_guard import MOST_SECONDS, guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
 
 OURS = SCRIPTS.replace("\\", "/")
-PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-3"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
+PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-4"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
 
 
 class _Both(_Folders):

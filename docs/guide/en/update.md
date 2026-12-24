@@ -148,29 +148,24 @@ After the push, merge the new branch instead of the old one.
 
 ## Move a knowledge base of an older format
 
-A knowledge base made with 0.1.0 has to move to the new format before you can search it by date, or delete something wrong and bring it back. After that only version 0.2.0 or later opens it, so everyone in the team updates AnchorWiki first. Then one person runs these in a terminal, in this order. Without `--apply`, the two `migrate.py` commands only show what would change.
+A knowledge base of an older format has to move once. Every command says so and changes nothing until it has moved. Older versions of AnchorWiki do not open the moved one, so everyone in the team updates first. Then one person runs these in a terminal.
 
 ```bash
 printf '.state/\nkb.db\nkb.db-*\n' >> ../team-wiki/kb/.gitignore
 git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Keep the files of one computer out of git"
-uv run scripts/trust.py --kb ../team-wiki/kb
-uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "Move the functions to their new names"
-uv run scripts/migrate.py --times --apply --kb ../team-wiki/kb
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
 uv run scripts/build.py --kb ../team-wiki/kb
 git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "Store the dates of the rows"
+git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 ```
 
 - **The first four lines take the files that each computer makes for itself out of Git.** 0.1.0 let the search file `kb.db` and the folder `.state` be committed. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.
-- **A person answers `trust.py`.** The command after it reads the exact names of the functions from the original code, so you are asked whether those folders may be read. One yes holds until the folder is moved or its Git settings change.
-- **A knowledge base copied to another place asks again.** If it reads folders outside its own repository, accept them once more for the copy.
-- **A repository cloned from a folder on your computer asks too.** Its remote address is a folder and not a server, and Git would open that folder as well.
-- **If every date is `unknown`, nothing is broken.** Only dates that the Git history tells exactly are taken over. If the files of the knowledge base came in one single commit, the history does not say when anything was written before it. Rows that change from now on get their exact time.
-- **With a pack of your own, look at `pack` in `kb.toml`.** If you see `pack directory not found`, put the pack into the team repository beside the knowledge base and write `pack = "my-pack"`. 0.2.0 and 0.2.1 do not find a pack written this way, so change it after the whole team has moved to 0.3.0.
+- **Nothing is lost.** The first command copies the old files to `kb/.state/backup/`, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says `all N rows moved`.
+- **When it stops, nothing is exchanged.** It says what stands in the way: a line that cannot be read, a file in `dumps/` that it does not know, or a backup that Git would take in (add the line `.state/` to `.gitignore`). Put that right and run the same command again.
+- **A run that was broken off** needs no cleaning up: run the same command again.
+- **From before version 0.2.0**, move it with AnchorWiki 0.5.0 first: `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`.
 
 ## Common messages
 

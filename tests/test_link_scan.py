@@ -113,7 +113,7 @@ class ScanCase(PeersCase):
 
     def new_kb(self, folder: str, *args: str) -> Path:
         kb = self.tmp / folder
-        self.ok(init, "--pack", "packs/jira-tickets", "--kb", str(kb), "--codec", "sqldump-3", *args)
+        self.ok(init, "--pack", "packs/jira-tickets", "--kb", str(kb), "--codec", "sqldump-4", *args)
         return kb
 
     def ticket(self, kb: Path, name: str, key: str, site: str = SITE, label: str = "환불 기능", **more: str) -> None:
@@ -371,12 +371,9 @@ class TestScan(ScanCase):
         self.assertIn("5 more", said)
         self.assertEqual(sum(1 for line in self.scan("--limit", "25").splitlines() if line.startswith("gap ")), 25)
 
-    def test_itself_and_an_older_format(self) -> None:
+    def test_itself(self) -> None:
         self.ok(peers, "add", str(self.plan))
         self.assertIn("this KB itself", run(link, "scan", "plan", "--kb", str(self.plan))[1])
-        old = self.tmp / "old"
-        self.ok(init, "--pack", "packs/jira-tickets", "--kb", str(old), "--codec", "sqldump-2", "--visibility", "private")
-        self.assertIn("migrate.py --times", run(link, "scan", "dev", "--kb", str(old))[1])
         self.assertTrue(read_identity(self.dev).id)
 
 

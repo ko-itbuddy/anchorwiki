@@ -48,7 +48,7 @@ class OutOfReachTest(unittest.TestCase):
 
     def passages(self) -> dict[str, int]:
         found: dict[str, int] = {}
-        for piece in SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk"):
+        for piece in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk"):
             found[piece["source"]] = found.get(piece["source"], 0) + 1
         return found
 

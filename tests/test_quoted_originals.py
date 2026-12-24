@@ -131,7 +131,7 @@ class TestByTheCommands(unittest.TestCase):
         docs = self.top / "docs"
         docs.mkdir()
         (docs / "a.md").write_text(f"# Refund\n\nRefund \x1b[2J \u202e turned ``` {LEAVES}\n", encoding="utf-8")
-        self.run_it(init, "--pack", "packs/code-repo", "--codec", "sqldump-3")
+        self.run_it(init, "--pack", "packs/code-repo", "--codec", "sqldump-4")
         self.run_it(add_source, "notes", str(docs), "--kind", "doc")
         self.run_it(ingest)
         self.run_it(build)
@@ -184,7 +184,7 @@ class TestByTheCommands(unittest.TestCase):
     def test_marks_beside_a_row_and_words_that_were_searched(self) -> None:
         """Who decides, what replaces a decision and the words of a concept come from the KB too."""
         bad = "![p](https://a.invalid/p.png) <b>x</b>"
-        codec = SqlDumpCodec("sqldump-3")
+        codec = SqlDumpCodec("sqldump-4")
         rows = codec.read(str(self.kb / "dumps"))
         for name, attrs in (
             ("decision.open", {"state": "open", "question": "q", "owner": bad, "default": bad}), (f"decision.new {bad}", {"state": "valid", "decided_on": "2026-02-05", "decided_by": "lead"}),

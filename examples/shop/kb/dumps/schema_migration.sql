@@ -1,1 +1,1 @@
-INSERT INTO "schema_migration" ("version", "pack", "applied_at", "sha256") VALUES ('0001', 'code-repo', '2026-12-21T12:16:30.803610+00:00', '2f75ee111652fbb1e1fd4cb4e97bfd65f1eecbcc0cd19fbeaf78558676cab164');
+INSERT INTO "schema_migration" ("version", "pack", "applied_at", "sha256", "uid") VALUES ('0001', 'code-repo', '2026-12-21T12:16:30.803610+00:00', '2f75ee111652fbb1e1fd4cb4e97bfd65f1eecbcc0cd19fbeaf78558676cab164', '072MBJAW96PQD');

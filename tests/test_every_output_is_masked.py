@@ -62,7 +62,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "sync": [(("plan",), True), (("once",), False), (("schedule",), False)],
     "add_source": [((SOURCE, "../nowhere", "--kind", "code"), True)],
     "cache": [(("stats",), False)], "trust": [(("--list",), False)], "eval": [((), False)],
-    "migrate": [((), False), (("--unknown",), False)], "push_check": [(("--status",), False)],
+    "migrate": [((), False), (("--format",), False)], "push_check": [(("--status",), False)],
     "connect": [(("jira", "status"), False)], "design_unit": [(("status",), False)],
     "update": [((), True)], "build": [((), False)],
 }

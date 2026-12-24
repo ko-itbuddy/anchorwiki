@@ -19,7 +19,7 @@ from kagkit.application.removal_uc import reason_problem
 from kagkit.domain.disclosure import PEER_ITEM, REFERS_TO, SAME_AS, STAND_IN
 from kagkit.domain.link_scan import OTHER_SITE, Gap, Keyed, key_of, matched
 from kagkit.domain.links import OTHER_SYSTEMS, Link, link_rows, links_of, older_copy, stand_in, two_systems, unfit, without_unused
-from kagkit.domain.model import Change, DumpState, Rows, canonical_json, row_pk_tuple, way_to_times
+from kagkit.domain.model import Change, DumpState, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
@@ -45,11 +45,9 @@ class Scan:
     applied: bool = False
 
 
-def _why_not(codec: DumpCodec, reading: PeerReading, me: Identity, stored_as: str) -> str:
+def _why_not(reading: PeerReading, me: Identity) -> str:
     """Asked before anything is compared: a KB that others may read learns nothing of a private one, not even by a question."""
     name = reading.peer.name
-    if "row_time" not in codec.tables:
-        return f"this KB has an older format that cannot hold links; {way_to_times(stored_as)}"
     if reading.peer.id == me.id:
         return f"{name} is this KB itself"
     if reading.peer.problem:
@@ -117,10 +115,10 @@ def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bo
 @locks_dumps
 def scan_links(
     codec: DumpCodec, dump_dir: str, pack: Pack, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
-    name: str = "", kept: Kept = Kept(), stored_as: str = "", apply: bool = False,
+    name: str = "", kept: Kept = Kept(), apply: bool = False,
 ) -> Scan:
     """Without `apply` nothing is written, neither rows nor the list of gaps."""
-    if problem := _why_not(codec, reading, me, stored_as):
+    if problem := _why_not(reading, me):
         return Scan(problem)
     state = codec.load(dump_dir)
     here, problem = name_here(state.rows, reading, name, "")
@@ -176,14 +174,14 @@ class Answered:
 @locks_dumps
 def answer_none(
     codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
-    value: str, reason: str, ask_again: bool = False, name: str = "", kept: Kept = Kept(), stored_as: str = "",
+    value: str, reason: str, ask_again: bool = False, name: str = "", kept: Kept = Kept(),
 ) -> Answered:
     """A person's "none of these" to the gap of the key `value`, so that no scan asks it again.
 
     Of items, each pair is stored as a removed link, so a new holder of the key makes a new question. Of two sites only
     that they are two systems is stored, once for all their keys. `ask_again` takes such an answer about sites back.
     """
-    if problem := _why_not(codec, reading, me, stored_as):
+    if problem := _why_not(reading, me):
         return Answered(problem)
     state = codec.load(dump_dir)
     rows = state.rows

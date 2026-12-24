@@ -6,7 +6,9 @@ import ast
 import contextlib
 import io
 import os
+import re
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,13 +23,18 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec import old_dumps, sqldump  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, parse_line  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, canonical_json  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
 from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
-from scripts import migrate  # noqa: E402
+from scripts import add_source, build, extract, fetch, init, migrate, query, record  # noqa: E402
+from scripts import map as map_script  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
 from folders import remove_tree  # noqa: E402
+from test_map_kb import run  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
 TABLES = (*TABLE_ORDER, "row_time", "note", "deleted_row")
@@ -182,7 +189,7 @@ class MoveTest(_Wiki):
     def test_every_line_of_every_table_moves(self) -> None:
         before = self.files()
         self.assertEqual({name[:-4] for name, data in before.items() if data}, set(TABLES), "the wiki has a row of every table")
-        valid = set(latest_verdicts(SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))))
+        valid = set(latest_verdicts(Rows(old_dumps.read_old({name[:-4]: data for name, data in before.items() if name.endswith(".sql")}, "sqldump-3")[0])))
         self.assertIn("node:rule:refund-window", valid)
 
         code, out, err = self.move()
@@ -378,6 +385,10 @@ class BrokenOffTest(_Wiki):
         self.assertIn('codec = "sqldump-3"', self.settings())
         if untouched:
             self.assertEqual(self.files(), before)
+        stopped = self.files()
+        code, _, err = run(query.main, "refund", "--kb", str(self.kb))
+        self.assertEqual((code, err), (1, f"FAIL query {older_format('sqldump-3')}\n"))  # until the move is done
+        self.assertEqual(self.files(), stopped)
 
         code, out, err = self.move()
 
@@ -424,6 +435,104 @@ class BrokenOffTest(_Wiki):
     def test_before_kb_toml(self) -> None:
         self.broken_off(mock.patch.object(move_format_uc, "set_codec", side_effect=OSError("broken off")), False)
 
+
+class OlderWikiTest(_Wiki):
+    def test_every_other_command_says_to_move_it_and_changes_nothing(self) -> None:
+        for form in ("sqldump-3", "sqldump-2", "sqldump"):
+            kb = self.kb if form == "sqldump-3" else self.make(form, "sqldump-2")
+            if form == "sqldump":
+                settings = kb / "kb.toml"
+                settings.write_text(settings.read_text(encoding="utf-8").replace('codec = "sqldump-2"\n', ""), encoding="utf-8")
+            before = self.files(kb)
+            for name, command, args in (("query", query, ["refund"]), ("build", build, []), ("record show", record, ["show", "--row", "node:rule:x"])):
+                with self.subTest(form=form, command=name):
+                    code, out, err = run(command.main, *args, "--kb", str(kb))
+                    self.assertEqual((code, out + err), (1, f"FAIL {name} {older_format(form)}\n"))
+                    self.assertEqual(self.files(kb), before)
+
+    def test_a_wiki_from_before_0_2_0_is_not_moved_here(self) -> None:
+        settings = self.kb / "kb.toml"
+        settings.write_text(settings.read_text(encoding="utf-8").replace('codec = "sqldump-3"\n', ""), encoding="utf-8")
+        before = self.files()
+
+        code, out, err = self.move()
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("Move it with AnchorWiki 0.5.0 first: uv run --extra map scripts/migrate.py --ids --apply --kb ", err)
+        self.assertNotIn("<dir>", err)
+        self.assertEqual((self.files(), self.backups()), (before, []))
+
+
+class RenamedFileTest(unittest.TestCase):
+    """After the move, `migrate.py --ids` still carries the rows of a renamed source file along, numbers and all."""
+
+    def setUp(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(tmp / "settings"), "KAG_CACHE_DIR": str(tmp / "cache")}))
+        self.code, self.kb = tmp / "code", tmp / "repo" / "kb"
+        self.code.mkdir()
+        self.git(self.code, "init", "-q", "-b", "main")
+        (self.code / "a.py").write_text("def check(o):\n    return o\n\n\ndef refund(o):\n    return check(o)\n", encoding="utf-8")
+        self.commit(self.code)
+        self.ok(init, "--pack", "packs/code-repo", "--visibility", "private")
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\ns = "a test without a language server"\n')
+        self.ok(add_source, "s", str(self.code), "--kind", "code", "--branch", "main")
+        self.ok(fetch)
+        self.ok(map_script, "--servers", "off")
+        self.ok(extract)
+        self.as_the_older_format()
+        self.git(self.kb.parent, "init", "-q", "-b", "main")
+        (self.kb.parent / ".gitignore").write_text(".state/\nkb.db\nkb.db-*\n", encoding="utf-8")
+        self.commit(self.kb.parent)
+
+    def git(self, folder: Path, *args: str) -> None:
+        folder.mkdir(exist_ok=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "maintenance.auto=false", *args],
+                       cwd=folder, check=True, capture_output=True)
+
+    def commit(self, folder: Path) -> None:
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-qm", "c")
+
+    def ok(self, command: Any, *args: str) -> str:
+        code, out, err = run(command.main, *args, "--kb", str(self.kb))
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def as_the_older_format(self) -> None:
+        """The files as sqldump-3 wrote them: the same lines without the numbers."""
+        for path in (self.kb / "dumps").glob("*.sql"):
+            if path.name != "row_time.sql":
+                text = path.read_text(encoding="utf-8").replace(', "uid") VALUES (', ") VALUES (")
+                path.write_text(re.sub(r", '[0-9A-HJKMNP-TV-Z]{13}'\);$", ");", text, flags=re.M), encoding="utf-8")
+        settings = self.kb / "kb.toml"
+        settings.write_text(settings.read_text(encoding="utf-8").replace('"sqldump-4"', '"sqldump-3"'), encoding="utf-8")
+
+    def carried(self, path: str) -> list[tuple[str, str]]:
+        """Row key and verdict of each review of a row of this file of the source."""
+        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        return sorted((str(r["row_key"]), str(r["verdict"])) for r in rows.table("review") if path in str(r["row_key"]))
+
+    def test_the_rows_of_a_renamed_file_are_carried_along(self) -> None:
+        self.ok(migrate, "--format")
+        codec, clock = SqlDumpCodec(), SystemClock()
+        pack = load_kb_context(str(self.kb), sources="skip").pack
+        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, row_key="node:fn.s/a.py::refund", verdict="pass", reason="looked")
+        self.assertTrue(said.ok, said)
+        before = self.carried("a.py")
+        self.git(self.code, "mv", "a.py", "b.py")
+        self.commit(self.code)
+        for command, *args in ((fetch,), (map_script, "--servers", "off"), (extract,)):
+            self.ok(command, *args)
+
+        self.ok(migrate, "--ids", "--resolve-path", "s:a.py=b.py", "--apply")
+
+        self.assertEqual(before, [("node:fn.s/a.py::refund", "pass")])
+        self.assertEqual(self.carried("a.py"), [])
+        self.assertEqual(self.carried("b.py"), [("node:fn.s/b.py::refund", "pass")])
+        ids = [str(n["id"]) for n in codec.read(str(self.kb / "dumps")).table("node")]
+        self.assertEqual(sorted(i for i in ids if ".py" in i), ["fn.s/b.py::check", "fn.s/b.py::refund", "mod.s/b.py"])
 
 if __name__ == "__main__":
     unittest.main()

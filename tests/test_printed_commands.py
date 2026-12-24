@@ -299,11 +299,11 @@ class TestAStrangersId(PeersCase):
     def setUp(self) -> None:
         super().setUp()
         self.enterContext(mock.patch.object(shell_words, "on_windows", False))
-        self.kb = self.new_kb("kb", "--name", "kb", "--visibility", "private", "--codec", "sqldump-3")
+        self.kb = self.new_kb("kb", "--name", "kb", "--visibility", "private", "--codec", "sqldump-4")
         self.dumps = self.kb / "dumps"
 
     def forge(self, *nodes: dict, edges: tuple[dict, ...] = (), source: str = "") -> None:
-        codec = SqlDumpCodec("sqldump-3")
+        codec = SqlDumpCodec("sqldump-4")
         rows = codec.read(str(self.dumps))
         for table, given in (("node", nodes), ("edge", edges)):
             for row in given:

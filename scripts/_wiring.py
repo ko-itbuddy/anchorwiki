@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from contextlib import suppress
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,7 +58,7 @@ from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_a
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
-from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError, older_format
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
@@ -334,6 +335,8 @@ def add_kb_option(
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
     if name in DUMP_FORMATS:
         return SqlDumpCodec(name, guard, clock)
+    if name in OLD_FORMATS:
+        raise ValueError(older_format(name))
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
 
 
@@ -478,7 +481,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
         from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
 
         config = kb_dir / "kb.toml" if kb_dir else None
-        dated = bool(config and config.is_file() and "note" in make_codec(LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)).codec).tables)
+        dated = bool(config and config.is_file())
         adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
@@ -592,15 +595,27 @@ def pack_as_written(pack: Path, kb_dir: Path) -> str:
     return ref if resolve_pack_path(ref, kb_dir) == pack else pack.as_posix()  # another folder of that name comes first
 
 
-def _local_sources(kb_dir: Path, codec: Any) -> list[Path]:
+def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
+    """The sources of a KB of an older format, as far as its file can be read: trust.py has to ask before the KB can be moved."""
+    path = kb_dir / "dumps" / "source.sql"
+    found: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").split("\n") if path.is_file() and not path.is_symlink() else ():
+        with suppress(ValueError):
+            found += SqlDumpCodec().parse_table("source", line)
+    return found
+
+
+def _local_sources(kb_dir: Path, name: str, old_too: bool) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
-    places = [str(row["location"]) for row in own_sources(codec.read_table(str(kb_dir / "dumps"), "source"))]
+    old = old_too and name in OLD_FORMATS
+    rows = _old_sources(kb_dir) if old else make_codec(name).read_table(str(kb_dir / "dumps"), "source")
+    places = [str(row["location"]) for row in own_sources(rows) if "location" in row]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 
-def _open(kb_dir: Path, cfg: KBConfig, sources: bool) -> list[Question]:
+def _open(kb_dir: Path, cfg: KBConfig, sources: bool, old_too: bool = False) -> list[Question]:
     packs = [pack for pack in resolve_packs(cfg, kb_dir) if not pack.is_relative_to(REPO_ROOT)]
-    return open_questions(kb_dir, _local_sources(kb_dir, make_codec(cfg.codec)) if sources else [], packs, git=sources)
+    return open_questions(kb_dir, _local_sources(kb_dir, cfg.codec, old_too) if sources else [], packs, git=sources)
 
 
 def _beside_dumps(kb_dir: Path) -> Path:
@@ -624,7 +639,7 @@ def what_is_open(kb_dir: Path) -> list[Question]:
         return linked  # what is behind them is asked about when they are accepted
     if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):
         return questions  # the sources are read from the dumps, which that write would replace
-    return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True)
+    return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True, old_too=True)
 
 
 @in_step("load")
@@ -658,7 +673,8 @@ def load_kb_context(
     pack = open_packs(loader, pack_paths)
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
-    codec = make_codec("sqldump-4" if moving and cfg.codec in ("sqldump-2", "sqldump-3") else cfg.codec, peers.refuse, clock)
+    moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
+    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
     snapshotted: frozenset[str] = frozenset()

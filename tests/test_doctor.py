@@ -72,13 +72,14 @@ class JudgmentTest(unittest.TestCase):
     def test_a_kb_and_the_steps_of_its_pack(self) -> None:
         pack = [("0001", "a"), ("0002", "b")]
         for codec, applied, state, said, do in (
-            ("sqldump-3", {"0001": "a", "0002": "b"}, "ok", "fits", ""),
+            ("sqldump-4", {"0001": "a", "0002": "b"}, "ok", "fits", ""),
             ("sqldump-9", {"0001": "a", "0002": "b"}, WRONG, "newer AnchorWiki.*sqldump-9", "UPDATE"),
-            ("sqldump-3", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer AnchorWiki.*0003", "UPDATE"),
-            ("sqldump-3", {"0001": "a", "0002": "other"}, WRONG, "0002 differs", "take the pack"),
-            ("sqldump-3", {"0001": "a"}, WRONG, "lacks step 0002", "ANC migrate --kb shop"),
-            ("sqldump-2", {"0001": "a", "0002": "b"}, NOTE, "older form.*read as it is", "ANC migrate --kb shop --times"),
-            ("sqldump", {"0001": "a", "0002": "b"}, NOTE, "older form", "ANC migrate --kb shop --ids"),
+            ("sqldump-4", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer AnchorWiki.*0003", "UPDATE"),
+            ("sqldump-4", {"0001": "a", "0002": "other"}, WRONG, "0002 differs", "take the pack"),
+            ("sqldump-4", {"0001": "a"}, WRONG, "lacks step 0002", "ANC migrate --kb shop"),
+            ("sqldump-3", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
+            ("sqldump-2", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
+            ("sqldump", {}, WRONG, "older format.*0\\.5\\.0 first", "ANC migrate --kb shop --ids --apply"),
         ):
             with self.subTest(codec=codec, applied=applied):
                 found = judge_kb("shop", "shop", codec, applied, pack, "ANC", "UPDATE")
@@ -168,12 +169,12 @@ class DoctorTest(_Settings):
         code, found = self.asked()
         self.assertEqual(code, 1)
         self.assertEqual({name: one["state"] for name, one in found.items() if name.startswith("kb ")},
-                         {"kb newer": WRONG, "kb older": NOTE, "kb moved": WRONG, "kb kb": "ok"}, found)
+                         {"kb newer": WRONG, "kb older": WRONG, "kb moved": WRONG, "kb kb": "ok"}, found)
         self.assertIn("newer AnchorWiki", found["kb newer"]["said"])
-        self.assertIn("migrate --kb older --times", found["kb older"]["do"])
+        self.assertIn("migrate --kb older --format", found["kb older"]["do"])
         self.assertIn("peers add", found["kb moved"]["do"])
         code, _, err = run(anc, "doctor")
-        self.assertEqual((code, err), (1, "FAIL doctor 2 of these do not fit\n"))
+        self.assertEqual((code, err), (1, "FAIL doctor 3 of these do not fit\n"))
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")

@@ -1,1 +1,1 @@
-INSERT INTO "schema_migration" ("version", "pack", "applied_at", "sha256") VALUES ('0001', 'policy-docs', '2026-12-21T12:26:13.939669+00:00', '09dc1de87d28f6b9ba3b9bb8391314c143e3fbcbffc2582cd65e7177ebcdc7bc');
+INSERT INTO "schema_migration" ("version", "pack", "applied_at", "sha256", "uid") VALUES ('0001', 'policy-docs', '2026-12-21T12:26:13.939669+00:00', '09dc1de87d28f6b9ba3b9bb8391314c143e3fbcbffc2582cd65e7177ebcdc7bc', '072MBJAW96PQD');

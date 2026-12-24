@@ -13,7 +13,7 @@ from kagkit.application.removal_uc import Removal, delete_rows
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND, PEER_SOURCE, STAND_IN, claims
 from kagkit.domain.links import RELATIONS, Link, address_of, called, link_rows, links_of, named_by, quoted, stand_in, state_of, unfit
-from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple, way_to_times
+from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerItem, PeerReading
 from kagkit.domain.redaction import mask_tree
@@ -168,11 +168,9 @@ def name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tu
 @locks_dumps
 def add_link(
     codec: DumpCodec, dump_dir: str, pack: Pack, reading: PeerReading, *, node: str, item_id: str, rel: str, itself: str = "",
-    name: str = "", kept: Kept = Kept(), stored_as: str = "",
+    name: str = "", kept: Kept = Kept(),
 ) -> ApplyResult:
     """Store a link, or bring an existing one up to what the item says now. `name`: what a person wants to call the other KB here."""
-    if "row_time" not in codec.tables:
-        return ApplyResult(ok=False, error=f"this KB has an older format that cannot hold links; {way_to_times(stored_as)}")
     if rel not in RELATIONS:
         return ApplyResult(ok=False, error=f"the relation must be one of {', '.join(RELATIONS)}")
     if reading.peer.problem:

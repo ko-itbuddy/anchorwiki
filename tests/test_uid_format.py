@@ -195,16 +195,13 @@ class Numbers(_KB):
         self.put(rows_of("a lone"))
         self.assertEqual(self.numbers(), before)
 
-    def test_the_hash_of_a_row_is_the_same_in_a_format_without_numbers(self) -> None:
-        said = []
-        for codec, dumps in ((self.codec, self.dumps), self.new_kb("sqldump-3")):
-            rows = codec.read(dumps)
-            rows.set_table("source", rows_of().table("source"))
-            rows.set_table("node", [node("g")])
-            self.assertEqual(codec.write(dumps, rows), ())
-            said.append(compute_row_sha256("node", codec.read(dumps).table("node")[0], []))
-        self.assertEqual(said[0], said[1])
-
+    def test_the_hash_of_a_row_does_not_cover_its_number(self) -> None:
+        rows = self.codec.read(self.dumps)
+        rows.set_table("source", rows_of().table("source"))
+        rows.set_table("node", [node("g")])
+        self.assertEqual(self.codec.write(self.dumps, rows), ())
+        self.assertEqual(compute_row_sha256("node", self.codec.read(self.dumps).table("node")[0], []),
+                         compute_row_sha256("node", Rows({"node": [node("g")]}).table("node")[0], []))
 
 if __name__ == "__main__":
     unittest.main()

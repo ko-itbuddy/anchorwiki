@@ -29,12 +29,11 @@ from kagkit.domain.model import (
     INT_COLUMNS,
     SIDE_SPECS,
     TABLE_SPECS,
-    UID_FORMATS,
     DumpState,
     Rows,
     row_pk_tuple,
 )
-from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
+from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
@@ -454,11 +453,10 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[d
 class SqlDumpCodec:
     name = "sqldump"
 
-    def __init__(self, dump_format: str = "sqldump-2", guard: Guard | None = None, clock: Clock | None = None) -> None:
+    def __init__(self, dump_format: str = "sqldump-4", guard: Guard | None = None, clock: Clock | None = None) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets."""
         self.tables = DUMP_FORMATS[dump_format]
-        self.with_uids = dump_format in UID_FORMATS
         self._clock = clock or SystemClock()
         self._guard = guard
 
@@ -515,16 +513,12 @@ class SqlDumpCodec:
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self._reading(dump_dir):
             files = _files(base)
-        numbers = self._numbers()
+        numbers: dict[str, list[int]] = {}
         tables, errors = _parse_files(files, self.tables, strict=True, uids=numbers)
-        uids = {key_of(table, row): uid for table, items in (numbers or {}).items() for row, uid in zip(tables[table], items, strict=True)}
+        uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
         times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
         rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
         return DumpState(rows, _fingerprint(files, self.tables), errors, times, notes, uids=uids, **hidden)
-
-    def _numbers(self) -> dict[str, list[int]] | None:
-        """What `_parse_files` puts the numbers in; None = the format has none."""
-        return {} if self.with_uids else None
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -534,12 +528,10 @@ class SqlDumpCodec:
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
-        return Rows(_parse_files(files, self.tables, strict=True, uids=self._numbers())[0]).table(table)
+        return Rows(_parse_files(files, self.tables, strict=True, uids={})[0]).table(table)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""
-        if "row_time" not in self.tables:
-            return dict.fromkeys(keys, RecordDate(recorded_unknown_reason=NO_TIMES))
         wanted: dict[str, set[str]] = {"row_time": {*keys, SINCE}, "evidence": set(keys)}
         for key in keys:
             table, pk = parse_row_key(key)
@@ -549,17 +541,17 @@ class SqlDumpCodec:
                 table: _lines_of(_read_dump(path), values)
                 for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
             }
-        tables = _parse_files(found, self.tables, strict=True, uids=self._numbers())[0]
+        tables = _parse_files(found, self.tables, strict=True, uids={})[0]
         times = by_key(tables.pop("row_time", ()))
         return record_dates(keys, Rows(tables), times, now)
 
     def notes(self, dump_dir: str) -> dict[str, str]:
         """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         path = Path(dump_dir) / "note.sql"
-        if "note" not in self.tables or not path.is_file():
+        if not path.is_file():
             return {}
         with self._reading(dump_dir):
-            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids=self._numbers())[0].get("note", ()))
+            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids={})[0].get("note", ()))
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
@@ -613,20 +605,16 @@ class SqlDumpCodec:
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
-        more: tuple[str, ...] = ()  # columns after those of the table
-        if self.with_uids:
-            held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
-            ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
-            uids = assign(rows, state.rows, state.uids, ids, moved, held)
-            deletions = deletions.with_uids(
-                lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid))
-            more = (UID,)
+        held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
+        ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
+        uids = assign(rows, state.rows, state.uids, ids, moved, held)
+        deletions = deletions.with_uids(
+            lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid))
         contents: dict[str, bytes] = {}
         for table in (t for t in self.tables if t not in SIDE_SPECS):
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
-            if self.with_uids:
-                cols, items = (*cols, *more), [{**r, UID: tsid.to_text(uids[key_of(table, r)])} for r in items]
+            cols, items = (*cols, UID), [{**r, UID: tsid.to_text(uids[key_of(table, r)])} for r in items]
             lines = _encoded(table, cols, items)
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
@@ -646,26 +634,18 @@ class SqlDumpCodec:
             return not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
 
         changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
-        if deletions.lines() != state.deletions.lines():
-            if deleted.TABLE not in self.tables:
-                raise ValueError("the format of this KB has no table for deletions; nothing was written (scripts/migrate.py --times)")
-            gone = deletions.lines()
-            if self.with_uids:  # a line without a number is new
-                gone = [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in gone]
-            changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, gone, *more)
-        if "note" in self.tables:
-            notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
-            if notes != state.notes:
-                said = note_lines(notes)
-                if self.with_uids:  # the key of a note never changes, so its number is worked out each time
-                    said = [{**n, UID: tsid.to_text(tsid.from_key("note", (n["kind"], n["subject"])))} for n in said]
-                changed["note.sql"] = _lines_file("note", said, *more)
+        if deletions.lines() != state.deletions.lines():  # a line without a number is new
+            gone = [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in deletions.lines()]
+            changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, gone, UID)
+        notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
+        if notes != state.notes:  # the key of a note never changes, so its number is worked out each time
+            said = [{**n, UID: tsid.to_text(tsid.from_key("note", (n["kind"], n["subject"])))} for n in note_lines(notes)]
+            changed["note.sql"] = _lines_file("note", said, UID)
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
-        if "row_time" in self.tables:
-            contents["row_time"] = _times_file(stamp(state.rows, rows, state.times, self._clock.now(), moved, restored))
-            if differs("row_time"):
-                changed["row_time.sql"] = contents["row_time"]
+        contents["row_time"] = _times_file(stamp(state.rows, rows, state.times, self._clock.now(), moved, restored))
+        if differs("row_time"):
+            changed["row_time.sql"] = contents["row_time"]
         self._replace(base, changed)
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
@@ -695,7 +675,7 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False, uids=self._numbers())[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False, uids={})[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)

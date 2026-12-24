@@ -146,31 +146,26 @@ git -C ../team-wiki push -u origin <새 브랜치>
 
 **웹 편집기에서 한쪽만 고르지 마세요.** 다른 사람이 지운 기록이 흔적 없이 사라져, 지운 내용을 명령으로 되살릴 수 없고 누가 왜 지웠는지도 알 수 없게 됩니다. 날짜도 함께 사라집니다.
 
-## 옛 형식의 지식 베이스 옮기기
+## 이전 형식의 지식 베이스 옮기기
 
-0.1.0에서 만든 지식 베이스는 새 형식으로 옮겨야 날짜로 찾고, 틀린 내용을 지우고 되살릴 수 있습니다. 옮긴 뒤에는 0.2.0 이상에서만 열리니 팀원 모두 AnchorWiki를 먼저 올리세요. 그다음 한 사람이 터미널에서 차례로 실행합니다. 두 `migrate.py` 명령은 `--apply`를 빼면 바뀔 내용만 보여 줍니다.
+이전 형식의 지식 베이스는 한 번 옮겨야 합니다. 옮기기 전에는 모든 명령이 그 사실만 알리고 아무것도 바꾸지 않습니다. 옮긴 지식 베이스는 이전 버전에서 열리지 않으니 팀원 모두 AnchorWiki를 먼저 올리세요. 그다음 한 사람이 터미널에서 실행합니다.
 
 ```bash
 printf '.state/\nkb.db\nkb.db-*\n' >> ../team-wiki/kb/.gitignore
 git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "내 컴퓨터에만 두는 파일 빼기"
-uv run scripts/trust.py --kb ../team-wiki/kb
-uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "함수 이름을 새 형식으로"
-uv run scripts/migrate.py --times --apply --kb ../team-wiki/kb
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
 uv run scripts/build.py --kb ../team-wiki/kb
 git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "행의 날짜 저장"
+git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 ```
 
 - **처음 네 줄은 컴퓨터마다 따로 만드는 파일을 Git에서 뺍니다.** 0.1.0은 검색용 파일 `kb.db`와 `.state` 폴더까지 커밋하게 두었습니다. 파일은 컴퓨터에 그대로 남습니다. 이미 빠져 있으면 넷째 줄에서 커밋할 것이 없다고 나올 수 있으니 다음 줄로 넘어가세요.
-- **`trust.py`에는 사람이 답합니다.** 그다음 명령이 함수의 정확한 이름을 원본 코드에서 읽으므로, 그 폴더를 읽어도 되는지 묻습니다. 한 번 허락하면 폴더를 옮기거나 폴더의 Git 설정이 바뀔 때까지 다시 묻지 않습니다.
-- **다른 곳에 복사한 지식 베이스는 다시 묻습니다.** 자기 저장소 밖의 폴더를 읽는다면 복사한 자리에서 새로 허락해야 합니다.
-- **내 컴퓨터의 폴더에서 `git clone`한 저장소도 묻습니다.** 원격 주소가 서버가 아니라 폴더라서, Git이 그 폴더까지 열기 때문입니다.
-- **날짜가 모두 `unknown`이어도 고장이 아닙니다.** 날짜는 Git 기록에서 정확히 알 수 있는 것만 가져옵니다. 지식 베이스 파일이 커밋 하나로 한꺼번에 들어왔다면, 그 전에 언제 적었는지는 기록에 없습니다. 옮긴 뒤에 바뀌는 행에는 정확한 시각이 남습니다.
-- **직접 만든 팩을 쓰면 `kb.toml`의 `pack`을 확인하세요.** `pack directory not found`가 나오면 팩 폴더를 팀 저장소의 지식 베이스 옆에 두고 `pack = "my-pack"`처럼 적으세요. 0.2.0과 0.2.1은 이렇게 적은 팩을 찾지 못하니, 팀이 모두 0.3.0으로 올린 다음 바꾸세요.
+- **빠지는 것이 없습니다.** 첫 명령은 옛 파일을 `kb/.state/backup/`에 복사하고, 모든 줄을 읽어 행마다 번호를 붙인 뒤, 새 파일을 옛 파일과 비교하고 나서야 바꿉니다. 마지막 줄에 `all N rows moved`가 나옵니다.
+- **멈추면 아무것도 바뀌지 않습니다.** 읽을 수 없는 줄, `dumps/`에 있는 모르는 파일, Git에 딸려 갈 백업(`.gitignore`에 `.state/` 줄을 더하세요) 가운데 무엇이 막는지 알려 줍니다. 바로잡고 같은 명령을 다시 실행합니다.
+- **도중에 끊겨도** 치울 것이 없습니다. 같은 명령을 다시 실행하면 됩니다.
+- **0.2.0 전에 만든 지식 베이스**는 먼저 AnchorWiki 0.5.0으로 옮깁니다. `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`
 
 ## 자주 보는 메시지
 

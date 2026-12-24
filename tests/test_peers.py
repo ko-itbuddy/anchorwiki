@@ -486,8 +486,8 @@ class TestTellingOfAPrivateKB(NamingCase):
     def test_a_write_that_waits_there_is_read_and_left_alone(self) -> None:
         journal = self.shop / ".state" / "dumps-journal"
         journal.mkdir(parents=True)
-        node = 'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") VALUES '
-        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{}', 'agent', 'heuristic');\n", encoding="utf-8")
+        node = 'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence", "uid") VALUES '
+        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{}', 'agent', 'heuristic', '0000000000001');\n", encoding="utf-8")
         (journal / "COMMIT").write_text("node.sql", encoding="utf-8")
         self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
         home = self.new_kb("home")
@@ -561,7 +561,7 @@ class TestTellingOfAPrivateKB(NamingCase):
                 rows = ctx.codec.read(str(ctx.dump_dir))
                 rows.upsert("concept", {"key": "k", "phrase": "one", "confidence": "heuristic"})
                 rows.upsert("evidence", {**evidence, "row_key": "concept:k", "seq": 1})
-                SqlDumpCodec("sqldump-3").write(str(ctx.dump_dir), rows)
+                SqlDumpCodec("sqldump-4").write(str(ctx.dump_dir), rows)
                 line = next(line for line in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in line)
                 self.assertIn("evidence:concept:k|1 tells", line)
                 told = f"as in app/refunds.py at {PRIVATE_COMMIT[:8]}"
@@ -614,7 +614,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         home = self.new_kb("home", "--visibility", "public")
         rows = Rows.empty()
         rows.upsert("node", a_node("fn.store-api/x::plain", label="approve_refund_now", origin="extract"))
-        codec = SqlDumpCodec("sqldump-3")
+        codec = SqlDumpCodec("sqldump-4")
         merged = codec.read(str(home / "dumps"))
         merged.upsert("node", rows.table("node")[0])
         self.assertFalse(codec.write(str(home / "dumps"), merged))  # no guard there
@@ -800,13 +800,6 @@ class TestCheck(NamingCase):
         self.save()
         self.assertTrue(self.c18()[0], self.c18()[1])
 
-    def with_times(self, *kbs: Path) -> None:
-        """The format that has a table for deletions."""
-        for kb in kbs:
-            path = kb / "kb.toml"
-            path.write_text(path.read_text(encoding="utf-8").replace('"sqldump-2"', '"sqldump-3"'), encoding="utf-8")
-            (kb / "dumps" / ".gitattributes").write_text(MERGE_ATTRIBUTES, encoding="utf-8")
-
     def delete(self, kb: Path, *more: str) -> None:
         self.ok(delete, "node:rule.one", "--apply", "--kb", str(kb), *more)
 
@@ -814,12 +807,10 @@ class TestCheck(NamingCase):
         self.state("public")
         self.listed_shop()
         shop = self.tmp / "shop"
-        self.with_times(shop)
         told = self.rule("rule.two", "approve the refund by hand")
         self.assertIn("approve the refund by hand", self.write(self.home, told)[1])
         self.delete(shop, "--reason", "nobody orders by letter now")
         self.assertIn("approve the refund by hand", self.write(self.home, told)[1])
-        self.with_times(self.home)
         self.assertEqual(self.write(self.home, self.rule("rule.mine", "a rule of this one"))[1], "")
         said = self.refused(delete, "node:rule.mine", "--reason", "we approve the refund by hand", "--apply", "--kb", str(self.home))
         self.assertIn("--reason is refused", said)
@@ -829,7 +820,6 @@ class TestCheck(NamingCase):
     def test_what_a_deletion_holds_is_looked_at(self) -> None:
         """The text of a private KB, deleted here before that KB was on the list."""
         self.state("public")
-        self.with_times(self.home)
         self.assertEqual(self.write(self.home, self.rule("rule.one", "approve the refund by hand"))[1], "")
         self.delete(self.home, "--reason", "why")
         self.assertTrue(self.c18()[0], self.c18()[1])
@@ -841,7 +831,6 @@ class TestCheck(NamingCase):
         self.assertTrue(self.c18()[0], self.c18()[1])
 
     def test_a_name_in_a_deletion_is_found_there_and_in_the_history(self) -> None:
-        self.with_times(self.home)
         self.write(self.home, self.link("private"))
         ctx = load_kb_context(str(self.home), sources="skip")
         done = delete_rows(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, ["node:rule.own"], reason="why", apply=True)
@@ -885,7 +874,7 @@ class TestCheck(NamingCase):
 
     def test_a_private_name_in_the_history_fails(self) -> None:
         shop_id = self.listed_shop()
-        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
         self.replace_rows(self.link("private", shop_id))
         bad = self.save()
         self.replace_rows(clean)
@@ -909,7 +898,7 @@ class TestCheck(NamingCase):
         self.assertIn("git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", line)
 
     def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
-        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
         self.git("checkout", "-q", "-b", "other")
         self.save()
         self.git("checkout", "-q", "main")
@@ -923,7 +912,7 @@ class TestCheck(NamingCase):
         self.assertIn("names the knowledge base shop", self.c18()[1])
 
     def test_a_public_kb_that_was_linked_once_and_common_words_pass(self) -> None:
-        clean = SqlDumpCodec("sqldump-3").read(str(self.home / "dumps"))
+        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
         self.replace_rows(self.link("public"))
         self.save()
         rows = self.rule("rule.mine", "see ext.kb.<name>/ and kb.toml of app")

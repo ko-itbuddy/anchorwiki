@@ -74,9 +74,9 @@ class GroupCase(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.dumps = str(self.kb / "dumps")
-        self.codec = SqlDumpCodec("sqldump-3", clock=CLOCK)
+        self.codec = SqlDumpCodec("sqldump-4", clock=CLOCK)
         pack = "packs/code-repo"
-        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-3")
+        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-4")
         self.name_it("by-file")
         self.tool(*(node(i) for i in (A, B, C, D)), edge(A, B), edge(C, D))
 

@@ -91,7 +91,7 @@ class TablesNestedTest(unittest.TestCase):
 
         def draw() -> dict[str, str]:
             self.assertEqual((done := run(ddl.main, "--kb", kb))[0], 0, done)
-            rows = SqlDumpCodec("sqldump-3").read(str(root / "kb" / "dumps"))
+            rows = SqlDumpCodec("sqldump-4").read(str(root / "kb" / "dumps"))
             tables = {f"node:{n['id']}": n["label"] for n in rows.table("node") if n["type"] == "table"}
             return {tables[e["row_key"]]: json.loads(e["locator_json"])["path"]
                     for e in rows.table("evidence") if e["row_key"] in tables}

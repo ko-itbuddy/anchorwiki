@@ -91,7 +91,7 @@ class GuidesTest(PeersCase):
                 kb.parent.mkdir(parents=True)
                 self.git("init", "-q", "-b", "main")
                 (kb.parent / "rules.md").write_text("# Refund\n\nSeven days.\n", encoding="utf-8")
-                self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump", "--kb", str(kb), "--name", "t", "--visibility", "private")
+                self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-4", "--kb", str(kb), "--name", "t", "--visibility", "private")
                 # A version that wrote no .gitignore let these be committed.
                 (kb / ".gitignore").unlink()
                 (kb / ".state").mkdir(exist_ok=True)
@@ -110,20 +110,20 @@ class GuidesTest(PeersCase):
                 self.assertIn("kb/.gitignore", tracked)
                 self.assertEqual(self.git("status", "--porcelain"), "")
                 self.assertTrue((kb / ".state" / "fetch.json").exists())
-                self.assertIn("sqldump-3", (kb / "kb.toml").read_text(encoding="utf-8"))
+                self.assertIn("sqldump-4", (kb / "kb.toml").read_text(encoding="utf-8"))
 
     def test_migrate_takes_what_one_machine_needs_out_of_git(self) -> None:
         (self.tmp / "team-wiki").mkdir()
         self.git("init", "-q", "-b", "main")
         kb = self.tmp / "team-wiki" / "kb"
-        self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-2", "--kb", str(kb), "--name", "t", "--visibility", "private")
+        self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-4", "--kb", str(kb), "--name", "t", "--visibility", "private")
         (kb / ".gitignore").write_text(".state/\n", encoding="utf-8")
         (kb / "kb.db").write_bytes(b"")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "start")
-        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --times --kb {kb}"))  # a preview writes nothing
+        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --ids --kb {kb}"))  # a preview writes nothing
         self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\n")
-        said = self.one(f"uv run scripts/migrate.py --times --apply --kb {kb}")
+        said = self.one(f"uv run scripts/migrate.py --ids --apply --kb {kb}")
         self.assertIn("kb.db", (kb / ".gitignore").read_text(encoding="utf-8"))
         command = re.search(r"on the disk: (git .*)", said)
         self.one(command[1])

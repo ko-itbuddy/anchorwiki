@@ -44,7 +44,7 @@ class IngestWithoutTextTest(unittest.TestCase):
 
     def pieces(self) -> dict[str, int]:
         found: dict[str, int] = {}
-        for chunk in SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk"):
+        for chunk in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk"):
             found[str(chunk["source"])] = found.get(str(chunk["source"]), 0) + 1
         return found
 

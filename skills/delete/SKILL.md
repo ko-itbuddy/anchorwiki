@@ -27,4 +27,4 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 **For good (`--purge`):** never suggest it. Only when the user asks that the text itself be gone, and only for a deleted row. Say before the yes: it can never be restored, and the text stays in the git history and in every copy that somebody has pulled; removing it there means rewriting the history of all copies, which AnchorWiki does not do. A password or token has to be made invalid, whatever is deleted.
 
-`no table for deletions`: the knowledge base has the older format. Nothing was written. Tell the user that it has to be moved with `anc migrate --times` first and go on as `refresh` says.
+`older format`: nothing was written. The knowledge base has to be moved first; go on as `refresh` says.

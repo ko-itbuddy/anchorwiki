@@ -286,8 +286,7 @@ class TestTimesGoAlong(_Case):
 
     def kb(self) -> _Java:
         kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
-        self.assertTrue(kb.fs.replace_text(str(kb.dir / "kb.toml"), (kb.dir / "kb.toml").read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"')) is None)
-        kb.codec = make_codec("sqldump-3", clock=FixedClock(datetime(2026, 5, 1, tzinfo=timezone.utc)))
+        kb.codec = make_codec("sqldump-4", clock=FixedClock(datetime(2026, 5, 1, tzinfo=timezone.utc)))
         return kb
 
     def stamped(self, kb: _Java, at: dict[str, str]) -> None:
@@ -312,7 +311,7 @@ class TestTimesGoAlong(_Case):
         self.assertEqual(self.times(kb), {
             f"node:{NEW_PLACE}": (self.EARLY, self.EARLY), f"node:{NEW_SEND}": (self.LATE, self.LATE), NEW_CALL: (self.LATE, self.LATE),
         })
-        self.assertIn('codec = "sqldump-3"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn('codec = "sqldump-4"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
         rows = kb.rows()  # another branch still has the call under its old name
         rows.set_table("edge", [dict(e, src=PLACE) for e in rows.table("edge")])
         rows.set_table("evidence", [dict(e, row_key=e["row_key"].replace(NEW_CALL, f"edge:{PLACE}|calls|{NEW_SEND}")) for e in rows.table("evidence")])

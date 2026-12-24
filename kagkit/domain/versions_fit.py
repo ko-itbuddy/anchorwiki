@@ -10,11 +10,10 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from kagkit.domain.model import DUMP_FORMATS
+from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS
 
 FITS, NOTE, WRONG = "ok", "note", "wrong"
-NEWEST_FORM = list(DUMP_FORMATS)[-1]
-_STEP = {"sqldump": "--ids", "sqldump-2": "--times"}  # the way out of an older form
+_STEP = {"sqldump": "--ids --apply", "sqldump-2": "--format", "sqldump-3": "--format"}  # the way out of an older form
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(\.dev\d+)?")
 
 
@@ -92,6 +91,10 @@ def judge_kb(
     """`applied` and `of_pack`: number and hash of each change of the pack, as the KB and as this program has it."""
     about, known = f"kb {label}", dict(of_pack)
     newer = sorted(set(applied) - set(known))
+    if codec in OLD_FORMATS:
+        how = "it with AnchorWiki 0.5.0 first" if codec == "sqldump" else "scripts/migrate.py --format"
+        return Finding(about, WRONG, f"{label} has an older format ({codec}); whoever keeps it runs {how}",
+                       f"{anc} migrate --kb {name} {_STEP[codec]}")
     if codec not in DUMP_FORMATS or newer:
         what = f"the form {codec}" if codec not in DUMP_FORMATS else f"step {', '.join(newer)} of its pack"
         return Finding(about, WRONG, f"{label} was written by a newer AnchorWiki: this one does not know {what}", update)
@@ -100,9 +103,6 @@ def judge_kb(
                        "take the pack from the place where the KB was made; a step that was used is never changed")
     if waiting := [v for v in known if v not in applied]:
         return Finding(about, WRONG, f"{label} lacks step {', '.join(waiting)} of its pack", f"{anc} migrate --kb {name}")
-    if codec != NEWEST_FORM:
-        return Finding(about, NOTE, f"{label} is in an older form ({codec}); it is read as it is",
-                       f"{anc} migrate --kb {name} {_STEP[codec]} shows what would change, for everybody who shares the KB")
     return Finding(about, FITS, f"{label} fits this program")
 
 

@@ -28,7 +28,6 @@ from kagkit.application.check_uc import run_checks, stored_personal  # noqa: E40
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT,
@@ -120,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError:
         results = run_checks(
             fs=fs,
-            codec=SqlDumpCodec(list(DUMP_FORMATS)[-1]),  # it reads the older ones too
+            codec=SqlDumpCodec(),
             store=None,
             pack=None,
             kb_dir=str(kb_path),

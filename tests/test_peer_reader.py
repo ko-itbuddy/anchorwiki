@@ -197,7 +197,7 @@ class TestNotRead(ReaderCase):
 
     def test_a_newer_format(self) -> None:
         text = (self.shop / "kb.toml").read_text(encoding="utf-8")
-        (self.shop / "kb.toml").write_text(text.replace("sqldump-3", f"sqldump-{MARK}"), encoding="utf-8")
+        (self.shop / "kb.toml").write_text(text.replace("sqldump-4", f"sqldump-{MARK}"), encoding="utf-8")
         self.not_read("newer")
         (self.shop / "kb.toml").write_text(text, encoding="utf-8")
         self.assertTrue(self.read().items)
@@ -217,7 +217,7 @@ class TestNotRead(ReaderCase):
             "another order": second + first,
             "no text": b"\xff\xfe" + good,
             "a row of another table": good.replace(b'INTO "node"', b'INTO "chunk"'),
-            "a column too many": good.replace(b'"confidence")', f'"{MARK}")'.encode()),
+            "a column too many": good.replace(b'"confidence",', f'"{MARK}",'.encode()),
             "a column too few": good.replace(b'"id", ', b"").replace(b"('rule.refund', ", b"("),
             "broken JSON": good.replace(b"'{}'", f"'{{{MARK}'".encode()),
             "deep JSON": good.replace(b"'{}'", f"'{deep}'".encode()),

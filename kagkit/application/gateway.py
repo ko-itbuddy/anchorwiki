@@ -141,7 +141,7 @@ def init_kb(
     pack_rel: str,
     pack_abs: str,
     store_name: str = "sqlite",
-    codec_name: str = "sqldump-2",
+    codec_name: str = "sqldump-4",
     cache_name: str = "sqlite-cache",
     overwrite: bool = False,
     identity: Identity = Identity(),

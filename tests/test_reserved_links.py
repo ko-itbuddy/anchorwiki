@@ -22,12 +22,12 @@ from tests.test_peers import ID, PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
 SAYS = "needs a newer version of AnchorWiki"
-SOURCE = f"""INSERT INTO "source" ("name", "kind", "location", "main_branch", "settings_json") VALUES ('kb.shop', 'ext.group', '', NULL, '{{"id":"{ID}"}}');\n"""
+SOURCE = f"""INSERT INTO "source" ("name", "kind", "location", "main_branch", "settings_json", "uid") VALUES ('kb.shop', 'ext.group', '', NULL, '{{"id":"{ID}"}}', '0000000000001');\n"""
 ROWS = {
     "source": SOURCE,
-    "node": """INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") VALUES ('ext.kb.shop/rule.x', 'ext.page', 'x', '', '{}', 'extract', 'tool-checked');\n""",
-    "edge": """INSERT INTO "edge" ("src", "rel", "dst", "origin", "confidence") VALUES ('rule.a', 'ext.part_of', 'ext.kb.shop/rule.x', 'agent', 'heuristic');\n""",
-    "evidence": """INSERT INTO "evidence" ("row_key", "seq", "kind", "source", "locator_json", "anchor_json") VALUES ('node:rule.a', 1, 'ext.page_part', 'docs', '{}', '{}');\n""",
+    "node": """INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence", "uid") VALUES ('ext.kb.shop/rule.x', 'ext.page', 'x', '', '{}', 'extract', 'tool-checked', '0000000000002');\n""",
+    "edge": """INSERT INTO "edge" ("src", "rel", "dst", "origin", "confidence", "uid") VALUES ('rule.a', 'ext.part_of', 'ext.kb.shop/rule.x', 'agent', 'heuristic', '0000000000003');\n""",
+    "evidence": """INSERT INTO "evidence" ("row_key", "seq", "kind", "source", "locator_json", "anchor_json", "uid") VALUES ('node:rule.a', 1, 'ext.page_part', 'docs', '{}', '{}', '0000000000004');\n""",
 }
 
 

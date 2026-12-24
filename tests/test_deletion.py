@@ -39,7 +39,7 @@ from tests.test_map_kb import run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+START = datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc)
 X = "node:x"
 
 
@@ -59,10 +59,10 @@ class _KB(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.kb = self.tmp / "kb"
         self.clock = Clock()
-        self.codec = make_codec("sqldump-3", clock=self.clock)
+        self.codec = make_codec("sqldump-4", clock=self.clock)
         init_kb(
             LocalFS(ROOT), TomlPackLoader(), self.codec, FixedClock(START), kb_dir=str(self.kb), pack_rel="packs/code-repo",
-            pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-3")
+            pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         self.dumps = str(self.kb / "dumps")
 
     def start(self, nodes: str = "a g m x z", edges: str = "", **more: list[dict[str, Any]]) -> None:
@@ -154,7 +154,7 @@ class TestCommands(_KB):
         self.delete(X)
         before = self.files()
         for rows, by_hand in ((rows_of("a g m x z"), ("node", ("x",))), (rows_of("a g m x z", "a>x"), ("edge", ("a", "imports", "x")))):
-            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-01-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py node:x"):
+            with self.assertRaisesRegex(ValueError, r"node:x was deleted at 2026-12-0\d \d\d:\d\d [+-]\d\d:\d\d; .*scripts/restore.py node:x"):
                 self.put(rows, (by_hand,))
         self.assertEqual(self.files(), before)
         self.purge(X)
@@ -192,25 +192,6 @@ class TestCommands(_KB):
         self.assertEqual(self.files(), before)
         self.draw(edges="a>x")  # the code is back
         self.assertEqual((self.edges(), lost()), ("a>x", []))
-
-    def test_a_preview_that_apply_would_refuse_says_so(self) -> None:
-        old = self.tmp / "older" / "kb"
-        self.assertEqual(run(init.main, "--pack", "packs/code-repo", "--codec", "sqldump-2", "--kb", str(old))[0], 0)
-        codec = make_codec("sqldump-2", clock=self.clock)
-        rows = codec.read(str(old / "dumps"))
-        rows.set_table("node", [node("x")])
-        codec.write(str(old / "dumps"), rows)
-        for more in ((), ("--apply",)):
-            code, out, err = run(delete.main, X, "--reason", "why", *more, "--kb", str(old))
-            self.assertEqual((code, "ok delete" in out), (1, False))
-            self.assertIn("scripts/migrate.py --times --apply", err)
-        told = [node(n, kind="decision", state="valid", decided_on="2026-01-05", decided_by="product owner") for n in ("new", "old")]
-        self.start("", node=told, edge=[edge("new>old", "replaces")],
-                   evidence=[proof("node:new"), proof("node:old"), proof(key_of("new>old", "replaces"))])
-        code, out, err = run(delete.main, "node:new", "--reason", "why", "--kb", str(self.kb))
-        self.assertEqual((code, "ok delete" in out, "would delete node:new" in out), (1, False, True))
-        self.assertIn("--apply would be refused: this brings old back into force; say so: --reinstates old", err)
-        self.assertEqual(run(delete.main, "node:new", "--reason", "why", "--reinstates", "old", "--kb", str(self.kb))[0], 0)
 
     def test_the_list_of_deletions(self) -> None:
         self.start(edges="a>x")
@@ -275,7 +256,7 @@ class TestCommands(_KB):
         self.delete(X)
         first = state(X)
         self.assertEqual((first[0], state(key_of("a>x")), state(key_of("a>m"))), ("deleted", first, ("live", None)))
-        self.assertRegex(first[1] or "", r"^2026-01-\d\dT")
+        self.assertRegex(first[1] or "", r"^2026-12-\d\dT")
         self.restore(X)
         self.assertEqual((state(X), state(key_of("a>x"))), (("live", None), ("live", None)))
         self.delete(X)
@@ -381,14 +362,6 @@ class TestCommands(_KB):
         self.assertEqual(seen.decisions, ("new: valid -> not there", "old: replaced by new -> valid"))
         self.delete("node:new", reinstates=["old"])
         self.assertEqual(self.restore("node:new").decisions, ("new: not there -> valid", "old: valid -> replaced by new"))
-
-    def test_a_kb_of_an_older_format_says_what_to_do(self) -> None:
-        self.start()
-        old = make_codec("sqldump-2", clock=self.clock)
-        for name in ("row_time.sql", "deleted_row.sql"):
-            (Path(self.dumps) / name).unlink(missing_ok=True)
-        out = delete_rows(old, self.dumps, PACK, self.clock, [X], reason="why", apply=True)
-        self.assertRegex(out.error, "older format without a place for deletions.*migrate.py --times")
 
     def test_a_damaged_line_is_named_and_not_repeated(self) -> None:
         self.start()

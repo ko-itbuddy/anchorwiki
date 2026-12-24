@@ -63,7 +63,7 @@ class GuideOrderTest(unittest.TestCase):
     def groups(self) -> list[set[str]]:
         self.do(group)
         self.do(build)
-        rows, found = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")), {}
+        rows, found = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")), {}
         for edge in rows.table("edge"):
             if edge["rel"] == "groups":
                 found.setdefault(edge["src"], set()).add(edge["dst"].rpartition("::")[2].rpartition(".")[2])
@@ -72,7 +72,7 @@ class GuideOrderTest(unittest.TestCase):
     def test_python_gives_the_groups_that_java_gives(self) -> None:
         self.make({f"{part}.py": python(part) for part in PARTS})
         self.assertEqual(self.groups(), [{f"{part}_{n}" for n in range(5)} for part in PARTS])
-        grades = {n["confidence"] for n in SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("node") if n["type"] == "function"}
+        grades = {n["confidence"] for n in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("node") if n["type"] == "function"}
         self.assertEqual(grades, {"heuristic"})  # to be in a group confirms nothing
 
     def test_java(self) -> None:
