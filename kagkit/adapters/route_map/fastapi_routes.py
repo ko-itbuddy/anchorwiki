@@ -17,6 +17,7 @@ from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.python_clients import _Import, _Module, _Source
 from kagkit.adapters.route_map.spring_settings import is_private
 from kagkit.adapters.route_map.ts_values import literal_text
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -87,7 +88,7 @@ class FastApiRouteReader:
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
         result, source = ReadResult(), _Source(server)
-        for name, content in sorted(files.items()):
+        for name, content in one_by_one(sorted(files.items())):
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", SyntaxWarning)
