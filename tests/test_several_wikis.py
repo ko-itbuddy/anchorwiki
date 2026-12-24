@@ -19,6 +19,7 @@ from kagkit.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin
 from kagkit.domain.answer_set import Asked, in_brief, overview
 from kagkit.domain.short_answer import LEAST
 from scripts import answer, peers
+from tests.folders import remove_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 REFUND = "cancel order refund"  # only the shop knows it
@@ -50,7 +51,7 @@ class TestSeveralWikis(unittest.TestCase):
         file = folder / "kb" / "kb.toml"
         said = f'[kb]\nid = "{name.encode().hex():0<32}"\nname = "{name}"\nvisibility = "{visibility}"\n'
         file.write_text(f'{file.read_text(encoding="utf-8")}\n{said}', encoding="utf-8")
-        for command in (("init", "-q"), ("add", "."), ("-c", "user.name=Kim", "-c", "user.email=kim@example.com", "commit", "-q", "-m", "shop")):
+        for command in (("init", "-q", "-b", "main"), ("add", "."), ("-c", "user.name=Kim", "-c", "user.email=kim@example.com", "commit", "-q", "-m", "shop")):
             subprocess.run(["git", "-C", str(folder), *command], check=True, capture_output=True)
         code, out, err = run(peers, "add", str(folder / "kb"))
         self.assertEqual(code, 0, out + err)
@@ -97,7 +98,7 @@ class TestSeveralWikis(unittest.TestCase):
         self.two()
         broken = self.kb("shop", "broken")
         (broken / "dumps" / "node.sql").write_text("this is no dump\n", encoding="utf-8")
-        shutil.rmtree(self.kb("shop", "gone").parent)
+        remove_tree(self.kb("shop", "gone").parent)
         code, out, err = run(answer, "--every-kb", REFUND)
         self.assertEqual(code, 0, err)
         for name in ("broken", "gone"):
@@ -111,10 +112,10 @@ class TestSeveralWikis(unittest.TestCase):
 
     def test_nothing_found_is_not_said_when_a_kb_did_not_answer(self) -> None:
         self.two()
-        shutil.rmtree(self.top / "shop")
+        remove_tree(self.top / "shop")
         code, out, _ = run(answer, "--every-kb", "--format", "json", REFUND)
         self.assertEqual((code, json.loads(out)["result"]), (0, "incomplete"))
-        shutil.rmtree(self.top / "library")
+        remove_tree(self.top / "library")
         self.assertNotEqual(run(answer, "--every-kb", REFUND)[0], 0)
 
     def test_private_content_is_pointed_out(self) -> None:

@@ -63,6 +63,7 @@ from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -318,7 +319,7 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
     if any(line.by == GIT for line in given):
         raise CannotIndex("nobody writes by: git by hand; leave it out")
     by = AGENT
-    if own := [line for line in given if line.by == PERSON or not line.by and sys.stdin.isatty()]:
+    if own := [line for line in given if line.by == PERSON or not line.by and somebody_there()]:
         yes = agrees("\n".join([
             *(line.text for line in own), "이 줄을 직접 적으셨습니까? AI가 적은 줄이면 N을 누르고 by: agent 를 붙이세요.",
             "Did you write this yourself? If an AI did, answer N and add by: agent."]))
@@ -379,7 +380,7 @@ def _stored(ctx: KBContext, node: str) -> bool:
 
 
 def _confirm(ctx: KBContext, ids: list[str]) -> int:
-    if not sys.stdin.isatty():
+    if not somebody_there():
         raise AskAPerson(f"only a person confirms a line. Ask the user to run this themselves in a terminal window: {_command('confirm', *ids)}")
     _index(ctx)  # so that the rows say what the lines say now
     kb = {"kb_dir": str(ctx.kb_dir), "dump_dir": str(ctx.dump_dir)}
@@ -730,7 +731,7 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     """One lesson becomes a line of the log of another knowledge base, unconfirmed there until somebody of that one looks at it."""
     line_id = line_id.removeprefix("^")
     again = _command("share", line_id, "--to", to)
-    if not sys.stdin.isatty():
+    if not somebody_there():
         raise AskAPerson(f"only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(to)}: {again}")
     _index(ctx)
     asked = to_confirm(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), ids=[line_id])[0]

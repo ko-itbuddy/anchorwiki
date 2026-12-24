@@ -37,15 +37,20 @@ def make_folder(prefix: str) -> Path:
     folder = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
     try:
         _files().mkdir(mode=0o700, parents=True, exist_ok=True)
-        handle, name = tempfile.mkstemp(prefix="new-", dir=_files())
+        ready = _files() / f"{folder.name}.held"
+        if os.name == "nt":  # an open file gets no other name there; who finds it before it is locked reads no folder in it
+            handle, name = os.open(ready, os.O_CREAT | os.O_EXCL | os.O_WRONLY), str(ready)
+        else:
+            handle, name = tempfile.mkstemp(prefix="new-", dir=_files())
     except OSError:
         return folder  # no place for the file: the folder is still removed at the end of the command, or after a day
-    file, ready = os.fdopen(handle, "w", encoding="utf-8"), _files() / f"{folder.name}.held"
+    file = os.fdopen(handle, "w", encoding="utf-8")
     try:
         if try_lock(file):
             file.write(str(folder))
             file.flush()
-            os.replace(name, ready)  # only a file that is locked already gets the name that others look for
+            if os.name != "nt":
+                os.replace(name, ready)  # only a file that is locked already gets the name that others look for
             _held[folder] = (file, ready)
             return folder
     except OSError:
@@ -60,7 +65,10 @@ def make_folder(prefix: str) -> Path:
 def let_go(folder: Path) -> None:
     """The folder was removed, or its program gives it up."""
     if entry := _held.pop(folder, None):
-        entry[1].unlink(missing_ok=True)
+        if os.name == "nt":  # no open file is removed there
+            entry[0].close()
+        with contextlib.suppress(PermissionError):  # the next command looks at it just now, and removes it
+            entry[1].unlink(missing_ok=True)
         entry[0].close()
 
 

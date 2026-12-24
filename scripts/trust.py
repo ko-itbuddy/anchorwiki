@@ -29,6 +29,7 @@ stop_if_too_old("trust")  # before an import that such a Python cannot do
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._output import in_full  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, what_is_open  # noqa: E402
 
 
@@ -166,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.also and (args.list or args.remove or args.remove_missing):
         parser.error("--also goes with --kb only")
-    kb_dir, person = Path(args.kb).resolve(), sys.stdin.isatty()
+    kb_dir, person = Path(args.kb).resolve(), somebody_there()
     kb_dirs = list(dict.fromkeys([kb_dir, *(Path(each).resolve() for each in args.also)]))
     try:
         if args.list:

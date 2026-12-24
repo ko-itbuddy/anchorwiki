@@ -25,7 +25,7 @@ class RepoCase(WriteCase):
 
     def git(self, at: Path, *args: str, day: str = DAY) -> str:
         env = {**os.environ, "GIT_AUTHOR_DATE": f"{day}T10:00:00+0000", "GIT_COMMITTER_DATE": f"{day}T10:00:00+0000"}
-        return subprocess.run(["git", "-C", str(at), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+        return subprocess.run(["git", "-C", str(at), *args], check=True, capture_output=True, text=True, encoding="utf-8", env=env).stdout.strip()
 
     def clone(self, name: str, parent: str = "code") -> Path:
         at = self.tmp / parent / name

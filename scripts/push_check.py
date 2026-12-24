@@ -41,6 +41,7 @@ from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -54,7 +55,7 @@ _PROBLEMS = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
 
 def agrees(question: str) -> bool | None:
     """The answer of a person in a terminal; None when nobody sits there."""
-    if not sys.stdin.isatty():
+    if not somebody_there():
         return None
     print(f"{question} [y/N] ", end="", flush=True)
     return sys.stdin.readline().strip().lower() in ("y", "yes")

@@ -44,6 +44,7 @@ from kagkit.domain.row_time import shown as local  # noqa: E402
 from kagkit.domain.told import told  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
@@ -122,7 +123,7 @@ def _allowed(folder: Path) -> bool:
         raise ValueError("the path of this folder has characters that cannot be shown: rename it first")
     if not folder.is_dir():
         raise ValueError(f"{folder} is no folder")
-    if not sys.stdin.isatty():
+    if not somebody_there():
         return False
     print(
         f"{spelled(folder)}\n이 폴더와 그 아래 다섯 단계까지에서 지식 베이스를 찾아볼까요? 한 번 허락하면 다음부터는 묻지 않고 찾습니다. kb.toml만 읽습니다.\n"

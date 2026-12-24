@@ -37,6 +37,7 @@ from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.program import program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 
 _BUSY = "another `anc` command is running, and nothing is changed under it. Run this again when it has ended."
 
@@ -112,7 +113,7 @@ def _update_by_itself(home: Path) -> int:
 
 
 def _auto(home: Path, on: bool) -> int:
-    if on and not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if on and not (somebody_there() and somebody_sees()):
         print("FAIL only a person turns this on, in a terminal window: anc self auto on", file=sys.stderr)
         return 1
     installation.set_auto(home, on)

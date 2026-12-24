@@ -52,7 +52,7 @@ ASKED: dict[str, tuple[str, ...]] = {
     "--created-since": ("--created-since", "2020-01-01"), "--created-until": ("--created-until", "2099-01-01"),
     "--updated-since": ("--updated-since", "2020-01-01"), "--updated-until": ("--updated-until", "2099-01-01"),
     "--deleted": ("", "--deleted"), "--deleted-since": ("", "--deleted-since", "2020-01-01"), "--deleted-until": ("", "--deleted-until", "2099-01-01"),
-    "--tz": ("--updated-since", "2020-01-01", "--tz", "Asia/Seoul"),
+    "--tz": ("--updated-since", "2020-01-01", "--tz", "+09:00"),
     "--sort": ("--type", "regulation", "--sort", "updated"), "--desc": ("--type", "regulation", "--sort", "updated", "--desc"),
     "--asc": ("--type", "regulation", "--sort", "updated", "--asc"), "--limit": ("--type", "regulation", "--limit", "1"),
     "--after": ("--type", "regulation", "--limit", "1", "--after", "reg.이용규칙"),

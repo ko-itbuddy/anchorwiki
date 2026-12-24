@@ -16,6 +16,7 @@ from tests.test_peers import PeersCase, run
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
 ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
+NO_WIKI = {"install.md": "loads the program from a server and installs it"}
 # What is not run here, by a part of the command, and why.
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
@@ -40,24 +41,35 @@ class GuidesTest(PeersCase):
 
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
-        line = line.replace("../", f"{self.tmp}/").replace(" eval.try.json", f" {self.tmp}/eval.try.json")
+        line = line.replace("../", f"{self.tmp.as_posix()}/").replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
         if not line.startswith("uv run "):
-            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=self.tmp)
+            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
         words = shlex.split(line)
+        for option, kb in zip(words, words[1:]):  # a path that lost its way would make a wiki, and a hook of git, in the program itself
+            example = kb.startswith("examples/") and (ROOT / kb / "kb.toml").exists()
+            if option == "--kb" and not example and not (Path(kb).is_absolute() and Path(kb).resolve().is_relative_to(self.tmp.resolve())):
+                raise AssertionError(f"not in the folder of this test: {line}")
         at = next(i for i, word in enumerate(words) if word.startswith("scripts/"))
         code, said = run(importlib.import_module(f"scripts.{Path(words[at]).stem}"), *words[at + 1:])
         self.assertEqual(code, 0, f"{line}\n{said}")
         return said
 
     def git(self, *args: str) -> str:
-        return subprocess.run(["git", "-C", str(self.tmp / "team-wiki"), *args], check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", "-C", str(self.tmp / "team-wiki"), *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
     def test_every_guide_is_known(self) -> None:
         for folder in GUIDES.values():
             for guide in folder.glob("*.md"):
-                self.assertTrue(guide.name in ONE_WIKI or not commands(guide), f"{guide}: its commands are run by no test")
+                self.assertTrue(guide.name in {*ONE_WIKI, *NO_WIKI} or not commands(guide), f"{guide}: its commands are run by no test")
+            for name in NO_WIKI:
+                self.assertTrue(commands(folder / name), f"{name} has no commands any more")
+
+    def test_a_command_reaches_no_folder_but_its_own(self) -> None:
+        for kb in ("team-wiki/kb", str(ROOT / "team-wiki" / "kb").replace("\\", "/"), (self.tmp.parent / "team-wiki" / "kb").as_posix(), "examples/new/kb"):
+            with self.subTest(kb), mock.patch(f"{__name__}.run", side_effect=ValueError("it ran")), self.assertRaisesRegex(AssertionError, "not in the folder"):
+                self.one(f"uv run scripts/init.py --pack packs/code-repo --kb {kb}")
 
     def test_the_commands_of_the_guides(self) -> None:
         for language, folder in GUIDES.items():
@@ -123,11 +135,11 @@ class GuidesTest(PeersCase):
         (kb / "kb.db").write_bytes(b"")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "start")
-        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --ids --kb {kb}"))  # a preview writes nothing
+        self.assertNotIn(".gitignore", self.one(f"uv run scripts/migrate.py --ids --kb {kb.as_posix()}"))  # a preview writes nothing
         self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), ".state/\n")
-        said = self.one(f"uv run scripts/migrate.py --ids --apply --kb {kb}")
+        said = self.one(f"uv run scripts/migrate.py --ids --apply --kb {kb.as_posix()}")
         self.assertIn("kb.db", (kb / ".gitignore").read_text(encoding="utf-8"))
         command = re.search(r"on the disk: (git .*)", said)
-        self.one(command[1])
+        self.one(command[1].replace("\\", "/"))  # bash reads it here, and on Windows it is written for PowerShell
         self.assertNotIn("kb.db", self.git("ls-files"))
         self.assertTrue((kb / "kb.db").exists())

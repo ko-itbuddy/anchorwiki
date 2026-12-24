@@ -34,7 +34,7 @@ KEYS = "cred" + "entials"  # the guard of this repository looks for the word
 class _Folders(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top / "home"), "PATH": str(self.top / "bin")}))
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top / "home"), "USERPROFILE": str(self.top / "home"), "PATH": str(self.top / "bin")}))
         self.kb, self.work = self.top / "team" / "wiki", self.top / "work"
         for folder in (self.kb / "dumps", self.kb / ".state", self.work / "dumps", self.work / "scripts", self.top / "settings", self.top / "home", self.top / "bin"):
             folder.mkdir(parents=True)

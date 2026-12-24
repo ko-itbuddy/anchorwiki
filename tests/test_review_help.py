@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -16,6 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.review_help import searched_name  # noqa: E402
+from folders import remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
@@ -55,7 +55,7 @@ class ReviewHelpTest(GitKBCase):
         away = self.user.parent / "away"
         git(self.author, "clone", "-q", f"{HOST}remote.git", str(away))
         self.ok("add_source", "away", str(away), "--kind", "code", "--branch", "main")
-        shutil.rmtree(away)
+        remove_tree(away)
         found = self.next("--row-key", self.describe("round_price", 1))["name_in_code"]
         self.assertEqual(found["places"], ["shop:main.py:1: print(round_price(2))"])
         self.assertEqual((sorted(found["sources_searched"]), list(found["sources_not_read"])), (["app", "shop"], ["away"]))

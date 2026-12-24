@@ -217,7 +217,7 @@ class MoveTest(_Wiki):
         self.assertIn(str(backup), out)
         self.assertEqual({p.name: p.read_bytes() for p in (backup / "dumps").glob("*.sql")}, before)
         self.assertEqual((backup / "kb.toml").read_bytes(), settings)
-        for path in (backup, *backup.rglob("*")):
+        for path in (backup, *backup.rglob("*")) if os.name != "nt" else ():  # Windows keeps no such bits
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600, path)
         self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=all", "--", "kb/.state"), "")
 

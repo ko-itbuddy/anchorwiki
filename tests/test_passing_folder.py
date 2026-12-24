@@ -28,6 +28,8 @@ folder = make_folder(sys.argv[2])
 print(folder, flush=True)
 time.sleep(60)
 """
+# On Windows the one of a .venv only starts this one, and after a kill of the starter it lives on for a moment.
+PYTHON = getattr(sys, "_base_executable", sys.executable) if os.name == "nt" else sys.executable
 
 
 class PassingFolderTest(unittest.TestCase):
@@ -39,7 +41,7 @@ class PassingFolderTest(unittest.TestCase):
         self.enterContext(mock.patch.object(tempfile, "tempdir", str(self.top / "tmp")))
 
     def started(self, prefix: str = "kag-view-") -> tuple[subprocess.Popen[str], Path]:
-        child = subprocess.Popen([sys.executable, "-B", "-c", STAYS, str(ROOT), prefix], stdout=subprocess.PIPE, text=True)
+        child = subprocess.Popen([PYTHON, "-B", "-c", STAYS, str(ROOT), prefix], stdout=subprocess.PIPE, text=True)
         self.addCleanup(child.stdout.close)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
@@ -69,6 +71,14 @@ class PassingFolderTest(unittest.TestCase):
         (docs / "a.md").write_text("# Birds\n\nNothing stands here.\n", encoding="utf-8")
         self.assertEqual(run(update, "--kb", str(kb))[0], 0)
         self.assertEqual([f for f in (self.top / "tmp").rglob("*") if f.is_file() and b"heron-word" in f.read_bytes()], [])
+
+    def test_the_file_beside_it_is_there_as_long_as_the_folder(self) -> None:
+        running = self.top / "k" / "running"
+        with passing_folder.passing_folder("kag-view-") as folder:
+            self.assertEqual([f.name for f in running.iterdir()], [f"{folder.name}.held"])
+            self.assertTrue(passing_folder.remove_left())
+            self.assertTrue(folder.is_dir())
+        self.assertEqual((folder.exists(), list(running.iterdir())), (False, []))
 
     def test_a_question_leaves_nothing(self) -> None:
         kb = self.top / "kb"
