@@ -359,6 +359,38 @@ def judge(
     return strong, weak
 
 
+def judge_each(
+    numbers: Collection[str],
+    words: list[str],
+    total: int,
+    holders: Mapping[str, Sequence[tuple[int, Collection[str]]]],
+    ids: Collection[str],
+    named: Collection[str] = (),
+    both: bool = True,
+) -> tuple[dict[str, float], dict[str, list[str]]]:
+    """`judge`, where `numbers` are the words of the question that are numbers of tickets, pages or such.
+
+    Each number is asked by itself: what holds one of them is not weak for lacking the others. What holds
+    none of them is never an answer, whatever else it holds.
+    """
+    if not numbers:
+        return judge(words, total, holders, ids, named, both)
+    held = held_words(words, total, holders)
+    strong: dict[str, float] = {}
+    weak: dict[str, list[str]] = {}
+    without = set(ids)
+    for number in numbers:
+        mine = [key for key in ids if number in held.get(key, ())]
+        sound, faint = judge([w for w in words if w == number or w not in numbers], total, holders, mine, named, both)
+        strong.update(sound)
+        weak.update(faint)
+        without.difference_update(mine)
+    sound, faint = judge(words, total, holders, without, named, both)
+    weak.update(faint)
+    weak.update({key: list(held.get(key, ())) for key in sound})
+    return strong, {key: mine for key, mine in weak.items() if key not in strong}
+
+
 def all_sides(order: Sequence[str], held: Mapping[str, Collection[str]], limit: int) -> list[str]:
     """The first `limit` of `order`, and among them the first row for each word, or it would seem that nothing holds it."""
     first: dict[str, str] = {}
