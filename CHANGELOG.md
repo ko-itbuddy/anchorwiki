@@ -1,5 +1,23 @@
 # 변경 기록 (Changelog)
 
+## 0.4.3
+
+[English](#043-in-english)
+
+아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
+
+### 고친 점
+
+- **검토 결과:** 검토에서 `refuted`나 `unresolved`를 받은 행은 내용이나 근거가 바뀌거나 사람이 판정할 때까지 그대로 `미확인`입니다. 답에는 지금 내용이 검토를 통과한 행만 `confirmed`로 나옵니다.
+- **거절된 기록:** `record.py`, `link.py`, `words.py`의 한 번 실행은 전부 저장되거나 하나도 저장되지 않습니다.
+
+### 0.4.3 in English
+
+This version is not released yet. Changes are written here as they are merged.
+
+- **Results of a review:** a row that a review found `refuted` or `unresolved` stays unconfirmed until its content or evidence changes or a person decides. An answer shows a row as confirmed only when its present content passed the review.
+- **Refused records:** one run of `record.py`, `link.py` or `words.py` is stored whole or not at all.
+
 ## 0.4.2
 
 [English](#042-in-english)
