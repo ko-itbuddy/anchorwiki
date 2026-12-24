@@ -10,12 +10,12 @@ import math
 import re
 import urllib.parse
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from typing import Any
 
 from kagkit.domain.markdown import outline_of
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, header_line, of_header
+from kagkit.domain.whole_html import WholeHtml
 
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
@@ -197,7 +197,7 @@ class _SvgFound(Exception):
     pass
 
 
-class _FirstSvg(HTMLParser):
+class _FirstSvg(WholeHtml):
     """Stops at the first `<svg>` tag. A comment or an entity of a document type that looks like one is none."""
 
     attributes: dict[str, str]

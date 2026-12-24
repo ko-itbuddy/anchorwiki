@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from typing import Any
 
 from kagkit.domain.confluence_md import is_struck, storage_elements
 from kagkit.domain.given_and_stored import Given, bare
+from kagkit.domain.whole_html import WholeHtml
 
 DONE, OPEN, STRUCK, PICTURE, TABLE, HEADING, CODE = SIGNS = (
     "done task", "open task", "struck text", "picture", "table", "heading", "code block",
@@ -55,7 +55,7 @@ def storage_signs(xhtml: str) -> Counter[str]:
     return found
 
 
-class _Html(HTMLParser):
+class _Html(WholeHtml):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.said: list[str] = []
