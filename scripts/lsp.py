@@ -33,9 +33,10 @@ stop_if_too_old("lsp")  # before an import that such a Python cannot do
 
 import tomllib  # noqa: E402
 
-from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog, missing_programs  # noqa: E402
+from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
+from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
 
@@ -123,8 +124,8 @@ def _install(servers: list[Pinned], installer: Installer, yes: bool) -> int:
             print(f"  packages {', '.join(server.packages)} ({count} with what they need), sha512 each")
         print(f"  size {_size(server.size)} {'on disk' if server.kind == 'npm' else 'download'}, sha256 {server.sha256}")
         print(f"  into {installer.root / server.name / server.version}")
-        if lacking := missing_programs(server):
-            print(f"  ! needs {', '.join(lacking)} on PATH first")
+        if wrong := unmet(server):
+            print(f"  ! {wrong}")
     if todo and not yes:
         print("nothing was downloaded; add --yes to install", file=sys.stderr)
         return 3
@@ -159,7 +160,9 @@ def _uninstall(names: list[str], installer: Installer) -> int:
 def _examine(server: Pinned, installer: Installer) -> tuple[bool, str]:
     begun = time.monotonic()
     try:
-        ready = find(server, installer.home(server))
+        ready = find(server, home := installer.home(server))
+        if home is not None and (wrong := unmet(server)):
+            raise ServerFailed(wrong)
         with tempfile.TemporaryDirectory(prefix="anchorwiki-", ignore_cleanup_errors=True) as folder:
             answered, can = check(ready, Path(folder).resolve())
     except ServerFailed as error:
