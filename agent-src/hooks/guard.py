@@ -44,6 +44,7 @@ try:
     import json
     import os
     import re
+    import shlex
     import time
     from collections.abc import Iterator
     from pathlib import Path
@@ -210,8 +211,37 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     return None
 
 
-def _run(tool_name: str, cmd: str) -> str | None:
-    """Why this command is refused."""
+def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
+    """Why this command is refused: for itself, or for a command that runs inside of it."""
+    if why := _judged(tool_name, cmd):
+        return why
+    try:
+        if depth > _DEEPEST:
+            raise _TooDeep
+        for words in _shell_commands(cmd):
+            plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in words)
+            if why := _judged(tool_name, plain):
+                return why
+            for text in _inner_texts(words):
+                if why := _run(tool_name, text, depth + 1):
+                    return why
+    except _TooDeep:
+        return _TOO_DEEP
+    return None
+
+
+def _inner_texts(words: list[str]) -> list[str]:
+    """What a shell or `eval` in this command runs as a text of its own: behind `-c`, or handed over with `<<<`."""
+    if words[0] in _TALKERS:
+        return []
+    found = [" ".join(words[i + 1:]) for i, word in enumerate(words) if word == "eval"][:1]
+    shell = next((i for i, word in enumerate(words) if _basename(word) in _SHELLS), len(words))
+    found += [word for word in words[shell + 1:] if not re.fullmatch(r"[\w./=+-]*", word) and word not in (_REDIRECT, _GIVEN)]
+    return list(dict.fromkeys(found))
+
+
+def _judged(tool_name: str, cmd: str) -> str | None:
+    """Why this command is refused, as it stands."""
     if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
         return "--by-person records a person's verdict; ask the user to run it in their own terminal"
     if _answers_for_the_user(cmd):
@@ -324,6 +354,9 @@ def _closing(text: str, start: int) -> int:
 
 class _TooDeep(Exception):
     pass
+
+
+_TOO_DEEP = "this command holds commands inside of commands too deep to be checked; write it as a plain one"
 
 
 def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
@@ -482,7 +515,7 @@ def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     try:
         return _answered(command, depth)
     except _TooDeep:
-        return "this command holds commands inside of commands too deep to be checked; write it as a plain one"
+        return _TOO_DEEP
 
 
 def _answered(command: str, depth: int) -> str | None:

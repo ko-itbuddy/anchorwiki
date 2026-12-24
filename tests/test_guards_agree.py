@@ -42,6 +42,15 @@ class _Both(_Folders):
 
 
 class AgreeTest(_Both):
+    def test_a_command_inside_of_a_command(self) -> None:
+        kb = self.kb.as_posix()
+        for inner, wanted in ((f"uv run {OURS}/peers.py name --visibility public --kb {kb}", True), (f"ls -l {kb}", False)):
+            self.lines(
+                wanted,
+                f"bash -c '{inner}'", f"bash -cx '{inner}'", f"bash -c -e '{inner}'", f"bash -c -o pipefail '{inner}'", f"sh -lc '{inner}' name",
+                f"find . -name x -exec sh -c '{inner}' \\;", f"bash <<< '{inner}'", f"bash <<'E'\n{inner}\nE", f"eval '{inner}'",
+            )
+
     def test_who_declares_a_kb_public(self) -> None:
         toml, kb, work = self.toml.as_posix(), self.kb.as_posix(), self.work.as_posix()  # how backslashes are read: test_guard_on_windows
         self.lines(

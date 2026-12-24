@@ -23,7 +23,7 @@ import os
 import re
 import sys
 from collections.abc import Iterator, Sequence
-from itertools import islice, product
+from itertools import islice, product, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -192,7 +192,7 @@ class _Command:
         self.words: list[str] = []
         self.writes: list[str] = []
         self.reads: list[str] = []
-        self.given = ""  # a here-document
+        self.given = ""  # a here-document, or the word behind `<<<`
         self.begins = True  # takes nothing from a pipe, and stands in no block
 
 
@@ -228,6 +228,8 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
     def close() -> None:
         nonlocal word, into
         if word is not None:
+            if into == "given":
+                now.given, into = word.replace(_LITERAL, "$"), "words"
             getattr(now, into).append(word)
             word, into = None, "words"
 
@@ -278,7 +280,7 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
                 i = same.end()  # `2>&1`
             else:
                 i += text.startswith("&", i)
-                into = "words" if sign == "<<<" else "writes" if ">" in sign else "reads"
+                into = "given" if sign == "<<<" else "writes" if ">" in sign else "reads"
         elif c in " \t\r":
             close()
             i += 1
@@ -580,7 +582,9 @@ class _Shell:
         elif name in ("sed", "perl", "gsed", "ruby") and any(re.match(r"-[a-zA-Z]*i|--in-place", word) for word in rest):
             changed += plain
         elif name == "find" and ("-delete" in rest or any(_name(after) in _GONE for word, after in zip(rest, rest[1:]) if word in ("-exec", "-execdir"))):
-            return self._found(rest)
+            return self._found(rest) or self._executed(rest, text, depth)
+        elif name == "find" and (why := self._executed(rest, text, depth)):
+            return why
         elif name == "sqlite3" and any(re.search(r"(?:^|;)\s*(?:insert|update|delete|drop|create|alter|replace|vacuum)\b", word, re.IGNORECASE) for word in [*plain[1:], command.given]):
             changed += plain[:1]
         elif name == "apply_patch":
@@ -748,15 +752,30 @@ class _Shell:
                 return why
         return None
 
+    def _executed(self, rest: list[str], text: str, depth: int) -> str | None:
+        """The commands that `find ... -exec` runs."""
+        if depth > _DEEPEST:
+            raise _Unclear
+        for at, word in enumerate(rest):
+            if word in ("-exec", "-execdir", "-ok", "-okdir"):
+                command = _Command()
+                command.words = list(takewhile(lambda part: part not in (";", "+"), rest[at + 1 :]))
+                if command.words and (why := self._judge(command, text, depth + 1)):
+                    return why
+        return None
+
     def _shell(self, rest: list[str], given: str, depth: int) -> str | None:
-        for flag, text in zip(rest, rest[1:]):
-            if re.fullmatch(r"-\w*c", flag):
-                return _Shell(self.cwd, self.windows).judge(text.replace(_LITERAL, "$"), depth + 1)
+        at = next((i for i, word in enumerate(rest) if re.fullmatch(r"-\w*c\w*", word)), None)
+        if at is not None:  # other options may stand between `-c` and its text, and `-o` takes a name
+            texts = [word for before, word in zip(rest[at:], rest[at + 1 :]) if word[:1] not in ("-", "+") and not re.fullmatch(r"[-+]\w*[oO]", before)]
+            return _Shell(self.cwd, self.windows).judge(texts[0].replace(_LITERAL, "$"), depth + 1) if texts else None
+        if given and (why := _Shell(self.cwd, self.windows).judge(given, depth + 1)):
+            return why
         files = rest[next((i for i, word in enumerate(rest) if not word.startswith("-")), len(rest)) :]
         if files:  # `sh <folder>/scripts/anc ...`
             said = self._ours(files)
             return _answers(*said) if said else None
-        return _Shell(self.cwd, self.windows).judge(given, depth + 1) if given else None
+        return None
 
     def _git(self, rest: list[str]) -> str | None:
         """`git push` without its hook, and another folder for hooks: only where the check of this program is in place."""
