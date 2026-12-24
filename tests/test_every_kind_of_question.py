@@ -22,7 +22,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.logical_form import VALID_OPERATORS  # noqa: E402
-from scripts import answer, build, fetch, migrate, query  # noqa: E402
+from scripts import answer, build, fetch, query  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
 from tests.test_groups_store import A, B, C, D, GroupCase  # noqa: E402
 from tests.test_query_alignment import _shop_kb_copy  # noqa: E402
@@ -111,7 +111,7 @@ class EveryOption(Case):
         shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
         self.kb = home / "kb"
         accept_places(self, self.kb, home)
-        for command, *more in ((migrate, "--times", "--apply"), (fetch,), (build,)):
+        for command, *more in ((fetch,), (build,)):
             code, said = self.run_command(command, *more)
             self.assertEqual(code, 0, said)
 

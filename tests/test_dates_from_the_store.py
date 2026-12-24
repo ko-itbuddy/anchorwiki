@@ -113,16 +113,5 @@ class DatesFromTheStoreTest(_DatedCase):
         self.assertEqual({at for at in written if at in text}, set())
 
 
-class WikiWithoutTimesTest(_DatedCase):
-    codec_name = "sqldump"
-
-    def test_its_rows_have_no_date(self) -> None:
-        keys = ["node:not.there"]
-        for how in (self.view, self.kept_view):
-            with how() as (ctx, view):
-                self.assertFalse(view.timed)
-                self.assertEqual(view_uc.dates_of(view, ctx.codec, str(ctx.dump_dir), keys, NOW), ctx.codec.record_dates(str(ctx.dump_dir), keys, NOW))
-
-
 if __name__ == "__main__":
     unittest.main()

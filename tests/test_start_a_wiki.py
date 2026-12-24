@@ -247,7 +247,7 @@ class TestFromNothingToACitedAnswer(PeersCase):
             self.assertIn("app/orders.py:1-2", self.make("kb", {"bakery": ".."}))
             self.commit(repo)  # the wiki goes in with the code
             self.step("add-source", "update", dir="kb")
-            rows = SqlDumpCodec("sqldump-3").read("kb/dumps")
+            rows = SqlDumpCodec("sqldump-4").read("kb/dumps")
             read = [json.loads(chunk["locator_json"])["path"] for chunk in rows.table("chunk")]
             read += [node["id"] for node in rows.table("node")]
             self.assertEqual([place for place in read if "kb/" in place], [])
