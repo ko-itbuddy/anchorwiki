@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from kagkit.domain.filters import FilterError
 from kagkit.domain.grouping import CLUSTER, NO_GROUPER, look, stored_rows
-from kagkit.domain.model import Rows
+from kagkit.domain.model import DriftStatus, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.source_date import day_of
 from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy, told_in_json
@@ -23,6 +23,12 @@ WHY = {
     NONE: ("no groups are stored, or kb.toml names no algorithm (grouper)", "저장된 묶음이 없거나 kb.toml에 알고리즘(grouper)이 없습니다"),
 }
 AGAIN = "uv run scripts/group.py"
+# What became of the row that gives a group its key and its label.
+_TITLE = {
+    DriftStatus.GONE.value: ("the original of its title is gone", "제목이 된 항목의 원본이 없어짐"),
+    DriftStatus.UNCHECKED.value: ("the original of its title could not be checked", "제목이 된 항목의 원본을 확인하지 못함"),
+}
+_TITLE_CHANGED = "the original of its title has changed", "제목이 된 항목의 원본이 바뀜"
 
 
 @dataclass(frozen=True)
@@ -56,9 +62,11 @@ class StoredGroups:
                 return found[0]
         return ""
 
-    def head(self, group: str) -> dict[str, Any]:
+    def head(self, group: str, outdated: Mapping[str, str]) -> dict[str, Any]:
+        """`outdated`: row -> what became of its original. A key may be such a row, or a name that the algorithm made."""
         key, label = self.titles[group]
         return {
+            **({"title_status": outdated[key]} if outdated.get(key) else {}),
             "id": group, "key": key, "label": label, "grouper": self.name, "version": self.version, "calculated_at": self.at or None,
             "current": not self.state, "size": len(self.members[group])}
 
@@ -103,8 +111,8 @@ class Beside:
             **({"groups_left_out": self.left_out} if self.left_out else {})}
 
 
-def beside(groups: StoredGroups | None, named: str, answer: Sequence[str], outdated: Collection[str], include_stale: bool) -> Beside:
-    """The groups that hold the most rows of `answer`. `outdated`: members whose evidence no longer says so."""
+def beside(groups: StoredGroups | None, named: str, answer: Sequence[str], outdated: Mapping[str, str], include_stale: bool) -> Beside:
+    """The groups that hold the most rows of `answer`. `outdated`: rows whose evidence no longer says so -> what became of it."""
     why = left_out(groups, named, include_stale)
     if groups is None or why == NONE:
         return Beside()
@@ -120,7 +128,7 @@ def beside(groups: StoredGroups | None, named: str, answer: Sequence[str], outda
     order = sorted(of, key=lambda g: (-len(of[g]), first[of[g][0]], g))
     hidden = set() if include_stale else set(outdated)
     shown = [
-        {**groups.head(g), "of": of[g][:MOST_MEMBERS], "members": [m for m in groups.members[g] if m not in there and m not in hidden][:MOST_MEMBERS]}
+        {**groups.head(g, outdated), "of": of[g][:MOST_MEMBERS], "members": [m for m in groups.members[g] if m not in there and m not in hidden][:MOST_MEMBERS]}
         for g in order[:MOST_GROUPS]]
     return Beside(tuple(shown), len(order) - len(shown))
 
@@ -173,7 +181,7 @@ def list_of(
     members = tuple(
         {"group": g, "id": m, "type": str(nodes[m]["type"]), "label": str(nodes[m]["label"]), "confidence": str(nodes[m]["confidence"]),
          "status": status.get(m, "")} for g, m in page)
-    return GroupList(asked, tuple(there.head(g) for g in found), members, len(every), places[start + limit - 1] if start + limit < len(every) else "")
+    return GroupList(asked, tuple(there.head(g, status) for g in found), members, len(every), places[start + limit - 1] if start + limit < len(every) else "")
 
 
 # ---- as text ----------------------------------------------------------------------------------------
@@ -183,6 +191,9 @@ def _title(one: Mapping[str, Any], korean: bool) -> str:
     day = day_of(one["calculated_at"] or "")
     when = (f", {day} 계산" if korean else f", calculated {day}") if day else ""
     old = "" if one["current"] else " **[오래됨]**" if korean else " [old]"
+    if status := one.get("title_status"):
+        words = _TITLE.get(status, _TITLE_CHANGED)[korean]
+        old += f" **[{words}]**" if korean else f" [{words}]"
     said = f"{one['label']} [{one['key']}, {one['grouper']}@{one['version']}{when}]"  # as a whole: the key could be the name of a grade
     return f"{cell(said) if korean else in_text(said)}{old}"
 

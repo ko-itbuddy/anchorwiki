@@ -19,7 +19,7 @@ from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHE
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
 _RUNS = frozenset("execute executemany executescript exec_driver_sql read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
@@ -89,7 +89,7 @@ def unroll(node: ast.AST) -> tuple[ast.AST, list[Link]]:
 
 class PythonTableReader:
     name = "python-tables"
-    version = f"1+{SQL_VERSION}"
+    version = f"2+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "python" if rel_path.endswith(".py") else None
@@ -228,7 +228,7 @@ class _Reader:
         text = self._text(around.file, given, seen)
         if not looks_like_sql(text):
             if name in _ALWAYS_SQL and self.drivers[around.file] and re.fullmatch(r"\s*(?:anc_hole_\d+\s*)+", text) and not self._is_statement(around.file, given):
-                self._unsure(around, node, READ, "SQL from a variable")
+                self._unsure(around, node, EITHER, "SQL from a variable")
             return False
         self.used |= seen
         base, why = self._connection(around.file, node)
@@ -241,7 +241,7 @@ class _Reader:
             else:
                 self.use.accesses.append(Access(self._spot(around, node), rel, table, base))
         if found.unsure:
-            self._unsure(around, node, rel_of(text), found.unsure)
+            self._unsure(around, node, found.open_rel(text), found.unsure)
         return True
 
     def _is_statement(self, file: str, node: ast.AST, depth: int = 0) -> bool:

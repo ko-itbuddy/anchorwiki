@@ -488,7 +488,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 - **A stored anchor stays while its file is the same** (`application/keep_anchors.py`). `ingest`, `extract`, `map` and `ddl` make their anchors at the latest commit; before saving, an anchor takes the stored commit of the same source, path and `blob_sha`, unless that commit is known to be outside the history. So a commit rewrites only the evidence of the files it changed, plus the one index row of the source.
 - An anchor with nothing to keep takes the commit that last changed the file, along the first parents (`last_changes`), when that commit holds exactly this content. The line then depends on the file alone: two people who read the same change at different times write the same line. In a shallow clone it stays the latest commit.
 - Each dump format has its own list of tables (`DUMP_FORMATS`). A dump file of a table the program or the format does not know stops every read and write. `migrate.py` never sets `codec` back to an older format.
-- Every write command takes an exclusive lock, checks that the rows survive a round trip and add no broken references, skips unchanged files, and replaces the changed files as one set (staged, committed by one rename, finished by the next lock holder after a crash).
+- Every write command takes an exclusive lock, checks that the rows survive a round trip and add no broken references, skips unchanged files, and replaces the changed files as one set (staged, committed by one rename, finished by the next lock holder after a crash). Commands that only read share the lock: they wait for a write, not for each other. Whether an unfinished write of someone else waits is asked under the lock too, so a write that goes on now is not taken for one.
 - `build.py` stores a hash of the database's own core tables. If an existing database no longer matches it, something wrote to it directly: it is copied to a recovery file and not replaced (`--discard-db-changes` overrides). A database without a hash is copied aside once and rebuilt with a warning. Deletions and pulls do not trigger this.
 
 **Stamp rule (all sources):**
@@ -527,7 +527,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 | `kb-writer` | Gateway scripts | Edit dumps directly; review its own rows |
 | `kb-reviewer` | Read the cited thing through `query.py --plan` with `Source`/`Drift`; read the pack's `reviewer.md` | Write; see the writer's explanation. It gets only the row and its evidence and tries to **refute** it. Verdict per row: `pass` / `refuted` / `unresolved` with a reason |
 
-Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. At most 3 rounds per row content (`row_sha256`); after that the row stays `heuristic` until its content changes.
+Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. A content (`row_sha256`) that a review found `refuted` or `unresolved` is not handed out again, and no model's `pass` is taken for it: new evidence, a corrected row or a person's verdict decides. A model gives at most 3 verdicts per content. An answer shows a row as `confirmed` only when the review that counts passed exactly its present content.
 
 ### 10.3 Guard hook (`agent-src/hooks/guard.py`)
 

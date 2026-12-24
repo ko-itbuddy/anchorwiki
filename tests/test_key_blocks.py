@@ -55,6 +55,21 @@ class TestKeyBlocks(unittest.TestCase):
                                 self.assertEqual([line for line in body if line[:30] in said], [])
                                 self.assertEqual([line for line in ("before", *AFTER) if line not in said], [])
 
+    def test_the_short_last_line_of_a_key_in_a_comment(self) -> None:
+        """What stands in front may hold signs or letters that a key has too; the first line tells what it is."""
+        body, last = "Ab1/" * 16, "Qw7Er5Ty3Ui1Op2As4Df"
+        for front in (*FRONTS, "// ", "//", "  // ", "/// ", "# ", "-- ", "rem ", "REM\t", "dnl "):
+            for short in (last, last[:9] + "="):
+                for whole in ([front + END], [], [front.rstrip(), front + END]):
+                    if short != last and whole != [front + END]:
+                        continue  # so short a line is taken for one of the key only right above its end
+                    for gap in ([], [front.rstrip()], [front]):
+                        text = "\n".join(["before", front + HEAD, *gap, front + body, front + body, front + short, *whole, *AFTER])
+                        with self.subTest(front=front, short=short, whole=whole, gap=gap):
+                            said = mask_output(text + "\n")
+                            self.assertEqual([line for line in (body, short) if line in said], [])
+                            self.assertEqual([line for line in ("before", *AFTER) if line not in said], [])
+
     def test_no_row_of_odd_signs_takes_long(self) -> None:
         try:
             done = subprocess.run([sys.executable, "-c", ROWS, HEAD, END], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)

@@ -1,6 +1,6 @@
 """A tsconfig.json with commented options, as `tsc --init` writes it, is read at once and read right.
 
-The search for a comma before a closing bracket tried every way to divide the comments behind it, and did not end.
+A search for a comma before a closing bracket that tries every way to divide the comments behind it does not end.
 The long ones run in a process of their own, which can be ended from outside.
 """
 

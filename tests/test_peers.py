@@ -699,7 +699,7 @@ class TestCommonWords(unittest.TestCase):
 
 class TestOlderKB(NamingCase):
     def test_an_ordinary_source_with_such_a_name_stays_what_it_was(self) -> None:
-        """Made before names that begin with `kb.` were kept free. Without a list and without `[kb]`."""
+        """An older KB may hold a source whose name begins with `kb.`. Without a list and without `[kb]`."""
         kb = self.new_kb("old")
         toml = kb / "kb.toml"
         toml.write_text(toml.read_text(encoding="utf-8").split("[kb]")[0], encoding="utf-8")
