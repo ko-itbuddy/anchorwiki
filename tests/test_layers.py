@@ -41,6 +41,37 @@ LEFT_LONG = {
     "scripts/sync.py:main": 130,
 }
 
+# How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.
+STATEMENTS = {
+    "SELECT": None, "PRAGMA": None, "WITH": None, "SAVEPOINT": None, "UPDATE": None, "ATTACH": None,
+    "INSERT": {"INTO", "OR"}, "REPLACE": {"INTO"}, "DELETE": {"FROM"}, "BEGIN": {"IMMEDIATE", "EXCLUSIVE", "DEFERRED"},
+    "CREATE": {"TABLE", "INDEX", "UNIQUE", "VIEW", "TRIGGER", "VIRTUAL", "TEMP"}, "DROP": {"TABLE", "INDEX", "VIEW", "TRIGGER"}, "ALTER": {"TABLE"},
+}
+# Texts that show or name the SQL of others. None of them is run by us.
+SQL_OF_OTHERS = {
+    ("kagkit/application/db_schema_uc.py", "CREATE TABLE"),  # a gap in a file of definitions is called by it
+    ("scripts/ddl.py", "CREATE TABLE read {}, in the text {}"),  # how many statements of a file were read
+}
+
+
+def _statements(source: str) -> list[str]:
+    """The strings of a module that hold a statement at the start of a line, without its descriptions. `{}` stands for what is filled in."""
+    tree = ast.parse(source)
+    aside = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    aside |= {id(part) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for part in ast.walk(node) if part is not node}
+    found = []
+    for node in ast.walk(tree):
+        if id(node) in aside or not isinstance(node, (ast.Constant, ast.JoinedStr)):
+            continue
+        parts = node.values if isinstance(node, ast.JoinedStr) else [node]
+        text = "".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in parts if not isinstance(part, ast.Constant) or isinstance(part.value, str))
+        for line in text.splitlines():
+            first, second = (*line.split(maxsplit=2), "", "")[:2]
+            if first in STATEMENTS and second and (STATEMENTS[first] is None or second in STATEMENTS[first]):
+                found.append(" ".join(text.split()))
+                break
+    return found
+
 
 def _long_functions() -> dict[str, int]:
     found: dict[str, int] = {}
@@ -62,6 +93,17 @@ class TestLayers(unittest.TestCase):
             [],
             msg="layer violations:\n" + "\n".join(v.format() for v in violations),
         )
+
+    def test_only_adapters_hold_sql(self) -> None:
+        """Another store could not take the place of this one while a statement stood in the rules, the steps or the commands."""
+        self.assertEqual(
+            sorted(_statements('"""SELECT a FROM b"""\nx = f"DELETE FROM {t}"\ny = "UPDATE"\nz = ("CREATE TABLE a (", "holds CREATE TABLE")\nw = "\\n  SELECT 1"\n')),
+            ["CREATE TABLE a (", "DELETE FROM {}", "SELECT 1"])
+        folders = ("kagkit/domain", "kagkit/application", "kagkit/ports", "scripts")
+        found = {(path.relative_to(ROOT).as_posix(), text) for folder in folders for path in sorted((ROOT / folder).rglob("*.py"))
+                 for text in _statements(path.read_text(encoding="utf-8"))}
+        self.assertEqual(found - SQL_OF_OTHERS, set(), "move these to kagkit/adapters/store")
+        self.assertEqual(SQL_OF_OTHERS - found, set(), "these are gone: take them off SQL_OF_OTHERS")
 
     def test_no_name_is_defined_twice(self) -> None:
         """Python keeps the later one and says nothing, and whoever calls the first gets the other."""

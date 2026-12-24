@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, letters_of, match_expr, side_by_side
+from kagkit.adapters.store.tables import generate_sqlite_ddl
 from kagkit.domain import faults
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
@@ -46,7 +47,7 @@ from kagkit.domain.record_date import RowTimes
 from kagkit.domain.row_hash import KEY_SEP, node_verdicts, parse_row_key
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_by_name, numbers_for
-from kagkit.domain.validator import generate_sqlite_ddl, faults_without_sqlite, validate_attrs
+from kagkit.domain.validator import faults_without_sqlite, validate_attrs
 
 
 TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body

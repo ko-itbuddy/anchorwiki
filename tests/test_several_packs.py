@@ -24,7 +24,7 @@ from kagkit.domain.model import Change, KBConfig
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.pack_steps import numbered
-from kagkit.domain.validator import generate_sqlite_ddl
+from kagkit.adapters.store.tables import generate_sqlite_ddl
 from kagkit.domain.writer_rules import writer_of
 from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context

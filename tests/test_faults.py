@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.domain import faults  # noqa: E402
-from kagkit.domain.stored_tables import CORE_TABLES  # noqa: E402
+from kagkit.adapters.store.tables import CORE_TABLES  # noqa: E402
 
 VOCAB = ("evidence_kind", "node_type", "rel", "concept_rel", "origin", "confidence", "verdict")
 NODE = {"id": "fn.a", "type": "t", "label": "a", "summary": "", "attrs_json": "{}", "origin": "extract", "confidence": "heuristic"}

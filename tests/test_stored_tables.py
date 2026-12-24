@@ -18,8 +18,8 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_uids import first_key, key_of  # noqa: E402
-from kagkit.domain.stored_tables import CORE_TABLES, REFERENCES, numbers_for  # noqa: E402
-from kagkit.domain.validator import generate_sqlite_ddl  # noqa: E402
+from kagkit.domain.stored_tables import REFERENCES, numbers_for  # noqa: E402
+from kagkit.adapters.store.tables import CORE_TABLES, generate_sqlite_ddl  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}

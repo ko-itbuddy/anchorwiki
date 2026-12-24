@@ -61,7 +61,7 @@ _OURS = {
     ("scripts/release_notes.py", "version"), ("scripts/release_notes.py", "REPO_URL"),  # digits and dots, and our own address
     # what quotes a value itself: for a shell, and for SQL
     ("kagkit/domain/shell_words.py", """re.sub("(['\u2018\u2019\u201a\u201b])", '\\\\1\\\\1', text)"""),
-    ("kagkit/domain/validator.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
+    ("kagkit/adapters/store/tables.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
     ("kagkit/adapters/which_kb.py", "option"), ("kagkit/domain/shown_groups.py", "more"),  # one of two fixed texts, or nothing
     ("kagkit/application/skill_budget_uc.py", "'\\n'.join(disabled)"),  # lines of a file, below a comment
     # the name of an option or of a command in a message, and no command to paste
