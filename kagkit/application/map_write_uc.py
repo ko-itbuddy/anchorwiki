@@ -257,10 +257,11 @@ class _Merge:
 
     def __init__(
         self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter,
-        choices: Mapping[str, set[str]], pack: Pack, defined: Collection[tuple[str, str]],
+        choices: Mapping[str, set[str]], pack: Pack, defined: Mapping[tuple[str, str], tuple[CodePlace, ...]],
     ) -> None:
         self.pack = pack
         self.defined = defined  # the files whose definitions, and so their comments, were read this time
+        self.said = {p.node_id: p.comment for places in defined.values() for p in places}
         self.choices = choices  # gap id of an uncertain call -> its candidates
         self.unread = {i.source: i.unread for i in indexes}
         self.called = {i.source: i.called for i in indexes}
@@ -325,6 +326,8 @@ class _Merge:
         if (source_of(str(old["id"])), attrs["path"]) not in self.defined:
             return str(old["summary"])
         if self._judged_as_it_stands(key) and self._current(key):
+            if was and was == self.said.get(str(old["id"])):
+                return str(old["summary"])  # many have the same comment by now; these words were reviewed
             if not was:
                 self.without_comment.append(key)
                 return plain
@@ -646,7 +649,7 @@ def write_map(
     except (_MapError, RuntimeError, OSError) as exc:
         return MapOutcome(ok=False, errors=(str(exc),))
 
-    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack, found.defined.keys())
+    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack, found.defined)
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)

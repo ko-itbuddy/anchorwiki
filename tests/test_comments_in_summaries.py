@@ -80,6 +80,29 @@ class TestReviews(SummaryCase):
         self.assertEqual((self.grade(), self.summary()), ("tool-checked", f"{PLAIN} /** Shows one order */"))
         self.assertEqual(done.without_comment, ())
 
+    def test_a_reviewed_comment_stays_when_more_functions_get_the_same_one(self) -> None:
+        self.draw_with("Handles it")
+        self.approve(KEY)
+        others = tuple(replace(LOAD_ANY, qualname=f"other{n}", comment="Handles it") for n in range(MOST_ALIKE))
+        done = self.draw(defined={FILE: (replace(LOAD_ORDER, comment="Handles it"), *others)})
+        self.assertEqual((self.grade(), self.summary()), ("confirmed", f"{PLAIN} /** Handles it */"))
+        self.assertEqual(done.reworded, ())
+
+    def test_a_comment_that_is_gone_needs_a_new_review_and_is_told(self) -> None:
+        self.draw_with("Shows one order")
+        self.approve(KEY)
+        done = self.draw_with("")
+        self.assertEqual((done.reworded, self.grade(), self.summary()), ((KEY,), "tool-checked", PLAIN))
+
+    def test_a_second_map_changes_nothing(self) -> None:
+        for judge in (self.approve, lambda key: self.refute()):
+            self.draw()
+            judge(KEY)
+            self.draw_with("Shows one order")
+            before = self.rows().to_dict()
+            self.draw_with("Shows one order")
+            self.assertEqual(self.rows().to_dict(), before)
+
 
 class TestSummary(SummaryCase):
     def test_the_comment_follows_the_code(self) -> None:
