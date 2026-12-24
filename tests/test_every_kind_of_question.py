@@ -65,11 +65,11 @@ GROUPED = {"--state": ("--state", "valid"), "--in-force": ("--in-force",), "--gr
            "--global-words": ("--global", "--global-words", "read"), "--global-sql": ("--global", "--global-sql", "FILE")}
 # Options that ask nothing of the store, or are asked elsewhere in this file or in test_lookups_use_an_index.py.
 ELSEWHERE = {"--help", "--kb", "--sync", "--debug", "--plan", "--validate-file", "--against", "--max-bytes", "--all-warnings", "--place", "--as-files",
-             "--in-parts", "--every-passage", "--part", "--of", "--read"}
+             "--in-parts", "--every-passage", "--part", "--of", "--read", "--every-kb"}
 # Who asks > method of the store: the tables read whole.
 READ_WHOLE = {
     # The wide search joins every row of the wiki in memory. It is the one search without an index.
-    "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review"},
+    "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"},
 }
 
 
