@@ -8,9 +8,12 @@ question only where git can say that it did not come from there.
 from __future__ import annotations
 
 import hashlib
+import os
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 
+from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
@@ -41,17 +44,32 @@ def refuse_foreign_state(kb_dir: Path) -> None:
         )
     if place.is_dir():
         real = place.resolve()  # the folder itself may lie elsewhere when the user accepted that
-        for path in place.rglob("*"):
+        for path in _below(place):
             if not (is_inside(real, path) or is_inside(kb_dir, path)):
                 raise ValueError(f"{spelled(path)} is a link that leads out of the knowledge base; delete the link, nothing in the folder was read")
+
+
+def _below(folder: Path) -> Iterator[Path]:
+    """All that lies in the folder. A write of another session may take some of it away meanwhile."""
+    def failed(problem: OSError) -> None:
+        if not isinstance(problem, FileNotFoundError):
+            raise problem
+
+    for top, folders, files in os.walk(folder, onerror=failed):
+        yield from (Path(top) / name for name in (*folders, *files))
 
 
 def journal_question(kb_dir: Path) -> Question | None:
     """What to ask before a waiting write is finished. None: there is none, git shows that it was made here, or it is no
     journal of this program, which whoever would move it refuses."""
-    journal = journal_of(kb_dir)
-    if not waits(kb_dir) or journal.is_symlink():
+    if not waits(kb_dir) or journal_of(kb_dir).is_symlink():
         return None
+    with state_lock(kb_dir.resolve(), shared=True):  # a write that goes on now is over then, and leaves nothing
+        return _question(kb_dir) if waits(kb_dir) else None
+
+
+def _question(kb_dir: Path) -> Question | None:
+    journal = journal_of(kb_dir)
     files = sorted(journal.iterdir())
     if any(path.is_symlink() or not path.is_file() for path in files) or _made_here(kb_dir):
         return None
