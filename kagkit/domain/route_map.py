@@ -1,6 +1,7 @@
 """Client calls, server routes and the rule that joins them. Nothing is guessed.
 
-A path is a tuple of segments; `PARAM` stands for one whole path parameter. A call is
+A path is a tuple of segments; `PARAM` stands for one whole path parameter, and `{name}` for one
+that is known by the setting that fills it. A call is
 linked only when a configured binding ties its base URL to a server source and that
 server has exactly one route for it; everything else becomes a gap with a reason code.
 """
@@ -149,7 +150,7 @@ class Unread:
 
 def _path_matches(call: Path, route: Path) -> bool:
     # A literal call segment may fill a route parameter, never the other way round.
-    return len(call) == len(route) and all(r == PARAM or r == c for c, r in zip(call, route))
+    return len(call) == len(route) and all(r.startswith("{") or r == c for c, r in zip(call, route))
 
 
 def _at(route: Route) -> str:

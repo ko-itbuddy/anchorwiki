@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.domain.redaction import find_values
 
 _FILE = re.compile(r"(^|/)src/main/resources/(config/)?application(?:-([\w-]+))?\.(properties|ya?ml)$")
 _ON_PROFILE = ("spring.config.activate.on-profile", "spring.profiles")
@@ -37,6 +38,19 @@ class SettingUnsure(ValueError):
 def same_key(key: str) -> str:
     """`orderQueue`, `order-queue` and `order_queue` are one key."""
     return re.sub(r"[-_]", "", key.strip()).lower()
+
+
+# The last words of a name whose value is never taken over.
+_PRIVATE_WORDS = frozenset("token secret password passwd pwd pass credential credentials key".split())
+_PRIVATE_END = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|auth|sign|signing|encryption)key)\d*$")
+
+
+def is_private(name: str, value: str = "") -> bool:
+    """Whether a setting's name, or what it holds, says that its value is not to be shown."""
+    words = re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).lower())
+    if any(w in _PRIVATE_WORDS or _PRIVATE_END.search(w) for w in words) or _PRIVATE_END.search(same_key(name)):
+        return True
+    return bool(value) and bool(find_values(f"{name}: {value}") or find_values(value))
 
 
 def is_application_file(path: str) -> bool:
@@ -138,7 +152,10 @@ class Settings:
         return chosen
 
     def fill(self, written: str, environment: str, depth: int = 0) -> tuple[str, tuple[Setting, ...]]:
-        """`written` with every `${name}` and `${name:default}` replaced, and the settings used for it."""
+        """`written` with every `${name}` and `${name:default}` replaced, and the settings used for it.
+
+        A private value stays out: `{$name}` stands in its place, and its setting is not among those used.
+        """
         text, used, at = "", [], 0
         while (start := written.find("${", at)) >= 0:
             end, level = start + 2, 1
@@ -151,7 +168,16 @@ class Settings:
             setting = self._value(name.strip(), environment)
             if setting is None and not colon:
                 raise SettingMissing(name)
-            inner, more = self.fill(default if setting is None else str(setting.value), environment, depth + 1)
+            value = default if setting is None else str(setting.value)
+            if is_private(name.strip(), value):
+                inside = value.strip("/")
+                if "/" in inside and "${" not in inside:
+                    raise SettingUnsure(name)  # how many parts of the address it fills is not told
+                front, back = "/" * value.startswith("/"), "/" * (value.endswith("/") and len(value) > 1)
+                text += f"{written[at:start]}{front}{{${name.strip()}}}{back}"
+                at = end
+                continue
+            inner, more = self.fill(value, environment, depth + 1)
             text += written[at:start] + inner
             used += [*([setting] if setting else []), *more]
             at = end

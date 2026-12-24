@@ -226,6 +226,8 @@ def _pattern(source: str) -> tuple[str, ...]:
     for segment in split_path(source):
         if re.fullmatch(r"\{[\w-]+\}", segment):
             segments.append(PARAM)
+        elif named := re.fullmatch(r"\{\$([^{}$]+)\}", segment):
+            segments.append("{" + named.group(1) + "}")  # a setting whose value is not shown
         elif any(c in segment for c in "{}*?"):
             raise ValueError("unsupported_pattern")
         else:
@@ -361,7 +363,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"4+{grammar_version('tree-sitter-java')}"
+    version = f"5+{grammar_version('tree-sitter-java')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 

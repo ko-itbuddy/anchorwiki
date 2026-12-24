@@ -112,6 +112,33 @@ class TestManagedChanges(unittest.TestCase):
             with self.subTest(body):
                 self.assertEqual(self.run_in(body), (READS, doubt))
 
+    def test_an_object_that_jpa_let_go_is_not_certain(self) -> None:
+        doubt = ["whether it changes a loaded entity is not certain"]
+        for line in ("em.detach(i);", "em.clear();", "session.evict(i);"):
+            with self.subTest(line):
+                body = f"Item i = em.find(Item.class, id); {line} i.setN(5);"
+                self.assertEqual(self.run_in(body, more="org.hibernate.Session session;"), (READS, doubt))
+        for line in ("tags.clear();", "em.detach(b);"):  # neither has to do with the item
+            with self.subTest(line):
+                body = f"Item i = em.find(Item.class, id); Box b = new Box(); {line} i.setN(5);"
+                self.assertEqual(self.run_in(body, more="List<String> tags;"), (WRITES, []))
+        more = "private Item find(Long id) { Item i = em.find(Item.class, id); em.detach(i); return i; }"
+        self.assertEqual(self.run_in("Item i = find(id); i.setN(5);", more=more), (set(), doubt))
+
+    def test_a_method_that_is_only_named(self) -> None:
+        doubt = ["whether it changes a loaded entity is not certain"]
+        for body, wanted in (
+            ("repo.findAll().forEach(Item::raise);", (WRITES, [])),
+            ("repo.findById(id).ifPresent(Item::raise);", (WRITES, [])),
+            ("repo.findAll().stream().map(Item::getN);", (READS, [])),
+            ("repo.findAll().stream().map(Box::of);", (READS, [])),
+            ("repo.findAll().forEach(Item::missing);", (READS, doubt)),
+            ("repo.findAll().forEach(this::turn);", (READS, doubt)),
+        ):
+            with self.subTest(body):
+                self.assertEqual(self.run_in(body), wanted)
+        self.assertEqual(self.run_in("repo.findAll().forEach(Item::raise);", "@Transactional(readOnly = true)"), (READS, []))
+
     def test_a_save_leaves_no_doubt(self) -> None:
         self.assertEqual(self.run_in("Item i = repo.findById(id).get(); i.setN(5); repo.save(i);", mark=""), (WRITES, []))
 

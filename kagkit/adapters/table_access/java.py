@@ -112,7 +112,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"6+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"7+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):

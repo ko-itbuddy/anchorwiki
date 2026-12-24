@@ -15,6 +15,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
+from kagkit.adapters.route_map.spring_settings import is_private  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, SourceConfig, Binding, join, show_path  # noqa: E402
 from test_map_kb import FALLBACK, KbCase, run  # noqa: E402
 from test_map_write import commit  # noqa: E402
@@ -131,6 +132,45 @@ class TestPathsFromSettings(unittest.TestCase):
 
 
 @NEEDS_PARSERS
+class TestPrivateValues(unittest.TestCase):
+    YML = ("shop:\n  api: /open\nhook:\n  token: k1te77plumharbor\n  token-path: /k1te77plumharbor\n  deep-token: a/b\n"
+           "  via: ${hook.token}\n  note: gh" "p_k1te77plumharborK1te77plumharborK1te\n")
+
+    def test_the_name_stands_for_the_value(self) -> None:
+        files = {RES + "application.yml": self.YML}
+        for written, wanted in (
+            ("${shop.api}/${hook.token}", "/open/{hook.token}/orders"),
+            ("/in/${hook.via}", "/in/{hook.token}/orders"),
+            ("/in${hook.token-path}", "/in/{hook.token-path}/orders"),
+            ("/in/${hook.note}", "/in/{hook.note}/orders"),
+            ("/in/${other.apiKey:k1te77plumharbor}", "/in/{other.apiKey}/orders"),
+        ):
+            with self.subTest(written):
+                found = read(files, written)
+                self.assertEqual([show_path(r.path) for r in found.routes], [wanted])
+                self.assertNotIn("1te77plum", repr(found))
+                self.assertNotIn(4, [line for r in found.routes for _, line in r.settings])
+
+    def test_a_private_value_that_fills_no_whole_part_gives_no_path(self) -> None:
+        for written in ("/bot${hook.token}", "/in/${hook.deep-token}"):
+            with self.subTest(written):
+                found = read({RES + "application.yml": self.YML}, written)
+                self.assertEqual((found.routes, len(found.gaps)), ([], 1))
+                self.assertNotIn("1te77plum", repr(found))
+
+    def test_which_names_are_private(self) -> None:
+        for name in ("telegram.token", "botToken", "BOT_TOKEN", "hook.secret", "db.password", "app.api-key", "app.apikey", "sign.key"):
+            self.assertTrue(is_private(name), name)
+        for name in ("shop.api", "max-tokens", "monkey.path", "keyboard.path", "app.compass"):
+            self.assertFalse(is_private(name, "/v1"), name)
+
+    def test_a_call_still_reaches_the_api(self) -> None:
+        routes = read({RES + "application.yml": self.YML}, "/in/${hook.token}").routes
+        call = Call("web", "a.ts", 1, "GET", ("in", "{}", "orders"), "/")
+        links, gaps, _ = join([call], routes, MapConfig(bindings={"/": Binding("api")}))
+        self.assertEqual((len(links), gaps), (1, []))
+
+
 class TestSettingsInTheKb(KbCase):
     def setUp(self) -> None:
         super().setUp()
@@ -140,6 +180,28 @@ class TestSettingsInTheKb(KbCase):
         found = [e for e in self.rows().table("evidence") if e["row_key"] == key]
         places = [json.loads(e["locator_json"]) for e in sorted(found, key=lambda e: e["seq"])]
         return [(p["path"], p["line"]) for p in places]
+
+    def test_a_private_value_is_in_no_file_and_no_answer(self) -> None:
+        values = ("7391846250:AAkiteXw9Qz_plum77", "k1te77plumharbor", "plum88harborkite")
+        yml = f"shop:\n  api: /open77path\ntelegram:\n  token: {values[0]}\nhook:\n  secret: {values[1]}\n"
+        for name, shown_as in (("telegram.token", "{telegram.token}"), ("hook.secret", "{hook.secret}"),
+                               (f"mail.password:{values[2]}", "{mail.password}")):
+            with self.subTest(name):
+                commit(self.root / "api", {"src/main/java/Orders.java": controller("${shop.api}/${" + name + "}"),
+                                           RES + "application.yml": yml})
+                self.map()
+                self.assertEqual(run(build.main, "--kb", str(self.kb))[0], 0)
+                route = f"/v1/open77path/{shown_as}/orders"
+                shown = "".join(run(main, "--kb", str(self.kb), "orders")[1] for main in (query.main, answer.main))
+                self.assertIn(route, shown)
+                self.assertEqual(self.evidence(f"node:route.api/GET {route}"),
+                                 [("src/main/java/Orders.java", 4), (RES + "application.yml", 2)])
+                # The sources hold the values themselves; everything else here was written by the program.
+                kept = [p for p in self.root.rglob("*") if p.is_file() and self.root / "api" not in p.parents]
+                self.assertTrue(any(b"open77path" in p.read_bytes() for p in kept))
+                for value in values:
+                    self.assertNotIn(value, shown)
+                    self.assertEqual([str(p) for p in kept if value.encode() in p.read_bytes()], [])
 
     def test_both_files_are_cited_and_no_other_value_is_kept(self) -> None:
         java = controller("${shop.api}")

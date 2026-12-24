@@ -31,6 +31,8 @@ _READS = re.compile(r"(find|get|read|query|search|stream)(?=[A-Z]|$)")
 # Calls that hand on what was loaded: of an Optional, a list, a stream.
 _HANDS_ON = frozenset("get orElseThrow orElse orElseGet stream filter findFirst findAny getFirst getLast next iterator".split())
 _GIVES_TO_LAMBDA = frozenset("ifPresent ifPresentOrElse forEach map flatMap peek".split())
+_FOR_EFFECT = frozenset("ifPresent ifPresentOrElse forEach peek".split())
+_LETS_GO = frozenset({"detach", "evict"})  # one entity; `clear` and `close` let all of them go
 _CHANGES_A_FIELD = re.compile(r"(add|remove|clear|put|set|replace|retain|push|poll|sort)(?=[A-Z]|$)")
 _ONLY_TELLS = re.compile(r"(get|is|has|to|equals|hashCode|compareTo)(?=[A-Z]|$)")
 _DEPTH = 6
@@ -57,6 +59,8 @@ class ManagedChanges:
     def call(self, node: Node, around: _Around, member: Node) -> None:
         """`item.setN(5)`"""
         holder = child(node, "object")
+        if text(child(node, "name")) in _GIVES_TO_LAMBDA:
+            self._referred(node, around, member)
         loaded = self._loaded(holder, around) if holder is not None else None
         owner = self.types.get(loaded.entity) if loaded else None
         if loaded is None or owner is None:
@@ -64,6 +68,38 @@ class ManagedChanges:
         method, given = text(child(node, "name")), named(child(node, "arguments"))
         if not (holder.type == "method_invocation" and method in _HANDS_ON | _GIVES_TO_LAMBDA):
             self._report(node, loaded, self._changes(owner, method, len(given)), f"{owner.qualname}.{method}", around, member)
+
+    def _referred(self, node: Node, around: _Around, member: Node) -> None:
+        """`items.forEach(Item::cancel)`"""
+        for given in named(child(node, "arguments")):
+            if given.type != "method_reference":
+                continue
+            loaded = self._loaded(child(node, "object"), around)
+            owner = self.types.get(loaded.entity) if loaded else None
+            parts = named(given)
+            if loaded is None or owner is None or len(parts) < 2:
+                continue
+            front, method = parts[0], text(parts[-1])
+            meant = None if text(front) in ("this", "super") else self.types.get(self.types.full_name(around.type.file, front, around.type))
+            if meant is not None and any(k is meant for k in self._above(owner)):
+                self._report(given, loaded, self._changes(owner, method, 0), f"{owner.qualname}.{method}", around, member)
+            elif text(child(node, "name")) in _FOR_EFFECT and (text(front) in ("this", "super") or meant is around.type):
+                self._report(given, loaded, None, f"{around.type.qualname}.{method}", around, member)
+
+    def _let_go(self, member: Node, around: _Around, entity: str, holder: Node | None) -> bool:
+        """Whether the method also takes the object out of the hands of JPA, wherever it does so."""
+        for call in walk(member):
+            if call.type != "method_invocation" or (receiver := child(call, "object")) is None:
+                continue
+            name, given = text(child(call, "name")), named(child(call, "arguments"))
+            if name in _LETS_GO and len(given) == 1:
+                other = self._loaded(given[0], around)
+                if holder is not None and text(given[0]) == text(holder) or other is not None and other.entity == entity:
+                    return True
+            elif name in ("clear", "close") and not given \
+                    and self.source._receiver(receiver, around)[0].endswith((".EntityManager", ".Session")):
+                return True
+        return False
 
     def assigned(self, node: Node, around: _Around, member: Node) -> None:
         """`item.n = 5`"""
@@ -83,6 +119,9 @@ class ManagedChanges:
         if writes is False:
             return
         spot = self.source._spot(around, node)
+        holder = child(child(node, "left"), "object") if node.type == "assignment_expression" else child(node, "object")
+        if loaded.certain and self._let_go(member, around, loaded.entity, holder):
+            loaded = _Loaded(loaded.entity, loaded.package, certain=False)
         if changes and writes and loaded.certain:
             self.source._entity_use(spot, WRITE, loaded.entity, loaded.package)
             return
@@ -258,4 +297,7 @@ class ManagedChanges:
         inside = _Around(kind, "", "function", (1, 1), *declared_inside(found[0]))
         results = [named(n) for n in walk(child(found[0], "body")) if n.type == "return_statement"]
         loaded = {self._loaded(r[0], inside, depth + 1) if r else None for r in results}
-        return loaded.pop() if len(loaded) == 1 else None
+        one = loaded.pop() if len(loaded) == 1 else None
+        if one is not None and self._let_go(found[0], inside, one.entity, None):
+            return _Loaded(one.entity, one.package, certain=False)
+        return one
