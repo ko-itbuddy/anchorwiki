@@ -1,6 +1,6 @@
 [kinds.design]
 adapter = "design"
-node_types = ["screen", "component", "flow", "spec_rule"]
+node_types = ["screen", "component", "flow", "spec_rule", "gap"]  # a gap: which code draws this screen
 locator_schema = { file = "text", unit_id = "text", unit_kind = "text?", file_key = "text?", node_id = "text?" }
 
 [kinds.doc]
