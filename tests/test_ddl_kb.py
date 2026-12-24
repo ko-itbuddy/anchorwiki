@@ -18,12 +18,12 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.group_uc import run_grouping  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.table_access import direction  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
-from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review, update  # noqa: E402
@@ -164,7 +164,7 @@ class TestTablesInKb(unittest.TestCase):
     def test_the_definitions_are_stored_with_their_lines(self) -> None:
         self.ddl()
         rows = self.rows()
-        self.assertEqual(validate_rows(rows, map_cli.load_kb_context(str(self.kb)).pack), [])
+        self.assertEqual(faults_of(rows, map_cli.load_kb_context(str(self.kb)).pack), [])
         nodes = {n["id"]: n for n in rows.table("node")}
         self.assertEqual(attrs_of(nodes[ORDERS]), {
             "database": "db", "schema": "shop", "engine": "InnoDB", "comment": "what was ordered", "indexes": "primary(id)"})

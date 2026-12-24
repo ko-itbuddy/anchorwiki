@@ -17,12 +17,12 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.review_uc import count_review_items  # noqa: E402
 from kagkit.domain.alignment import expand  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.validator import validate_rows  # noqa: E402
 from scripts import answer, query, words  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
@@ -76,7 +76,7 @@ class RowWordsTest(unittest.TestCase):
         found = expand("대금 받기", rows)
         self.assertEqual((found.nodes, found.added, found.said), ({}, [], {CHARGE: ["대금 받기"]}))
         self.assertEqual({t["confidence"] for t in rows.table("term") if t["concept"] == f"say.{CHARGE}"}, {"heuristic"})
-        self.assertEqual(validate_rows(rows, PACK), [])
+        self.assertEqual(faults_of(rows, PACK), [])
         self.found("대금")
         code, shown = run(query, "대금", "--kb", self.kb)
         self.assertEqual(code, 0, shown)

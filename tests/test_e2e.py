@@ -22,7 +22,7 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E40
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -78,7 +78,7 @@ class TestE2E(unittest.TestCase):
                     bres = build_kb(codec, store, clock, str(kb_copy / "dumps"), pack)
                     self.assertTrue(bres.ok, bres.errors)
                     checks = run_checks(
-                        fs=fs, codec=codec, store=store, pack=pack,
+                        fs=fs, codec=codec, store=store, pack=pack, check_rows=faults_of,
                         kb_dir=str(kb_copy), dump_dir=str(kb_copy / "dumps"),
                         evidence_adapters=adapters,
                         enable_evidence_checks=True,

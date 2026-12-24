@@ -115,7 +115,7 @@ def _remove(loader: TomlPackLoader, args: argparse.Namespace) -> int:
         places, written = list(ctx.pack_paths), list(fs.read_kb_config(str(kb_dir)).pack)
         del places[at], written[at]
         done = remove_pack(
-            fs, ctx.codec, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), now=ctx.pack, rest=open_packs(loader, places),
+            fs, ctx.codec, ctx.check_rows, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), now=ctx.pack, rest=open_packs(loader, places),
             name=args.name, renamed=lambda text: with_packs(text, written))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL pack remove {exc}", file=sys.stderr)

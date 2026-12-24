@@ -19,6 +19,7 @@ for folder in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from test_id_migration import _KB, CODE, _Case, commit, git, snapshot  # noqa: E402
 
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
@@ -53,7 +54,7 @@ class _Java(_KB):
         vcs = make_vcs_by_kind()["code"]
         return migrate_ids(
             self.fs, self.fs, self.codec, self.pack, vcs, vcs,
-            make_evidence_adapters(self.dir)["code"], make_code_analyzers(self.pack),
+            make_evidence_adapters(self.dir)["code"], make_code_analyzers(self.pack), faults_of,
             kb_dir=str(self.dir), dump_dir=self.dumps, apply=apply,
             definitions=reader or make_definition_reader(), **options,
         )
@@ -250,7 +251,7 @@ class TestUpgradeChoices(_Case):
             self.assertIn(" held=3\n", text)
             run("--apply")
         c2 = next(r for r in run_checks(
-            fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, kb_dir=str(kb.dir), dump_dir=kb.dumps,
+            fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, check_rows=faults_of, kb_dir=str(kb.dir), dump_dir=kb.dumps,
         ) if r.name == "C2_migrations")
         self.assertEqual((c2.ok, c2.detail), (True, "1 (held=3: rows that wait for a choice)"))
 
@@ -338,7 +339,7 @@ class TestTimesGoAlong(_Case):
 
 
 def _context(kb: _Java) -> object:
-    return mock.Mock(fs=kb.fs, codec=kb.codec, pack=kb.pack, kb_dir=kb.dir, dump_dir=Path(kb.dumps))
+    return mock.Mock(fs=kb.fs, codec=kb.codec, pack=kb.pack, check_rows=faults_of, kb_dir=kb.dir, dump_dir=Path(kb.dumps))
 
 
 if __name__ == "__main__":

@@ -129,6 +129,9 @@ class PeerKB(Protocol):
 # Called once in every write, before anything is checked or stored. The same rows a second time add nothing.
 Attach = Callable[[Rows, Rows, frozenset[RowKey]], Rows]
 
+# Every rule that rows break under a pack, in sentences.
+RowChecker = Callable[[Rows, Pack], list[str]]
+
 
 class RowsFirst(Protocol):
     """Takes the rows of a write into the database, checks them there and calls `write` for the files, all or nothing."""

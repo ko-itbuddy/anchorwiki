@@ -42,7 +42,6 @@ from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence, parse_row_key
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.told import one_line
-from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
@@ -51,6 +50,7 @@ from kagkit.ports.protocols import (
     PeerGuard,
     PeerKB,
     Projection,
+    RowChecker,
     VersionControl,
     WorkspaceFS,
 )
@@ -158,6 +158,7 @@ def run_checks(
     codec: DumpCodec,
     store: KnowledgeStore | None,
     pack: Pack | None,
+    check_rows: RowChecker,
     kb_dir: str,
     dump_dir: str,
     evidence_adapters: dict[str, EvidenceAdapter] | None = None,
@@ -279,14 +280,15 @@ def run_checks(
             )
         )
     else:
-        row_errs = validate_rows(rows, pack)
+        row_errs = check_rows(rows, pack)
         if row_errs:
-            results.append(CheckResult("C5_rows_match_pack", False, "; ".join(row_errs[:5])))
+            more = [f"{len(row_errs) - 5} more"] if len(row_errs) > 5 else []
+            results.append(CheckResult("C5_rows_match_pack", False, "; ".join([*row_errs[:5], *more])))
         else:
             total = sum(rows.counts().values())
             results.append(CheckResult("C5_rows_match_pack", True, str(total)))
 
-    # C6: Referential integrity
+    # C6: the references of the store. A row of the files that refers to nothing is told by C5.
     if n_nodes == 0 and n_sources == 0:
         results.append(
             CheckResult(
@@ -296,9 +298,7 @@ def run_checks(
             )
         )
     else:
-        fk_errs = check_referential_integrity(rows)
-        if store is not None and actual_fp is not None:
-            fk_errs.extend(store.integrity_check())
+        fk_errs = store.integrity_check() if store is not None and actual_fp is not None else []
         if fk_errs:
             results.append(
                 CheckResult("C6_referential_integrity", False, "; ".join(fk_errs[:5]))

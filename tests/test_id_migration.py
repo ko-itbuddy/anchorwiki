@@ -21,6 +21,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
 
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -96,7 +97,7 @@ class _KB:
         git_vcs = make_vcs_by_kind()["code"]
         return migrate_ids(
             self.fs, self.fs, self.codec, self.pack, git_vcs, git_vcs,
-            make_evidence_adapters(self.dir)["code"], make_code_analyzers(self.pack),
+            make_evidence_adapters(self.dir)["code"], make_code_analyzers(self.pack), faults_of,
             kb_dir=str(self.dir), dump_dir=self.dumps, apply=apply, **options,
         )
 
@@ -239,7 +240,7 @@ class MigrationTest(_Case):
         )
         old_extract(kb.dumps, {"alpha": self.tmp / "alpha", "beta": self.tmp / "beta"})  # a clone with the old ids
         self.assertIn("mod.alpha.tools", pending_old_ids(kb.rows(), CODE)[0])
-        checks = {c.name: c for c in run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=CODE, kb_dir=str(kb.dir), dump_dir=kb.dumps)}
+        checks = {c.name: c for c in run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=CODE, check_rows=faults_of, kb_dir=str(kb.dir), dump_dir=kb.dumps)}
         self.assertFalse(checks["C2_migrations"].ok)
         self.assertIn("migrate.py --ids", checks["C2_migrations"].detail)
         blocked = kb.extract()
@@ -332,7 +333,7 @@ class MigrationTest(_Case):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(set(keys), set(old))
         history = History(lambda *_: None, lambda *_: set(), lambda *_: False, lambda *_: False, list)
-        rekey = Rekey(kb.rows(), CODE, history)
+        rekey = Rekey(kb.rows(), CODE, history, lambda rows: faults_of(rows, CODE))
         rekey.carry()
         rekey.fate.pop(next(iter(rekey.fate)))
         with self.assertRaises(UnaccountedError):
@@ -519,7 +520,7 @@ class MigrationTest(_Case):
             lambda *_: "go", lambda *_: {("one", "a.py", "go")}, lambda *_: False,
             lambda item: "chunk_id" not in item, list,
         )
-        rekey = Rekey(rows, CODE, history)
+        rekey = Rekey(rows, CODE, history, lambda rows: faults_of(rows, CODE))
         result = rekey.settle(rekey.carry(), set())
         self.assertEqual(
             [(r["chunk_id"], r["node_id"]) for r in result.table("chunk_node")],
@@ -550,10 +551,23 @@ class MigrationTest(_Case):
     def test_a_reference_broken_by_the_migration_is_a_new_error(self) -> None:
         kb = self.two_copies("same")
         history = History(lambda *_: None, lambda *_: set(), lambda *_: False, lambda *_: False, list)
-        rekey = Rekey(kb.rows(), CODE, history)
+        rekey = Rekey(kb.rows(), CODE, history, lambda rows: faults_of(rows, CODE))
         result = rekey.carry()
         result.set_table("node", [n for n in result.table("node") if n["type"] == "module"])
         self.assertTrue(rekey.new_errors(result))
+
+    def test_a_fault_of_a_row_that_moves_is_no_new_one(self) -> None:
+        history = History(lambda *_: None, lambda *_: set(), lambda *_: False, lambda *_: False, list)
+        old, new = "fn.tools.audit", "fn.one/tools.py::audit"
+        rows, moved = (Rows({"node": [{
+            "id": name, "type": "function", "label": "audit", "summary": "", "attrs_json": '{"path": 1, "symbol": "audit"}', "origin": "extract",
+            "confidence": "heuristic"}]}) for name in (old, new))
+        rekey = Rekey(rows, CODE, history, lambda given: faults_of(given, CODE))
+        self.assertEqual(len(rekey.new_errors(moved)), 1)
+        rekey.target[old] = new
+        self.assertEqual(rekey.new_errors(moved), [])
+        moved.set_table("node", [dict(moved.table("node")[0], attrs_json='{"path": 1}')])
+        self.assertIn("missing required field 'symbol'", rekey.new_errors(moved)[0])
 
     def test_preview_writes_nothing(self) -> None:
         kb = self.two_copies("refuted")

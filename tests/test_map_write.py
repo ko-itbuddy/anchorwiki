@@ -26,7 +26,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
@@ -168,7 +168,7 @@ class MapCase(unittest.TestCase):
     @command_scope()  # as scripts/check.py runs
     def check(self, name: str, merge_gate: bool = False):
         results = run_checks(
-            fs=self.fs, codec=self.codec, store=None, pack=PACK, kb_dir=str(self.kb), dump_dir=self.dumps,
+            fs=self.fs, codec=self.codec, store=None, pack=PACK, check_rows=faults_of, kb_dir=str(self.kb), dump_dir=self.dumps,
             enable_review_checks=True, enable_index_check=True, code_vcs=self.vcs, merge_gate=merge_gate,
         )
         return next(r for r in results if r.name.startswith(name + "_"))

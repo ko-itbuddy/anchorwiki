@@ -19,7 +19,6 @@ from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.validator import check_referential_integrity, validate_rows
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
 LIVE, DELETED, PURGED = "live", "deleted", "purged"
@@ -610,9 +609,9 @@ class Deletions:
         """As the lines are read once a table of moved ids with `nodes` stands beside them."""
         return Deletions(self.lines(), [*self.moves, Move("the move of now", dict(nodes), frozenset(m.name for m in self.moves))])
 
-    def restore(self, rows: Rows, keys: Collection[str], now: str, pack: Pack, upgrade: Upgrade) -> Restored:
-        """All of `keys` together or none (`RestoreError`). `rows` are the live ones, without what is deleted."""
-        back = _PutBack(self, rows, frozenset(keys), pack, upgrade, now)
+    def restore(self, rows: Rows, keys: Collection[str], now: str, pack: Pack, upgrade: Upgrade, check: Callable[[Rows], list[str]]) -> Restored:
+        """All of `keys` together or none (`RestoreError`). `rows` are the live ones, without what is deleted; `check` tells the faults of rows."""
+        back = _PutBack(self, rows, frozenset(keys), pack, upgrade, now, check)
         after = back.run()
         lines = [
             self._line(key, self.top(key) + 2 - self.top(key) % 2, restored_at=now) for key in sorted(keys)]
@@ -642,8 +641,8 @@ def _add_numbered(known: list[Row], rows: Iterable[Row], column: str) -> None:
 class _PutBack:
     """Brings the rows of some deletions back among the live ones, as far as they still fit."""
 
-    def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade, now: str) -> None:
-        self.deletions, self.live, self.keys, self.pack, self.now = deletions, live, keys, pack, now
+    def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade, now: str, check: Callable[[Rows], list[str]]) -> None:
+        self.deletions, self.live, self.keys, self.pack, self.now, self.check = deletions, live, keys, pack, now, check
         self.there = {t: live.by_key(t) for t in ("source", "node", "edge", "chunk", "concept")}
         self.rows: dict[str, dict[Pk, Row]] = {}
         self.proof: dict[str, list[Row]] = {}
@@ -776,10 +775,9 @@ class _PutBack:
             if rows:
                 after.set_table(table, [*after.table(table), *rows])
         self._settle_gaps(after)
-        for check in (check_referential_integrity, lambda rows: validate_rows(rows, self.pack)):
-            known = set(check(self.live))
-            if wrong := [e for e in check(after) if e not in known]:
-                raise RestoreError(f"it does not fit any more: {wrong[0]}")
+        known = set(self.check(self.live))
+        if wrong := [e for e in self.check(after) if e not in known]:
+            raise RestoreError(f"it does not fit any more: {wrong[0]}")
         return after
 
     def _settle_gaps(self, after: Rows) -> None:

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -359,7 +360,7 @@ class TestItIsNoFact(GroupCase):
     def test_a_member_that_is_deleted_and_comes_back(self) -> None:
         self.assertTrue(delete_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], reason="gone", apply=True).ok)
         self.assertEqual((self.look().current, self.look().broken), (False, ()))
-        back = restore_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], apply=True)
+        back = restore_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], faults_of, apply=True)
         self.assertTrue(back.ok, back.error)
         self.assertIn(f"edge:{ORDERS}|groups|{B}", back.behind)
         self.assertEqual((self.look().current, self.look().broken), (False, ()))

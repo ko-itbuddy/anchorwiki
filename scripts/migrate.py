@@ -127,6 +127,7 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
         git,
         make_evidence_adapters(ctx.kb_dir)["code"],
         make_code_analyzers(ctx.pack),
+        ctx.check_rows,
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         apply=args.apply,

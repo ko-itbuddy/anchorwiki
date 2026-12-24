@@ -17,7 +17,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
@@ -143,6 +143,7 @@ class TestReviewPromote(unittest.TestCase):
                     codec=codec,
                     store=store,
                     pack=pack,
+                    check_rows=faults_of,
                     kb_dir=str(kb_dir),
                     dump_dir=dump_dir,
                     enable_review_checks=True,
@@ -220,6 +221,7 @@ class TestReviewPromote(unittest.TestCase):
                     codec=codec,
                     store=store,
                     pack=pack,
+                    check_rows=faults_of,
                     kb_dir=str(kb_dir),
                     dump_dir=dump_dir,
                     enable_review_checks=True,

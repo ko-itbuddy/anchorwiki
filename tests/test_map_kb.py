@@ -22,6 +22,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from built_once import copy_of  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.call_graph import reader  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
@@ -34,7 +35,6 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.refuted import refuted_rows  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
-from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
@@ -770,7 +770,7 @@ class Job {
         commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("  void two() { a.send(); b.send(); }\n", "")})
         self.assertIn(" lowered=0 ", self.map()[0])
         self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
-        self.assertTrue(validate_rows(self.rows(), PACK) == [])
+        self.assertTrue(faults_of(self.rows(), PACK) == [])
 
     def test_what_is_refused(self) -> None:
         gap, before = self.send_gap(), self.bytes()
@@ -924,7 +924,7 @@ class Job {
         commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("class Post { void send() {} }", "class Post { }")})
         self.map()  # fewer candidates and other lines: still none of them
         self.assertEqual(self.rows().get("node", (gap["id"],))["confidence"], "confirmed")
-        self.assertEqual((validate_rows(self.rows(), PACK), unpaired_hand_rows(self.rows(), PACK)[0]), ([], []))
+        self.assertEqual((faults_of(self.rows(), PACK), unpaired_hand_rows(self.rows(), PACK)[0]), ([], []))
         commit(self.root / "api", {"src/Jobs.java": GAPS + "class Fax { void send() {} }\n"})
         self.map()
         again = self.send_gap()
@@ -966,7 +966,7 @@ class Job {
                 self.map()
                 left = self.stored_gap(gap["id"])
                 self.assertEqual(left and left["state"], "void" if reviewed else None)
-                self.assertEqual(validate_rows(self.rows(), PACK), [])
+                self.assertEqual(faults_of(self.rows(), PACK), [])
                 before = self.bytes()
                 self.full()
                 self.assertEqual(self.bytes(), before)
@@ -1548,9 +1548,9 @@ class TestDatabaseTypes(KbCase):
             rows.upsert("node", row)
         for src, rel, dst in edges:
             rows.upsert("edge", {"src": src, "rel": rel, "dst": dst, "origin": "extract", "confidence": "heuristic"})
-        self.assertEqual(validate_rows(rows, PACK), [])
+        self.assertEqual(faults_of(rows, PACK), [])
         rows.upsert("edge", {"src": orders, "rel": "has", "dst": users, "origin": "extract", "confidence": "heuristic"})
-        self.assertNotEqual(validate_rows(rows, PACK), [])
+        self.assertNotEqual(faults_of(rows, PACK), [])
         code, _, err = self.record("node", {**table, "origin": "agent"})
         self.assertEqual(code, 1)
         self.assertIn("'table' is drawn by tools", err)

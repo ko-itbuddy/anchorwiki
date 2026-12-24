@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ctx = load_kb_context(args.kb, sources="skip")
-        done = restore_rows(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, args.row_key, apply=args.apply)
+        done = restore_rows(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, args.row_key, ctx.check_rows, apply=args.apply)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL restore {exc}", file=sys.stderr)
         return 1

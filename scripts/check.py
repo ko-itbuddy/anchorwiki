@@ -22,6 +22,7 @@ stop_if_too_old("check")  # before an import that such a Python cannot do
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks, stored_personal  # noqa: E402
@@ -55,6 +56,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         codec=ctx.codec,
         store=ctx.store,
         pack=ctx.pack,
+        check_rows=ctx.check_rows,
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         evidence_adapters=make_evidence_adapters(ctx.kb_dir),
@@ -122,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             codec=SqlDumpCodec(),
             store=None,
             pack=None,
+            check_rows=faults_of,
             kb_dir=str(kb_path),
             dump_dir=str(kb_path / "dumps"),
         )

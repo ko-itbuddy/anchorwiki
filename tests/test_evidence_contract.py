@@ -28,7 +28,7 @@ from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa:
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
@@ -370,7 +370,7 @@ class TestEvidenceContract(unittest.TestCase):
             checks = {
                 c.name: c
                 for c in run_checks(
-                    fs=fs, codec=codec, store=store, pack=pack,
+                    fs=fs, codec=codec, store=store, pack=pack, check_rows=faults_of,
                     kb_dir=str(kb_dir), dump_dir=dump_dir,
                     enable_review_checks=True,
                 )

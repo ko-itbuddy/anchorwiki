@@ -15,7 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.check_uc import missing_inputs, run_checks  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -29,6 +29,7 @@ class TestCheckEmpty(unittest.TestCase):
                 codec=SqlDumpCodec(),
                 store=None,
                 pack=None,
+                check_rows=faults_of,
                 kb_dir=tmp,
                 dump_dir=str(Path(tmp) / "dumps"),
             )
@@ -48,6 +49,7 @@ class TestCheckEmpty(unittest.TestCase):
                 codec=SqlDumpCodec(),
                 store=SqliteStore(str(Path(tmp) / "kb.db")),
                 pack=pack,
+                check_rows=faults_of,
                 kb_dir=tmp,
                 dump_dir=str(dump_dir),
                 evidence_adapters={},

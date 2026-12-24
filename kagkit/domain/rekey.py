@@ -21,7 +21,6 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, new_id, old_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import inside_file, last
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
-from kagkit.domain.validator import check_referential_integrity, validate_rows
 
 Row = dict[str, Any]
 _ENDS = {"src": "its start", "dst": "its end", "node_id": "its code"}  # how a reason names a column
@@ -75,12 +74,14 @@ class Rekey:
         rows: Rows,
         pack: Pack,
         history: History,
+        check: Callable[[Rows], list[str]],
         *,
         unreadable: frozenset[str] = frozenset(),
         resolve: dict[str, list[str]] | None = None,
         copies: dict[str, tuple[str, frozenset[str]]] | None = None,
     ) -> None:
-        """`copies`: old node id -> (where the node went, hashes of the copy an earlier run left)."""
+        """`copies`: old node id -> (where the node went, hashes of the copy an earlier run left); `check` tells the faults of rows."""
+        self.check = check
         self.rows, self.pack, self.history = rows, pack, history
         self.resolve = {k: list(v) for k, v in (resolve or {}).items()}
         self.evidence = evidence_by_key(rows)
@@ -609,7 +610,7 @@ class Rekey:
         return Rows({table: [rows[pk] for pk in sorted(rows)] for table, rows in out.items()})
 
     def new_errors(self, result: Rows) -> list[str]:
-        """C5, C6 and C9 problems that did not exist before, old names translated first."""
+        """C5 and C9 problems that did not exist before, old names translated first."""
 
         def moved(key: str) -> str:
             table, parts = parse_row_key(key)
@@ -623,11 +624,9 @@ class Rekey:
 
         known_c9 = {(moved(k), v) for k, v in confirmed_problems(self.rows).items()}
         errors = [f"{k}: {v}" for k, v in confirmed_problems(result).items() if (k, v) not in known_c9]
-        for check in (lambda rows: validate_rows(rows, self.pack), check_referential_integrity):
-            before = check(self.rows)
-            known = {*before, *(translate(m) for m in before)}
-            errors.extend(m for m in check(result) if m not in known)
-        return errors
+        before = self.check(self.rows)
+        known = {*before, *(translate(m) for m in before)}
+        return errors + [m for m in self.check(result) if m not in known]
 
 
 def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str) -> Move:
