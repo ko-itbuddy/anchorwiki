@@ -6,12 +6,14 @@ expression that makes it says so; a call that only looks like one is a gap.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _string, _unwrap, enclosing_function
+from kagkit.adapters.route_map.ts_calls import _CONFIG, _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function
+from kagkit.adapters.route_map.ts_packages import Linked
 from kagkit.adapters.table_access.prisma_schema import PrismaModel, PrismaSchema
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
@@ -49,6 +51,11 @@ _ORMS = frozenset({"typeorm", "prisma"})
 _RUNS = frozenset("query execute prepare exec run all get each raw unsafe $queryRawUnsafe $executeRawUnsafe any many one none oneOrNone manyOrNone".split())
 _TAGS = frozenset({"sql", "$queryRaw", "$executeRaw"})
 _CLASSES = ("class_declaration", "abstract_class_declaration", "class")
+_GLOBALS = ("globalThis", "global")
+# Around a call, between it and its `await`.
+_AROUND = ("parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression")
+# What a function of the source can give back; a query builder or runner also carries the steps made so far.
+_GIVEN_BACK = frozenset({"client", "source", "manager", "repo"})
 
 _PRISMA_READS = frozenset("findUnique findUniqueOrThrow findFirst findFirstOrThrow findMany count aggregate groupBy".split())
 _PRISMA_EFFECTS = {
@@ -115,6 +122,52 @@ def _value(given: Node) -> str | None:
     return CALL if given.type in ("call_expression", "new_expression") else None
 
 
+def _configures(rel_path: str) -> bool:
+    """The file says where an import leads; it holds no code."""
+    return posixpath.basename(rel_path) == "package.json" or bool(_CONFIG.search(rel_path))
+
+
+def _awaited(call: Node) -> bool:
+    if child(call, "function").type == "await_expression":  # `await a.b<T>()` parses with the `await` inside
+        return True
+    node = call.parent
+    while node is not None and node.type in _AROUND:
+        node = node.parent
+    return node is not None and node.type == "await_expression"
+
+
+def _returns(function: Node) -> list[tuple[Node, Node | None]]:
+    """(statement, value) of each return that belongs to this function; an arrow with an expression is one."""
+    body = child(function, "body")
+    if body.type != "statement_block":
+        return [(body, body)]
+    found, stack = [], named(body)[::-1]
+    while stack:
+        node = stack.pop()
+        if node.type == "return_statement":
+            found.append((node, next(iter(named(node)), None)))
+        elif node.type not in _FUNCTIONS and node.type not in _CLASSES:
+            stack.extend(named(node)[::-1])
+    return found
+
+
+def _within(node: Node, outer: Node) -> bool:
+    return outer.start_byte <= node.start_byte and node.end_byte <= outer.end_byte
+
+
+def _guarded(assignment: Node, name: str) -> bool:
+    """`if (!name) name = ..`, with nothing else to it."""
+    statement = assignment.parent
+    holder = statement.parent if statement is not None and statement.type == "expression_statement" else None
+    if holder is not None and holder.type == "statement_block" and len(named(holder)) == 1:
+        holder = holder.parent
+    if holder is None or holder.type != "if_statement" or child(holder, "alternative") is not None:
+        return False
+    condition = _unwrap(child(holder, "condition"))
+    return condition.type == "unary_expression" and text(child(condition, "operator")) == "!" \
+        and text(child(condition, "argument")) == name
+
+
 def unroll(node: Node) -> tuple[Node, list[Link]]:
     """`this.repo.find(x)` -> `this` and its steps: ("repo", None), ("find", call)."""
     links: list[Link] = []
@@ -133,17 +186,19 @@ def unroll(node: Node) -> tuple[Node, list[Link]]:
 
 class TypeScriptTableReader:
     name = "ts-tables"
-    version = f"3+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
+    version = f"4+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".prisma"):
             return "prisma"
+        if _configures(rel_path):
+            return "config"
         if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(_CODE):
             return None
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts")) else "javascript"
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITES.findall(t)) for n, t in files.items() if not n.endswith(".prisma"))
+        return sum(len(_SITES.findall(t)) for n, t in files.items() if not n.endswith(".prisma") and not _configures(n))
 
     def read(self, files: dict[str, str]) -> TableUse:
         use = TableUse()
@@ -155,13 +210,15 @@ class TypeScriptTableReader:
 class _Reader:
     def __init__(self, files: dict[str, str], use: TableUse) -> None:
         self.use = use
-        self.project = Project()
+        self.project = Linked(files)
         self.schema = PrismaSchema()
         databases = 0
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".prisma"):
                 databases += self.schema.add(name, source)
                 use.files += 1
+                continue
+            if _configures(name):
                 continue
             try:
                 self.project.load(name, parse("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source))
@@ -186,6 +243,12 @@ class _Reader:
                         self.renamed = True
                         self.prefixed = self.prefixed or text(child(node, "key")) == "entityPrefix"
         self._entities: dict[tuple, Entity | None] = {}
+        self._lost: str | None = None  # where following a client stopped
+        self._inside: set[tuple] = set()  # functions that are being read
+        self._checking: set[str] = set()  # properties of `globalThis` that are being checked
+        self._assigned: list[Ref] | None = None
+        self._global_writes: dict[str, list[Ref]] | None = None
+        self._calls: dict[tuple, list[Ref]] | None = None
 
     @staticmethod
     def _drivers(root: Node) -> set[str]:
@@ -414,6 +477,17 @@ class _Reader:
 
     def _holds(self, at: Ref, depth: int = 0) -> Holds | None:
         """What an expression is, by its declared type or by what makes it."""
+        found = self._held(at, depth)
+        if found is None:
+            self._stop(at)
+        return found
+
+    def _stop(self, at: Ref, imported: str = "") -> None:
+        """The place where following stopped; the innermost one is set first and stays."""
+        if self._lost is None:
+            self._lost = f"{at.file}:{lines(at.node)[0]}" + (f" (import of {imported})" if imported else "")
+
+    def _held(self, at: Ref, depth: int) -> Holds | None:
         node = _unwrap(at.node)
         at = at.at(node)
         if depth > 10:
@@ -425,20 +499,29 @@ class _Reader:
             return self._type(at.at(child(node, "constructor")))
         if node.type == "identifier":
             found = self.project.resolve(text(node), at)
+            if found is not None and found.kind == "import":
+                self._stop_at_import(found, text(node))
             if found is None or found.ref is None:
                 return None
             if found.kind == "param":
                 return self._type(found.ref.at(child(found.ref.node, "type")) if child(found.ref.node, "type") is not None else None) \
                     or self._callback(found.owner, depth)
-            if found.kind != "var" or found.owner and self.project.assignments(found.owner, text(node)):
+            if found.kind != "var":
+                return None
+            if found.owner and (assigned := self.project.assignments(found.owner, text(node))):
+                self._stop(found.owner.at(assigned[0]))
                 return None
             return self._holds(found.ref, depth + 1)
         if node.type == "call_expression":
             return self._made(at, depth)
+        if node.type in ("binary_expression", "augmented_assignment_expression", "assignment_expression"):
+            return self._either(at, depth)
         if node.type != "member_expression":
             return None
         name = text(child(node, "property"))
+        saved = self._lost
         front = self._holds(at.at(child(node, "object")), depth + 1)
+        self._lost = saved  # a member can be followed although its object is nothing known
         if front is not None:
             if name == "manager" and front.kind in ("source", "runner", "repo"):
                 return Holds("manager")
@@ -474,14 +557,18 @@ class _Reader:
                 return Holds("repo", self._entity_named(at.at(args[0])))
             if self._library(text(function), at) == ("typeorm", "getManager"):
                 return Holds("manager")
-            return None
+            return self._returned(at, at.at(function), depth)
         if function.type != "member_expression":
             return None
         name = text(child(function, "property"))
+        saved = self._lost
         front = self._holds(at.at(child(function, "object")), depth + 1)
         if front is None:
             entity = self._entity_named(at.at(child(function, "object")))
-            return Holds("builder", entity, [(name, at.node)], at) if entity and name == "createQueryBuilder" else None
+            if entity and name == "createQueryBuilder":
+                return Holds("builder", entity, [(name, at.node)], at)
+            self._lost = saved
+            return self._returned(at, at.at(function), depth)
         if name == "$extends" and front.kind == "client" or name == "extend" and front.kind == "repo":
             return front
         if name in ("getRepository", "getTreeRepository", "withRepository") and args:
@@ -495,6 +582,346 @@ class _Reader:
         if front.kind == "builder" and name not in _QB_ENDS:
             return Holds("builder", front.entity, [*front.links, (name, at.node)], front.at or at)
         return None
+
+    # defaults: `left ?? right`, `left || right`
+
+    def _either(self, at: Ref, depth: int) -> Holds | None:
+        """A client or data source, when what stands on the left cannot be anything else."""
+        node = at.node
+        operator = "=" if node.type == "assignment_expression" else text(child(node, "operator"))
+        if operator not in ("??", "||", "??=", "||=", "="):
+            return None
+        right = self._holds(at.at(child(node, "right")), depth + 1)
+        if right is None or right.kind not in ("client", "source"):
+            return None
+        left = at.at(child(node, "left"))
+        if (name := self._global_property(left)) is not None:
+            return right if self._only(name, right.kind, depth + 1) else None
+        if operator not in ("??", "||"):
+            return None
+        declared = self._declared(left)
+        return right if declared is not None and declared.kind == right.kind else None
+
+    def _declared(self, at: Ref) -> Holds | None:
+        """What the written type of a name or member says; `undefined` and `null` beside it are left aside."""
+        node = _unwrap(at.node)
+        holder: Ref | None = None
+        if node.type == "identifier":
+            found = self.project.resolve(text(node), at.at(node))
+            if found is not None and found.ref is not None and found.kind in ("param", "var"):
+                holder = found.ref if found.kind == "param" else found.ref.at(found.ref.node.parent)
+        elif node.type == "member_expression":
+            held = self.project.member(at.at(node))
+            holder = held[1] if held is not None and held[0] == "type" else None
+        annotation = child(holder.node, "type") if holder is not None else None
+        if annotation is None:
+            return None
+        parts, stack = [], named(annotation)[:1]
+        while stack:
+            part = stack.pop()
+            if part.type == "union_type":
+                stack.extend(named(part))
+            elif text(part) not in ("null", "undefined"):
+                parts.append(part)
+        return self._type(holder.at(parts[0])) if len(parts) == 1 else None  # type: ignore[union-attr]
+
+    def _is_global(self, at: Ref, depth: int = 0) -> bool:
+        """`globalThis`, `global`, or a variable that stands for one of them."""
+        node = _unwrap(at.node)
+        if node.type != "identifier" or depth > 3:
+            return False
+        found = self.project.resolve(text(node), at.at(node))
+        if found is None:
+            return text(node) in _GLOBALS
+        return found.kind == "var" and found.ref is not None and self._is_global(found.ref, depth + 1) \
+            and not (found.owner and self.project.assignments(found.owner, text(node)))
+
+    def _global_property(self, at: Ref) -> str | None:
+        node = _unwrap(at.node)
+        if node.type == "member_expression":
+            name = text(child(node, "property"))
+        elif node.type == "subscript_expression" and child(node, "index").type == "string":
+            name = _string(child(node, "index"))
+        else:
+            return None
+        return name if self._is_global(at.at(child(node, "object"))) else None
+
+    def _only(self, name: str, kind: str, depth: int, besides: Ref | None = None) -> bool:
+        """Every value that the source gives to this global property is of this kind; `besides` is checked already."""
+        if name in self._checking:  # `globalThis.prisma = prisma`, where `prisma` falls back to that property
+            return True
+        if self._global_writes is None:
+            self._global_writes = {}
+            for at in self._assignments():
+                if (written := self._global_property(at.at(child(at.node, "left")))) is not None:
+                    self._global_writes.setdefault(written, []).append(at)
+        self._checking.add(name)
+        try:
+            for at in self._global_writes.get(name, []):
+                if besides is not None and at.file == besides.file and _within(at.node, besides.node):
+                    continue
+                saved = self._lost
+                held = self._holds(at.at(child(at.node, "right")), depth)
+                self._lost = saved
+                if held is None or held.kind != kind:
+                    self._stop(at)
+                    return False
+            return True
+        finally:
+            self._checking.discard(name)
+
+    def _assignments(self) -> list[Ref]:
+        if self._assigned is None:
+            self._assigned = [
+                module.root.at(node) for module in self.project.modules.values() for node in walk(module.root.node)
+                if node.type in ("assignment_expression", "augmented_assignment_expression")
+            ]
+        return self._assigned
+
+    # functions of this source
+
+    def _stop_at_import(self, symbol: Symbol, name: str) -> None:
+        if (there := self.project.import_of(symbol)) is not None:
+            self._stop(there[0].at(there[1]), name)
+
+    def _function(self, callee: Ref) -> Ref | None:
+        """The function of this source that a callee names, unless the name is given another one."""
+        node = _unwrap(callee.node)
+        function = self.project.function_of(callee)
+        if function is None or node.type != "identifier":
+            return function
+        found = self.project.resolve(text(node), callee.at(node))
+        holder = function.node.parent
+        if found is not None and found.kind == "var" and found.owner:
+            scope = found.owner
+        elif holder is not None and holder.type == "variable_declarator" and holder.parent.children[0].type != "const":
+            scope = self.project.modules[function.file].root
+        else:
+            return function
+        return None if self.project.assignments(scope, text(node)) else function
+
+    def _returned(self, call: Ref, callee: Ref, depth: int) -> Holds | None:
+        """What a call of a function of this source gives."""
+        if (function := self._function(callee)) is not None:
+            return self._of_function(function, call, depth)
+        head = _unwrap(callee.node)
+        while head.type in ("member_expression", "subscript_expression", "call_expression"):
+            head = _unwrap(child(head, "function" if head.type == "call_expression" else "object"))
+        if head.type == "identifier":
+            found = self.project.resolve(text(head), callee.at(head))
+            if found is not None and found.kind == "import":
+                self._stop_at_import(found, text(head))
+        self._stop(call)
+        return None
+
+    def _of_function(self, function: Ref, call: Ref, depth: int) -> Holds | None:
+        node = function.node
+        if depth > 10 or function.ident in self._inside:
+            return None
+        if child(node, "body") is None or node.type.startswith("generator") or any(c.type == "*" for c in node.children):
+            self._stop(function)
+            return None
+        if any(c.type == "async" for c in node.children) and not _awaited(call.node):
+            self._stop(call)
+            return None
+        returns = _returns(node)
+        self._inside.add(function.ident)
+        try:
+            if len(returns) == 1 and returns[0][1] is not None:
+                taken, held = self._keeper(function, call, returns[0][1], depth)
+                if taken:
+                    return held
+            return self._all_return(function, returns, depth)
+        finally:
+            self._inside.discard(function.ident)
+
+    def _all_return(self, function: Ref, returns: list[tuple[Node, Node | None]], depth: int) -> Holds | None:
+        result: Holds | None = None
+        for statement, value in returns:
+            held = self._holds(function.at(value), depth + 1) if value is not None else None
+            same = held is not None and held.kind in _GIVEN_BACK and (result is None or (
+                held.kind, held.entity and held.entity.cls.ident) == (result.kind, result.entity and result.entity.cls.ident))
+            if not same:
+                self._stop(function.at(statement))
+                return None
+            result = held
+        if result is None:
+            self._stop(function)
+        return result
+
+    def _keeper(self, function: Ref, call: Ref, returned: Node, depth: int) -> tuple[bool, Holds | None]:
+        """A function that keeps what its argument makes: `keep("p", () => new PrismaClient())`.
+
+        (False, None) when it is not written in one of the forms that give that value back.
+        """
+        params: dict[str, int] = {}
+        for index, parameter in enumerate(self.project.parameters(function)):
+            pattern = child(parameter, "pattern") or parameter
+            if pattern.type == "assignment_pattern":
+                pattern = child(pattern, "left")
+            if pattern.type == "identifier":
+                params[text(pattern)] = index
+        form = self._form(function, _unwrap(returned), params) if params else None
+        if form is None:
+            return False, None
+        kept, name = form
+        given, index = _arguments(call.node), params[name]
+        if index >= len(given) or any(a.type == "spread_element" for a in given[:index + 1]) \
+                or self.project.assignments(function, name):
+            return True, None
+        if (made := self._function(call.at(given[index]))) is None:
+            return True, self._returned(call, call.at(given[index]), depth)
+        value = self._of_function(made, call, depth + 1)
+        if value is None or kept is not None and not self._kept(function, call, kept, (index, made), value.kind, params, depth):
+            return True, None
+        return True, value
+
+    def _form(self, function: Ref, returned: Node, params: dict[str, int]) -> tuple[Node | None, str] | None:
+        """(where the value is kept, the parameter that makes it) of the forms of `_keeper`."""
+
+        def makes(node: Node) -> str:
+            node = _unwrap(node)
+            if node.type != "call_expression" or _arguments(node):
+                return ""
+            callee = _unwrap(child(node, "function"))
+            found = self.project.lookup(text(callee), function.at(callee)) if callee.type == "identifier" else None
+            ours = found is not None and found.kind == "param" and found.owner.ident == function.ident
+            return text(callee) if ours and text(callee) in params else ""
+
+        def defaults(node: Node, operators: tuple[str, ...]) -> tuple[Node, str] | None:
+            if node.type not in ("binary_expression", "augmented_assignment_expression") \
+                    or text(child(node, "operator")) not in operators:
+                return None
+            name = makes(child(node, "right"))
+            return (child(node, "left"), name) if name else None
+
+        def writes(node: Node) -> list[Node]:
+            return self.project.assignments(function, text(node))
+
+        if name := makes(returned):
+            return None, name
+        if (found := defaults(returned, ("??", "||"))) is not None:
+            return found if not writes(found[0]) else None
+        if (found := defaults(returned, ("??=", "||="))) is not None:
+            return found if writes(found[0]) == [returned] else None
+        if returned.type == "identifier":
+            symbol = self.project.lookup(text(returned), function.at(returned))
+            value = symbol.ref.node if symbol is not None and symbol.kind == "var" and symbol.ref is not None else None
+            if value is not None and _within(value, function.node) and value.parent.parent.children[0].type == "const" \
+                    and (found := defaults(_unwrap(value), ("??", "||"))) is not None:
+                stored = writes(found[0])
+                if len(stored) == 1 and stored[0].type == "assignment_expression" \
+                        and text(child(stored[0], "right")) == text(returned):
+                    return found
+        if returned.type not in ("identifier", "member_expression", "subscript_expression") or len(stored := writes(returned)) != 1:
+            return None
+        if (found := defaults(stored[0], ("??=", "||="))) is not None:
+            return returned, found[1]
+        if stored[0].type == "assignment_expression" and _guarded(stored[0], text(returned)) \
+                and (name := makes(child(stored[0], "right"))):
+            return returned, name
+        return None
+
+    def _kept(
+        self, function: Ref, call: Ref, kept: Node, maker: tuple[int, Ref], kind: str, params: dict[str, int], depth: int,
+    ) -> bool:
+        """What is kept there before cannot be anything else than what the argument makes."""
+        kept = _unwrap(kept)
+        if kept.type not in ("identifier", "member_expression", "subscript_expression"):
+            return False
+        root = kept
+        while root.type in ("member_expression", "subscript_expression"):
+            root = _unwrap(child(root, "object"))
+        keys: list[str] = []
+        for node in walk(kept):
+            if node.type != "identifier":
+                continue
+            found = self.project.lookup(text(node), function.at(node))
+            if found is None:
+                continue
+            if found.kind == "param" and found.owner.ident == function.ident:
+                if node == root:  # a caller can hand over anything: its type has to say what
+                    declared = self._declared(function.at(kept))
+                    return declared is not None and declared.kind == kind
+                keys.append(text(node))
+            elif found.kind == "var" and found.ref is not None and _within(found.ref.node, function.node) \
+                    and any(n.type == "identifier" and text(n) in params for n in walk(found.ref.node)):
+                return False
+        given = _arguments(call.node)
+        literals: dict[str, str] = {}
+        for key in keys:
+            index = params[key]
+            if index >= len(given) or _unwrap(given[index]).type != "string":
+                return False
+            literals[key] = _string(_unwrap(given[index]))
+        if literals and not self._one_maker(function, call, maker, {params[k]: v for k, v in literals.items()}):
+            return False
+        holder = child(kept, "object") if kept.type != "identifier" else None
+        if holder is not None and self._is_global(function.at(holder)):
+            if kept.type == "member_expression":
+                name = text(child(kept, "property"))
+            else:
+                index_node = child(kept, "index")
+                name = _string(index_node) if index_node.type == "string" else literals.get(text(index_node), "")
+            return bool(name) and self._only(name, kind, depth + 1, besides=function)
+        return self._filled_here_only(function, kept)
+
+    def _filled_here_only(self, function: Ref, kept: Node) -> bool:
+        """A variable of this source that starts empty and that nothing outside the function writes to."""
+        root = kept
+        while root.type in ("member_expression", "subscript_expression"):
+            root = _unwrap(child(root, "object"))
+        if root.type != "identifier":
+            return False
+        found = self.project.lookup(text(root), function.at(root))
+        if found is None or found.kind != "var":
+            return False
+        value = _unwrap(found.ref.node) if found.ref is not None else None
+        empty = value is None or value.type in ("null", "undefined")
+        if kept.type == "identifier":
+            whole = self.project.modules[function.file].root
+            return empty and all(_within(n, function.node) for n in self.project.assignments(whole, text(kept)))
+        if not (empty or value.type == "object" and not named(value)):  # type: ignore[union-attr]
+            return False
+        for at in self._assignments():
+            if at.file == function.file and _within(at.node, function.node):
+                continue
+            left = _unwrap(child(at.node, "left"))
+            if left.type not in ("member_expression", "subscript_expression"):
+                continue
+            while left.type in ("member_expression", "subscript_expression"):
+                left = _unwrap(child(left, "object"))
+            there = self.project.resolve(text(left), at.at(left)) if left.type == "identifier" else None
+            if there is not None and there.ref is not None and found.ref is not None and there.ref.ident == found.ref.ident \
+                    or at.file == function.file and text(left) == text(root):
+                return False
+        return True
+
+    def _one_maker(self, function: Ref, call: Ref, maker: tuple[int, Ref], names: dict[int, str]) -> bool:
+        """No other call of `function` may keep something else under the same names."""
+        if self._calls is None:
+            self._calls = {}
+            for module in self.project.modules.values():
+                for node in walk(module.root.node):
+                    if node.type != "call_expression":
+                        continue
+                    callee = _unwrap(child(node, "function"))
+                    if callee.type in ("identifier", "member_expression") \
+                            and (target := self._function(module.root.at(callee))) is not None:
+                        self._calls.setdefault(target.ident, []).append(module.root.at(node))
+        for other in self._calls.get(function.ident, []):
+            if other.ident == call.ident:
+                continue
+            given = _arguments(other.node)
+            texts = {i: _string(_unwrap(given[i])) for i in names if i < len(given) and _unwrap(given[i]).type == "string"}
+            if any(texts[i] != names[i] for i in texts):
+                continue
+            index, made = maker
+            there = self._function(other.at(given[index])) if index < len(given) else None
+            if there is None or there.ident != made.ident:
+                self._stop(other)
+                return False
+        return True
 
     # TypeORM entities
 
@@ -827,7 +1254,9 @@ class _Reader:
         if holder.type != "member_expression":
             return False
         model = self.schema.models.get(text(child(holder, "property")))
-        front = self._holds(at.at(child(holder, "object")))
+        owner = at.at(child(holder, "object"))
+        self._lost = None
+        front = self._holds(owner)
         if model is None:
             if front is not None and front.kind == "client":
                 self._unsure(at, READ if name in _PRISMA_READS else WRITE, f"{text(child(holder, 'property'))}: no such model in the schema")
@@ -837,7 +1266,9 @@ class _Reader:
         if front is not None and front.kind != "client":
             return False
         if front is None or self.schema.why:
-            self._unsure(at, rel, self.schema.why or f"{model.name}.{name}() on an object of unknown type")
+            lost = self._lost_client(owner)
+            why = f"on a client whose making was not followed: {lost}" if lost else "on an object of unknown type"
+            self._unsure(at, rel, self.schema.why or f"{model.name}.{name}() {why}")
             return True
         args = _arguments(call)
         self._prisma_does(at, model, name, at.at(args[0]) if args else None)
@@ -846,6 +1277,13 @@ class _Reader:
         if args:
             self._prisma_args(at, model, at.at(args[0]))
         return True
+
+    def _lost_client(self, at: Ref) -> str | None:
+        """Where following stopped, for a name that leads to a value or an import; None for any other object."""
+        node = _unwrap(at.node)
+        found = self.project.resolve(text(node), at.at(node)) if node.type == "identifier" else None
+        leads = found is not None and (found.kind in ("func", "import") or found.kind == "var" and found.ref is not None)
+        return self._lost if leads else None
 
     def _marked(self, given: Ref | None) -> str:
         """` deletedAt` for `{ deletedAt: new Date() }`, see `mark`."""
