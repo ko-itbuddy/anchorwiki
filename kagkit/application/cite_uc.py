@@ -78,6 +78,19 @@ def _lines(value: str, rows: Rows, pack: Pack) -> dict[str, Any] | None:
     return {"source": source, "locator_json": {"path": path, "line": first, "line_end": last}}
 
 
+def _whole(found: dict[tuple[str, str, str], tuple[str, str]]) -> dict[tuple[str, str, str], tuple[str, str]]:
+    """A function and its first line are printed alike: of places in one version of one file that begin together, the one that holds the others."""
+    beginnings, ends = set(), {}
+    for key in found:
+        where, anchor = json.loads(key[1]), json.loads(key[2])
+        beginnings.add((key[0], where.get("path"), where.get("line"), anchor.get("commit"), anchor.get("blob_sha")))
+        ends[key] = where.get("line_end") or 0
+    widest = [key for key in found if ends[key] == max(ends.values())]
+    if len(beginnings) > 1 or len(widest) > 1 or None in next(iter(beginnings))[1:4]:
+        return found
+    return {widest[0]: found[widest[0]]}
+
+
 def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter]) -> dict[str, Any] | None:
     """The stored piece whose place an answer prints like this, with the hash of what the answer showed."""
     kinds = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
@@ -95,6 +108,8 @@ def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, Evidence
             if value in (short, full, *forms) or origin and value in (f"{origin} {short}", f"{origin} {full}"):
                 found.setdefault((source, str(row["locator_json"]), str(row["anchor_json"])), forms)
                 cited = kind
+        if len(found) > 1:
+            found = _whole(found)
         if len(found) > 1:
             told = next((names for i in (0, 1) if len(names := sorted({f[i] for f in found.values()})) > 1), [])
             raise ValueError(f"{value!r} fits more than one place" + (f"; write one of: {'; '.join(told[:5])}" if told else ""))

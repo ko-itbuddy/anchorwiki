@@ -62,7 +62,7 @@ class ExtractAndIngestTest(GitKBCase):
 
     def test_a_changed_file_gets_new_anchors_and_the_others_stay(self) -> None:
         tip = commit_push(self.author, {"code/app.py": "# moved\n" + CODE_V1}, "moved")
-        changed = {row for row in self.again() if row.startswith(("evidence", "chunk"))}
+        changed = {row for row in self.again() if row.startswith(("evidence.sql", "chunk.sql"))}
         self.assertTrue(changed)
         self.assertTrue(all("app.py" in row and tip in row for row in changed), changed)
 

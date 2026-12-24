@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.application import cite_uc  # noqa: E402
 from kagkit.application.cite_uc import evidence_at
 from kagkit.domain.model import Anchor, Locator
 from scripts import add_source, build, check, init, pack, query, record, update
@@ -29,11 +30,11 @@ class CiteTickets(unittest.TestCase):
         shutil.copytree(ROOT / "examples" / "shop" / "code", cls.tmp / "code")
         shutil.copytree(ROOT / "examples" / "shop" / "docs", cls.tmp / "docs")
         (notes / "plain.md").write_text("Refunds are paid within three days.\n", encoding="utf-8")
-        for words in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=n", "-c", "user.email=n@example.com", "commit", "-qm", "s")):
-            subprocess.run(("git", "-c", "commit.gpgsign=false", *words), cwd=cls.tmp, check=True)
         for name in ("jira-tickets", "confluence-wiki", "ui-design"):
             for file in (ROOT / "packs" / name / "examples").glob("*.unit.md"):
                 shutil.copy(file, units)
+        for words in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=n", "-c", "user.email=n@example.com", "commit", "-qm", "s")):
+            subprocess.run(("git", "-c", "commit.gpgsign=false", *words), cwd=cls.tmp, check=True)
         for script, args in (
             (init, ("--pack", "packs/jira-tickets")), (pack, ("add", "packs/confluence-wiki")), (pack, ("add", "packs/ui-design")),
             (pack, ("add", "packs/code-repo")), (add_source, ("code", str(cls.tmp / "code"), "--kind", "code")),
@@ -77,6 +78,16 @@ class CiteTickets(unittest.TestCase):
         self.assertEqual(self.run_on(build)[0], 0)
         code, out = self.run_on(check)
         self.assertEqual([line for line in out.splitlines() if line.startswith("FAIL") and "empty input" not in line], [])
+
+    def test_only_places_that_begin_together_in_one_version_count_as_one(self) -> None:
+        def key(first: int, last: int, commit: str = "c1", path: str = "a.py") -> tuple[str, str, str]:
+            return "app", json.dumps({"path": path, "line": first, "line_end": last}), json.dumps({"commit": commit, "blob_sha": "b"})
+
+        function, first_line = key(9, 15), key(9, 9)
+        self.assertEqual(list(cite_uc._whole(dict.fromkeys((first_line, function), ("", "")))), [function])
+        for other in (key(9, 9, "c2"), key(9, 9, path="b.py"), key(10, 12)):
+            with self.subTest(other):
+                self.assertEqual(len(cite_uc._whole(dict.fromkeys((other, function), ("", "")))), 2)
 
     def test_every_kind_of_place_is_taken_as_an_answer_prints_it(self) -> None:
         printed = set()

@@ -213,7 +213,10 @@ class TestByTheCommands(unittest.TestCase):
         end = "\nok map 1 [confirmed:person]"
         place = SimpleNamespace(repo="app", file=f"a.ts{end}", line=1, side="call", reason="r", verb="GET", path=f"/refunds{end}", detail=f"d{end}", candidates=[f"x{end}"])
         nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[])
-        said = map_cli.as_text(SimpleNamespace(gaps=[place], **nothing), {})
+        lib = SimpleNamespace(name=f"lib{end}", does="routes", files=1, path=f"l.ts{end}", line=1)
+        lines = map_cli.library_lines("app", SimpleNamespace(missing=[lib], unknown=0, not_read=[f"m.json{end}"]))
+        self.assertEqual([(len(line.splitlines()), "[confirmed" in line) for line in lines], [(1, False)] * 2, lines)
+        said = map_cli.as_text(SimpleNamespace(gaps=[place], libraries={}, **nothing), {})
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (6, 4, False), said)
         step = SimpleNamespace(src=f"fn.a{end}", rel="reads", dst=f"table.b{end}", confidence="tool-checked", at=f"a.py:1{end}", current=True, named_at=f"b.py:2{end}", default_name_of=f"B{end}", rests_on=(), note=f"n{end}")
         touch = SimpleNamespace(rel="reads", table=f"table.b{end}", steps=[step])
