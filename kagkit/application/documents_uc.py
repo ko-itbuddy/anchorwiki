@@ -30,7 +30,7 @@ from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.stand_in import in_the_cloud
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.path_history import PathHistory
-from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, VersionControl, WorkspaceFS
 
 GONE = "the document is gone"  # the reason of a deletion by this module: only those come back by themselves
 MANY = 5  # so many documents of one source, and more than half of them, do not go without a word
@@ -127,7 +127,7 @@ def folders_moved(fs: WorkspaceFS, rows: Rows, pack: Pack, history: PathHistory,
 
 @locks_dumps
 def follow_documents(
-    fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, vcs: VersionControl, history: PathHistory, *,
+    fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, vcs: VersionControl, history: PathHistory, *,
     kb_dir: str, dump_dir: str, leave: Collection[str] = (), let_go: Collection[str] = (),
 ) -> Followed:
     """`let_go`: sources of which any share of the documents may go at once."""
@@ -162,7 +162,7 @@ def follow_documents(
     moves = {old: new for old, new in moves.items() if old[0] not in done.stopped}
     if moves:
         gone |= _rename(fs, codec, state.deletions, rows, documents, moves, done, kb_dir, dump_dir)
-    _bring_back(codec, clock, pack, present, done, dump_dir)
+    _bring_back(codec, clock, pack, check_rows, present, done, dump_dir)
     if gone:
         _delete(codec, clock, pack, documents, gone, done, dump_dir)
     return done
@@ -222,7 +222,7 @@ def _without(rows: Rows, ids: Collection[str]) -> Rows:
     return left
 
 
-def _bring_back(codec: DumpCodec, clock: Clock, pack: Pack, present: Mapping[str, Collection[str]], done: Followed, dump_dir: str) -> None:
+def _bring_back(codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, present: Mapping[str, Collection[str]], done: Followed, dump_dir: str) -> None:
     """A document that this module deleted and that is there again gets its row back, with its reviews and its number."""
     state = codec.load(dump_dir)
     keys = []
@@ -234,7 +234,7 @@ def _bring_back(codec: DumpCodec, clock: Clock, pack: Pack, present: Mapping[str
         if cited and all(path in present.get(source, ()) for source, path in cited):
             keys.append(key)
     for key in sorted(keys):
-        back = restore_rows(codec, dump_dir, pack, clock, [key], apply=True)
+        back = restore_rows(codec, dump_dir, pack, clock, [key], check_rows, apply=True)
         if back.ok:
             done.restored.append(key)
         else:

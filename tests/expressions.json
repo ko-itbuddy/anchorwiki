@@ -110,7 +110,7 @@
  "kagkit/domain/derived.py": 3,
  "kagkit/domain/design_unit.py": 13,
  "kagkit/domain/disclosure.py": 1,
- "kagkit/domain/documents.py": 10,
+ "kagkit/domain/documents.py": 8,
  "kagkit/domain/faults.py": 1,
  "kagkit/domain/filters.py": 1,
  "kagkit/domain/framework_names.py": 10,

@@ -649,6 +649,7 @@ erDiagram
 ```mermaid
 erDiagram
   direction LR
+  node ||--o{ former_name : node
   any_row ||..o{ review : "확인한다"
   any_row ||..o{ row_time : "때를 적는다"
   any_row ||..o{ deleted_row : "지운 것을 적는다"
@@ -679,6 +680,13 @@ erDiagram
     text updated_at "지우기 전의 바뀐 때"
     text moves "이미 반영한 이름 변경과 완전 삭제"
     text content "되살릴 내용"
+  }
+  former_name {
+    text name PK "이름이 바뀌기 전의 이름"
+    text node PK, FK "지금은 어느 항목인가"
+  }
+  node {
+    text id PK "항목마다 하나뿐인 이름"
   }
   any_row["아무 행 하나"] {
     text row_key "테이블 이름과 기본 키"

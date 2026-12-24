@@ -25,6 +25,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("add_source")  # before an import that such a Python cannot do
 
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
@@ -57,7 +58,7 @@ def _tables_note(ctx: KBContext, args: argparse.Namespace, row: dict, given: dic
         src = resolve_source(row, str(ctx.kb_dir), ctx.fs)
         vcs = make_vcs_by_kind()["code"]
         found = definition_files(vcs.list_files(src, vcs.head(src)))
-    except Exception:  # noqa: BLE001 - the row is written; a source that cannot be listed gets no note
+    except (Exception, SourceUnreachableError):  # noqa: BLE001 - the row is written; a source that cannot be listed gets no note
         return
 
     def said(what: str, files: Found) -> str:

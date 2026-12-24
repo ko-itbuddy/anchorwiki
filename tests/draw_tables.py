@@ -42,6 +42,7 @@ WORDS: dict[str, dict[str, str]] = {
     "node": {
         "id": "항목마다 하나뿐인 이름", "type": "종류: 함수, 규칙 등", "label": "사람이 읽는 이름", "summary": "한 줄 설명", "attrs_json": "종류마다 다른 값",
         "origin": _WHO, "confidence": _SURE},
+    "former_name": {"name": "이름이 바뀌기 전의 이름", "node": "지금은 어느 항목인가"},
     "edge": {
         "src": "어느 항목에서", "rel": "무슨 관계로", "dst": "어느 항목으로", "origin": _WHO, "confidence": _SURE},
     "evidence": {
@@ -75,7 +76,7 @@ THEMES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("사실과 근거", "LR", ("node", "edge", "evidence")),
     ("원본과 글 조각", "TB", ("source", "chunk", "chunk_node")),
     ("찾는 말", "LR", ("concept", "concept_rel", "term", "node_concept")),
-    ("검토와 시간", "LR", ("review", "row_time", "deleted_row")),
+    ("검토와 시간", "LR", ("review", "row_time", "deleted_row", "former_name")),
     ("그 밖의 기록", "LR", ("note", "schema_migration")),
 )
 # What a row_key may name; `deleted_row` keeps the key of a row that is not there any more.

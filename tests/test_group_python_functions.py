@@ -66,7 +66,7 @@ class GuideOrderTest(unittest.TestCase):
         rows, found = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")), {}
         for edge in rows.table("edge"):
             if edge["rel"] == "groups":
-                found.setdefault(edge["src"], set()).add(edge["dst"].rpartition("::")[2].rpartition(".")[2])
+                found.setdefault(edge["src"], set()).add(edge["dst"].rpartition("::")[2].partition("(")[0].rpartition(".")[2])
         return sorted(found.values(), key=min)
 
     def test_python_gives_the_groups_that_java_gives(self) -> None:

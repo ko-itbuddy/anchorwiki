@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import urllib.parse
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,9 +24,7 @@ _CODE, _DATA, _WORK, _TEXT = "code", "data", "work", "text"
 NAMED_PARTS = (_CODE, _DATA)  # what a name in backticks may mean
 _ANY_TYPE = "*"
 
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
 _SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _LINK = re.compile(r"(?<!!)\[[^\[\]]*\]\(\s*(?:<([^<>\n]+)>|([^()\s<>]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 _DEFINED = re.compile(r"^ {0,3}\[[^\[\]^][^\[\]]*\]:\s+(?:<([^<>\n]+)>|(\S+))")
@@ -76,25 +74,25 @@ class Block:
     said: str
 
 
-def _hidden(lines: list[str]) -> Iterator[str]:
-    """The lines with those of a block of code made unreadable. A line stays empty, a heading or neither: the cut stays the same."""
-    fence = ""
-    for line in lines:
-        mark = _FENCE.match(line)
-        inside = bool(fence or mark)
-        yield "." if inside and line.strip() and not _HEADING.match(line) else line
-        if mark and not fence:
-            fence = mark[1]
-        elif mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
-            fence = ""
+def _dotted(line: str) -> str:
+    """The line made unreadable. It stays empty or not, and where it begins: the cut stays the same."""
+    return line[: len(line) - len(line.lstrip())] + "." if line.strip() else line
+
+
+def _hidden(text: str) -> str:
+    """The text with what stands in a block of code or in a comment made unreadable; the marks around it stay."""
+    lines, fenced = text.split("\n"), outline_of(text).fenced
+    for number in fenced:
+        line = lines[number - 1]
+        bare = line.lstrip()
+        marks = len(bare) - len(bare.lstrip(bare[:1])) if bare[:1] in ("`", "~") else 0
+        lines[number - 1] = line[: len(line) - len(bare) + marks] if marks > 2 else _dotted(line)
+    return _COMMENT.sub(lambda found: "<!--" + "\n".join(map(_dotted, found[1].split("\n"))) + "-->", "\n".join(lines))
 
 
 def blocks_of(source: str, path: str, text: str) -> list[Block]:
     """The passages of a document in its order, as `chunk_markdown_sections` cuts them."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    quiet = "\n".join(_hidden(lines))
-    quiet = _COMMENT.sub(
-        lambda found: "\n".join("." * max(1, len(line)) if line.strip() and not _HEADING.match(line) else line for line in found[0].split("\n")), quiet)
+    quiet = _hidden(text.replace("\r\n", "\n"))
     whole, said = (chunk_markdown_sections(source, path, t) for t in (text, quiet))
     if len(whole) != len(said):
         return [Block(c.chunk_id, str(c.locator["section"]), c.text, "") for c in whole]

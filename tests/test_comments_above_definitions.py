@@ -113,8 +113,8 @@ class TestReaders(unittest.TestCase):
 
     def test_java(self) -> None:
         self.assertEqual(self.comments("Orders.java", JAVA, "java"), {
-            "Orders": "Orders of a shop.", "Orders.one": "One order. Shows one Order.", "Orders.plain": "", "Orders.apart": "",
-            "Orders.getName": "", "Orders.all": 'All "open" 주문'})
+            "Orders": "Orders of a shop.", "Orders.one(Long)": "One order. Shows one Order.", "Orders.plain()": "", "Orders.apart()": "",
+            "Orders.getName()": "", "Orders.all()": 'All "open" 주문'})
 
     def test_typescript(self) -> None:
         found = self.comments("a.tsx", TSX, "tsx")

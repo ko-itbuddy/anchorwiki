@@ -305,7 +305,7 @@ class Update:
         """Documents that git renamed or deleted, before their evidence is compared."""
         ctx = self.ctx
         self.followed = done = follow_documents(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.vcs["doc"], self.vcs["code"], kb_dir=self.kb_dir, dump_dir=self.dump_dir,
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, ctx.check_rows, self.vcs["doc"], self.vcs["code"], kb_dir=self.kb_dir, dump_dir=self.dump_dir,
             leave=self.out, let_go=self.let_go)
         for old, new in sorted(done.renamed.items()):
             print(one_line(f"  renamed: {old} -> {new}"))
@@ -596,7 +596,7 @@ def _follow_folders(kb: str) -> None:
             if before := repository_in(row):
                 kept, _ = place_to_keep(ctx.cfg.identity, *repository_of(Path(gone.new)), before, None)
                 settings = {k: v for k, v in settings.items() if k != REPOSITORY} | ({REPOSITORY: kept} if kept else {})
-            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", {
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, "source", {
                 **row, "location": place.replace("\\", "/"), "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
             if done.ok:
                 print(one_line(f"source {name!r}: its folder was moved, {row['location']} -> {place}; its rows stay"))

@@ -106,7 +106,7 @@ class TestTheContractCatches(unittest.TestCase):
 class TestTheSetting(unittest.TestCase):
     def kb(self, more: str) -> str:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (folder / "kb.toml").write_text(f'pack = "packs/code-repo"\n{more}', encoding="utf-8")
+        (folder / "kb.toml").write_text(f'pack = "packs/code-repo"\ncodec = "sqldump-4"\n{more}', encoding="utf-8")
         (folder / "dumps").mkdir()
         return str(folder)
 
