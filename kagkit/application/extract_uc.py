@@ -20,6 +20,7 @@ from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
 from kagkit.domain.node_id import pending_old_ids
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import format_row_key
@@ -124,7 +125,7 @@ def extract_sources(
             ad_law = evidence_adapters.get("law")
             if vcs_law is None or ad_law is None:
                 continue
-            for rel in vcs_law.list_files(src):
+            for rel in one_by_one(vcs_law.list_files(src), src.name):
                 if not rel.endswith((".md", ".txt")):
                     continue
                 full = vcs_law.show(src, "", rel)
@@ -248,7 +249,7 @@ def extract_sources(
                 continue
             unit_to_node_id: dict[str, str] = {}
             pending_parent_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
-            for rel in vcs_des.list_files(src):
+            for rel in one_by_one(vcs_des.list_files(src), src.name):
                 if not rel.endswith(".unit.md"):
                     continue
                 full = vcs_des.show(src, "", rel)

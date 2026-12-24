@@ -19,6 +19,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("ingest")  # before an import that such a Python cannot do
 
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -35,6 +36,7 @@ from scripts._wiring import (  # noqa: E402
 
 
 @closes_snapshots("ingest")
+@telling_slow_files("ingest")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Chunk registered KB sources into dumps/chunk.")
     parser.add_argument("--source", default=None, help="Limit ingestion to one source name")

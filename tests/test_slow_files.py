@@ -1,0 +1,124 @@
+"""A command that reads one file for long names it before it is done, and a file that is given up is named too."""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest import mock
+
+import tests  # noqa: F401 - settings of its own
+from kagkit.adapters import slow_files
+from kagkit.application import ingest_uc
+from kagkit.domain.now_reading import one_by_one
+from scripts import add_source, extract, fetch, ingest, init, update
+from scripts import map as map_command
+from tests.test_peers import run
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class SlowFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+
+    def kb(self, pack: str, kind: str, files: dict[str, str]) -> None:
+        for name, text in files.items():
+            (self.top / "shop" / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.top / "shop" / name).write_text(text, encoding="utf-8")
+        if kind == "code":
+            for args in (("init", "-q", "-b", "main"), ("add", "."), ("commit", "-qm", "one")):
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=self.top / "shop", check=True)
+        for command, *args in ((init, "--pack", str(ROOT / "packs" / pack)), (add_source, "shop", str(self.top / "shop"), "--kind", kind), (fetch,)):
+            self.assertEqual(self.said(command, *args)[0], 0)
+
+    def said(self, command, *args: str) -> tuple[int, str]:
+        done = run(command, *args, "--kb", str(self.top / "kb"))
+        return done[0], "".join(map(str, done[1:]))
+
+    def test_ingest_and_update_name_the_file_before_it_is_read(self) -> None:
+        self.kb("policy-docs", "doc", {"a.md": "# A\n\nThe court has trees.\n", "slow.md": "# S\n\nThe lamp shines.\n"})
+        split, ended = ingest_uc.chunk_markdown_sections, []
+
+        def slowly(source: str, name: str, text: str):
+            if name == "slow.md":
+                time.sleep(0.5)
+                print("the file is done", file=sys.stderr)
+                ended.append(name)
+            return split(source, name, text)
+
+        for command in (ingest, update):
+            with self.subTest(command.__name__):
+                name = command.__name__.rpartition(".")[2]
+                with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(ingest_uc, "chunk_markdown_sections", slowly):
+                    out = self.said(command)[1]
+                self.assertLess(out.index(f"note {name}: still reading shop:slow.md"), out.index("the file is done"), out)
+                self.assertRegex(out, rf"note {name}: shop:slow\.md took \d+ s")
+                self.assertNotIn("a.md", "".join(line for line in out.splitlines() if "reading" in line))
+                self.assertNotIn("reading", self.said(command)[1])
+        self.assertTrue(ended)
+
+    def test_the_map_and_extract_name_it_too(self) -> None:
+        self.kb("code-repo", "code", {"src/Slow.java": "class Slow { int fee() { return 1; } }\n", "tool.py": "def fee():\n    return 1\n"})
+        from kagkit.adapters.analyzer import python_ast
+        from kagkit.adapters.call_graph import reader
+
+        parse, facts = reader.parse_code, python_ast._Source.facts
+
+        def slow_parse(name: str, *rest):
+            time.sleep(0.5)
+            return parse(name, *rest)
+
+        def slow_facts(self, path: str):
+            time.sleep(0.5)
+            return facts(self, path)
+
+        with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(reader, "parse_code", slow_parse), \
+                mock.patch.object(python_ast._Source, "facts", slow_facts):
+            self.assertIn("note extract: still reading shop:tool.py", self.said(extract)[1])
+            self.assertIn("note map: still reading src/Slow.java", self.said(map_command, "--servers", "off")[1])
+
+    @unittest.skipUnless(hasattr(slow_files.signal, "setitimer"), "no signal tells the time on Windows")
+    def test_it_speaks_while_one_expression_runs(self) -> None:
+        told = io.StringIO()
+        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.1), slow_files.telling_slow_files("ingest"):
+            for name in one_by_one(["a.md"], "docs"):
+                begun = time.perf_counter()
+                re.search(r"(a+)+$", "a" * 23 + "b")
+                self.assertGreater(time.perf_counter() - begun, 0.15)
+                self.assertIn(f"still reading docs:{name}", told.getvalue())
+
+    def test_nothing_is_said_or_left_when_files_are_read_quickly(self) -> None:
+        told, before = io.StringIO(), threading.active_count()
+        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.2), slow_files.telling_slow_files("ingest"):
+            for _ in one_by_one([("a.md", 1), ("b.md", 2)]):
+                pass
+            for _ in one_by_one(["c.md", "d.md"]):
+                break
+            time.sleep(0.4)
+        self.assertEqual((told.getvalue(), threading.active_count()), ("", before))
+
+    def test_a_file_with_too_many_names_within_names_is_named(self) -> None:
+        self.kb("code-repo", "code", {
+            "src/Deep.java": "class A{/*}*/\n" * 3000 + "}\n" * 3000, "src/deep.php": "<?php " + "function a(){#}\n" * 3000 + "}\n" * 3000,
+            "src/Good.java": "class Good { int fee() { return 1; } }\n",
+        })
+        out = self.said(update)[1]
+        for name in ("src/Deep.java", "src/deep.php"):
+            self.assertIn(f"not read shop:{name}: nested too deeply", out)
+        self.assertIn("coverage calls=partial", self.said(map_command, "--status")[1])
+        self.assertIn("parse-error", self.said(map_command, "--gaps")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
