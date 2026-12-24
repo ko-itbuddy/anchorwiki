@@ -40,6 +40,18 @@ _ENDINGS = frozenset(
     "이었습니다 이었다 이므로 이지만 인데 마다 하고 에서 에게 으로 까지 부터 처럼 보다 이라 이고 이며 이나 입니다 이다 라고 라는 은 는 이 가 을 를 의 에 로 와 과 도 만 다 란 인 임".split()
 )
 _LONGEST = max(map(len, _ENDINGS))
+_IN_NAME = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+# Behind a name these go on with it: another name. Behind a number only digits do: `fix/AB-12-oven` is about AB-12.
+_GOES_ON_JOINED = re.compile(r"(?:-[A-Za-z0-9_]+)+")
+_GOES_ON_NUMBER = re.compile(r"(?:-[0-9]+)+(?![A-Za-z0-9_])")
+# A number asked for by itself: behind `#` or the word of what it numbers, before such a word, or as all that is asked.
+_ASKED_NUMBER = re.compile(
+    r"#(\d+)(?![A-Za-z0-9_])"
+    r"|(?:(?<![A-Za-z])(?:page|ticket|issue|pr|mr)|티켓|페이지|이슈)\s*(?:번호\s*)?#?(\d{2,})(?![A-Za-z0-9_]|[.,-]\d|%|원|개|명|건|일|월|년|시|분|초|회|배)"
+    r"|(?<![A-Za-z0-9_.,#-])(\d{3,})\s*번\s*(?:티켓|페이지|이슈|글|문서)"
+    r"|^\s*(\d{3,})[\s?.]*$",
+    re.IGNORECASE,
+)
 # What may stand between two parts. People write `real-time`, `real time` and `realtime`, or `Node.js` and `NodeJS`: side by
 # side is held, here and there is not. Beside a single letter a space is too little: `a 1 day` is no `A-1`.
 _SIGNS = r"[-‐‑_/:\#.>]{0,2}"
@@ -70,11 +82,46 @@ class Name:
     def pattern(self) -> re.Pattern[str]:
         return _pattern(self.pieces, self.between)
 
+    @property
+    def is_number(self) -> bool:
+        """A ticket, page or such number: digits alone, or a word and digits joined by `-`."""
+        return self.pieces[-1].isdigit() and (len(self.pieces) == 1 or self.between[-1] == "-")
+
     def in_text(self, text: str) -> str:
-        """How `text` writes this name, or "" when it does not hold it."""
+        """How `text` writes this name: by itself, or else inside a longer name that only holds it; "" when not at all."""
         text = unicodedata.normalize("NFC", text)
-        found = self.pattern.search(text) if len(text) >= len(self.pieces) else None
-        return found.group() if found else ""
+        longer = ""
+        for found in self.pattern.finditer(text) if len(text) >= len(self.pieces) else ():
+            if not (around := self._longer(text, *found.span())):
+                return found.group()
+            longer = longer or around
+        return longer
+
+    def is_other(self, written: str) -> bool:
+        """Whether `written`, a result of `in_text`, is another name that holds this one."""
+        spans = [found.span() for found in self.pattern.finditer(written)]
+        return bool(spans) and all(self._longer(written, *span) for span in spans)
+
+    def _longer(self, text: str, start: int, end: int) -> str:
+        """The longer name of which `text[start:end]` is only a part, or ""."""
+        if not set(self.between) <= {"-", ".", "/", "_", "hump"}:  # quoted words and words written together
+            return ""
+        first = start
+        if not (self.is_number and len(self.pieces) > 1) and text[start - 1 : start] == "-" and text[max(0, start - 2) : start - 1] in _IN_NAME:
+            while first and text[first - 1] in _IN_NAME:
+                first -= 1
+        behind = (_GOES_ON_NUMBER if self.is_number else _GOES_ON_JOINED).match(text, end)
+        return text[first : behind.end() if behind else end] if behind or first < start else ""
+
+    def other_number(self, text: str) -> str:
+        """Another number of the same kind that `text` writes where it does not write this one: `AB-13` for `AB-12`."""
+        if not self.is_number or (written := self.in_text(text)) and not self.is_other(written):
+            return ""
+        if len(self.pieces) < 2:  # written as a number is asked: `#12`, `page 4411`
+            return next((n.typed for n in asked_numbers(text, ()) if n.typed != self.typed), "")
+        head = self.typed[: -len(self.pieces[-1])]
+        found = re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(head)}([0-9]+)(?![A-Za-z0-9_])", text, re.IGNORECASE)
+        return next((m.group() for m in found if m[1] != self.pieces[-1]), "")
 
 
 def _name(typed: str, start: int, end: int, pieces: Sequence[str], between: Sequence[str], cut: bool = False) -> Name:
@@ -92,6 +139,8 @@ def _pattern(pieces: Sequence[str], between: Sequence[str]) -> re.Pattern[str]:
         kind if kind in _BETWEEN else "letter" if any(len(p) == 1 and p.isalpha() for p in pieces[n : n + 2]) else "joined" for n, kind in enumerate(between)]
     written = [_ANY_VALUE if _PLACE.fullmatch(piece) else re.escape(piece) for piece in pieces]
     body = written[0] + "".join(_BETWEEN[kind] + piece for kind, piece in zip(between, written[1:]))
+    if len(pieces) == 1 and pieces[0].isdigit():  # an amount, a time or a part of a longer figure is not the number
+        return re.compile(rf"(?<![A-Za-z0-9_])(?<![0-9][.,:]){body}(?![A-Za-z0-9_]|[.,:][0-9]|\s?%|원|개|명|건|일|월|년|시|분|초|회|배)")
     before = "(?<=/)" if _PLACE.fullmatch(pieces[0]) else "(?<![A-Za-z0-9_])" if pieces[0][0].isascii() else ""
     last = pieces[-1][-1]
     after = "" if _PLACE.fullmatch(pieces[-1]) else r"(?![A-Za-z0-9_]|\.[0-9])" if last.isdigit() else "(?:e?s)?(?![A-Za-z0-9_])" if last.isascii() else ""
@@ -133,6 +182,16 @@ def _without_particle(typed: str) -> str:
 def exact_names(question: str) -> list[Name]:
     """The names in a question, in its order. Numbers, dates and amounts are none, and no sign with a space beside it joins."""
     return [name for name in _names(question) if not _EITHER.fullmatch(name.typed)]
+
+
+def asked_numbers(question: str, names: Collection[Name]) -> list[Name]:
+    """The numbers without a word joined to them that a question asks for: `#12`, `page 4411`, `4411 티켓`."""
+    found = []
+    for m in _ASKED_NUMBER.finditer(question):
+        start, end = m.span(m.lastindex or 0)
+        if not any(name.start < end and start < name.end for name in names):
+            found.append(_name(m[m.lastindex or 0], start, end, [m[m.lastindex or 0]], []))
+    return found
 
 
 def either_or(question: str) -> list[Name]:
