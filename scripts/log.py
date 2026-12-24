@@ -29,10 +29,11 @@ import re
 import sys
 import tempfile
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -699,7 +700,7 @@ def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: 
     return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
 
 
-def _look_again(attrs: dict, own: OwnLog, now: str) -> list[str]:
+def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
     """What a reader must know before trusting a lesson. Whether its files were compared is always said: silence would read as "still holds"."""
     check, files = "아직 맞는지 확인하세요", files_of(attrs)
     notes = [f"주의: {attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
@@ -762,8 +763,8 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     other = load_kb_context(kb_or_exit("log", to), sources="skip")
     if Path(other.kb_dir).resolve() == Path(ctx.kb_dir).resolve():
         raise CannotIndex("the lesson is in this knowledge base already")
-    place = {"kb_dir": str(other.kb_dir), "dump_dir": str(other.dump_dir)}
-    if there := holds_already(other.fs, other.codec, other.pack, line, **place):
+    kb_dir, dump_dir = str(other.kb_dir), str(other.dump_dir)
+    if there := holds_already(other.fs, other.codec, other.pack, line, kb_dir=kb_dir, dump_dir=dump_dir):
         raise CannotIndex(f"the same lesson stands there already: {there}")
     text = shared(line)
     given = given_line(LESSON, text)
@@ -775,7 +776,7 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
         f"이 줄을 그대로 위 KB의 {line.doc[:10]} 파일에 넣을까요? {'' if who == PRIVATE and not remotes.names else readers}\n"
         f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?"):
         raise AskAPerson("nothing was shared")
-    row = add_lines(other.fs, other.codec, other.pack, **place, doc=line.doc, kind=LESSON, given=[given], by="", new_id=new_line_id)[0]
+    row = add_lines(other.fs, other.codec, other.pack, kb_dir=kb_dir, dump_dir=dump_dir, doc=line.doc, kind=LESSON, given=[given], by="", new_id=new_line_id)[0]
     print(row)
     return _tell(_index(other))
 
