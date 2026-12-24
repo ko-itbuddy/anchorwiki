@@ -60,6 +60,7 @@ def refuse_gone(base: Path, tables: Collection[str]) -> None:
     if held := _held_by_git(base):
         for table in missing:
             if f"{table}.sql" in held:
+                refuse_while_git_writes(base)  # git takes a file away for a moment while it writes it anew
                 raise ValueError(f"{base / f'{table}.sql'} is not there although git holds it, so nothing was read or written: "
                                  "bring it back with git restore, or take it out with git rm if that was meant")
         return
@@ -71,5 +72,6 @@ def refuse_gone(base: Path, tables: Collection[str]) -> None:
             if not names_it and other in _BY_KEY:
                 names_it = key in (read.get(other) or read.setdefault(other, path.read_bytes()))
             if names_it:
+                refuse_while_git_writes(base)
                 raise ValueError(f"{base / f'{table}.sql'} is not there although {path.name} names rows of it, "
                                  "so nothing was read or written: put the file back")

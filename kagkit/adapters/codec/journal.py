@@ -46,7 +46,7 @@ def _refuse_changed(base: Path, journal: Path, entries: list[list[str]]) -> None
     """ValueError where finishing would write over what came since, or would leave a file of the write out.
 
     Each entry of COMMIT is a name with the content ids before and after; a name alone is of a program before these ids."""
-    left = f"the write waits in {journal}; to keep the files as they are now, delete the folder {journal} and make the change again"
+    left = f"to keep the files as they are now, delete the folder {journal}, where the write waits, and make the change again"
     for name, *ids in entries:
         if not ids:
             continue

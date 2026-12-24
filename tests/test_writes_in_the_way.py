@@ -164,6 +164,10 @@ class AFileThatIsGoneTest(_Wiki):
             self.write()
         self.assertEqual((self.bytes(), self.journal.exists()), (files, False))
         self.assertEqual(len(self.read()), 3)
+        (self.files / "node.sql").unlink()  # as git does before it writes the file anew
+        with self.assertRaisesRegex(ValueError, "git is writing.*run this again"):
+            self.read()
+        (self.files / "node.sql").write_bytes(files["node.sql"])
         lock.unlink()
         self.write()
 
