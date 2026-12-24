@@ -36,6 +36,7 @@ from kagkit.domain.model import (
     StoreUnreadableError,
 )
 from kagkit.domain.filters import Page, Where
+from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
 from kagkit.domain.row_hash import node_verdicts
@@ -316,6 +317,8 @@ class SqliteStore:
                     (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
                 )
 
+            conn.executemany("INSERT INTO node_name (name, node_id) VALUES (?, ?)", sorted(
+                {(name, n["id"]) for n in rows.table("node") for name in keys_of_row(n["id"], n["label"])}))
             names = sorted(names_of_concepts(rows))
             conn.executemany("INSERT INTO concept_name (name, concept) VALUES (?, ?)", names)
             conn.execute("INSERT INTO build_info (key, value) VALUES ('longest_name', ?)", (str(max((len(n) for n, _ in names), default=0)),))
@@ -676,6 +679,14 @@ class SqliteStore:
                 cols = ", ".join(f'"{c}"' for c in TABLE_SPECS[table][0])
                 rows.set_table(table, [dict(r) for r in conn.execute(f"SELECT {cols} FROM {table} WHERE {key} {among}", (json.dumps(sorted(reached)),))])
         return rows
+
+    def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
+        if not names or not self.db_path.is_file():
+            return []
+        with self._read() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT id, type, label, summary, attrs_json, origin, confidence FROM node WHERE id IN"
+                " (SELECT node_id FROM node_name WHERE name IN (SELECT value FROM json_each(?))) ORDER BY id", (json.dumps(sorted(names)),))]
 
     def terms_of(self, concept: str) -> list[dict[str, Any]]:
         cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["term"][0])

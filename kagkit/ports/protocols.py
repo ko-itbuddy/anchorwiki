@@ -206,6 +206,10 @@ class WordHolders(Protocol):
         """What `expand` needs for this question: the concepts it names, those joined to them, their terms and rows."""
         ...
 
+    def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
+        """The rows that `keys_of_row` puts under one of these names, by id."""
+        ...
+
     def terms_of(self, concept: str) -> list[dict[str, Any]]: ...
 
     def sharing(self, pairs: Collection[str], least: int) -> list[tuple[str, int, int]]:

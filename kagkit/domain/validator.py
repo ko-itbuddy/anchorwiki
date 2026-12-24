@@ -598,6 +598,12 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
+        """CREATE TABLE node_name (
+            name TEXT NOT NULL,
+            node_id TEXT NOT NULL,
+            PRIMARY KEY (name, node_id)
+        ) WITHOUT ROWID, STRICT""",
         # How a concept can be named, written as a question is compared with it: without spaces, signs or capitals.
         """CREATE TABLE concept_name (
             name TEXT NOT NULL,

@@ -65,7 +65,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, rest_of, together, words_with
+from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
@@ -441,6 +441,9 @@ def execute_query(
             dated[name] = store.values(name)
         return dated[name]
 
+    def under(names: Collection[str]) -> dict[str, dict[str, Any]]:
+        return {str(n["id"]): n for n in store.under_names(names)}
+
     def words_of_row(nid: str) -> list[str]:
         return [str(t["term"]) for t in store.terms_of(OWN_WORDS + nid) if t["confidence"] != "confirmed"]
 
@@ -671,8 +674,8 @@ def execute_query(
             names_held = [one for one, _ in zip(looked_up, in_one_piece)]
             joined_held, two_held = looked_up[len(in_one_piece): len(in_one_piece) + len(joined)], looked_up[len(in_one_piece) + len(joined):]
             has_name: dict[str, dict[str, str]] = {name.typed.lower(): held for name, held in zip(in_one_piece, names_held)}
-            for typed_name, holds_it in has_name.items():  # an id is in no index, so `shop.orders` is looked up here
-                holds_it.update({nid: typed_name for nid, node in node_by_id.items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
+            for typed_name, holds_it in has_name.items():  # an id is in no search index, so `shop.orders` is looked up here
+                holds_it.update({nid: typed_name for nid, node in under(keys_of_name(typed_name)).items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
             in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
             if joined:
                 as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
@@ -789,19 +792,21 @@ def execute_query(
             # Of a longer name that was typed, what could be read is not the thing asked for.
             whole = {name.typed.lower() for name in in_one_piece if not name.cut}
             alone_asked = text.strip(" \t\n?!.,\"'`").lower()
-            called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
+            may_be_called = under({alone_asked}.union(*(keys_of_name(key) for key in (alone_asked, *kept)))) if alone_asked or kept else {}
+            called_so = {nid for nid, node in may_be_called.items() if may(nid) and (
                 use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept if key in whole))}
             # `order` in a sentence may be the table or just the word: beside the word of its type it is the table, and else such a row is
             # looked at and stands where it fits.
             words_alone = rest_of(text, [name for name in in_one_piece if name.goes_beyond_words])
             everyday = {w.lower() for w in content_words(words_alone)} if use_alignment else set()
-            called_so |= {nid for nid, node in node_by_id.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
+            just_so = under(everyday)
+            called_so |= {nid for nid, node in just_so.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
                 words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
             if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
                 called_so = whole_id  # who asks for one of several by its full id wants that one
             called |= called_so
             typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
-            for nid in [i for i, node in node_by_id.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
+            for nid in [i for i, node in just_so.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
                 typed.setdefault(nid, min(typed.values(), default=1.0))
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
