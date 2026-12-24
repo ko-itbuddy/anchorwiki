@@ -355,6 +355,33 @@ uv run scripts/answer.py --group orders "환불"
 - `--group`에는 묶음의 `key`나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.
 - `--group-of`와 함께 쓸 수 있는 옵션은 `--limit`, `--after`, `--include-stale`뿐입니다.
 
+## 넓은 주제로 찾기
+
+한 함수가 아니라 여러 파일에 걸친 주제를 물을 때 씁니다. 묶음이 저장된 KB에서 `query.py`로만 됩니다.
+
+```bash
+uv run scripts/query.py --global "환불은 어디어디서 다뤄?" \
+  --global-words "refund,cancel,payment,window" --global-sql refund.sql
+```
+
+`refund.sql`:
+
+```sql
+SELECT n.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid JOIN node n ON n.id = k.id
+WHERE node_fts MATCH '(refund* OR cancel*) AND (order OR payment)' ORDER BY bm25(node_fts) LIMIT 100
+```
+
+- `--global-sql`은 질문을 읽은 AI나 사람이 쓴 SELECT 하나를 담은 파일입니다. 셸이 SQL의 글자를 바꾸지 않도록 파일로 받습니다. 첫 열이 항목 id이고 좋은 것부터 나와야 합니다. 앞의 100행을 씁니다.
+- 읽을 수 있는 것: `node(id, type, label, summary, attrs_json)`, `edge(src, rel, dst)`(`calls`, `contains`, `imports`), 전문 검색 `node_fts`(`node_fts_key(docid, id)`로 잇습니다).
+- SELECT의 결과와 묶음에서 찾은 결과를 파일 단위로 합쳐 보여 줍니다. 줄마다 어느 쪽에서 나왔는지(`sql`, `group`) 적습니다. `--global-sql`이 없으면 묶음만 씁니다. 보통 검색은 쓰지 않습니다.
+- SELECT는 조회용 임시 사본에서 읽기만 합니다. 쓰기, `ATTACH`, `PRAGMA`는 거절하고, 10초를 넘기면 멈춥니다. 결과 중 이 KB의 항목 id만 보여 줍니다.
+- `--global-words`는 묶음에 보내는 영어 주제 낱말입니다. 없으면 질문의 낱말을 씁니다.
+- 묶음은 찾는 길일 뿐이고 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 물어서 근거를 받으세요.
+- 함께 쓸 수 있는 옵션은 `--global-words`, `--global-sql`, `--limit`, `--include-stale`뿐입니다.
+- SELECT가 실패하면 묶음만, 묶음이 없거나 오래됐으면 SELECT만 씁니다. 이때 첫 줄에 `[note]`로 어느 쪽만 썼는지와 이유를 알려 줍니다.
+- 둘 다 쓸 수 없거나, 한쪽만 남았는데 찾은 것이 없으면 종료코드 2로 끝납니다. KB에 없다는 뜻이 아닙니다.
+- 한국어 질문만 넣고 `--global-words`를 빼면 묶음은 영어 코드를 거의 찾지 못합니다. 어떤 묶음에도 들지 않은 함수도 묶음으로는 찾지 못합니다.
+
 ## 행을 지우고 되살리기
 
 노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 `dumps/deleted_row.sql`에 남아 있어서 되살릴 수 있습니다. 행의 시각을 저장하는 형식(`sqldump-3`)의 KB에서만 됩니다. 새로 만든 KB는 이 형식이고, 0.2.0 전에 만든 KB는 `uv run scripts/migrate.py --times --apply`로 바꿉니다.
