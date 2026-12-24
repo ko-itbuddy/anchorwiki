@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
@@ -132,7 +133,14 @@ def _tracked(kb_dir: Path) -> list[str] | None:
     real = kb_dir.resolve()
     if not any((folder / ".git").exists() for folder in (real, *real.parents)):
         return None
-    return _asked(real, ["ls-files", "-z"])
+    names = _asked(real, ["ls-files", "-z"])
+    git_facts.know(("tracked", real), names)
+    return names
+
+
+def tracked_once(kb_dir: Path) -> list[str] | None:
+    """As `_tracked`, asked once in a command. Not for the check of `.state`, which asks anew each time."""
+    return git_facts.once(("tracked", kb_dir.resolve()), lambda: _tracked(kb_dir))
 
 
 def _made_here(kb_dir: Path) -> bool:

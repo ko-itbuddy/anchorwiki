@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from kagkit.adapters.vcs.state_folder import _tracked
+from kagkit.adapters.vcs.state_folder import tracked_once
 from kagkit.domain.model import SIDE_SPECS, SourceUnreachableError
 from kagkit.domain.stored_tables import REFERENCES
 
@@ -37,14 +37,13 @@ def refuse_while_git_writes(base: Path) -> None:
 
 def _held_by_git(base: Path) -> set[str]:
     """The names of the dump files that git's index holds. None of them outside a repository that git may be asked about."""
-    at = base if base.is_dir() else base.parent
-    if not at.is_dir():
+    if not base.parent.is_dir():
         return set()
     try:
-        names = _tracked(at) or []
+        names = tracked_once(base.parent) or []
     except SourceUnreachableError:  # a repository that the user has not accepted: no git is started there
         return set()
-    prefix = "" if at == base else f"{base.name}/"
+    prefix = f"{base.name}/"
     found = (name.removeprefix(prefix) for name in names if name.startswith(prefix))
     return {name for name in found if "/" not in name and name.endswith(".sql")}
 

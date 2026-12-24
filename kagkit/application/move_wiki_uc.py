@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from kagkit.domain.disclosure import own_sources
 from kagkit.domain.model import TABLE_ORDER, canonical_json
 from kagkit.ports.protocols import DumpCodec
 from kagkit.ports.rows import Look
@@ -17,7 +18,9 @@ def point_sources(codec: DumpCodec, dump_dir: str, places: Mapping[str, str]) ->
         return ""
     with codec.change(dump_dir) as unit:
         rows = unit.everything()
-        rows.set_table("source", [{**row, "location": places.get(str(row["name"]), row["location"])} for row in rows.table("source")])
+        for row in own_sources(rows.table("source")):
+            if (name := str(row["name"])) in places:
+                rows.upsert("source", {**row, "location": places[name]})
         unit.become(rows)
         refused = unit.keep()
     return "; ".join(one.format() for one in refused)
