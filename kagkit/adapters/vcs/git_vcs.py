@@ -483,9 +483,12 @@ class GitVersionControl:
     def folders_went(self, src: Source, paths: Collection[str]) -> dict[str, int]:
         """Folder -> how many of these files of the source commits moved there, for a source whose own folder is gone."""
         gone = Path(src.location)
-        if gone.exists():
-            return {}
-        near = next(d for d in gone.parents if d.exists())
+        try:
+            if gone.exists():
+                return {}
+            near = next(d for d in gone.parents if d.exists())
+        except PermissionError:
+            return {}  # closed, not gone
         try:
             repo_root, _ = self._repo_and_prefix(replace(src, location=str(near)))
             old = (near.resolve() / gone.relative_to(near)).relative_to(repo_root).as_posix()

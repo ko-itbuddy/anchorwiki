@@ -20,7 +20,7 @@ from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain.documents import DOCUMENT, is_mention
-from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.derived import compute_fingerprint, derive_term_rules
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
 from kagkit.domain.grouping import NO_GROUPER, look
@@ -128,7 +128,8 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
     code = [name for name, kind in adapter.items() if kind == "code"]
     if any(node["type"] not in (INDEX, DOCUMENT) for node in rows.table("node")):  # that a source or a document was read is no fact from it
         missing += ["evidence=0"] if not rows.table("evidence") else []
-        missing += ["term_rules=0"] if not term_rules else []
+        if not term_rules and pack and derive_term_rules(rows, pack):  # a pack need not have a rule for the types that are used
+            missing.append("term_rules=0")
     elif code:
         missing.append(f"nodes=0 from {', '.join(code)}")
     return missing
