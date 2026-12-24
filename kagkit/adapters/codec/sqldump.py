@@ -312,6 +312,8 @@ def _parse_files(
                 if table != "row_time" and (apart or forget or uids is not None):
                     said = row.pop(UID, None)
                     number = None if apart or forget else _number(said)
+                if table == "chunk" and row.get("text", "") is None and not apart:
+                    raise ValueError("the text of the passage is missing")
                 own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
                 if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
                     raise ValueError(problem)

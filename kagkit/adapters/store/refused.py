@@ -43,6 +43,16 @@ def any_refused(conn: sqlite3.Connection) -> bool:
     return conn.execute(asked, (json.dumps(TABLE_ORDER),)).fetchone() is not None
 
 
+def refused_texts(conn: sqlite3.Connection, passages: Iterable[Row]) -> dict[str, str]:
+    """`local_text.held_texts`, of the passages that are refused."""
+    from kagkit.adapters.store.local_text import has_columns
+
+    wanted = {row["chunk_id"] for row in passages if row["text"] is None}
+    if not wanted or not has_columns(conn, "refused_row", "tbl", "held", "uid", "reason"):
+        return {}
+    return {r.row["chunk_id"]: r.row["text"] for r in refused_in(conn, ["chunk"]) if r.row["chunk_id"] in wanted and r.row["text"] is not None}
+
+
 def put_refused(db: Writing, refused: Iterable[Refused]) -> None:
     from kagkit.adapters.store.file_tables import RefusedRow
     from kagkit.adapters.store.rows import add

@@ -139,7 +139,7 @@ def derive_chunk_node_rules(rows: Rows, pack: Pack) -> list[dict[str, str]]:
         waiting.setdefault(min(found, key=lambda piece: (common[piece], piece)), []).append(at)
 
     seen: dict[tuple[str, str], dict[str, str]] = {}
-    for chunk in rows.table("chunk"):
+    for chunk in (c for c in rows.table("chunk") if c["text"] is not None):
         text_low = chunk["text"].lower()
         cid = chunk["chunk_id"]
         for at in sorted(at for piece in waiting.keys() & _pieces(text_low) for at in waiting[piece]):
@@ -163,7 +163,7 @@ def chunk_title(chunk: dict[str, Any]) -> str:
         return " ".join(str(locator.get(k) or "") for k in ("act", "article", "title")).strip()
     if locator.get("section"):
         return "" if locator["section"] == "root" else str(locator["section"])
-    first = chunk["text"].split("\n", 1)[0]
+    first = (chunk["text"] or "").split("\n", 1)[0]
     return first[2:].strip() if first.startswith("# ") else ""
 
 

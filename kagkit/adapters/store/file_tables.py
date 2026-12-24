@@ -64,9 +64,23 @@ class RefusedRow(pw.Model):
         primary_key = pw.CompositeKey("tbl", "key")
 
 
+class TextTried(pw.Model):
+    """`ports.rows.Tried`. It goes when the database is filled anew: the next command looks once more then."""
+
+    source = pw.TextField(primary_key=True)
+    state = pw.TextField()
+    reason = pw.TextField()
+    count = pw.IntegerField()
+
+    class Meta:
+        table_name = "text_tried"
+        legacy_table_names = False
+        strict_tables = True
+
+
 TIME_LINE = _as_in_the_file("time_line", "row_time")
 GONE = _as_in_the_file("gone", "deleted_row", "uid")
-FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile, RefusedRow)
+FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile, RefusedRow, TextTried)
 
 
 def drop_file_tables(db: Writing) -> None:
