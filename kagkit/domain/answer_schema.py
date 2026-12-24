@@ -29,6 +29,12 @@ from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
+ROWS = 20  # of the table; what belongs to the name asked for (1a) is never cut
+FRONT_ROWS = 5  # with their excerpts before all others, so that a tool that cuts the text takes what is less sure
+OTHER_RELATIONS = 5  # of the rows beside it: they stand before the excerpts, which say more
+EXCERPT_LINES, ALL_EXCERPTS = 40, 160  # lines of one passage and of all
+UNSURE_EXCERPTS = 40  # of all, when no row is sure to answer and somebody looks in the originals next
+ALL_ROWS = "--all-rows"
 NEXT_PAGE = "다음 쪽:"  # begins the line of `about` that holds a command
 TABLE_HEAD = (
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
@@ -669,13 +675,29 @@ def facts_in_tables(packet: AnswerPacket) -> list[CitedFact]:
     return [f for f in packet.facts if f.id in packet.found or f.is_open or f.node_type == "chunk"]
 
 
+def _holds_little(rows: Sequence[CitedFact]) -> bool:
+    """Whether every row was found by its words and none holds more than a third of the words of the question."""
+    return bool(rows) and all((f.holds or f.lacks) and 3 * len(f.holds) <= len(f.holds) + len(f.lacks) for f in rows)
+
+
+def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
+    """None: the question found rows of its own, or the complete list of the name asked for is there. Otherwise somebody has to
+    look in the originals: only weak rows, so many rows that none stands out, or a best row that holds a third of the question or less. A word that is nowhere is no reason by itself: it is
+    often an everyday one beside a row that answers. The words are those of the question that no row holds."""
+    rows = [f for f in packet.facts if not f.is_open]
+    if packet.relations or not packet.question or packet.result not in ("nothing", "weak") and len(rows) <= ROWS and not _holds_little(rows):
+        return None
+    held = {word for f in rows for word in f.holds}
+    return tuple(dict.fromkeys((*packet.missing, *(w for f in rows for w in f.lacks if w not in held))))
+
+
 def shown_in_text(packet: AnswerPacket) -> set[str]:
     """`chunk:<id>` or `node:<id>` of all that the text of this answer names as a row of its own."""
     facts = (*facts_in_tables(packet), *packet.leads)
     return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
 
 
-def render_answer_markdown(packet: AnswerPacket) -> str:
+def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
     now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
 
     def dated(when: SourceDate) -> str:
@@ -702,17 +724,26 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         pins = ", ".join(f"`{_code(ev.locator)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
         return f"{pins or packet.unverified_badge}{recorded(fact)}"
 
+    def said_once() -> tuple[str, str]:
+        """The date of the originals and that of the record, each when it is the same in every row of a longer table."""
+        rows = [f for f in packet.facts if not f.is_open]
+        if len(rows) < 3:
+            return "", ""
+        dates, records = {dated(ev.when) for f in rows for ev in f.evidence}, {recorded(f) for f in rows}
+        return dates.pop() if len(dates) == 1 else "", records.pop() if len(records) == 1 else ""
+
+    same_date, same_record = said_once()
     has_any = bool(packet.facts or packet.edges or packet.relations or packet.counts or packet.drifts)
     def table_lines(f: CitedFact) -> list[str]:
         out: list[str] = []
         badge = grade_badge(f.to_dict(), packet.unverified_badge)
-        written = recorded(f)
+        written = "" if same_record else recorded(f)
         if f.evidence:
             for ev in f.evidence:
                 origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
                 out.append(
                     f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}` | "
-                    f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
+                    f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
         else:
             out.append(
@@ -743,10 +774,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
            *lines_of_relations(packet.relations, lambda item: grade_badge(item, packet.unverified_badge), korean=True)] if packet.relations else []),
         "",
         "## 2. 근거 명세표 (Provenance Table)",
+        *([f"모든 행{same_date}{same_record}", ""] if same_date or same_record else []),
         *TABLE_HEAD,
     ]
     # Beside a name with a complete list: what the question found, and apart from it what only shares words. The list has the rows beside the name.
     shown = facts_in_tables(packet)
+    later: list[CitedFact] = []
     word_matches = [f for f in shown if f.weak and not f.is_open] if packet.relations else []
     if not packet.facts:
         if has_any:
@@ -760,7 +793,14 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     else:
         if all(f.is_open for f in packet.facts):
             lines.append("| - | - | - | - | - | - | 정해진 내용은 없습니다. 아직 정해지지 않은 것은 2b 를 확인하세요. |")
-        lines += [line for f in shown if not f.is_open and f not in word_matches for line in table_lines(f)]
+        rows = [f for f in shown if not f.is_open and f not in word_matches]
+        kept = rows if all_rows else rows[:ROWS]
+        later = kept[FRONT_ROWS:]
+        lines += [line for f in kept[:FRONT_ROWS] for line in table_lines(f)]
+        if later:
+            lines += ["", f"다음 {len(later)}행은 5a 에 있습니다 (the next {len(later)} row(s) stand in 5a)"]
+        if len(kept) < len(rows):
+            lines += ["", f"가장 잘 맞는 {len(kept)}행입니다. 덜 맞는 {len(rows) - len(kept)}행은 같은 명령에 `{ALL_ROWS}` 를 붙이면 나옵니다 (left out: {len(rows) - len(kept)} row(s), {ALL_ROWS} shows them)"]
     if beside := len(packet.facts) - len(shown):
         lines.append("")
         lines.append(f"행 {beside}건은 이 표에 없습니다: 물은 이름과 바로 이어진 것은 1a 에 모두 있고, 전체는 `--format json` 의 facts 에 있습니다.")
@@ -777,16 +817,19 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
                 f" — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pinned(f)}{doubt_about(f.decision)}{_notes(f)}")
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
+    unsure = not all_rows and not_covered(packet) is not None
     # The list above has those of the name. Of the others only what is related to these is shown, and nothing when one kind was asked for.
     listed, one_kind = edges_in(packet.relations), kind_was_found(packet.relations)
     edges = [e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in listed]
     beyond = packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges)))
     if packet.relations:
         near = ids_in(packet.relations)
-        shown_edges = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}][:20]
+        shown_edges = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}]
         lines.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown_edges else ""))
     else:
-        shown_edges = edges[:20]
+        shown_edges = edges
+    if not all_rows:
+        shown_edges = [] if unsure else shown_edges[:OTHER_RELATIONS]  # relations of rows that may not belong to the question
     if not packet.edges and not packet.relations:
         lines.append("- 연결된 관계 경로 없음")
     else:
@@ -801,7 +844,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
         if more_edges := len(edges) - len(shown_edges) + beyond:
             lines.append(f"- 다른 행들의 관계 {more_edges}건은 적지 않음 (left out: {more_edges} relation(s) of other rows)" if packet.relations
-                         else f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))")
+                         else f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))" + ("" if len(edges) == len(shown_edges) else f". 같은 명령에 `{ALL_ROWS}`"))
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
@@ -821,17 +864,28 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})")
 
     lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
-    shown_excerpts = 0
-    for f in packet.facts:
-        for ev in f.evidence:
-            if ev.excerpt and ev.drift_status not in NOT_CURRENT:
-                shown_excerpts += 1
-                lines.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
-                lines.extend(quotation(ev.excerpt, 6, "  "))
-            elif ev.read_error and ev.drift_status not in NOT_CURRENT:
-                shown_excerpts += 1
-                lines.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
-    if shown_excerpts == 0:
+    room = UNSURE_EXCERPTS if unsure else ALL_EXCERPTS
+
+    def excerpts(facts: Sequence[CitedFact]) -> list[str]:
+        nonlocal room
+        out: list[str] = []
+        for f in facts:
+            for ev in f.evidence:
+                if ev.excerpt and ev.drift_status not in NOT_CURRENT:
+                    out.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
+                    most = max(6, min(EXCERPT_LINES, room))
+                    out.extend(quotation(ev.excerpt, most, "  "))
+                    if (long := len(ev.excerpt.splitlines())) > most:
+                        out.append(f"  {long}줄 중 {most}줄입니다 (cut: {most} of {long} lines)")
+                    room -= min(long, most)
+                elif ev.read_error and ev.drift_status not in NOT_CURRENT:
+                    out.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
+        return out
+
+    behind = {id(f) for f in later}
+    front = excerpts([f for f in packet.facts if id(f) not in behind])
+    lines += front
+    if not front:
         lines.append("- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)")
 
     if packet.stale or packet.gone:
@@ -879,6 +933,9 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             )
         elif TOOL_CHECKED not in grades and not bare and not packet.warnings:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
+    if later:
+        lines.extend(["", "## 5a. 그다음 행 (Further rows, a less good match than those of 2)", *TABLE_HEAD, *(line for f in later for line in table_lines(f)), "", *excerpts(later)])
+
     if packet.leads:
         total = len(packet.leads) + packet.leads_left_out
         lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
@@ -898,9 +955,12 @@ _BADGE_RE = re.compile(r"(\[confirmed(?::model|:person)?\]|\[tool-checked\]|\[re
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )
-# Only whether one is there is asked. A name with `#` is read from its beginning on, so that a row of signs is gone over once.
+# Whether a text holds a place at all. Each part begins at one point of a word only, so the time grows with the length of a line.
 _LOCATOR_RE = re.compile(
-    r"([A-Za-z0-9_./-]\.[A-Za-z0-9]++:\d|(?<![^\s`:])(?:(?<=:)|[^\s`:])[^\s`:#]*+#[^\s`:]++:\d|figma:[^/\s`]+/[^\s`]+|confluence:\d+|jira:[A-Z][A-Z0-9_]*-\d+|unit:[A-Za-z0-9_.-]+|제\d+조)"
+    r"(?<=[A-Za-z0-9_./-])\.[A-Za-z0-9]+:\d"  # path/file.py:12
+    r"|(?<![^\s`:])(?:(?<=:)|[^\s`:])[^\s`:#]*#[^\s`:]+:\d"  # file#name:12
+    r"|figma:(?:(?!figma:)[^/\s`])*(?:(?<!figma:)|figma:)/[^\s`]"  # figma:key/node, begun at the last figma: that has a key
+    r"|confluence:\d|jira:[A-Z][A-Z0-9_]*-\d|unit:[A-Za-z0-9_.-]|제\d+조"
 )
 _EXTERNAL_FIGMA_RE = re.compile(r"\bfigma:([A-Za-z0-9_-]+)/[^\s`|)]+", re.IGNORECASE)
 _EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)(?![A-Za-z0-9_])", re.IGNORECASE)

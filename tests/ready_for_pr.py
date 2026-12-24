@@ -1,8 +1,9 @@
 """Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
 It looks at what is committed: the name of the branch, the newest `release/X.Y.Z`, the sign-off of every commit, files that
-are generated or belong to the maintainers, new comments that tell history, tokens and keys, and the tests that belong to
-the changed files. Each line says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
+are generated or belong to the maintainers, new comments that tell history, the size of what an AI program reads at each start,
+tokens and keys, and the tests that belong to the changed files. Each line
+says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
 nothing; the only thing it asks the network for is the newest `release/X.Y.Z`.
 
 Which version? The one whose branch yours was made from; git remembers it, and the first line says it. When git does not
@@ -22,6 +23,7 @@ import argparse
 import ast
 import importlib.util
 import io
+import json
 import os
 import re
 import subprocess
@@ -43,6 +45,9 @@ RELEASE = r"release/\d+\.\d+\.\d+"
 SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
+# What starts by itself, or before anybody has read it, when a reviewer opens the branch with an AI program, runs a test or lets CI run.
+STARTS = re.compile(r"\.github/.*|(?:.*/)?hooks/.*|(?:.*/)?hooks\.json|(?:.*/)?\.?mcp\.json|\.[a-z]+/(?:settings(?:\.local)?\.json|config\.toml)|\.[a-z]+-plugin/.*|gemini-extension\.json"
+                    r"|(?:.*/)?(?:pyproject\.toml|uv\.(?:lock|toml)|\.python-version|sitecustomize\.py)|lsp-servers\.toml|tests/(?:__init__|ready_for_pr|verify)\.py")
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
 PARSERS = ("tree_sitter", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
 HISTORY = re.compile(r"(?<![\w&])#\d{1,5}(?![0-9A-Za-z])|\bGH-\d+|(?:\b(?:issues?|PR)|이슈)[ /#]*\d+|\bpull/\d+|(?<![\w.])v?\d+\.\d+\.\d+(?!\.?\d)", re.I)  # the number of an issue or of a version; an address such as 127.0.0.1 and a color of six digits are neither
@@ -137,6 +142,27 @@ class Look:
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
 
+    def starts(self) -> None:
+        """Nothing is wrong with such a change; whoever fetches the branch reads these files first."""
+        names = [name for name in self.changed if STARTS.fullmatch(name)]
+        if names:
+            self.say("note", f"this branch changes files that run on other computers: {', '.join(names)}", "a reviewer reads them on GitHub before fetching the branch; say in the pull request why they change")
+
+    def ran(self, *command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
+
+    def size(self) -> None:
+        """An AI program reads the rules and the line of each skill at every start, whatever it is asked."""
+        done = self.ran("scripts/skill_share.py", "budget")
+        try:
+            told = json.loads(done.stdout)
+            what = f"what an AI program reads at each start has {told['always_total_bytes']} bytes, {told['max_always_bytes']} are allowed"
+        except (ValueError, KeyError, TypeError):
+            what = "the size of what an AI program reads at each start could not be measured: " + " | ".join((done.stdout + done.stderr).split("\n")[-4:]).strip(" |")[-600:]
+            self.say("missing", what, "uv run scripts/skill_share.py budget")
+            return
+        self.say("missing" if done.returncode else "ok", what, "shorten agent-src/instructions.md or a description in agent-src/skills/, then: uv run scripts/project.py" if done.returncode else "")
+
     def comments(self) -> None:
         """Comments and docstrings say what the code does now. A number can be right there, so this only names the lines."""
         found = []
@@ -149,7 +175,7 @@ class Look:
             self.say("ok", "no new comment names an issue or a version")
 
     def checked(self, good: str, bad: str, repair: str, *command: str) -> None:
-        done = subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
+        done = self.ran(*command)
         if done.returncode:
             said = [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()]
             self.say("missing", f"{bad}: " + " | ".join(said[-6:])[-600:], repair)
@@ -341,10 +367,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.commit == "HEAD":
             look.left_behind()
         look.others()
+        look.starts()
         look.comments()
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
+            look.size()
             look.checked("no token, key or file of secrets was found. Names of companies and customers and internal addresses only you can see: git diff " + look.start[:12] + "...HEAD", "a token, a key or a file of secrets is in this branch", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
             if not args.no_tests:
                 look.tests(Path(folder).resolve())
