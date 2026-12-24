@@ -21,7 +21,7 @@ from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered, unkn
 from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.qualified_name import last
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.removal import LIVE, take_out
+from kagkit.domain.removal import LIVE, Deletions, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
@@ -580,6 +580,140 @@ def set_codec(fs: WorkspaceFS, kb_dir: str, name: str = CURRENT_CODEC) -> None:
         fs.replace_text(path, replaced)
 
 
+def _code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> tuple[set[tuple[str, str]], dict[str, Source]]:
+    """The code sources of the KB: (name, location as written), and by name the place to read."""
+    current: set[tuple[str, str]] = set()
+    sources: dict[str, Source] = {}
+    for raw in own_sources(rows.table("source")):
+        if pack.adapter_of(str(raw["kind"])) == "code":
+            current.add((raw["name"], raw["location"]))
+            sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
+    return current, sources
+
+
+@dataclass
+class _Carried:
+    """The rows under their new ids, and what became of them on the way."""
+
+    rows: Rows
+    rekey: Rekey
+    downgraded: list[str]  # by the program's rows made from the code
+    moved: dict[str, str]  # node ids that a named path moves: old -> new
+    lowered: list[str]  # by those moves
+    deleted: list[str]  # by those moves
+
+
+def _move_paths(
+    final: Rows, deletions: Deletions, resolve_paths: tuple[tuple[str, str, str], ...]
+) -> tuple[Rows, dict[str, str], list[str], list[str]]:
+    """The rows of each (source, old path, new path) moved: the rows, the ids moved, what was lowered and deleted by it."""
+    moved: dict[str, str] = {}
+    lowered: list[str] = []
+    deleted: list[str] = []
+    for source, old_path, new_path in resolve_paths:
+        there = {str(n["id"]) for n in final.table("node")}
+        named = {old: new for old in deletions.node_ids() - there if (new := in_file(old, source, old_path, new_path))}
+        followed = any(new in there and deletions.status(f"node:{old}") != LIVE for old, new in named.items())
+        try:
+            move = move_path(final, source, old_path, new_path)
+        except ResolveError:
+            if not followed:
+                raise
+            moved.update(named)
+            continue
+        final = move.rows
+        moved.update(named)
+        moved.update(move.mapping)
+        lowered += move.lowered
+        deleted += move.deleted
+    return final, moved, lowered, deleted
+
+
+def _carry(
+    rows: Rows, pack: Pack, deletions: Deletions, *, codec: DumpCodec, vcs: VersionControl, archive: SourceArchive,
+    adapter: EvidenceAdapter, analyzers: dict[str, CodeAnalyzer], check_rows: RowChecker, kb_fs: WorkspaceFS, kb_dir: str,
+    code: tuple[set[tuple[str, str]], dict[str, Source]], resolve: dict[str, list[str]] | None,
+    resolve_paths: tuple[tuple[str, str, str], ...], hold_unreadable: frozenset[str], definitions: DefinitionReader | None,
+) -> _Carried | tuple[str, ...]:
+    """Every row under its new id; where that would make new errors, what they are."""
+    from kagkit.application.code_rows import extract_code_rows
+
+    current, sources = code
+    old = old_form_nodes(rows, pack)
+    unreadable = _unreadable_nodes(rows, old, sources, archive, hold_unreadable) if old else frozenset()
+    history = _SourceHistory(pack, codec, vcs, archive, analyzers, sources, current, kb_dir, old, definitions)
+    rekey = Rekey(
+        rows,
+        pack,
+        History(history.definition_at, history.producers, history.newer, history.unchanged, history.missing_sources,
+                history.unparsed, history.not_found),
+        lambda rows: check_rows(rows, pack),
+        unreadable=unreadable,
+        resolve=resolve,
+        copies=left_copies(_tables(kb_fs, kb_dir)),
+    )
+    working = rekey.carry()
+    made: set[str] = set()
+    downgraded: list[str] = []
+    if old:
+        code_rows = extract_code_rows(working, pack, list(sources.values()), vcs, adapter, analyzers, frozenset(rekey.reviewed))
+        made, downgraded = code_rows.made, code_rows.downgraded
+    final, moved, lowered, deleted = _move_paths(rekey.settle(working, made), deletions, resolve_paths)
+    rekey.target.update(moved)
+    before: dict[str, list[str]] = {}
+    for was, now in moved.items():
+        before.setdefault(format_row_key("node", (now,)), []).append(format_row_key("node", (was,)))
+    final = former_names.settled(final, before)  # an old name leads to the row where it is now
+    if errors := rekey.new_errors(final):
+        return tuple(f"new error, nothing written: {e}" for e in errors[:10])
+    return _Carried(final, rekey, downgraded, moved, lowered, deleted)
+
+
+def _apply_ids(
+    kb_fs: WorkspaceFS, kb_dir: str, codec: DumpCodec, dump_dir: str, carried: _Carried, *, stored: Rows,
+    placed: dict[str, str], final: Rows, beside: Mapping[str, Any], changed: bool, stray: bool, lowered: tuple[str, ...],
+) -> IdMigration | str:
+    """Write the old-to-new table, `kb.toml` and the dumps: the path of the table, or why the rows did not arrive."""
+    rekey, moved = carried.rekey, carried.moved
+    table_path = ""
+    after: list[str] = []
+    if changed or moved or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
+        table_path, after = new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
+        kb_fs.write_json(table_path, {
+            "after": after,
+            "outcomes": [{"table": table, "key": list(pk), "outcome": what, "to": to} for (table, pk), (what, to) in rekey.fate.items()],
+            "held": rekey.held,
+            "copies": rekey.left,
+            "lowered": list(lowered),
+            "reviews_restamped": rekey.restamped,
+            "moved_paths": moved,
+            "replaced_hand_edits": rekey.replaced,
+        })
+    config_path = kb_fs.join_path(kb_dir, "kb.toml")
+    config = kb_fs.read_text(config_path)
+    set_codec(kb_fs, kb_dir)
+    if not changed:
+        return table_path
+    try:
+        refused = codec.write(
+            dump_dir, final, moved=_keys_before(stored, placed, rekey, moved),
+            deletions=codec.settled(codec.load(dump_dir), beside) if beside else None)
+    except ValueError as exc:
+        kb_fs.replace_text(config_path, config)
+        kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": [], "held": {}})
+        return IdMigration(False, 1, (f"dumps not written and kb.toml restored: {exc}",))
+    unapplied = _unapplied(final, codec.read(dump_dir))
+    if refused or unapplied:
+        # The table must not count anything as moved that did not arrive.
+        kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": unapplied, "held": rekey.held})
+        message = (
+            f"written dumps differ from the plan: {', '.join(unapplied)}; "
+            "restore dumps/ and kb.toml from git, fix the cause and rerun"
+        )
+        return IdMigration(False, 1, (message, *(r.format() for r in refused)), table_path=table_path)
+    return table_path
+
+
 def migrate_ids(
     fs: WorkspaceFS,
     kb_fs: WorkspaceFS,
@@ -604,20 +738,13 @@ def migrate_ids(
     Write order: the old-to-new table, then `kb.toml`, then the dumps in one commit. Stopping
     anywhere before the last step leaves the old dumps, and a rerun does the same again.
     """
-    from kagkit.application.code_rows import extract_code_rows
-
     with codec.locked(dump_dir):
         state = codec.load(dump_dir)
         rows, deletions = state.rows, state.deletions
         pending = check_migrations(rows, pack)
         if pending:
             return IdMigration(False, 1, (*pending, "apply pack migrations first: migrate.py without --ids"))
-        current: set[tuple[str, str]] = set()
-        sources: dict[str, Source] = {}
-        for raw in own_sources(rows.table("source")):
-            if pack.adapter_of(str(raw["kind"])) == "code":
-                current.add((raw["name"], raw["location"]))
-                sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
+        code = _code_sources(rows, pack, fs, kb_dir)
         stored = rows
         stray, _ = pending_old_ids(rows, pack, listed_held(kb_fs, kb_dir), listed_reviews(kb_fs, kb_dir))
         placed = id_mapping(_tables(kb_fs, kb_dir))
@@ -629,125 +756,39 @@ def migrate_ids(
                 "rows out of the merge and record them with the new ids, then rerun"
             )
             return IdMigration(False, 1, (message,))
-        rows = refs.rows
         try:
-            old = old_form_nodes(rows, pack)
-            unreadable = _unreadable_nodes(rows, old, sources, archive, hold_unreadable) if old else frozenset()
-            history = _SourceHistory(
-                pack, codec, vcs, archive, analyzers, sources, current, kb_dir, old, definitions
-            )
-            rekey = Rekey(
-                rows,
-                pack,
-                History(
-                    history.definition_at,
-                    history.producers,
-                    history.newer,
-                    history.unchanged,
-                    history.missing_sources,
-                    history.unparsed,
-                    history.not_found,
-                ),
-                lambda rows: check_rows(rows, pack),
-                unreadable=unreadable,
-                resolve=resolve,
-                copies=left_copies(_tables(kb_fs, kb_dir)),
-            )
-            working = rekey.carry()
-            made: set[str] = set()
-            downgraded: list[str] = []
-            if old:
-                code = extract_code_rows(
-                    working, pack, list(sources.values()), vcs, adapter, analyzers, frozenset(rekey.reviewed)
-                )
-                made, downgraded = code.made, code.downgraded
-            final = rekey.settle(working, made)
-            moved: dict[str, str] = {}
-            lowered_by_move: list[str] = []
-            deleted_by_move: list[str] = []
-            for source, old_path, new_path in resolve_paths:
-                there = {str(n["id"]) for n in final.table("node")}
-                named = {old: new for old in deletions.node_ids() - there if (new := in_file(old, source, old_path, new_path))}
-                followed = any(new in there and deletions.status(f"node:{old}") != LIVE for old, new in named.items())
-                try:
-                    move = move_path(final, source, old_path, new_path)
-                except ResolveError:
-                    if not followed:
-                        raise
-                    moved.update(named)
-                    continue
-                final = move.rows
-                moved.update(named)
-                moved.update(move.mapping)
-                lowered_by_move += move.lowered
-                deleted_by_move += move.deleted
-            rekey.target.update(moved)
-            before: dict[str, list[str]] = {}
-            for was, now in moved.items():
-                before.setdefault(format_row_key("node", (now,)), []).append(format_row_key("node", (was,)))
-            final = former_names.settled(final, before)  # an old name leads to the row where it is now
-            errors = rekey.new_errors(final)
-            if errors:
-                return IdMigration(False, 1, tuple(f"new error, nothing written: {e}" for e in errors[:10]))
+            carried = _carry(
+                refs.rows, pack, deletions, codec=codec, vcs=vcs, archive=archive, adapter=adapter, analyzers=analyzers,
+                check_rows=check_rows, kb_fs=kb_fs, kb_dir=kb_dir, code=code, resolve=resolve, resolve_paths=resolve_paths,
+                hold_unreadable=hold_unreadable, definitions=definitions)
         except UnreadableHistoryError as exc:
             return IdMigration(False, 4, (str(exc),))
         except (ResolveError, UnaccountedError, RuntimeError, FileNotFoundError) as exc:
             return IdMigration(False, 1, (str(exc),))
+        if not isinstance(carried, _Carried):
+            return IdMigration(False, 1, carried)
+        rekey = carried.rekey
 
         # What is deleted stays deleted, under its new id too.
-        deletions = deletions.after_move(moved)
-        final, beside = take_out(final, deletions.keys())
+        final, beside = take_out(carried.rows, deletions.after_move(carried.moved).keys())
 
         _, refused = codec.screen(final, stored)
         if refused:
             return IdMigration(False, 1, refused=tuple(refused))
-        before, after = _sorted_rows(stored), _sorted_rows(final)
-        changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-        lowered = tuple(sorted({*rekey.lowered, *downgraded, *refs.lowered, *lowered_by_move}))
+        was, now = _sorted_rows(stored), _sorted_rows(final)
+        changed = {k for k in was.keys() | now.keys() if was.get(k) != now.get(k)}
+        lowered = tuple(sorted({*rekey.lowered, *carried.downgraded, *refs.lowered, *carried.lowered}))
         deleted = tuple(
             f"{table}:{'|'.join(map(str, pk))}" for (table, pk), (what, _) in rekey.fate.items() if what == "deleted"
-        ) + tuple(deleted_by_move)
-        table_path, after = "", []
+        ) + tuple(carried.deleted)
+        table_path = ""
         if apply:
-            if changed or moved or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
-                table_path, after = new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
-                kb_fs.write_json(
-                    table_path,
-                    {
-                        "after": after,
-                        "outcomes": [
-                            {"table": table, "key": list(pk), "outcome": what, "to": to}
-                            for (table, pk), (what, to) in rekey.fate.items()
-                        ],
-                        "held": rekey.held,
-                        "copies": rekey.left,
-                        "lowered": list(lowered),
-                        "reviews_restamped": rekey.restamped,
-                        "moved_paths": moved,
-                        "replaced_hand_edits": rekey.replaced,
-                    },
-                )
-            config_path = kb_fs.join_path(kb_dir, "kb.toml")
-            config = kb_fs.read_text(config_path)
-            set_codec(kb_fs, kb_dir)
-            if changed:
-                try:
-                    refused = codec.write(
-                        dump_dir, final, moved=_keys_before(stored, placed, rekey, moved),
-                        deletions=codec.settled(codec.load(dump_dir), beside) if beside else None)
-                except ValueError as exc:
-                    kb_fs.replace_text(config_path, config)
-                    kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": [], "held": {}})
-                    return IdMigration(False, 1, (f"dumps not written and kb.toml restored: {exc}",))
-                unapplied = _unapplied(final, codec.read(dump_dir))
-                if refused or unapplied:
-                    # The table must not count anything as moved that did not arrive.
-                    kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": unapplied, "held": rekey.held})
-                    message = (
-                        f"written dumps differ from the plan: {', '.join(unapplied)}; "
-                        "restore dumps/ and kb.toml from git, fix the cause and rerun"
-                    )
-                    return IdMigration(False, 1, (message, *(r.format() for r in refused)), table_path=table_path)
+            written = _apply_ids(
+                kb_fs, kb_dir, codec, dump_dir, carried, stored=stored, placed=placed, final=final, beside=beside,
+                changed=bool(changed), stray=bool(stray), lowered=lowered)
+            if isinstance(written, IdMigration):
+                return written
+            table_path = written
         return IdMigration(
             True,
             applied=len(changed),
@@ -755,7 +796,7 @@ def migrate_ids(
             held=rekey.held,
             lowered=lowered,
             deleted=deleted,
-            moved=moved,
+            moved=carried.moved,
             replaced=tuple(sorted(rekey.replaced)),
             table_path=table_path,
             still_deleted=tuple(sorted({k for c in beside.values() for k in c.keys()})),
