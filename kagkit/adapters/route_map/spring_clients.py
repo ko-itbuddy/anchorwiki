@@ -99,7 +99,7 @@ class SpringClientReader:
                 if node.type == "interface_declaration":
                     found += _declared(java, repo, name, node)
         for item in dict.fromkeys(found):
-            (result.calls if isinstance(item, Call) else result.gaps).append(item)
+            result.request(item)
         uses, gaps = uses_of(SpringQueues(repo, java, files).result, config)
         result.uses += [*uses, *schedules(repo, java)]
         result.gaps += gaps

@@ -73,7 +73,7 @@ class PhpClientReader:
                     continue
                 item = _facade(php, repo, name, node) or _guzzle(php, repo, name, node)
                 if item is not None and item not in result.calls and item not in result.gaps:
-                    (result.calls if isinstance(item, Call) else result.gaps).append(item)
+                    result.request(item)
         uses, gaps = uses_of(LaravelJobs().read(repo, php), config)
         result.uses += uses
         result.gaps += gaps
