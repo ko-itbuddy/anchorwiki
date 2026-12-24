@@ -7,7 +7,7 @@ and git ignores them. They go when the marks come back. A reading that nobody en
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 
 from kagkit.ports.protocols import Clock, WorkspaceFS
@@ -30,6 +30,11 @@ def _readings(fs: WorkspaceFS, kb_dir: str) -> dict[str, tuple[datetime, str]]:
     return found
 
 
+def _whole(text: str) -> Callable[[str], str]:
+    """What makes a file hold this text, whatever it held."""
+    return lambda _: text + "\n"
+
+
 def write_parts(fs: WorkspaceFS, clock: Clock, kb_dir: str, reading: str, texts: Sequence[str]) -> list[str]:
     """One file for each part, in their order. Files of the same reading that lie there already are replaced."""
     remove_parts(fs, kb_dir, reading)
@@ -39,7 +44,7 @@ def write_parts(fs: WorkspaceFS, clock: Clock, kb_dir: str, reading: str, texts:
     paths = [fs.join_path(folder, f"part-{n}.txt") for n in range(1, len(texts) + 1)]
     try:
         for path, text in zip(paths, texts, strict=True):
-            fs.change_private(path, lambda _, text=text: text + "\n")
+            fs.change_private(path, _whole(text))
     except BaseException:
         fs.remove_tree(folder)
         raise
