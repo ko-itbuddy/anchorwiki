@@ -469,7 +469,8 @@ class TestTheNotice(GroupCase):
         self.name_it("none")
         line = self.notice()
         self.assertTrue(line.startswith("FAIL C21_groups"), line)
-        self.assertIn("--clear", line)
+        self.assertIn("scripts/group.py --clear removes them", line)
+        self.assertNotIn("anew", line)  # with "none" there is nothing to calculate
 
     def test_two_branches_that_both_ran_meet_in_one_line(self) -> None:
         nodes = Path(self.dumps) / "node.sql"

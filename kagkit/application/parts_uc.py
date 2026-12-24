@@ -9,7 +9,7 @@ from typing import Any
 
 from kagkit.application.query_uc import CitedEvidence
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import CheckedView, dates_of, drift_of, query_view
 from kagkit.domain.alignment import content_words, expand, strip_korean_particle, tokenize_question
@@ -56,13 +56,13 @@ def collect(
     if where and not where.fits_passages:
         raise FilterError("--in-parts reads passages and written facts: of the filters it takes --source and the dates")
     store = view.current
-    rows = store.load_all(without=("evidence",))
+    rows = store.load_all(without=all_but("source", "chunk", "node", "concept", "concept_rel", "term", "node_concept"))
 
     def asked(chunk: Mapping[str, Any]) -> bool:
         return not where.sources or chunk["source"] in where.sources
 
     chunks = [dict(c) for c in rows.table("chunk") if asked(c)]
-    changed = sum(map(asked, view.full.load_all(without=("evidence",)).table("chunk"))) - len(chunks)
+    changed = sum(map(asked, view.full.load_all(without=all_but("chunk")).table("chunk"))) - len(chunks)
     undated = 0
     if where.times:
         sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
@@ -82,7 +82,7 @@ def collect(
     hits = {c["chunk_id"] for c in store.search_chunks(terms, limit=-1, where=Where(sources=where.sources, passages=True))}
     holding = [c for c in chunks if c["chunk_id"] in hits]
     facts = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
-    everything = {n["id"] for n in view.full.load_all(without=("evidence",)).table("node") if is_searchable(n, pack)}
+    everything = {n["id"] for n in view.full.load_all(without=all_but("node")).table("node") if is_searchable(n, pack)}
     if where:
         dated, every_date = store.matching(where), store.matching(replace(where, include_unknown=True))
         undated += len(every_date & set(facts) - dated)
@@ -139,7 +139,7 @@ def as_answer(
     *, kb_dir: str, dump_dir: str, kb_label: str, question: str, found: Sequence[Item], unverified_badge: str,
 ) -> AnswerPacket:
     """What a reader chose, as the rows of an answer: source, place, state and version come from here and not from the reader."""
-    rows = view.current.load_all(without=("evidence",))
+    rows = view.current.load_all(without=all_but("source", "chunk"))
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     sources |= {mask_values(name): source for name, source in sources.items()}  # an item has the name as it may be shown
     chunks = [dict(i.row) for i in found if not i.is_fact]

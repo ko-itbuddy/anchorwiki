@@ -1,4 +1,4 @@
-"""Regression test: git is asked a fixed number of times in a command, however many files and evidence rows there are."""
+"""git is asked a fixed number of times in a command, however many files and evidence rows there are."""
 
 from __future__ import annotations
 

@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.passing_folder import remove_left
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
@@ -36,7 +37,7 @@ class KeptCopies:
         """(what held something and is empty now, what could not be cleared). Only a whole success is remembered."""
         done, left = [], []
         had = self._views.kept.exists()
-        if not self._views.forget():
+        if not (self._views.forget() and KeptFacts(self.base).forget(self.kb_dir)):
             left.append(ANSWERS)
         elif had:
             done.append(ANSWERS)

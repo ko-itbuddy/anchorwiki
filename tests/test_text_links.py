@@ -71,7 +71,7 @@ class TextLinksTest(unittest.TestCase):
         names = [("RefundWindow", None), (composed, None), ("ab", None), ("결제", "pay"), ("가나다", None), ("İab", None)]
         texts = ["the REFUNDWINDOW", composed + "은 7일", apart, "ab 결제 pay", "가나", "가나다", "xİAB", ""]
         found = {(link["chunk_id"], link["node_id"]) for link in self.links(names, texts)}
-        # As before: other case is the same name, letters written apart are not, and a name of two letters links nothing.
+        # Other case is the same name, letters written apart are not, and a name of two letters links nothing.
         self.assertEqual(found, {("c0", "n0"), ("c1", "n1"), ("c3", "n3"), ("c5", "n4"), ("c6", "n5")})
 
     def test_a_text_is_compared_with_few_names(self) -> None:

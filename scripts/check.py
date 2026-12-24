@@ -23,12 +23,14 @@ stop_if_too_old("check")  # before an import that such a Python cannot do
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
+from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    REPO_ROOT,
     KBContext,
     add_kb_option,
     closes_snapshots,
@@ -81,6 +83,14 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
         print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
         print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
+    try:
+        idle = idle_settings(ctx.fs, str(REPO_ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
+    except (OSError, ValueError) as exc:
+        idle = {}
+        print(f"WARN kag.yaml could not be read: {one_line(str(exc))}")
+    for path, names in idle.items():
+        print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
+              "stand in agent-src/models.toml")
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")

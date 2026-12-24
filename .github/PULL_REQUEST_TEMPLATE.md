@@ -6,7 +6,7 @@
 -
 
 ## 이슈 / Issue
-<!-- 하겠다고 댓글을 단 이슈의 번호. 오타는 비워 둡니다. The issue you said you take; empty for a typo. -->
+<!-- 맡은 작업의 번호와, 이 PR로 끝나는 이슈의 번호. 오타는 비워 둡니다. The task you took and the issues this settles; empty for a typo. -->
 - #
 
 ## 관련 유형
