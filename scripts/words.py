@@ -13,6 +13,12 @@ Keywords, few of them for the whole wiki, each with many words: `--ask` prints t
 lead to no keyword, with places; `--answers FILE` takes
 {"choices": [{"word", "choice", "sure": true|false}], "new": [{"key", "words", "from", "reason"}]}.
 `--decisions` shows who gave which word its place.
+Before `--ask` prints, the program joins the words that are certain: the same word as one of a keyword, in
+another form. What is left goes to Jev, a paid service of TypeSafe, only if you turn it on: write
+`use = "jev"` into keyword-chooser.toml in your own settings folder (~/.config/anchorwiki), and set
+TYPESAFE_API_KEY in the terminal. A knowledge base cannot turn it on. Then words of names and names of keywords
+go to api.typesafe.ai: no code, path, id or text, no word that looks like a key or personal data, and
+nothing at all from a knowledge base that does not say `visibility = "public"`.
 """
 
 from __future__ import annotations
@@ -32,7 +38,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("words")  # before an import that such a Python cannot do
 
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
-from kagkit.application.keywords_uc import decisions, keywords_of, open_questions, take_in  # noqa: E402
+from kagkit.adapters.chooser.jev import WHAT_LEAVES, jev_of_this_user  # noqa: E402
+from kagkit.application.keywords_uc import ask_outside, decisions, join_sure, keywords_of, open_questions, take_in  # noqa: E402
 from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
@@ -42,7 +49,9 @@ from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_
 
 @closes_snapshots("words")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Add everyday words to rows, for search only.")
+    parser = argparse.ArgumentParser(
+        description="Add everyday words to rows, for search only.", epilog=(__doc__ or "").partition("its place.\n")[2],
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--row", default="", metavar="ID", help="Node id that gets the words of --add")
     parser.add_argument("--add", default="", help="Words or short phrases, separated by ';'")
     parser.add_argument("--file", default="", help='JSON file: {"<node id>": ["word", ...]}')
@@ -106,6 +115,8 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
         return 0
     if args.answers:
         return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers)
+    if not _settle(ctx, limits):
+        return 1
     rows = ctx.codec.read(dumps)
     keywords = keywords_of(rows, limits)
     questions = []
@@ -116,6 +127,27 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
         questions.append(item)
     print(json.dumps(mask_tree({"keywords": keywords, "questions": questions}), ensure_ascii=False, indent=1))
     return 0
+
+
+def _settle(ctx: KBContext, limits: Limits) -> bool:
+    """The program, then Jev if this user turned it on. One line says how many words each took."""
+    dumps = str(ctx.dump_dir)
+    sure = join_sure(ctx.codec, dumps, ctx.pack, limits=limits)
+    if sure.error:
+        print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
+        return False
+    jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility)
+    by_jev = 0
+    if jev:
+        print(f"note words {WHAT_LEAVES}", file=sys.stderr)
+        done = ask_outside(ctx.codec, dumps, ctx.pack, jev, ctx.cfg.personal, limits=limits)
+        by_jev, why = done.joined, done.error or jev.problem
+    if why:
+        print(one_line(f"WARN words {why}"), file=sys.stderr)
+    left = len(open_questions(ctx.codec.read(dumps), limits))
+    more = "; run build.py" if sure.joined + by_jev else ""
+    print(f"words: program {sure.joined}, Jev {by_jev if jev else 'off'}, left {left}{more}", file=sys.stderr)
+    return True
 
 
 def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> int:

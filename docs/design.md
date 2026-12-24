@@ -360,7 +360,7 @@ All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check
 | `query.py "question"` / `--plan plan.json` | §6 | Stale store → 1; stale fetch for `Source` → 4 |
 | `cache.py stats\|prune\|purge` | §8 | — |
 | `eval.py` | Scores `eval.json` and every `eval.*.json` beside the KB four ways: as it is, as if a review had passed every everyday word, without these words, and without word groups. Counted: expected row first, in the first 5 and 20 of the answer, only named as a lead (`leads`), right empty results, citations. A set may be `blind` (its questions are not printed; a warning once it met 4 versions of the words or the program on this machine) and have a `floor`. An index older than the dumps is reported; the scores are of the dumps | Below a floor, empty set, or an expected row that is gone → 1 |
-| `words.py` | Everyday words of single rows: `--row ID --add "a; b"`, `--file`, `--missing` | Unknown row or empty word → 1, nothing written |
+| `words.py` | Everyday words of single rows: `--row ID --add "a; b"`, `--file`, `--missing`. Keywords: `--ask` lets the program join the certain words, then Jev if the user turned it on (`keyword-chooser.toml` in their own settings, `TYPESAFE_API_KEY`; only for a KB that is public; only words of names and names of keywords are sent), and prints the rest; `--answers`, `--decisions` | Unknown row or empty word → 1, nothing written |
 | `project.py [--check]` | Generates agent projections (§10) | Drift → 1 |
 | `pack.py new NAME` / `pack.py lint PATH` | Scaffolds a pack; validates one (types, rels, evidence kinds, migrations, reviewer checklist, example present) | Lint error → 1 |
 

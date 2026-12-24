@@ -3,13 +3,18 @@ and the assistant gets what both leave open."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +28,7 @@ from kagkit.domain.keyword_choice import Answer, Question  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from scripts import words as words_script  # noqa: E402
 from tests.test_keyword_choice import LIMITS, PACK, _Held, _rows, _shop  # noqa: E402
 
 KEY = "invented-key-for-the-stand-in"
@@ -224,6 +230,98 @@ class AskOutsideTest(unittest.TestCase):
         says = _Says()
         ask_outside(_Held(_rows({"a.py": ["open_parcel", "close_parcel"]})), "", PACK, says, Settings(), limits=LIMITS)
         self.assertEqual(says.asked, [])
+
+
+class CommandTest(unittest.TestCase):
+    """`words.py --ask`, with the settings of a user of its own."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.settings = Path(folder.name) / "settings"
+        self.settings.mkdir(mode=0o700)
+        env = {k: v for k, v in os.environ.items() if k != jev.KEY_NAME}
+        patch = mock.patch.dict(os.environ, {**env, "KAG_CONFIG_DIR": str(self.settings)}, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _on(self, text: str = 'use = "jev"\n', key: str = KEY) -> None:
+        (self.settings / jev.SETTING).write_text(text, encoding="utf-8")
+        (self.settings / jev.SETTING).chmod(0o600)
+        if key:
+            os.environ[jev.KEY_NAME] = key
+
+    def _ask(self, visibility: str = "public", rows: Rows | None = None) -> tuple[dict, str]:
+        self.held = _Held(rows or _rows(
+            {"pay.py": ["settle_chargeback", "drop_coupon"], "desk.py": ["open_chargeback", "show_coupon", "add_parcel", "send_parcel"]},
+            {"refund": ["chargebacks"], "discount": ["할인"]}))
+        ctx = SimpleNamespace(codec=self.held, dump_dir="", pack=PACK, cfg=SimpleNamespace(personal=Settings(), identity=SimpleNamespace(visibility=visibility)))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), 0)
+        self.assertNotIn(KEY, out.getvalue() + err.getvalue())
+        return json.loads(out.getvalue()), err.getvalue()
+
+    def test_program_then_jev_then_the_rest(self) -> None:
+        self._on()
+        with _StandIn({"coupon": ("discount", 0.97), "parcel": ("none", 0.97)}) as service:
+            said, told = self._ask()
+        self.assertEqual([q["word"] for q in said["questions"]], ["parcel"])
+        self.assertIn("words: program 1, Jev 1, left 1; run build.py", told)
+        self.assertIn("api.typesafe.ai", told)
+        self.assertEqual((_made(self.held.rows, "program"), _made(self.held.rows, "Jev")),
+                         ({"chargeback": "refund"}, {"coupon": "discount"}))
+        self.assertNotIn("chargeback", json.dumps(service.bodies))
+
+    def test_off_unless_the_user_says_so(self) -> None:
+        os.environ[jev.KEY_NAME] = KEY
+        with _StandIn() as service:
+            said, told = self._ask()
+        self.assertEqual((service.bodies, len(said["questions"])), ([], 2))
+        self.assertIn("words: program 1, Jev off, left 2", told)
+
+    def test_nothing_is_sent_for_a_wiki_that_does_not_say_it_is_public(self) -> None:
+        self._on()
+        for visibility in ("private", ""):
+            with self.subTest(visibility), _StandIn() as service:
+                _, told = self._ask(visibility)
+                self.assertEqual(service.bodies, [])
+                self.assertIn("nothing was sent", told)
+
+    def test_a_setting_that_does_not_count_or_no_key_sends_nothing(self) -> None:
+        cases = [('use = "other"\n', KEY), ("use = \n", KEY), ('use = "jev"\n', ""), ('use = "jev"\n', "two\nlines")]
+        for text, key in cases:
+            with self.subTest(text=text, key=bool(key)), _StandIn() as service:
+                os.environ.pop(jev.KEY_NAME, None)
+                self._on(text, key)
+                said, told = self._ask()
+                self.assertEqual((service.bodies, len(said["questions"])), ([], 2))
+                self.assertIn("nothing was sent", told)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "no such rights here")
+    def test_a_setting_that_others_can_write_does_not_count(self) -> None:
+        self._on()
+        (self.settings / jev.SETTING).chmod(0o666)
+        with _StandIn() as service:
+            _, told = self._ask()
+        self.assertEqual(service.bodies, [])
+        self.assertIn("nothing was sent", told)
+
+    def test_when_jev_fails_the_words_are_left_for_the_assistant(self) -> None:
+        self._on()
+        with _StandIn(status=401):
+            said, told = self._ask()
+        self.assertEqual(len(said["questions"]), 2)
+        self.assertIn("words: program 1, Jev 0, left 2", told)
+        self.assertIn("401", told)
+
+    def test_the_help_says_what_leaves_the_computer(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            words_script.main(["--help"])
+        said = " ".join(out.getvalue().split())
+        for part in (jev.SETTING, jev.KEY_NAME, "words of names and names of keywords", "no code, path, id or text"):
+            self.assertIn(part, said)
 
 
 if __name__ == "__main__":
