@@ -43,8 +43,8 @@ class _Stored(pw.Model):
         strict_tables = True
 
 
-def _model(table: str, fields: Mapping[str, pw.Field], rules: Sequence[pw.Node] = ()) -> type[pw.Model]:
-    meta = type("Meta", (), {"table_name": table, "constraints": list(rules)})
+def _model(table: str, fields: Mapping[str, pw.Field], rules: Sequence[pw.Node] = (), **more: Any) -> type[pw.Model]:
+    meta = type("Meta", (), {"table_name": table, "constraints": list(rules), **more})
     return type(table, (_Stored,), {**fields, "Meta": meta})
 
 
@@ -66,34 +66,44 @@ VOCABULARIES = {name: _model(f"vocab_{name}", {"key": pw.TextField(primary_key=T
 ITEM = _model("item", {"uid": _number(), "row_key": pw.TextField()}, (_unique("item", ("row_key",)),))
 
 
-def _checks(table: str, column: str) -> list[pw.Node]:
+Rule = tuple[str, str]  # its name, and the condition that SQLite asks
+
+
+def _checks(table: str, column: str) -> list[Rule]:
     """The rules of one column that its name tells."""
     if column.endswith("_json"):
         more = f" AND json_type({column}) = 'object'" if column == "attrs_json" else ""
-        return [pw.Check(f"json_valid({column}){more}", column)]
+        return [(column, f"json_valid({column}){more}")]
     if column in _COUNTED:
-        return [pw.Check(f"{column} >= 1", "count_from_one")]
+        return [("count_from_one", f"{column} >= 1")]
     if (table, column) == ("term", "term"):
-        return [pw.Check("term = lower(term)", "word_small")]
+        return [("word_small", "term = lower(term)")]
     if column == "row_sha256":
-        return [pw.Check(f"length({column}) = 64 AND {column} NOT GLOB '*[^0-9a-f]*' AND instr({column}, char(0)) = 0", "review_hash")]
+        return [("review_hash", f"length({column}) = 64 AND {column} NOT GLOB '*[^0-9a-f]*' AND instr({column}, char(0)) = 0")]
     return []
 
 
-def _rules(table: str, columns: Sequence[str]) -> list[pw.Node]:
+def _key_form(column: str) -> Rule:
+    return "key_form", f"instr({column}, '|') = 0 AND instr({column}, char(10)) = 0 AND instr({column}, char(13)) = 0"
+
+
+def _rules(table: str, columns: Sequence[str]) -> list[Rule]:
     """The rules of a stored row as a whole."""
-    rules: list[pw.Node] = []
+    rules: list[Rule] = []
     if table in _KEY_IS_A_TEXT:
-        key = TABLE_SPECS[table][1][0]
-        rules.append(pw.Check(f"instr({key}, '|') = 0 AND instr({key}, char(10)) = 0 AND instr({key}, char(13)) = 0", "key_form"))
+        rules.append(_key_form(TABLE_SPECS[table][1][0]))
     if table == "concept":
-        rules.append(pw.Check(f"trim(key, char({_BLANK})) <> ''", "key_empty"))
+        rules.append(("key_empty", f"trim(key, char({_BLANK})) <> ''"))
     if "confidence" in columns:
         by_tool = " OR origin = 'extract'" if "origin" in columns else ""
-        rules.append(pw.Check(f"confidence <> 'tool-checked'{by_tool}", "tool_checked_by_tool"))
+        rules.append(("tool_checked_by_tool", f"confidence <> 'tool-checked'{by_tool}"))
     if table == "edge":
-        rules.append(pw.Check("src <> dst OR src = 0", "to_itself"))
+        rules.append(("to_itself", "src <> dst OR src = 0"))
     return rules
+
+
+def _made_checks(rules: Sequence[Rule]) -> list[pw.Node]:
+    return [pw.Check(condition, name) for name, condition in rules]
 
 
 def _row_model(table: str, made: Mapping[str, type[pw.Model]]) -> type[pw.Model]:
@@ -112,9 +122,9 @@ def _row_model(table: str, made: Mapping[str, type[pw.Model]]) -> type[pw.Model]
             link: dict[str, Any] = {"column_name": name, "null": null, "index": False, "backref": "+"}
             fields[name] = pw.ForeignKeyField(target, **link)
         else:
-            fields[name] = _field(column, null=null, constraints=_checks(table, column))
+            fields[name] = _field(column, null=null, constraints=_made_checks(_checks(table, column)))
     natural = [refers[c][1] if c in refers else c for c in key]
-    return _model(f"{table}_row" if refers else table, fields, [*_rules(table, columns), _unique(table, natural)])
+    return _model(f"{table}_row" if refers else table, fields, [*_made_checks(_rules(table, columns)), _unique(table, natural)])
 
 
 def _row_models() -> dict[str, type[pw.Model]]:
@@ -152,6 +162,22 @@ def _side_model(table: str) -> type[pw.Model]:
     for column in columns:
         fields[column] = _field(column, null=column in _NULLABLE.get(table, ()))
     return _model(table, fields, (_unique(table, key),))
+
+
+def may_be_empty(table: str) -> tuple[str, ...]:
+    return _NULLABLE.get(table, ())
+
+
+def named_model(table: str, vocabulary: Mapping[str, Sequence[str]]) -> tuple[type[pw.Model], list[Rule]]:
+    """A row as it comes in, with names where the stored row holds numbers, and the rules that it can break by itself.
+
+    `vocabulary`: the words of each column that has one. Every column is wanted, also one that may be empty (`may_be_empty`)."""
+    columns, key = TABLE_SPECS[table]
+    words: dict[str, list[tuple[Any, Any]]] = {c: [(word, word) for word in vocabulary[c]] or [(None, None)] for c in columns if c in vocabulary}  # no word: nothing fits
+    fields = {c: _field(c, choices=words.get(c)) for c in columns}
+    names = (_key_form(c) for c in key if c not in ("row_key", *INT_COLUMNS))  # also a name that another table owns
+    rules = dict.fromkeys([*(rule for c in columns for rule in _checks(table, c)), *_rules(table, columns), *names])
+    return _model(f"named_{table}", fields, primary_key=False), list(rules)
 
 
 # By the name of the table in `TABLE_SPECS` and `SIDE_SPECS`.
