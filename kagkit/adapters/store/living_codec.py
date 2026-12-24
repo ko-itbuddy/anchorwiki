@@ -1,7 +1,7 @@
 """The codec of one wiki as its commands have it: rows are found and changed in its living database.
 
 Without a place for it (`cache = "null"`, a cache that nobody can write, one that cannot be held) the same database is made in memory.
-The codec over the files answers only for files that the database refuses: they break a rule, and a person has to see and repair them.
+Rows that break a rule are in it too, beside the tables (`refused.py`): a person has to see and repair them.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.codec import units
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.codec.with_git import RowsGone
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.living import BeingChanged, LivingDatabase, NotLiving
 from kagkit.adapters.store.look import LivingUnit, look
@@ -55,18 +56,21 @@ class LivingCodec:
 
     @contextmanager
     def _living(self, dump_dir: str, tables: tuple[str, ...] = ()) -> Iterator[LivingUnit | None]:
-        """None where the files have to answer."""
+        """None where there is no folder of files, or one that is no SQL file of ours: its own reader says so, and still gives the tables
+        whose files are whole."""
         with ExitStack() as held:
             unit = None
-            for database in self._first.databases(units.is_changing(dump_dir)) if Path(dump_dir).is_dir() else ():
+            places = self._first.databases(units.is_changing(dump_dir)) if Path(dump_dir).is_dir() else []
+            for database in places:
                 try:
                     unit = held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables))
                     break
-                except BeingChanged:
+                except (BeingChanged, RowsGone):
                     raise
                 except (NotLiving, sqlite3.Error):
-                    continue
-                except ValueError:  # what is wrong with the files, their own reader says
+                    if database is places[-1]:
+                        raise
+                except ValueError:
                     break
             yield unit
 

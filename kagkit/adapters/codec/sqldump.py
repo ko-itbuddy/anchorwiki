@@ -627,6 +627,11 @@ class SqlDumpCodec:
         if self._first is not None:
             self._first.look(stored, rows)
 
+    def refuse_new_faults(self, stored: Rows, rows: Rows) -> None:
+        """RowsRefused: a fault that the stored rows do not have. One of before stops no write: it may be the one that repairs another."""
+        if self._first is not None:
+            self._first(stored, rows)
+
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
         """The deletions with what a merge has brought beside them, as the next write leaves them."""
         return deleted.moved_in(state, self._clock, more)

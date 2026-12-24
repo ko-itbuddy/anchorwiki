@@ -17,14 +17,15 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.codec.sqldump import state_in
+from kagkit.adapters.codec.sqldump import _encoded, state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.models import MODELS
+from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
-from kagkit.adapters.store.stamps import Found, Stamp, clock_at, kept, look, migrations, state_of, still
+from kagkit.adapters.store.stamps import EMPTY, Found, Stamp, clock_at, kept, look, migrations, state_of, still
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import IN, Change, apply, js
 from kagkit.domain import tsid
@@ -84,6 +85,8 @@ class FileImport:
             found = look(self._files, known, self.clock, migrations(self._files))
             if not usable:
                 raise Aside("no database of this program")
+            if found.gone:
+                refuse_gone(self._files, tuple(dump_lines.COLUMNS), had_rows=_had_rows(known, found))
             nothing_new = not found.changed and (bool(known) or says_same(conn))
             if not nothing_new or found.stamps != known:
                 if not fits(conn.serialize()):
@@ -111,7 +114,7 @@ class FileImport:
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: js(state.format_errors)})
 
-            transaction = self.become(state, last)
+            transaction = self.become(state, last, True)
         except ValueError:
             if not still(self._files, found.stamps, migrations(self._files)):  # half of a change of git is no fault of the files
                 raise _Changed from None
@@ -119,14 +122,15 @@ class FileImport:
         with transaction:
             return "whole"
 
-    def become(self, state: DumpState, last: Callable[[Writing], None]) -> ExitStack[bool | None]:
-        """The open transaction in which the database holds all of this state. `last`: what is done in it before its sum is made."""
+    def become(self, state: DumpState, last: Callable[[Writing], None], keep_refused: bool) -> ExitStack[bool | None]:
+        """The open transaction in which the database holds all of this state. `last`: what is done in it before its sum is made.
+        `keep_refused`: rows that break a rule are kept beside the tables, else they are RowsRefused."""
         def beside(db: Writing) -> None:
             if _keep_beside(db, state):
                 note_taken_out(db)
             last(db)
 
-        return self.database.become(state.rows, state.uids, all_times(state.rows, state.times), beside)[0]
+        return self.database.become(state.rows, state.uids, all_times(state.rows, state.times), beside, keep_refused=keep_refused)[0]
 
     def begin(self) -> tuple[ExitStack[bool | None], Writing]:
         """The one transaction of a write, which sees the rows as the files say them. The caller has the lock of the files."""
@@ -184,6 +188,8 @@ class ShortWay:
             raise Aside("the lines of the files were not those of SQLite before")
         if found.gone:
             raise Aside("a file is gone")
+        if any_refused(conn):
+            raise Aside("a row that is refused may be taken now")
         if odd := [name for name in found.contents if name not in ORDER]:
             raise Aside(f"it says what other files mean: {odd[0]}")
         files, new, gone = {}, {}, {}
@@ -265,6 +271,12 @@ def settle_times(db: Writing, keys: Iterable[str]) -> None:
     add(db, MODELS["row_time"], ((numbers[key], line[0], line[1], int(line[2])) for key, line in dates.items() if line))
 
 
+def _had_rows(known: Mapping[str, Stamp], found: Found) -> set[str]:
+    """The files that are gone and had rows. Where no other file with rows is as it was, another wiki stands there now: none."""
+    same = any(stamp.blob == found.stamps[name].blob for name, stamp in known.items() if name in found.stamps and stamp.blob != EMPTY)
+    return {name for name in found.gone if known[name].blob != EMPTY} if same else set()
+
+
 def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:
     """Whether a row has one of these numbers, in any table `but` this one."""
     wanted = (js(uids),)
@@ -339,9 +351,15 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
 
 
 def lines_in_database(conn: sqlite3.Connection, table: str) -> list[str]:
-    """The lines of a file as SQLite writes them for what it holds."""
+    """The lines of a file as SQLite writes them for what it holds. A row that is refused stands at its place among them."""
     columns = dump_lines.COLUMNS[table]
     found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")
     if columns[-1] != UID:
         return dump_lines.lines_of(table, (dict(zip(columns, r)) for r in found))
-    return dump_lines.lines_of(table, ({**dict(zip(columns, r)), UID: tsid.to_text(r[-1])} for r in found))
+    rows = [{**dict(zip(columns, r)), UID: tsid.to_text(r[-1])} for r in found]
+    lines = dump_lines.lines_of(table, rows)
+    if table not in TABLE_SPECS or not (refused := refused_in(conn, [table])):
+        return lines
+    beside = _encoded(table, columns, [{**r.row, UID: tsid.to_text(r.uid)} for r in refused])
+    placed = [(row_pk_tuple(table, row), line) for row, line in zip([*rows, *(r.row for r in refused)], [*lines, *beside], strict=True)]
+    return [line for _, line in sorted(placed)]

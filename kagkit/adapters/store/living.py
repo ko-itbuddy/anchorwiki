@@ -24,19 +24,23 @@ import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, suppress
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, with_refused
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
 from kagkit.adapters.store.stamps import kept, migrations, still
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND
+from kagkit.domain.faults import RowsRefused
 from kagkit.domain.links import without_links
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
+from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import numbers_for
 
 if TYPE_CHECKING:
@@ -205,6 +209,11 @@ class LivingDatabase:
         with transaction:
             return done
 
+    def refuses(self) -> bool:
+        """Whether some of its rows break a rule."""
+        with self.reading() as conn:
+            return any_refused(conn)
+
     def agrees_with(self, files: Path) -> bool:
         """Whether it holds the state of these files, told without opening one."""
         with self.reading() as conn:
@@ -233,9 +242,11 @@ class LivingDatabase:
 
     def become(
         self, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, last: Callable[[Writing], None], holds: str | None = None, anew: bool = False,
+        keep_refused: bool = False,
     ) -> Taken:
         """`take`, where `last` says in the open transaction which state it is. Only what differs is written, where that is little.
-        `holds`: a database that says this state has these rows already."""
+        `holds`: a database that says this state has these rows already. `keep_refused`: rows that break a rule stand beside the tables
+        then (`refused.py`); else they are RowsRefused."""
         uids = numbers_for(rows, uids)
         with suppress(sqlite3.IntegrityError, OverflowError, UnicodeEncodeError), ExitStack() as unit:  # filling anew says what is wrong, row by row
             db = self.begin(unit)
@@ -246,7 +257,7 @@ class LivingDatabase:
                     raise Damaged(str(self.path))
                 if not anew and state == holds:
                     return self.ready(unit, db), "same"  # another process was faster
-                if not anew and self._change(db, rows, uids, dates):
+                if not anew and not any_refused(conn) and self._change(db, rows, uids, dates):
                     last(db)
                     put_sum(conn)
                     return self.ready(unit, db), "changed"
@@ -257,9 +268,18 @@ class LivingDatabase:
             db = self.begin(unit, checks=False)
             conn = db.connection()
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
+            refused: list[Refused] = []
             _empty(conn)
-            SqliteStore(str(self.path)).fill(db, rows, self.pack, "", uids=uids, dates=dates)
+            try:
+                SqliteStore(str(self.path)).fill(db, rows, self.pack, "", uids=uids, dates=dates)
+            except RowsRefused:
+                if not keep_refused:
+                    raise
+                rows, refused = parted(rows, self.pack, uids)
+                _empty(conn)
+                SqliteStore(str(self.path)).fill(db, rows, self.pack, "", uids=uids, dates=dates)
             make_tables(db, FILE_TABLES)
+            put_refused(db, refused)
             if had:
                 note_taken_out(db)
             last(db)
@@ -312,7 +332,8 @@ class LivingDatabase:
     def copy_to(self, place: Path, fingerprint: str | None = None) -> bool:
         """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written.
 
-        It has the rows of this wiki alone: no link to another wiki, and nothing that tells of deleted rows. A copy of a database
+        It has the rows of this wiki alone: no link to another wiki, and nothing that tells of deleted rows. Where rows are refused there
+        is no copy: it would be smaller than the wiki without a word. A copy of a database
         that is damaged stays as it is, with a sum that does not fit (`unharmed`)."""
         if not self.path.is_file():
             return False
@@ -320,7 +341,7 @@ class LivingDatabase:
         try:
             with self.reading() as conn, closing(sqlite3.connect(new, isolation_level=None)) as copy:
                 made_by, holds = self.says(conn)
-                if made_by != self.made_by or fingerprint not in (None, holds) or _not_clean(conn):
+                if made_by != self.made_by or fingerprint not in (None, holds) or _not_clean(conn) or any_refused(conn):
                     return False
                 conn.backup(copy)
                 copy.execute("PRAGMA journal_mode = MEMORY")  # what is taken out below goes into no side file
@@ -343,10 +364,11 @@ class LivingDatabase:
         copy.execute("PRAGMA secure_delete = ON")
         db = Writing(copy)
         with db.atomic():
+            linked = rows_in(copy) if _has_links(copy) else None
             drop_file_tables(db)
             take(db, BUILD_INFO, [SAME, FORM_ERRORS])
-            if _has_links(copy):
-                rows, uids = rows_in(copy)
+            if linked:
+                rows, uids = linked
                 apply(db, self.pack, compare(copy, without_links(rows), uids, None))
                 drop_old_words(db)
                 note(db, {"content_hash": content_hash(copy)})
@@ -467,7 +489,7 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
 
 
 def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
-    """All rows of the state that this transaction sees, and their numbers."""
+    """All rows of the state that this transaction sees, and their numbers: also those that are refused."""
     tables: dict[str, list[dict[str, Any]]] = {}
     uids: dict[Any, int] = {}
     for table in TABLE_ORDER:
@@ -476,6 +498,10 @@ def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
         tables[table] = [dict(zip(cols, r[1:])) for r in found]
         at = [cols.index(c) + 1 for c in key]
         uids |= {(table, tuple(r[i] for i in at)): r[0] for r in found}
+    for table, of_it in groupby(refused_in(conn), key=lambda r: r.table):
+        those = list(of_it)
+        tables[table] = with_refused(table, tables[table], those)
+        uids |= {key_of(table, r.row): r.uid for r in those}
     return Rows.in_order(tables), uids
 
 

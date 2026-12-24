@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from collections.abc import Callable
 from contextlib import AbstractContextManager, closing
@@ -128,6 +129,46 @@ class TestWithoutItsDatabase(_Wiki):
                 pass
 
 
+    def test_a_file_with_rows_that_is_gone_is_told_without_git(self) -> None:
+        for name in ("evidence", "review", "row_time"):
+            path = Path(self.dir) / f"{name}.sql"
+            with self.codec(self.cache).look(self.dir) as unit:
+                whole, data = unit.everything().to_dict(), path.read_bytes()
+            self.assertTrue(data, name)
+            path.unlink()
+            with self.subTest(name), self.assertRaisesRegex(ValueError, f"{name}.sql is not there although it had rows"):
+                with self.codec(self.cache).change(self.dir) as unit:
+                    unit.put("node", [node(A, label="without it")])
+                    unit.keep()
+            with self.subTest(name), self.assertRaisesRegex(ValueError, f"{name}.sql is not there although it had rows"), self.codec(self.cache).look(self.dir):
+                pass
+            self.assertFalse(path.exists())
+            path.write_bytes(data)
+            with self.codec(self.cache).look(self.dir) as unit:
+                self.assertEqual(unit.everything().to_dict(), whole)
+
+    def test_an_empty_file_says_that_its_rows_are_meant_to_be_gone(self) -> None:
+        (Path(self.dir) / "review.sql").write_bytes(b"")
+        with self.codec(self.cache).look(self.dir) as unit:
+            self.assertEqual(unit.find("review"), [])
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right of its own here")
+    def test_a_file_that_is_a_link_is_refused(self) -> None:
+        path, elsewhere = Path(self.dir) / "node.sql", self.home / "elsewhere.sql"
+        for folder in (self.cache, None):
+            path.replace(elsewhere)
+            path.symlink_to(elsewhere)
+            before = elsewhere.read_bytes()
+            with self.assertRaisesRegex(ValueError, "node.sql is a link"), self.codec(folder).look(self.dir):
+                pass
+            with self.assertRaisesRegex(ValueError, "node.sql is a link"), self.codec(folder).change(self.dir) as unit:
+                unit.put("node", [node(A, label="through the link")])
+                unit.keep()
+            self.assertEqual(elsewhere.read_bytes(), before)
+            path.unlink()
+            elsewhere.replace(path)
+
+
 class TestInMemory(_Wiki):
     """Where the cache does not serve, the same database is made in memory: the codec over the files answers nothing."""
 
@@ -150,6 +191,33 @@ class TestInMemory(_Wiki):
                     self.assertEqual(unit.keep(), ())
                 self.assertEqual(self.labels(codec)[0], label)
         self.assertEqual([path for path in self.home.rglob("*") if path.name.startswith(NAME) or path.name == ":memory:"], [])
+
+    def test_two_that_write_in_turn_or_at_once_lose_no_row(self) -> None:
+        """Each command has a memory of its own, and threads of one command share it."""
+        one, two = self.codec(None), self.codec(None)
+        failed: list[BaseException] = []
+
+        def add(codec: LivingCodec, name: str) -> None:
+            try:
+                with codec.change(self.dir) as unit:
+                    unit.put("node", [node(f"fn.app/{name}.py::run")])
+                    self.assertEqual(unit.keep(), ())
+            except BaseException as exc:
+                failed.append(exc)
+
+        add(one, "a1")
+        add(two, "b1")
+        add(one, "a2")
+        threads = [threading.Thread(target=add, args=(codec, name)) for codec, name in ((one, "a3"), (one, "a4"), (two, "b2"))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(failed, [])
+        wanted = {f"fn.app/{name}.py::run" for name in ("a1", "a2", "a3", "a4", "b1", "b2")}
+        for codec in (one, two, SqlDumpCodec("sqldump-4", clock=CLOCK)):
+            with codec.look(self.dir) as unit:
+                self.assertLessEqual(wanted, {row["id"] for row in unit.find("node")})
 
     def looked_at_during_a_change(self, folder: Path | None) -> None:
         with self.not_over_the_files():

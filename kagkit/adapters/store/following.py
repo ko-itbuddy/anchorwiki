@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound, unharmed
-from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
+from kagkit.adapters.store.sqlite_store import SqliteStore, refusal_of, remove_unfinished
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
@@ -43,7 +43,8 @@ class FollowingStore(SqliteStore):
     def _copied(
         self, built: Path, rows: Rows, pack: Pack, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool,
     ) -> bool:
-        """`built` becomes a copy of the living database that is sound. One that is not is filled anew, once."""
+        """`built` becomes a copy of the living database that is sound. One that is not is filled anew, once. RowsRefused where rows of the
+        wiki break a rule."""
         folder = self._folder()
         if folder is None:
             return False
@@ -52,6 +53,8 @@ class FollowingStore(SqliteStore):
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             for again in (True,) if anew else (False, True):
                 database.bring_up(fingerprint, lambda: (rows, fingerprint, uids, dates), again)
+                if database.refuses() and (refusal := refusal_of(rows, pack, uids)) is not None:
+                    raise refusal  # also for a link to another wiki, which the file below would only leave out
                 if not database.copy_to(built, fingerprint):
                     return False
                 if sound(built):

@@ -109,10 +109,10 @@ class ImportWholeTest(unittest.TestCase):
         return {path.stem: path.read_bytes() for path in self.files.glob("*.sql")}
 
     def become(self, files: Files) -> None:
-        """As a checkout: only what is other is written."""
+        """As a checkout: only what is other is written. Without git only an empty file says that its rows are meant to be gone."""
         now = self.content()
         for table in now.keys() - files.keys():
-            (self.files / f"{table}.sql").unlink()
+            (self.files / f"{table}.sql").write_bytes(b"")
         for table, data in files.items():
             if now.get(table) != data:
                 (self.files / f"{table}.sql").write_bytes(data)
@@ -294,8 +294,13 @@ class ImportWholeTest(unittest.TestCase):
                 self.refused(f"{table}.sql is not there")
                 path.write_bytes(data)
                 self.old()
-        (self.files / "review.sql").unlink()  # nothing says that it should be there
-        self.assertEqual(self.way.bring_up(), "whole")
+        review, before = self.files / "review.sql", self.held()
+        review.unlink()  # no other file names its rows: the database alone knows that there were some
+        with self.assertRaisesRegex(ValueError, "review.sql is not there although it had rows"):
+            self.way.bring_up()
+        self.assertEqual(self.held(), before)
+        review.write_bytes(b"")
+        self.assertIn(self.way.bring_up(), ("changed", "whole"))
         self.assertEqual(self.same_as_the_reader("no reviews")["review"], [])
 
     def test_faults_of_the_files_are_told_as_today(self) -> None:

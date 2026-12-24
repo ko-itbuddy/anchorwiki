@@ -141,7 +141,6 @@ class RowsFirstTest(unittest.TestCase):
         rows = self.codec.load(str(self.files)).rows
         rows.set_table("node", [n for n in rows.table("node") if n["type"] != "oldfault"])
         self.codec.write(str(self.files), rows)
-        self.assertEqual(self.bring_up(), "changed")  # it held the state before the fault
         self.same()
 
     def test_files_that_cannot_be_written_leave_the_database_as_it_was(self) -> None:

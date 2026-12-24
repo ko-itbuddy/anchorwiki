@@ -48,10 +48,14 @@ def _held_by_git(base: Path) -> set[str]:
     return {name for name in found if "/" not in name and name.endswith(".sql")}
 
 
-def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] | None = None) -> None:
+class RowsGone(ValueError):
+    """A file that had rows the last time is not there, and no git can say whether that was meant."""
+
+
+def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] | None = None, had_rows: Collection[str] = ()) -> None:
     """ValueError for a file of a table that is not there and should be: an empty table is an empty file, or none from the start.
 
-    `files` are the files that were read already. Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
+    `files` are the files that were read already; `had_rows`, the tables whose files had rows when they were read last. Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
     there = ({table: base / f"{table}.sql" for table in tables if (base / f"{table}.sql").is_file()} if files is None
              else {table: base / f"{table}.sql" for table in tables if table in files})
     missing = [table for table in tables if table not in there]
@@ -75,3 +79,7 @@ def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] 
                 refuse_while_git_writes(base)
                 raise ValueError(f"{base / f'{table}.sql'} is not there although {path.name} names rows of it, "
                                  "so nothing was read or written: put the file back")
+    for table in (t for t in missing if t in had_rows):
+        refuse_while_git_writes(base)
+        raise RowsGone(f"{base / f'{table}.sql'} is not there although it had rows when it was read last, so nothing was read or written: "
+                       "put the file back, or make an empty one if its rows are meant to be gone")

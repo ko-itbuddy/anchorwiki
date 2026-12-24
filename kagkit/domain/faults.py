@@ -21,6 +21,7 @@ SAYS: dict[str, str] = {
     "missing": "{row}: {column} is empty.",
     "wrong_kind": "{row}: a value has the wrong kind ({said}).",
     "nothing_there": "{row}: {what} {name!r} is not in this knowledge base. Add it first, or correct the name.",
+    "names_refused": "{row}: {what} {name!r} breaks a rule itself. Correct that one first.",
     "unknown_word": "{row}: {name!r} is no {what} of this knowledge base. Allowed: {allowed}.",
     "start_type": "{row}: a relation {rel!r} cannot start at a {start!r}. Allowed: {allowed}.",
     "end_type": "{row}: a relation {rel!r} cannot lead to a {end!r}. Allowed: {allowed}.",
@@ -37,10 +38,11 @@ _WORDS = {"type": "type", "rel": "relation", "kind": "kind of source", "origin":
 
 
 class RowsRefused(ValueError):
-    """Rows that break a rule; `faults` tells each, at most SHOWN of them, and how many more there are. `every` has all."""
+    """Rows that break a rule; `faults` tells each, at most SHOWN of them, and how many more there are. `every` has all, and `keys`
+    the table and the key of the row beside each, where they are known."""
 
-    def __init__(self, faults: Sequence[str]) -> None:
-        self.every = tuple(faults)
+    def __init__(self, faults: Sequence[str], keys: Sequence[tuple[str, tuple[Any, ...]]] = ()) -> None:
+        self.every, self.keys = tuple(faults), tuple(keys)
         self.faults = [*faults[:SHOWN], *([f"{len(faults) - SHOWN} more"] if len(faults) > SHOWN else [])]
         super().__init__("; ".join(self.faults))
 
@@ -60,8 +62,17 @@ def say(rule: str, table: str, row: Mapping[str, Any], **values: Any) -> str:
     return SAYS[rule].format(row=in_words(table, row), **values)
 
 
+def _named(rule: str, table: str, row: Mapping[str, Any], column: str) -> str:
+    return say(rule, table, row, what="the concept" if table == "concept_rel" else _WHAT[column], name=row[column])
+
+
 def nothing_there(table: str, row: Mapping[str, Any], column: str) -> str:
-    return say("nothing_there", table, row, what="the concept" if table == "concept_rel" else _WHAT[column], name=row[column])
+    return _named("nothing_there", table, row, column)
+
+
+def names_refused(table: str, row: Mapping[str, Any], column: str) -> str:
+    """What this row refers to is there, and is refused."""
+    return _named("names_refused", table, row, column)
 
 
 def unknown_word(table: str, row: Mapping[str, Any], column: str, allowed: Sequence[str]) -> str:

@@ -22,8 +22,10 @@ from kagkit.adapters.codec.units import Asked, looking
 from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_in
 from kagkit.adapters.store.opened import among, ask
 from kagkit.adapters.store.read_models import BUILD_INFO, VIEW, cols
+from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
 from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
+from kagkit.domain.record_date import all_times
 from kagkit.domain.removal import Deletions
 from kagkit.domain.row_time import by_key
 from kagkit.domain.row_uids import key_of
@@ -49,7 +51,7 @@ class LivingUnit(Asked):
         return self._opened
 
     def _stored(self, table: str, where: Where = ALL) -> list[Row]:
-        """Copies, in the order of the key."""
+        """Copies, in the order of the key. Rows that are refused are among them: the wiki has them, and a person has to see and repair them."""
         view, (names, key) = VIEW[table], TABLE_SPECS[table]
         query = view.select(view.uid, *cols(table)).order_by(*(getattr(view, c) for c in key))
         if where:
@@ -58,7 +60,9 @@ class LivingUnit(Asked):
         for uid, *line in ask(self._conn, query):
             found.append(row := dict(zip(names, line)))
             self._numbers[key_of(table, row)] = uid
-        return found
+        beside = [r for r in refused_in(self._conn, [table]) if all(r.row[c] in values for c, values in where.items())]
+        self._numbers |= {key_of(table, r.row): r.uid for r in beside}
+        return with_refused(table, found, beside) if beside else found
 
     def _rows(self, table: str, where: Where = ALL) -> list[Row]:
         """What a caller sees."""
@@ -104,8 +108,11 @@ class LivingUnit(Asked):
         self._whole()
         if (told := self._told(FORM_ERRORS)) is not None:
             return list(json.loads(told))
-        there = any(ask(self._conn, VIEW[table].select(pw.SQL("1")).limit(1)).fetchone() for table in TABLE_ORDER)
+        there = any_refused(self._conn) or any(ask(self._conn, VIEW[table].select(pw.SQL("1")).limit(1)).fetchone() for table in TABLE_ORDER)
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
+
+    def refused(self) -> list[tuple[str, str, str]]:
+        return [(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
 
     def notes(self) -> dict[str, str]:
         self._whole()
@@ -114,7 +121,9 @@ class LivingUnit(Asked):
 
     def state(self) -> DumpState:
         """All at once, with the settled times of the rows. Of deletions, lines of times and format errors it says nothing."""
-        return DumpState(self.everything(), self.mark(), [], notes=self.notes(), uids=self.uids(), dates=times_in(self._conn))
+        rows = self.everything()
+        dates = all_times(rows, self.times()) if any_refused(self._conn) else times_in(self._conn)  # the table has none of a refused row
+        return DumpState(rows, self.mark(), [], notes=self.notes(), uids=self.uids(), dates=dates)
 
     def _told(self, name: str) -> str | None:
         """What the database says of itself."""

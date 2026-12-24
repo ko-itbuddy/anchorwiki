@@ -19,7 +19,8 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import look as looks, opened, unit as units  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, row_pk_tuple  # noqa: E402
 from kagkit.domain.stored_tables import with_parents  # noqa: E402
 from kagkit.ports.rows import FINDABLE  # noqa: E402
@@ -246,6 +247,23 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
             times.write_bytes(b"".join([*lines, lines[0]]))
         self.both(twin, lambda u: u.put("node", [node(A, summary="written")]))
         self.both(twin, lambda u: u.put("node", [node(A, summary="again")]))
+
+    def test_a_row_that_a_merge_kept_has_its_number_after_a_restore(self) -> None:
+        """One side deleted it, the other changed it, and the merge kept both lines."""
+        self.seed()
+        path = Path(self.dir) / "node.sql"
+        line = next(x for x in path.read_bytes().splitlines(True) if f"('{D}'".encode() in x)
+        with self.look() as unit:
+            number = unit.uids()["node", (D,)]
+        self.assertTrue(delete_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True).ok)
+        path.write_bytes(b"".join(sorted([*path.read_bytes().splitlines(True), line.replace(b"'run', ''", b"'run', 'a better text'")])))
+        with self.change() as unit:
+            unit.put("node", [node(A, summary="an unrelated change")])
+            self.assertEqual(unit.keep(), ())
+        done = restore_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], faults_of, apply=True)
+        self.assertTrue(done.ok, done.error)
+        with self.look() as unit:
+            self.assertEqual((unit.get("node", (D,))["summary"], unit.uids()["node", (D,)]), ("a better text", number))
 
     def test_moved_ids_are_written_down_inside_a_change(self) -> None:
         self.seed()
