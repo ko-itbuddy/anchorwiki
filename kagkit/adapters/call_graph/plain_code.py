@@ -7,14 +7,14 @@ is plainly a comment is blanked.
 from __future__ import annotations
 
 import io
-import re
 import tokenize
 from bisect import bisect_left
 from collections.abc import Iterator
 from itertools import accumulate
 
-from kagkit.adapters.route_map.syntax import MissingParsers, Node, ParseFailed, parse, walk
+from kagkit.adapters.route_map.syntax import MissingParsers, Node, ParseFailed, parse, parse_loosely, text as written, walk
 from kagkit.adapters.route_map.ts_calls import script_of
+from kagkit.domain.signs import leading_word
 
 _GRAMMARS = {
     ".java": "java", ".php": "php", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
@@ -26,16 +26,12 @@ _STRINGS = frozenset({
     "heredoc_body", "nowdoc",
     "regex", "jsx_text",
 })
-_PIECES = re.compile(r"string_|escape_sequence|heredoc_(?:start|end)|nowdoc_|regex_|multiline_string")  # of a string, not code in it
-# `#include <mail.h>`, `#[Route]` and `*mail = x` are code.
-_PLAINLY = re.compile(r"\s*(?:#(?!\[|!\[|\s*(?:include|import|define|using)\b)|//|/\*|\*(?=[\s*/]|$)|--|<!--|;)")
+_PIECES = ("string_", "escape_sequence", "heredoc_start", "heredoc_end", "nowdoc_", "regex_", "multiline_string")  # of a string, not code in it
 _IMPORTS = frozenset({
     "import_statement", "export_statement", "import_require_clause",
     "include_expression", "include_once_expression", "require_expression", "require_once_expression",
 })
 _AROUND = frozenset({"parenthesized_expression", "binary_expression"})  # `require (__DIR__ . '/mail.php')`
-_MARKUP_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
-_SAYS_TEXT = re.compile(r"""(?<=\s)(?!v-)[A-Za-z][\w-]*=("[^"]*"|'[^']*')""")
 Range = tuple[int, int]
 
 
@@ -62,18 +58,29 @@ def without_comments(path: str, text: str, *, strings: bool = False) -> str:
 
 def _markup(text: str, script: str, strings: bool) -> str:
     """Comments outside the script, and what an attribute says as text; `@click`, `:to`, `(click)` and `{{ }}` hold code."""
-    found = [m.span() for m in _MARKUP_COMMENT.finditer(text)]
-    if not strings:
-        found += [m.span(1) for m in _SAYS_TEXT.finditer(text) if "{{" not in m[1]]
-    chars = list(text)
-    for start, end in found:
+    chars, end = list(text), 0
+    while (start := text.find("<!--", end)) >= 0:
+        end = text.find("-->", start + 4) + 3
+        end = end if end > 2 else len(text)
         if not script[start:end].strip():
             chars[start:end] = [c if c in "\r\n" else " " for c in chars[start:end]]
-    return "".join(chars)
+    text = "".join(chars)
+    return text if strings else _blank(text, [
+        (value.start_byte, value.end_byte) for node in walk(parse_loosely("html", text.encode("utf-8"))) if node.type == "attribute"
+        for name, *values in [node.named_children] for value in values
+        if written(name)[:1].isalpha() and not written(name).startswith("v-") and "{{" not in written(value)])
+
+
+def _is_comment(line: str) -> bool:
+    """`#include <mail.h>`, `#[Route]` and `*mail = x` are code."""
+    line = line.lstrip()
+    if line.startswith("#"):
+        return not line.startswith(("#[", "#![")) and leading_word(line[1:].lstrip()) not in ("include", "import", "define", "using")
+    return line.startswith(("//", "/*", "--", "<!--", ";", "**", "*/")) or line.startswith("*") and not line[1:2].strip()
 
 
 def _plainly(text: str) -> str:
-    return "\n".join("" if _PLAINLY.match(line) else line for line in text.split("\n"))
+    return "\n".join("" if _is_comment(line) else line for line in text.split("\n"))
 
 
 def _blank(text: str, ranges: list[Range]) -> str:
@@ -104,7 +111,7 @@ def _said(node: Node) -> Iterator[Range]:
     """The string without the code that stands in it: `${user.name}`."""
     at = node.start_byte
     for part in node.named_children:
-        if not _PIECES.match(part.type):
+        if not part.type.startswith(_PIECES):
             yield at, part.start_byte
             at = part.end_byte
     yield at, node.end_byte
@@ -150,7 +157,7 @@ def _python(text: str, strings: bool) -> list[Range]:
 def _python_string(literal: str) -> Iterator[Range]:
     """The bytes of a string that are no code. Before Python 3.12 an f-string comes as one piece."""
     size = [0, *accumulate(len(c.encode("utf-8")) for c in literal)]
-    if "f" not in re.match(r"\w*", literal)[0].lower():  # type: ignore[index]
+    if "f" not in leading_word(literal).lower():
         yield 0, size[-1]
         return
     done = at = 0

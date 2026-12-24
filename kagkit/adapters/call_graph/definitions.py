@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 from kagkit.adapters.call_graph.sites import Definition, parse_code
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed
 from kagkit.adapters.route_map.ts_calls import script_of
@@ -16,16 +14,15 @@ _GRAMMARS = {
 }
 # Each answer reads these files again, so one that takes long is not read: a hint less costs little, an answer that hangs much.
 _MOST_LETTERS, _MOST_BRACES, _MOST_SCRIPTS = 200_000, 100, 20
-_SCRIPT_TAG = re.compile("<script", re.IGNORECASE)
 
 
 def _takes_long(path: str, text: str) -> bool:
     if len(text) > _MOST_LETTERS:
         return True
-    if path.lower().endswith(".vue") and len(_SCRIPT_TAG.findall(text)) > _MOST_SCRIPTS:
+    if path.lower().endswith(".vue") and text.lower().count("<script") > _MOST_SCRIPTS:
         return True
     depth = 0
-    for brace in re.findall("[{}]", text):
+    for brace in filter("{}".__contains__, text):
         depth = depth + 1 if brace == "{" else max(0, depth - 1)
         if depth > _MOST_BRACES:
             return True

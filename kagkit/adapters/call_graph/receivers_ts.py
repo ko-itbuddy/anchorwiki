@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from kagkit.adapters.call_graph.receivers import (
     DEPTH, EXTERNAL, LOOSE, OUT, Classes, ClassInfo, Origin, Receivers, Verdict, around, call_at,
     has_type_parameter, inside, outside,
 )
 from kagkit.adapters.call_graph.sites import FileCode, Site
-from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
+from kagkit.adapters.lsp.workspace import _compiler_options
+from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref
+from kagkit.adapters.route_map.ts_calls import Project, Ref, configures_typescript, grammar_of, script_of
 
 _CLASSES = ("class_declaration", "abstract_class_declaration", "interface_declaration")
 _LITERALS = ("string", "template_string", "number", "regex", "true", "false", "null", "array")
 _WRAPPERS = ("parenthesized_expression", "non_null_expression", "await_expression", "satisfies_expression")
-_ALIAS = re.compile(r"^\s*(?:export\s+)?(?:declare\s+)?type\s+(\w+)", re.M)
 # The browser's element, and what finds one. A class here may extend it: `outer` keeps that open.
 _ELEMENT = "HTMLElement"
 _FINDS_ELEMENT = frozenset("querySelector closest getElementById".split())
@@ -34,15 +33,25 @@ class TsReceivers(Receivers):
     ) -> None:
         super().__init__(codes, tree)
         self.project = project
-        self.aliases = {name for source in files.values() for name in _ALIAS.findall(source)}
+        self.aliases = {name for file, source in files.items() if not file.endswith(".json") for name in self._aliases(file, source)}
         parts = {name.rpartition("/")[0] for name in files}
         self.folders = {p for folder in parts for p in folder.split("/") if p}
         self.stems = {name.rpartition("/")[2].split(".")[0] for name in files}
         self.workspace = {
             b for folder in parts for a, b in zip(folder.split("/"), folder.split("/")[1:]) if a in _WORKSPACE
         }
-        settings = "".join(text for name, text in files.items() if name.endswith(".json"))
-        self.mapped = {k.split("*")[0].rstrip("/") for k in re.findall(r'"([^"]+)"\s*:\s*\[', settings)}
+        self.mapped = {
+            alias.split("*")[0].rstrip("/") for file in files if configures_typescript(file)
+            for alias in _compiler_options(files, file).get("paths", {})}
+
+    def _aliases(self, file: str, source: str) -> Iterator[str]:
+        """The names of `type Money = ..`, also in a file that has an error somewhere."""
+        if file in self.codes:
+            root = self.tree(file)
+        else:
+            script, grammar = script_of(source) if file.endswith(".vue") else (source, grammar_of(file))
+            root = parse_loosely(grammar, script.encode("utf-8"))
+        return (text(child(node, "name")) for node in walk(root) if node.type == "type_alias_declaration")
 
     def _collect(self, file: str, classes: Classes) -> None:
         for node in walk(self.tree(file)):
