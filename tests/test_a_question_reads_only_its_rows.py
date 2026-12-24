@@ -56,7 +56,7 @@ class AQuestionReadsItsRows(GitKBCase):
         self.addCleanup(env.stop)
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         toml = self.kb / "kb.toml"
-        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"').replace('cache = "null"', 'cache = "sqlite-cache"'), encoding="utf-8")
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"').replace('cache = "null"', 'cache = "sqlite-cache"'), encoding="utf-8")
         self.register()
         quote = ("--evidence", "guide:guide.md:Refund rule")
         for name, label, day in ((OLD, "refund window thirty days", "2026-01-05"), (NEW, "refund window fourteen days", "2026-02-05"),
@@ -65,7 +65,7 @@ class AQuestionReadsItsRows(GitKBCase):
         for src in (NEW, OTHER):
             self.ok("record", "edge", "--json", relation(src, OLD), *quote)
         self.ok("review", "add", "--row-key", f"edge:{OTHER}|replaces|{OLD}", "--verdict", "refuted", "--reason", "it says nothing of ten days")
-        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.kb / "dumps")
+        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.kb / "dumps")
         rows = codec.read(dumps)
         rows.upsert("node", dict(rows.get("node", (NEW,)), confidence="confirmed"))  # no review backs it
         codec.write(dumps, rows)

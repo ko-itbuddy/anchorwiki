@@ -155,10 +155,10 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
         first = (*(answers[0] if answers else (rel, "")), way or IN)
         if rel == "calls":  # nobody calls it: said when no list that answers has a row in this direction
             covered = any(p[2] == first[2] and p[:2] in answers or rel in places[p] for p in wanted)
-        elif rel == WRITE:  # "써" asks for both: what shows a component uses it, though nothing writes to it
-            covered = USES_COMPONENT in asked and (USES_COMPONENT, "", first[2]) in places
         else:
             covered = not answers and any(rel in places[p] for p in wanted if p in places)
+            # "써" asks for both: what shows a component uses it, though nothing writes to it.
+            covered = covered or rel == WRITE and USES_COMPONENT in asked and (USES_COMPONENT, "", first[2]) in places
         if rel != USES_COMPONENT and first not in wanted and not covered:
             wanted[first] = 0
             places.setdefault(first, set())
