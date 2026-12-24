@@ -8,7 +8,6 @@ serve for that, and the analyzed project is neither built nor downloaded.
 from __future__ import annotations
 
 import json
-import re
 import time
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,6 @@ from kagkit.adapters.lsp.workspace import Workspace
 from kagkit.ports.lsp import FrameworkRoute, ServerFailed
 
 CANARY = "/anchorwiki-canary"
-_ROUTE = re.compile(r"@(/\S*)(?: -- ([A-Z,]+))?")
 _TO_JAVA = {
     "sts/addClasspathListener": "sts.java.addClasspathListener",
     "sts/removeClasspathListener": "sts.java.removeClasspathListener",
@@ -34,6 +32,15 @@ _TO_JAVA = {
     "sts/javaSuperTypes": "sts.java.hierarchy.supertypes",
     "sts/project/gav": "sts.project.gav",
 }
+
+
+def _route(symbol: str) -> tuple[str, list[str]] | None:
+    """(path, verbs) of `@/orders -- GET,POST`; one that names no verb takes any."""
+    path, *more = symbol.split() or [""]
+    if not path.startswith("@/"):
+        return None
+    says = len(more) > 1 and more[0] == "--" and more[1].replace(",", "").isupper()
+    return path[1:], more[1].split(",") if says else ["ANY"]
 
 
 def bundles(ready: Ready) -> list[str]:
@@ -84,12 +91,11 @@ class SpringServer:
     def _listed(self) -> list[FrameworkRoute]:
         found = []
         for symbol in self.client.request("workspace/symbol", {"query": "@/"}) or []:
-            match = _ROUTE.match(symbol["name"])
+            route = _route(symbol["name"])
             name = self._space.name_of(symbol["location"]["uri"])
-            if match and name is not None:
+            if route is not None and name is not None:
                 span = symbol["location"]["range"]
                 found += [
-                    FrameworkRoute(verb, match.group(1), name, span["start"]["line"], span["end"]["line"])
-                    for verb in (match.group(2) or "ANY").split(",")
+                    FrameworkRoute(verb, route[0], name, span["start"]["line"], span["end"]["line"]) for verb in route[1]
                 ]
         return sorted(set(found), key=lambda r: (r.file, r.row, r.verb, r.path))

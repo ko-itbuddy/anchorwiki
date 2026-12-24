@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ctypes
 import os
-import re
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
@@ -20,7 +19,6 @@ from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 _WORKING = 0.05  # of one processor: a server that only waits uses less, a starved one still more
-_CLOCK = re.compile(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)")
 
 
 @dataclass(frozen=True)
@@ -101,13 +99,24 @@ def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
     return _ps_seconds(done.stdout, process.pid)
 
 
+def _clock_seconds(clock: str) -> float | None:
+    """`1-02:03:04`, `02:03:04`, `3:04.56`; None for anything else."""
+    days, dash, rest = clock.rpartition("-")
+    parts = rest.split(":")
+    try:
+        numbers = [int(days) if dash else 0, *(int(p) for p in parts[:-1]), float(parts[-1])]
+    except ValueError:
+        return None
+    return sum(n * size for n, size in zip(numbers[::-1], (1, 60, 3600, 86400) if len(parts) == 3 else (1, 60, 86400))) \
+        if len(parts) in (2, 3) else None
+
+
 def _ps_seconds(listing: str, group: int) -> float | None:
     found = []
     for line in listing.splitlines():
         pgid, _, clock = line.strip().partition(" ")
-        if pgid == str(group) and (match := _CLOCK.fullmatch(clock.strip())):
-            days, hours, minutes, seconds = match.groups(default="0")
-            found.append(int(days) * 86400 + int(hours) * 3600 + int(minutes) * 60 + float(seconds))
+        if pgid == str(group) and (seconds := _clock_seconds(clock.strip())) is not None:
+            found.append(seconds)
     return sum(found) if found else None
 
 
