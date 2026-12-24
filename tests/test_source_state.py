@@ -59,12 +59,11 @@ class SourceStateTest(unittest.TestCase):
             self.ok(command)
         return self.ok(answer, "parcel")
 
-    def test_the_branch_that_was_read_is_named_and_nothing_is_said_of_running_when_nothing_is_recorded(self) -> None:
+    def test_the_branch_that_was_read_is_named_and_the_state_is_unknown_when_nothing_is_recorded(self) -> None:
         self.register()
         out = self.asked()
-        self.assertIn("(branch main)", out)
+        self.assertIn("(branch main) (운영 상태 모름)", out)
         self.assertNotIn("running branch", out)
-        self.assertNotIn("운영", out)
 
     def test_another_branch_than_the_running_one_is_marked(self) -> None:
         self.register("--branch", "develop", "--running-branch", "main")

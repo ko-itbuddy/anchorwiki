@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from kagkit.domain.repository import REPOSITORY
+
 RUNNING, ENDED = "running_branch", "ended"
+UNKNOWN = "운영 상태 모름"  # neither the running branch nor an end is written: nobody may take it for running
 
 
 def ended_mark(settings: Mapping[str, Any]) -> str:
@@ -24,5 +27,7 @@ def said_of_source(branch: str, settings: Mapping[str, Any]) -> str:
         notes = f" (branch {branch}{other})"
     elif running:
         notes = f" (running branch {running}: not compared, this folder is read as it is)"
-    ended = ended_mark(settings)
-    return f"{notes} ({ended})" if ended else notes
+    if ended := ended_mark(settings):
+        return f"{notes} ({ended})"
+    is_repository = branch or settings.get(REPOSITORY)
+    return f"{notes} ({UNKNOWN})" if is_repository and not running else notes
