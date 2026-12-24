@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
+import time
 import unicodedata
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Sequence
@@ -108,6 +109,16 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
 FIRST_PARTS = 20  # of a joined name go into a search; more make its expression too deep
 
 
+_LONGEST_VALUE = 10_000_000  # bytes of one value in a query that somebody else wrote
+_READING = frozenset({sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE})
+
+
+def _only_reading(action: int, first: str | None, *_: object) -> int:
+    # FTS5 asks for data_version by itself; it tells nothing and changes nothing
+    ok = action in _READING or (action == sqlite3.SQLITE_PRAGMA and first == "data_version")
+    return sqlite3.SQLITE_OK if ok else sqlite3.SQLITE_DENY
+
+
 class SqliteStore:
     name = "sqlite"
 
@@ -142,6 +153,22 @@ class SqliteStore:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.create_function("holds_text", 2, lambda held, part: str(part).lower() in str(held).lower(), deterministic=True)
         return conn
+
+    def select_ids(self, sql: str, limit: int, seconds: float = 10.0) -> list[str]:
+        """The first column of one SELECT that somebody else wrote, for at most `limit` rows.
+
+        The file is opened for reading, everything but reading is refused (no ATTACH, no PRAGMA), and a query that
+        runs too long or builds too large a value ends with an error. Raises `ValueError` with the reason.
+        """
+        end = time.monotonic() + seconds
+        with closing(sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _LONGEST_VALUE)
+            conn.set_authorizer(_only_reading)
+            conn.set_progress_handler(lambda: time.monotonic() > end, 1000)
+            try:
+                return [str(row[0]) for row in conn.execute(sql).fetchmany(limit)]
+            except (sqlite3.Error, sqlite3.Warning, IndexError, OverflowError, MemoryError, UnicodeError) as exc:
+                raise ValueError("it ran too long" if time.monotonic() > end else str(exc)) from exc
 
     def _populate_vocab(self, conn: sqlite3.Connection, pack: Pack) -> None:
         for tkey, tspec in sorted(pack.node_types.items()):
