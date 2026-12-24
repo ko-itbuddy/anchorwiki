@@ -25,7 +25,7 @@ from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.pack_steps import numbered
 from kagkit.domain.validator import generate_sqlite_ddl, validate_rows
 from kagkit.domain.writer_rules import writer_of
-from scripts import build, init, pack as pack_script, review
+from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 from tests.test_removal import AUTHOR
@@ -259,6 +259,11 @@ class InAWiki(_Own):
             db.execute(statement)
         self.assertGreater(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references'").fetchone()[0], 1)
         self.assertEqual(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references' AND src = 'column' AND dst = 'page'").fetchone()[0], 0)
+        questions = re.findall(r"EXISTS \(\s*(SELECT 1 FROM [^)]*vocab_rel_pair[^)]*?)\s*\)", "".join(generate_sqlite_ddl(merged)))
+        self.assertEqual(len(questions), 4)
+        for asked in questions:
+            plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + re.sub(r"NEW\.\w+", "'x'", asked))]
+            self.assertTrue(plan and all(step.startswith("SEARCH ") for step in plan), plan)
 
     def git(self, *words: str) -> tuple[int, str]:
         done = subprocess.run(
@@ -362,6 +367,24 @@ class InAWiki(_Own):
         code, out = self.add(own, "--apply")
         self.assertEqual(code, 0, out)
         self.works()
+
+    def test_a_source_that_the_wiki_has_no_pack_for_names_one(self) -> None:
+        (self.tmp / "tickets").mkdir()
+        words = ("tickets", str(self.tmp / "tickets"), "--kind", "design", "--kb", str(self.kb))
+        code, out = run(add_source.main, *words)
+        self.assertEqual(code, 1)
+        self.assertIn("packs/jira-tickets", out)
+        self.assertIn("scripts/pack.py add", out)
+        self.assertEqual(self.add("packs/jira-tickets")[0], 0)
+        self.assertEqual(run(add_source.main, *words)[0], 0)
+
+    def test_a_wiki_with_one_pack_names_its_checklist(self) -> None:
+        ctx = self.opened()
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows.set_table("node", [{**item("m", "module", '{"path":"m.py"}'), "confidence": "heuristic"}])
+        ctx.codec.write(str(ctx.dump_dir), rows)
+        told = json.loads(run(review.main, "next", "--kb", str(self.kb))[1])
+        self.assertEqual(Path(told["checklist"]), SHIPPED["code-repo"] / "reviewer.md")
 
     def test_a_small_pack_needs_two_files(self) -> None:
         own = self.own("places", '[types.shelf]\nlabel_ko = "선반"\nrole = "data"\n')

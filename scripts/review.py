@@ -91,9 +91,8 @@ def main(argv: list[str] | None = None) -> int:
             "evidence": item.evidence,
             "checklist_version": (owner := pack_of(ctx.pack, rows, item.table, item.row)).checklist_version,
         }
-        if ctx.pack.parts:
-            place = next(place for place, part in zip(ctx.pack_paths, ctx.pack.parts) if part is owner)
-            payload["checklist"] = str(place / "reviewer.md")
+        place = next(place for place, part in zip(ctx.pack_paths, ctx.pack.parts or (ctx.pack,)) if part is owner)
+        payload["checklist"] = str(place / "reviewer.md")
         if item.table == "edge" and (meant := _meaning(ctx.pack, rows, item.row)):
             payload["direction"] = f"{meant}. Is that what the evidence says, and this way round?"
         if link := next((x for x in links_of(rows) if item.row_key == x.row_key), None):
