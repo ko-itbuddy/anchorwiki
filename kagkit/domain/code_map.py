@@ -103,6 +103,18 @@ class MapLink:
     method: str
     template: str
     exact: bool = True
+    said: tuple[tuple[str, str], ...] = ()  # (file, text) of the buttons that start this request and no other
+
+
+@dataclass(frozen=True)
+class MapScreen:
+    """A file that shows titles; `line` is where the first one stands."""
+
+    source: str
+    path: str
+    line: int
+    line_end: int
+    titles: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -167,3 +179,4 @@ class CodeMap:
     calls: tuple[MapCall, ...] = ()
     uses: tuple[MapUse, ...] = ()
     open_calls: tuple[OpenCall, ...] = ()
+    screens: tuple[MapScreen, ...] = ()

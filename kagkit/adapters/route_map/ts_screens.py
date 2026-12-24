@@ -1,0 +1,215 @@
+"""The words on a screen: titles, and the text of the button that starts a request.
+
+A text belongs to a request only when the button is known to start this one request and no other.
+Words that the program puts together while it runs are left out, never guessed.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Hashable, Iterable, Iterator, Mapping
+from typing import Any
+
+from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
+from kagkit.adapters.route_map.syntax import field as child
+from kagkit.adapters.route_map.ts_calls import Project, Ref, arguments, called, string_of, unwrap
+from kagkit.domain.code_map import is_test_file
+from kagkit.domain.route_map import Screen
+
+Ident = tuple[str, int, int]
+
+_WORTH_READING = re.compile(rb"<h[12]\b|\bonClick\b|\bonSubmit\b")
+_TITLES = ("h1", "h2")
+_BUTTON = re.compile(r"^(?:button|a|input)$|(?:Button|Btn|Link)$")
+_FORM = re.compile(r"^form$|Form$")
+_NO_WORDS = ("svg", "style", "script")
+_ELEMENTS = ("jsx_element", "jsx_self_closing_element", "jsx_fragment")
+_LONGEST = 80  # a longer text is not what a button or a title says
+
+
+def _literal(node: Node) -> str | None:
+    """The text of a string that is written out; None when it is put together."""
+    node = unwrap(node)
+    if node.type == "string":
+        return html.unescape(string_of(node))
+    if node.type == "template_string" and all(c.type == "string_fragment" for c in named(node)):
+        return text(node)[1:-1]
+    return None
+
+
+def _opening(element: Node) -> Node:
+    return child(element, "open_tag") or element
+
+
+def _tag(element: Node) -> str:
+    name = child(_opening(element), "name")
+    return text(name) if name is not None else ""
+
+
+def _attributes(element: Node) -> tuple[dict[str, Node | None], bool]:
+    """(attributes by name, whether something unknown is spread over them)."""
+    found: dict[str, Node | None] = {}
+    unknown = False
+    for item in named(_opening(element)):
+        if item.type == "jsx_attribute":
+            name, *value = named(item)
+            found[text(name)] = value[0] if value else None
+        elif item.type == "jsx_expression":
+            unknown = bool(found)  # what is written after it wins
+    return found, unknown
+
+
+def _given(value: Node | None) -> Node | None:
+    """The expression an attribute is given: `{save}` or `"Save"`."""
+    if value is None or value.type != "jsx_expression":
+        return value
+    return next(iter(named(value)), None)
+
+
+def _written(element: Node) -> str | None:
+    """Everything the element shows, None when a part is only known while the program runs."""
+    if _tag(element) in _NO_WORDS:
+        return ""
+    found = []
+    for part in named(element):
+        if part.type in _ELEMENTS:
+            words = _written(part)
+        elif part.type == "jsx_expression":
+            inside = _given(part)
+            words = "" if inside is None else _literal(inside)
+        elif part.type in ("jsx_text", "html_character_reference"):
+            words = html.unescape(text(part))
+        else:
+            continue  # the tags themselves
+        if words is None:
+            return None
+        found.append(words)
+    return "".join(found)
+
+
+def _short(words: str | None) -> str:
+    kept = " ".join((words or "").split())
+    return kept if len(kept) <= _LONGEST else ""
+
+
+def _label(element: Node, attributes: Mapping[str, Node | None]) -> str:
+    words = _written(element)
+    if words is None or words.strip():
+        return _short(words)
+    for name in ("value", "aria-label", "title"):
+        if (given := _given(attributes.get(name))) is not None and name in (
+            ("value",) if _tag(element) == "input" else ("aria-label", "title")
+        ):
+            return _short(_literal(given))
+    return ""
+
+
+class ScreenWords:
+    """`sent` has the call expressions that send something, with what each of them sends."""
+
+    def __init__(self, project: Project, sent: Mapping[Ident, Iterable[Hashable]]) -> None:
+        self.project, self.sent = project, sent
+        self._steps: dict[Ident, tuple[set[tuple[Ident, Hashable]], list[Ref]]] = {}
+
+    def _elements(self) -> Iterator[Ref]:
+        for name, module in self.project.modules.items():
+            root = module.root
+            if not is_test_file(name) and _WORTH_READING.search(root.node.text or b""):
+                yield from (root.at(n) for n in walk(root.node) if n.type in _ELEMENTS)
+
+    def _function(self, at: Ref) -> Ref | None:
+        """The function an expression names, also inside `useCallback`."""
+        node = unwrap(at.node)
+        if (found := self.project.function_of(at.at(node))) is not None:
+            return found
+        if node.type == "identifier":
+            symbol = self.project.resolve(text(node), at.at(node))
+            if symbol is None or symbol.kind != "var" or symbol.ref is None:
+                return None
+            at, node = symbol.ref, unwrap(symbol.ref.node)
+        if node.type != "call_expression" or not (given := arguments(node)):
+            return None
+        function = called(node)
+        if function is None or text(function).rpartition(".")[2] != "useCallback":
+            return None
+        return self.project.function_of(at.at(given[0]))
+
+    def _step(self, function: Ref) -> tuple[set[tuple[Ident, Hashable]], list[Ref]]:
+        """What a function sends itself, and the functions it calls or hands over to be called."""
+        if function.ident in self._steps:
+            return self._steps[function.ident]
+        sends: set[tuple[Ident, Hashable]] = set()
+        leads: list[Ref] = []
+        for node in walk(function.node):
+            if node.type != "call_expression":
+                continue
+            at = function.at(node)
+            sends |= {(at.ident, item) for item in self.sent.get(at.ident, ())}
+            names = [called(node)]
+            for given in arguments(node):
+                names += [child(e, "value") or e for e in named(given)] if given.type == "object" else [given]
+            leads += [
+                found for name in names
+                if name is not None and name.type in ("identifier", "member_expression", "shorthand_property_identifier")
+                and (found := self._function(at.at(name))) is not None
+            ]
+        self._steps[function.ident] = sends, leads
+        return sends, leads
+
+    def _starts(self, functions: list[Ref]) -> set[tuple[Ident, Hashable]]:
+        """What the functions send, directly or through others; two are as good as all."""
+        found: set[tuple[Ident, Hashable]] = set()
+        seen: set[Ident] = set()
+        while functions and len(found) < 2:
+            function = functions.pop()
+            if function.ident not in seen:
+                seen.add(function.ident)
+                sends, leads = self._step(function)
+                found |= sends
+                functions = [*functions, *leads]
+        return found
+
+    def _submits(self, button: Ref, attributes: Mapping[str, Node | None]) -> tuple[Ref | None, bool]:
+        """(what the form around the button is given to call, whether that is certain)."""
+        form = button.node.parent
+        while form is not None and not (form.type == "jsx_element" and _FORM.search(_tag(form))):
+            form = form.parent
+        if form is None or _tag(button.node) == "a":
+            return None, True
+        given = _given(attributes.get("type"))
+        kind = _literal(given) if given is not None else "submit" if _tag(button.node) == "button" else ""
+        if kind != "submit":
+            return None, kind is not None
+        around, unknown = _attributes(form)
+        handler = _given(around.get("onSubmit"))
+        return (button.at(handler) if handler is not None else None), not unknown
+
+    def _handlers(self, button: Ref) -> list[Ref]:
+        """The functions a click calls; empty when one of them is not known."""
+        attributes, unknown = _attributes(button.node)
+        submits, certain = self._submits(button, attributes)
+        if unknown or not certain:
+            return []
+        click = _given(attributes.get("onClick"))
+        names = [*([button.at(click)] if click is not None else []), *([submits] if submits is not None else [])]
+        found = [self._function(name) for name in names]
+        return [] if None in found else [f for f in found if f is not None]
+
+    def said(self) -> dict[tuple[Ident, Any], tuple[tuple[str, str], ...]]:
+        """(call expression, what it sends) -> the (file, text) of the buttons that start only this."""
+        found: dict[tuple[Ident, Any], set[tuple[str, str]]] = {}
+        for at in self._elements():
+            if not _BUTTON.search(_tag(at.node)) or not (words := _label(at.node, _attributes(at.node)[0])):
+                continue
+            starts = self._starts(self._handlers(at))
+            if len(starts) == 1:
+                found.setdefault(starts.pop(), set()).add((at.file, words))
+        return {key: tuple(sorted(texts)) for key, texts in found.items()}
+
+    def screens(self, repo: str) -> list[Screen]:
+        found: dict[str, tuple[Node, dict[str, None]]] = {}
+        for at in self._elements():
+            if _tag(at.node) in _TITLES and (words := _short(_written(at.node))):
+                found.setdefault(at.file, (at.node, {}))[1][words] = None
+        return [Screen(repo, file, *lines(first), tuple(titles)) for file, (first, titles) in found.items()]

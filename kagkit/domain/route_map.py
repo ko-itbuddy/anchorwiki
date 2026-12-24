@@ -67,6 +67,18 @@ class Call:
     via: str = ""  # file:line of the request inside a wrapper
     line_end: int = 0
     function_lines: Lines = (0, 0)
+    said: tuple[tuple[str, str], ...] = ()  # (file, text) of the buttons that start this request and no other
+
+
+@dataclass(frozen=True)
+class Screen:
+    """A file that shows titles, with the lines of the first one."""
+
+    repo: str
+    file: str
+    line: int
+    line_end: int
+    titles: tuple[str, ...]
 
 
 @dataclass(frozen=True)
