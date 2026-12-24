@@ -75,6 +75,10 @@ class CalledByNameTest(unittest.TestCase):
             node(f"fn.code/bb/{n}.py::hour_{n}", "function", f"hour_{n}", "", path=f"bb/{n}.py", symbol=f"hour_{n}")
             writes(f"fn.code/bb/{n}.py::hour_{n}", "tbl.db/shop.busy_hour_sum")
         node("tbl.db/shop.old_tax_rate", "table", "old_tax_rate", "table", database="db", schema="shop")
+        for place in ("shop", "till"):  # an everyday word as the name, and labels that say more than the name
+            node(f"tbl.{place}/order", "table", f"order ({place})", "table", database=place, schema="")
+            node(f"fn.code/oo/{place}.py::keep_{place}", "function", f"keep_{place}", "", path=f"oo/{place}.py", symbol=f"keep_{place}")
+            writes(f"fn.code/oo/{place}.py::keep_{place}", f"tbl.{place}/order")
         codec.write(dumps, rows)
         cls.do(build)
         cls.do(review, "add", "--row-key", "node:tbl.db/shop.old_tax_rate", "--verdict", "refuted", "--reason", "gone")
@@ -122,6 +126,12 @@ class CalledByNameTest(unittest.TestCase):
         self.assertEqual(ids[0], "tbl.db/shop.weigh")
         ids = [f["id"] for f in self.packet("why do parcels weigh too much for the lift?")["facts"]]
         self.assertTrue(ids[0].startswith("fn.code/ww/"), ids[:3])
+
+    def test_a_table_called_by_an_everyday_word_is_known_whatever_its_label_adds(self) -> None:
+        for question, meant in (("order 테이블에 누가 써?", True), ("order 테이블", True), ("order", True), ("what do they pack in order to lift parcels?", False)):
+            with self.subTest(question):
+                said = self.do(query, question)
+                self.assertEqual({place for place in ("shop", "till") if f"tbl.{place}/order (table): 1 relation(s)" in said and f"` fn.code/oo/{place}.py::keep_{place} |" in said}, {"shop", "till"} if meant else set(), said)
 
     def test_the_edges_keep_their_limit_and_the_list_of_relations_has_all(self) -> None:
         packet = self.packet("busy_hour_sum")
