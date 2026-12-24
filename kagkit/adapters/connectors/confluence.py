@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.adapters.connectors._cloud import CloudDoor, is_cloud
 from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
-from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, filter_headers_for_url, safe_get_bytes, safe_get_json, same_origin
+from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, safe_get_bytes, safe_get_json, same_origin
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
@@ -39,11 +40,6 @@ def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
     return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
-def _is_cloud(base: str) -> bool:
-    """Cloud is read with /api/v2, which Data Center does not have; Data Center with /rest/api."""
-    return (urllib.parse.urlsplit(base).hostname or "").endswith(".atlassian.net")
-
-
 class ConfluenceConnector:
     kind = "confluence"
     reader = "2"  # raise it when the same answer is stored as another text
@@ -63,6 +59,7 @@ class ConfluenceConnector:
         self._email = email
         self._get_json = http_get_json or _default_get_json
         self._get_bytes = http_get_bytes or _default_get_bytes
+        self._door = CloudDoor("confluence", self._get_json, self._get_bytes)
         self._cache = image_cache
         self.left_out: tuple[str, ...] = ()
         self.answer: dict[str, Any] = {}
@@ -75,7 +72,7 @@ class ConfluenceConnector:
                 "and CONFLUENCE_TOKEN in your shell before syncing Confluence pages."
             )
         base = raw.rstrip("/")
-        return f"{base}/wiki" if _is_cloud(base) and not urllib.parse.urlsplit(base).path else base
+        return f"{base}/wiki" if is_cloud(base) and not urllib.parse.urlsplit(base).path else base
 
     def keep_images_in(self, folder: Path) -> None:
         self._cache = DesignImageCache(folder)
@@ -120,27 +117,27 @@ class ConfluenceConnector:
             if not same_origin(further, base) or further in seen:
                 raise ValueError("the service names a next part of the list that cannot be followed, so the list is not complete")
             seen.add(further)
-            answer = self._get_json(further, headers)
+            answer = self._door.json(further, headers)
 
     def _page(self, page_id: str, base: str, headers: dict[str, str], expand: str) -> dict[str, Any]:
-        """A page in the shape of /rest/api, whichever of the two calls gave it."""
+        """A page in the shape of /rest/api. Cloud is read with /api/v2, which Data Center does not have."""
         name = urllib.parse.quote(page_id)
-        if not _is_cloud(base):
-            return self._get_json(f"{base}/rest/api/content/{name}?expand={expand}", headers)
+        if not is_cloud(base):
+            return self._door.json(f"{base}/rest/api/content/{name}?expand={expand}", headers)
         asked = "?body-format=storage&include-labels=true" if "body" in expand else ""
         place = f"{base}/api/v2/pages/{name}"
         try:
-            page = self._get_json(place + asked, headers)
+            page = self._door.json(place + asked, headers)
         except ServiceRefused as exc:
             if exc.code != 404:
                 raise
             place = f"{base}/api/v2/blogposts/{name}"
-            page = self._get_json(place + asked, headers)
+            page = self._door.json(place + asked, headers)
         version = page.get("version") or {}
         page = {**page, "version": {**version, "when": version.get("createdAt")}, "metadata": {"labels": page.get("labels") or {}}}
         if "children" in expand:
             attached, below, beside = (
-                self._get_json(f"{place}/{kind}?limit=250", headers) for kind in ("attachments", "footer-comments", "inline-comments")
+                self._door.json(f"{place}/{kind}?limit=250", headers) for kind in ("attachments", "footer-comments", "inline-comments")
             )
             further = next(filter(None, ((part.get("_links") or {}).get("next") for part in (below, beside))), None)
             comments = [*(below.get("results") or []), *(beside.get("results") or [])]
@@ -152,16 +149,16 @@ class ConfluenceConnector:
         return str(ver) if ver is not None else None
 
     def _pages_of(self, space_key: str, base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
-        if _is_cloud(base):
+        if is_cloud(base):
             key = urllib.parse.quote(space_key)
-            spaces = self._get_json(f"{base}/api/v2/spaces?keys={key}", headers).get("results") or []
+            spaces = self._door.json(f"{base}/api/v2/spaces?keys={key}", headers).get("results") or []
             if not spaces:
                 raise ValueError("there is no space with this key, or this account may not see it")
             first = f"{base}/api/v2/spaces/{spaces[0]['id']}/pages?limit=250&status=current"
         else:
             asked = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 200, "expand": "version"})
             first = f"{base}/rest/api/content?{asked}"
-        return self._all_results(self._get_json(first, headers), base, headers)
+        return self._all_results(self._door.json(first, headers), base, headers)
 
     def current_revision(self, target: dict[str, Any] | Source, doc_id: str = "") -> str | None:
         if isinstance(target, Source):
@@ -236,7 +233,7 @@ class ConfluenceConnector:
 
         links = data.get("_links") or {}
         api_webui = str(links.get("webui") or "")
-        api_base = str(links.get("base") or base).rstrip("/")
+        api_base = base if is_cloud(base) else str(links.get("base") or base).rstrip("/")
         raw_origin = str(target.get("origin_url") or "")
         if not raw_origin:
             raw_origin = f"{api_base}{api_webui}" if api_webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={page_id}"
@@ -273,7 +270,7 @@ class ConfluenceConnector:
             if not dl_url:
                 continue
             ext = Path(fname).suffix.lower() or ".png"
-            img_bytes = self._get_bytes(dl_url, filter_headers_for_url(headers, dl_url, base))
+            img_bytes = self._door.bytes(dl_url, headers, base)
             rel, sha, w, h = cache.store_image(
                 source_name,
                 uid if idx == 0 else f"{uid}-{idx}",

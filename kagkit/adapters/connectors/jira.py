@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
+from kagkit.adapters.connectors._cloud import CloudDoor
 from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
-from kagkit.adapters.connectors._http import NotSetUp, filter_headers_for_url, safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
@@ -68,6 +69,7 @@ class JiraConnector:
         self._email = email
         self._get_json = http_get_json or _default_get_json
         self._get_bytes = http_get_bytes or _default_get_bytes
+        self._door = CloudDoor("jira", self._get_json, self._get_bytes)
         self._cache = image_cache
         self.left_out: tuple[str, ...] = ()
         self.answer: dict[str, Any] = {}
@@ -106,7 +108,7 @@ class JiraConnector:
     def current_revision(self, target: dict[str, Any]) -> str | None:
         key = str(target["ticket_key"])
         base = self._resolve_base_url()
-        data = self._get_json(
+        data = self._door.json(
             f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=updated",
             self._headers(),
         )
@@ -143,7 +145,7 @@ class JiraConnector:
         origin_url = resolve_and_validate_origin_url("jira", raw_origin, ticket_key=key)
 
         fields_q = "summary,description,status,labels,components,attachment,issuelinks,updated,parent,subtasks,comment,issuetype"
-        data = self._get_json(
+        data = self._door.json(
             f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields={fields_q}",
             headers,
         )
@@ -196,7 +198,7 @@ class JiraConnector:
             if ext not in ALLOWED_IMAGE_EXTS or not dl_url:
                 unread += 1
                 continue
-            img_bytes = self._get_bytes(dl_url, filter_headers_for_url(headers, dl_url, base))
+            img_bytes = self._door.bytes(dl_url, headers, base)
             rel, sha, w, h = cache.store_image(
                 source_name,
                 uid if img_idx == 0 else f"{uid}-{img_idx}",

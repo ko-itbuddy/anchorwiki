@@ -395,6 +395,116 @@ class TestConfluenceCloud(Case):
         self.assertIn("## 환불 규칙", self.sync(conn, f"{CLOUD}/pages/viewpage.action?pageId=7"))
 
 
+class TestTokens(Case):
+    """A token of Cloud goes to the site and to api.atlassian.com, whichever accepts it, and nowhere else."""
+
+    HOME = "https://bakery.atlassian.net"
+    NUMBER = "11111111-2222-3333-4444-555555555555"
+
+    def service(self, *, scoped: bool, answers: dict, refusal: int = 401):
+        """Answers like Atlassian Cloud; `sent` keeps every address and whether the token went there."""
+        self.sent: list[tuple[str, bool]] = []
+        gateway = f"https://api.atlassian.com/ex/{{}}/{self.NUMBER}"
+
+        def get(url: str, headers: dict) -> dict:
+            self.sent.append((url, "Authorization" in headers))
+            if url == f"{self.HOME}/_edge/tenant_info":
+                return {"cloudId": self.NUMBER}
+            places = [gateway.format("jira"), gateway.format("confluence")] if scoped else [self.HOME]
+            for place in places:
+                if url.startswith(f"{place}/"):
+                    path = url.removeprefix(place)
+                    for start, answer in answers.items():
+                        if path.startswith(start):
+                            return answer
+                    raise _http.ServiceRefused(404, "the service answered 404: nothing is there")
+            raise _http.ServiceRefused(refusal if scoped else 401, f"the service answered {refusal if scoped else 401}: no")
+
+        def get_bytes(url: str, headers: dict) -> bytes:
+            self.sent.append((url, "Authorization" in headers))
+            return png()
+
+        return {"token": "fake", "email": "a@example.invalid", "http_get_json": get, "http_get_bytes": get_bytes}
+
+    def page(self) -> dict:
+        place = "/wiki/api/v2/pages/7"
+        attached = {"results": [{"title": "flow.png", "downloadLink": "/rest/api/content/7/child/attachment/1/download"}], "_links": {}}
+        base = f"https://api.atlassian.com/ex/confluence/{self.NUMBER}/wiki"
+        return {
+            f"{place}/attachments": attached, f"{place}/footer-comments": {"results": []}, f"{place}/inline-comments": {"results": []},
+            place: {"title": "환불", "version": {"number": 3}, "body": {"storage": {"value": PAGE}}, "_links": {"webui": "/spaces/SHOP/pages/7", "base": base}},
+        }
+
+    def ticket(self, place: str) -> dict:
+        attached = [{"filename": "a.png", "content": f"{place}/rest/api/3/attachment/content/1"}, {"filename": "b.png", "content": "https://other.example.org/b.png"}]
+        return {"/rest/api/3/issue/SHOP-7": {"fields": {"summary": "s", "updated": "u", "description": DESCRIPTION, "attachment": attached, "parent": {"key": "SHOP-1"}}}}
+
+    def test_both_kinds_of_tokens_store_the_same(self) -> None:
+        gateway = f"https://api.atlassian.com/ex/jira/{self.NUMBER}"
+        for place_of_files in (self.HOME, gateway):
+            for refusal in (401, 403, 404):
+                stored = {}
+                for scoped in (False, True):
+                    jira = JiraConnector(base_url=self.HOME, **self.service(scoped=scoped, refusal=refusal, answers=self.ticket(place_of_files if scoped else self.HOME)))
+                    stored["jira", scoped] = self.sync(jira, f"{self.HOME}/browse/SHOP-7")
+                    self.assert_token_stays_home(files=2)
+                    wiki = ConfluenceConnector(base_url=f"{self.HOME}/wiki", **self.service(scoped=scoped, refusal=refusal, answers=self.page()))
+                    (self.folder / "units" / "jira-shop-7.unit.md").unlink()
+                    stored["wiki", scoped] = self.sync(wiki, "7")
+                    self.assert_token_stays_home(files=1)
+                    for unit in (self.folder / "units").iterdir():
+                        unit.unlink()
+                for app in ("jira", "wiki"):
+                    self.assertEqual(stored[app, True], stored[app, False])
+                    self.assertNotIn("api.atlassian.com", stored[app, True])
+                    self.assertIn(self.HOME, stored[app, True])
+
+    def assert_token_stays_home(self, files: int) -> None:
+        with_token = {urllib.parse.urlsplit(url).netloc for url, token in self.sent if token}
+        self.assertLessEqual(with_token, {"bakery.atlassian.net", "api.atlassian.com"})
+        self.assertEqual([token for url, token in self.sent if url.endswith("/tenant_info")], [False] * sum("tenant_info" in url for url, _ in self.sent))
+        pictures = [(url, token) for url, token in self.sent if "attachment/" in url or url.endswith("b.png")]
+        self.assertEqual(len(pictures), files)
+        self.assertEqual([token for url, token in pictures if "other.example.org" not in url], [True])
+        self.assertEqual([token for url, token in pictures if "other.example.org" in url], [False] * (files - 1))
+
+    def test_the_place_is_found_once(self) -> None:
+        jira = JiraConnector(base_url=self.HOME, **self.service(scoped=True, answers=self.ticket(self.HOME)))
+        target = jira.parse_target(f"{self.HOME}/browse/SHOP-7")
+        for _ in range(3):
+            jira.current_revision(target)
+        self.assertEqual([urllib.parse.urlsplit(url).netloc for url, _ in self.sent],
+                         ["bakery.atlassian.net", "bakery.atlassian.net", "api.atlassian.com", "api.atlassian.com", "api.atlassian.com"])
+
+    def test_a_token_that_the_site_accepts_goes_nowhere_else(self) -> None:
+        jira = JiraConnector(base_url=self.HOME, **self.service(scoped=False, answers=self.ticket(self.HOME)))
+        jira.current_revision(jira.parse_target("SHOP-7"))
+        with self.assertRaisesRegex(_http.ServiceRefused, "404"):
+            jira.current_revision(jira.parse_target("SHOP-8"))
+        self.assertEqual({urllib.parse.urlsplit(url).netloc for url, _ in self.sent}, {"bakery.atlassian.net"})
+
+    def test_a_refusal_names_the_rights(self) -> None:
+        for app, scope in (("jira", "read:jira-work"), ("confluence", "read:page:confluence, read:space:confluence")):
+            def get(url: str, headers: dict) -> dict:
+                if "tenant_info" in url:
+                    return {"cloudId": self.NUMBER}
+                raise _http.ServiceRefused(401, "the service answered 401: expired")
+
+            conn = {"jira": JiraConnector, "confluence": ConfluenceConnector}[app](base_url=self.HOME, token="t", http_get_json=get)
+            with self.assertRaisesRegex(_http.ServiceRefused, f"expired.*api.atlassian.com.*401.*needs {scope}"):
+                conn.current_revision({"ticket_key": "SHOP-7", "page_id": "7"})
+
+    def test_data_center_never_asks_atlassian(self) -> None:
+        def get(url: str, headers: dict) -> dict:
+            self.asked.append(url)
+            raise _http.ServiceRefused(401, "the service answered 401")
+
+        for site in (SITE, "https://atlassian.net.example.org", "http://bakery.atlassian.net"):
+            with self.assertRaises(_http.ServiceRefused):
+                JiraConnector(base_url=site, token="t", http_get_json=get).current_revision({"ticket_key": "SHOP-7"})
+        self.assertEqual(len(self.asked), 3)
+
+
 def text(words: str, *marks: dict) -> dict:
     return {"type": "text", "text": words, **({"marks": list(marks)} if marks else {})}
 
@@ -571,6 +681,31 @@ class TestAnswersOfTheService(unittest.TestCase):
         with mock.patch.object(_http.time, "sleep") as sleep, contextlib.redirect_stderr(io.StringIO()):
             answer = _http.safe_get_json(self.address, {})
         return answer, [call.args[0] for call in sleep.call_args_list]
+
+    def test_a_redirect_to_another_place_loses_the_token(self) -> None:
+        received: list[tuple[str, str | None]] = []
+
+        class Files(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                received.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args) -> None:
+                pass
+
+        other = HTTPServer(("127.0.0.1", 0), Files)
+        thread = threading.Thread(target=other.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        for get in (_http.safe_get_json, _http.safe_get_bytes):
+            self.answers = [(302, {"Location": f"http://127.0.0.1:{other.server_port}/file"}, b"")]
+            get(self.address, {"Authorization": "Basic fake"})
+        self.assertEqual(received, [("/file", None)] * 2)
 
     def test_it_waits_as_long_as_the_service_says(self) -> None:
         self.answers = [(429, {"Retry-After": "7"}, b""), (429, {}, b""), (200, {}, b'{"a": 1}')]

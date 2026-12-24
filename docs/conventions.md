@@ -86,7 +86,14 @@ Jira의 담당자, 기한, 직접 만든 칸은 읽지 않습니다. Confluence 
 | Confluence | `CONFLUENCE_BASE_URL`(Cloud는 `https://<사이트>.atlassian.net/wiki`), `CONFLUENCE_TOKEN`, Cloud는 `CONFLUENCE_EMAIL`도 | 읽을 공간을 볼 수 있는 계정 |
 | Jira | `JIRA_BASE_URL`(`https://<사이트>.atlassian.net`), `JIRA_TOKEN`, Cloud는 `JIRA_EMAIL`도 | 읽을 프로젝트를 볼 수 있는 계정 |
 
-Atlassian Cloud에서는 **범위(scope)를 정하지 않은 API 토큰**을 씁니다. 범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여져서 지금은 쓸 수 없습니다([Atlassian 안내](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)). 범위를 정하지 않은 토큰은 계정의 권한을 모두 가지므로, 읽기만 되는 계정으로 만드는 편이 안전합니다.
+Atlassian Cloud에서는 **읽기 권한만 있는 토큰**을 쓰세요. [API 토큰 화면](https://id.atlassian.com/manage-profile/security/api-tokens)에서 「Create API token with scopes」를 고르고, 아래 권한만 넣습니다. Jira와 Confluence는 토큰을 따로 만듭니다.
+
+- **Jira:** `read:jira-work`
+- **Confluence:** `read:page:confluence`, `read:space:confluence`, `read:attachment:confluence`, `read:comment:confluence`
+
+범위(scope)를 정하지 않은 토큰도 됩니다. 다만 그 토큰은 계정이 할 수 있는 쓰기와 삭제까지 모두 할 수 있습니다.
+
+범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여집니다([Atlassian 안내](https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/)). AnchorWiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.
 
 ### 비용과 요청 수
 
