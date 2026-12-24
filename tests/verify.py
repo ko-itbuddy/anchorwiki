@@ -20,7 +20,7 @@ The last job of ci.yml adds up what all parts ran: every test, and none of them 
 `--read-times LOG...` writes test-seconds.json anew from the logs of such a run (`gh run view ID --log`).
 
 Exit codes: 0 all passed, 1 something failed, 2 it could not run. It does not start inside itself.
-Without --part it does not run on Windows.
+On Windows `COMMIT --record DIR` runs all tests and checks in the checkout itself, which has to be that commit without a change.
 """
 from __future__ import annotations
 
@@ -279,6 +279,29 @@ def run_part(part: str, jobs: int, logs: Path) -> int:
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as file:
             file.write(f"part={part} {ran} {known} {mark}\n")
+    return 1 if bad else 0
+
+
+def run_checkout(commit: str, jobs: int, work: Path, record: Path) -> int:
+    """Every test and every check in this checkout as it is: the whole run where clones of our own cannot be used."""
+    env = os.environ | {RUNS: "1", "KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
+    sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
+    if _ask(["git", "rev-parse", "HEAD"], ROOT, env).strip() != sha or _ask(["git", "status", "--porcelain"], ROOT, env).strip():
+        raise CannotRun(f"this folder is not {sha} without a change; check that commit out in a folder of its own")
+    system = SYSTEMS[platform.system()]
+    record_file(record, sha, system).unlink(missing_ok=True)  # what counts is the last run
+    commands = ci_checks((ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
+    if not commands:
+        raise CannotRun("the commit holds no checks")
+    bad = run_part("1/1", jobs, work)
+    for command in commands:
+        code = subprocess.run([sys.executable, *command.split()], cwd=ROOT, env=env).returncode
+        print(f"{'FAIL' if code else 'ok  '} {command} exit={code}", flush=True)
+        bad += bool(code)
+    last = f"{'FAILED' if bad else 'ok'} commit={sha[:12]} on {system}, checks={len(commands)}"
+    if not bad:
+        print(f"recorded in {write_record(record, sha, system, last)}")
+    print(last)
     return 1 if bad else 0
 
 
@@ -552,8 +575,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
     if os.name == "nt":
-        print("a whole run does not work on Windows; the jobs of ci.yml do it with --part", file=sys.stderr)
-        return 2
+        if not args.record:
+            print("on Windows a whole run needs COMMIT and --record DIR, or --part as in ci.yml", file=sys.stderr)
+            return 2
+        try:
+            with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
+                return run_checkout(args.commit, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(folder), args.record)
+        except CannotRun as why:
+            print(f"FAILED could not run: {why}", file=sys.stderr)
+            return 2
     jobs = args.jobs or (min(CHOSEN_JOBS, default_jobs()) if args.files else default_jobs())
     os.nice(5)
     for ending in (signal.SIGTERM, signal.SIGHUP):

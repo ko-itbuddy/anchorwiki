@@ -12,14 +12,14 @@ For the maintainers of AnchorWiki; the whole order is in docs/releasing.md. It l
 verify.py and not in scripts/, because it is no part of the program and starts git as it is on this computer.
 
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
-- macos.json, and from 1.0.0 on linux.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed.
-  The one of the other computer is copied here.
+- macos.json, linux.json and windows.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed.
+  Those of the other computers are copied here.
 - apple-git.json: `apple-git` writes it, on a Mac.
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
   With nothing open the second line is `OPEN none`.
-From 1.0.0 on Windows is asked at GitHub. Before, a run on Linux or Windows that is not there is told in a line with NOTE and
-stops nothing. The private words are the list that verify.py takes too, one regular expression on each
+0.8.0 and all versions from 1.0.0 on need all three systems. For the others a run on Linux or Windows that is not there is told in
+a line with NOTE and stops nothing. For Windows a green run at GitHub counts as well as windows.json. The private words are the list that verify.py takes too, one regular expression on each
 line of a file outside the repository; a line of the release text that holds one is named by its number only. The records keep an honest maintainer from forgetting a step. They prove nothing
 against one who writes them by hand, and nobody but you can tell whether the look was independent.
 
@@ -48,7 +48,8 @@ from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from scripts.release_notes import MAX_CHARS  # noqa: E402
 
 RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # see docs/maintainers/scripts.md
-SYSTEMS = {"Darwin": "macos", "Linux": "linux"}
+SYSTEMS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}
+ON_EVERY_SYSTEM = {"0.8.0"}  # and every version from 1.0.0 on
 APPLE_GIT = "apple-git"
 _REPO = REPO_URL.removeprefix("https://github.com/")
 _APPLE_TESTS = ("tests.test_untrusted_folders", "tests.test_trust", "tests.test_origin_check")
@@ -134,9 +135,11 @@ def _security(records: Path, commit: str, notes: str) -> Iterator[str]:
 # --- What GitHub and git say -----------------------------------------------------------------
 
 
-def _windows(commit: str) -> Iterator[str]:
-    """The newest run of ci.yml by hand on this commit, with every part of it."""
-    missing = "Windows: a green run of `gh workflow run ci.yml` on this commit"
+def _windows(commit: str, records: Path) -> Iterator[str]:
+    """A whole run on a computer of ours, or the newest run of ci.yml by hand on this commit, with every part of it."""
+    if _has_record(records, commit, "windows"):
+        return
+    missing = f"Windows: run `uv run python tests/verify.py {commit} --record DIR` there, or a green run of `gh workflow run ci.yml` on this commit"
     fields = "databaseId,event,headSha,status,conclusion"
     code, out = _run(["gh", "run", "list", "-R", _REPO, "--workflow", "ci.yml", "--commit", commit, "--event", "workflow_dispatch", "--json", fields])
     try:
@@ -222,7 +225,7 @@ def _in_public(version: str, commit: str) -> Iterator[str]:
 
 
 def _every_system(version: str) -> bool:
-    return int(version.split(".")[0]) >= 1  # before 1.0.0 the whole run on macOS is enough
+    return version in ON_EVERY_SYSTEM or int(version.split(".")[0]) >= 1
 
 
 def not_run(version: str, commit: str, records: Path) -> Iterator[str]:
@@ -231,7 +234,7 @@ def not_run(version: str, commit: str, records: Path) -> Iterator[str]:
         return
     if not _has_record(records, commit, "linux"):
         yield "Linux: no whole run on this commit; the release text has to say so"
-    for why in _windows(commit):
+    for why in _windows(commit, records):
         yield f"not run, and the release text has to say so: {why}"
 
 
@@ -257,7 +260,7 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
         (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
     ) if (every_system or check != "linux") and not _has_record(records, commit, check)]
-    return [*found, *_security(records, commit, text), *(_windows(commit) if every_system else ()), *_git(version, commit), *_in_public(version, commit)]
+    return [*found, *_security(records, commit, text), *(_windows(commit, records) if every_system else ()), *_git(version, commit), *_in_public(version, commit)]
 
 
 # --- Bringing merged work to GitHub ------------------------------------------------------------
