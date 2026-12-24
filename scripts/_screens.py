@@ -9,6 +9,8 @@ from kagkit.application.draws_uc import draw_screens
 from kagkit.domain.told import one_line
 from scripts._wiring import KBContext, make_evidence_adapters, make_vcs_by_kind, report_refused
 
+_NAMED = 10  # screens to choose for that one run names
+
 
 def draw_screens_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, full: bool, leave: Mapping[str, str] | None = None,
@@ -46,6 +48,18 @@ def draw_screens_into_kb(
     for said, why in done.left:
         there = f" ({said.address[0]} node {said.address[1]})" if said.address else ""
         print(one_line(f"  open {said.place} {said.name or 'figma.connect'}: {why}{there}"))
+    for view, code in done.facts.joined.items():
+        print(one_line(f"  joined {view} <- {code.code}: {', '.join(f'{f.kind} «{f.words}»' for f in code.facts)}"))
+    waiting = {view: among for view, among in done.facts.open.items() if among}
+    if done.facts.joined or done.facts.open:
+        print(
+            f"  screens by facts: joined={len(done.facts.joined)} to_choose={len(waiting)}"
+            f" without_code={len(done.facts.open) - len(waiting)} files_with_titles_and_no_screen={len(done.facts.without_screen)}"
+        )
+    for view, among in list(waiting.items())[:_NAMED]:
+        print(one_line(f"  to choose {view}: {', '.join(c.code for c in among)}"))
+    if len(waiting) > _NAMED:
+        print(f"  {len(waiting) - _NAMED} more: map.py --gaps --fillable --reason screen-ambiguous")
     for label, items in (("deleted", done.deleted), ("lowered", done.lowered)):
         for item in items:
             print(one_line(f"  {label} {item}"))

@@ -1,4 +1,4 @@
-"""Store which code draws which stored screen, as somebody stated it in the code.
+"""Store which code draws which stored screen, as somebody stated it in the code or as stored facts of both agree.
 
 The rows of this step have origin `extract`, and it changes or deletes no others: what a person or a model
 wrote about the same pair stays as it is.
@@ -15,13 +15,15 @@ from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.map_kb_uc import Pinned, plan_map
+from kagkit.application.screen_gaps_uc import proof_in_code, proof_of_screen, settled_answers
 from kagkit.domain.code_map import CodePlace
 from kagkit.domain.drawn_screens import DRAWS, Statement, pairs, stored_views
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
-from kagkit.domain.node_id import evidence_by_key
+from kagkit.domain.node_id import evidence_by_key, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.screen_facts import Candidate, ScreenFacts, drawn_pairs, screen_facts
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import SourceTree
 
@@ -47,10 +49,12 @@ class DrawsOutcome:
     deleted: tuple[str, ...] = ()
     lowered: tuple[str, ...] = ()
     refused: tuple[Refusal, ...] = ()
+    facts: ScreenFacts = field(default_factory=ScreenFacts)  # what the stored facts say of the screens nobody stated
 
     @property
     def silent(self) -> bool:
-        return self.ok and not (self.statements or self.failed or self.unread or self.deleted or self.lowered)
+        facts = self.facts.joined or self.facts.open
+        return self.ok and not (self.statements or self.failed or self.unread or self.deleted or self.lowered or facts)
 
 
 class _Writer:
@@ -99,8 +103,13 @@ class _Writer:
 
     def pair(self, component: str, view: str, statements: list[Statement]) -> None:
         places = dict.fromkeys((s.source, s.path, s.line, s.line_end) for s in statements)
-        of_view = {k: v for k, v in self.evidence[f"node:{view}"][0].items() if k in ("kind", "source", "locator_json", "anchor_json")}
-        proof = [*(self._code(*place) for place in places), of_view]
+        self._relate(component, view, [*(self._code(*place) for place in places), proof_of_screen(self.evidence, view)])
+
+    def agreed(self, view: str, found: Candidate) -> None:
+        """A pair whose facts agree, with the stored proof of each fact."""
+        self._relate(found.code, view, [*proof_in_code(self.evidence, found), proof_of_screen(self.evidence, view)])
+
+    def _relate(self, component: str, view: str, proof: list[dict[str, Any]]) -> None:
         row = {"src": component, "rel": DRAWS, "dst": view}
         stored = self.edges.get((component, DRAWS, view))
         if stored is None or stored["confidence"] != "confirmed" or not self._still_holds(row_key_for_row("edge", row), proof):
@@ -170,6 +179,7 @@ def draw_screens(
     by_hand = {
         (str(e["src"]), str(e["dst"])) for e in rows.table("edge") if e["rel"] == DRAWS and e["origin"] != "extract"
     }
+    facts = screen_facts(rows, [*stated, *drawn_pairs(rows, by_tool=False)])
     writer = _Writer(rows, plan.sources, adapter)
     try:
         for (component, view), said in stated.items():
@@ -177,9 +187,13 @@ def draw_screens(
             if place is not None and (component, view) not in by_hand:
                 writer.component(place)
                 writer.pair(component, view, said)
+        for view, agreed in facts.joined.items():
+            if source_of(agreed.code) in plan.sources:
+                writer.agreed(view, agreed)
     except (RuntimeError, OSError) as error:
         return DrawsOutcome(False, (str(error),), plan.failed)
-    deleted, lowered = writer.take_away(set(stated), set(unread))
+    deleted, lowered = writer.take_away(set(stated) | {(c.code, view) for view, c in facts.joined.items()}, set(unread))
+    writer.changes += settled_answers(rows, facts)
     refused: tuple[Refusal, ...] = ()
     if writer.changes:
         updated, result = apply_gateway_changes(rows, writer.changes, pack, check_rows, by_tool=True)
@@ -192,4 +206,4 @@ def draw_screens(
                 refused = unit.keep()
     return DrawsOutcome(
         True, (), plan.failed, tuple((f"{s}:{path}", why) for (s, path), why in sorted(unread.items()) if why),
-        len(statements), len(stated), len(by_hand & set(stated)), tuple(left), tuple(deleted), tuple(lowered), refused)
+        len(statements), len(stated), len(by_hand & set(stated)), tuple(left), tuple(deleted), tuple(lowered), refused, facts)
