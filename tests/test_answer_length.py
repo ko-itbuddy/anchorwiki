@@ -55,6 +55,17 @@ class TestAnswerLength(unittest.TestCase):
         for n in range(10):
             self.assertIn(f"text {n}-5", many)  # the first lines of each stay
 
+    def test_rows_that_may_not_answer_keep_their_place_and_leave_out_the_rest(self) -> None:
+        facts, edges = [fact(n, 60) for n in range(ROWS + 1)], [edge(1)]  # so many rows that none stands out
+        short, whole = said(facts, edges), said(facts, edges, all_rows=True)
+        self.assertEqual(sum(f"`rule.r{n}`" in short for n in range(ROWS + 1)), ROWS)
+        self.assertNotIn("`fn.a1`", short)
+        self.assertIn("left out: 1 more relation(s)). 같은 명령에 `--all-rows`", short)
+        self.assertIn("`fn.a1`", whole)
+        self.assertIn("text 0-39", short)
+        self.assertNotIn("text 1-6\n", short)
+        self.assertIn("text 1-39", whole)
+
 
 if __name__ == "__main__":
     unittest.main()

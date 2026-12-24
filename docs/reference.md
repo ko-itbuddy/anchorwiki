@@ -319,6 +319,20 @@ uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c"
 - 원본이 바뀐 것은 넣지 않고 몇 개인지 알려 줍니다. 반박된 사실과 지운 사실도 넣지 않습니다. 읽는 동안 지식 베이스가 바뀌면 처음부터 다시 합니다.
 - 조각은 저장하지 않고 부를 때마다 다시 만듭니다. `--as-files`를 붙였을 때만 지식 베이스의 `.state/reading/`에 파일로 씁니다. 이 컴퓨터의 사용자만 읽을 수 있고 git에 올라가지 않습니다. `--read`로 표시를 돌려주면 지웁니다. 끝내지 않은 것은 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.
 - `ask` 스킬은 조각 파일을 `kb-part-reader`에 맡깁니다. 남이 쓴 글을 읽는 도우미라서 파일을 읽는 도구만 있고 명령을 실행하지 못합니다. Codex에는 파일만 읽는 도구가 따로 없어서, 거기서는 명령을 실행하는 도구가 남아 있습니다.
+
+**답의 길이와 원본 찾아보기**
+
+- 답에는 가장 잘 맞는 20행만 나옵니다. 뺀 행은 개수로 알리고, 같은 명령에 `--all-rows`를 붙이면 모두 나옵니다. 물은 이름의 관계(1a)는 줄이지 않습니다.
+- 질문에 꼭 맞는 행이 없으면 답이 `원본을 찾아봐야 함 (look in the originals)`이라고 알립니다. 어느 행에도 없는 낱말과 원본 폴더도 함께 나옵니다. 이때는 다른 행들의 관계를 적지 않고 발췌도 짧게 합니다.
+- 그러면 `ask` 스킬이 `kb-finder`를 한 번 부릅니다. 이 도우미는 원본 폴더에서 파일을 찾고 읽기만 하며, 문장 대신 위치만 돌려줍니다. Codex에서는 명령을 실행하는 도구가 남아 있습니다.
+- 위치를 `--place`로 넘기면 `answer.py`가 그 줄을 인쇄합니다. 한 번에 30곳, 한 곳에 60줄까지입니다.
+
+```bash
+uv run scripts/answer.py --kb kb --place 'code:src/lamp.py:12-30' --place 'docs:shed.md:4'
+```
+
+- 글은 답이 늘 읽는 상태, 곧 git 원본이면 올라간 커밋에서 가져옵니다. 이 컴퓨터의 폴더에만 있는 줄은 빼고 까닭을 적습니다. 열쇠나 암호로 보이는 값이 있는 곳도 뺍니다.
+- 이렇게 찾은 곳은 AI가 찾았고 아무도 검토하지 않은 것이라 `미확인`으로 나옵니다. 지식 베이스에는 아무것도 쓰지 않습니다.
 - AnchorWiki는 AI 서비스를 부르지 않습니다.
 
 ## 날짜로 찾기
@@ -612,7 +626,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
 
-아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`와 `kb-part-reader`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
+아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`, `kb-part-reader`, `kb-finder`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
 
 - **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
 - **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
@@ -620,7 +634,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
 |---|---|---|---|---|---|
 | 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
-| 읽기 (`kb-reader`, `kb-part-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
+| 읽기 (`kb-reader`, `kb-part-reader`, `kb-finder`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
 | 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
 | 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
 

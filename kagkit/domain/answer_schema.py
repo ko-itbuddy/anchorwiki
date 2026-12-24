@@ -31,6 +31,7 @@ from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_
 NOT_CURRENT = ("changed", "gone", "unchecked")
 ROWS = 20  # of the table and of the relations of other rows; what belongs to the name asked for (1a) is never cut
 EXCERPT_LINES, ALL_EXCERPTS = 40, 160  # lines of one passage and of all
+UNSURE_EXCERPTS = 40  # of all, when no row is sure to answer and somebody looks in the originals next
 ALL_ROWS = "--all-rows"
 NEXT_PAGE = "다음 쪽:"  # begins the line of `about` that holds a command
 TABLE_HEAD = (
@@ -795,6 +796,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
                 f" — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pinned(f)}{doubt_about(f.decision)}{_notes(f)}")
 
     lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
+    unsure = not all_rows and not_covered(packet) is not None
     # The list above has those of the name. Of the others only what is related to these is shown, and nothing when one kind was asked for.
     listed, one_kind = edges_in(packet.relations), kind_was_found(packet.relations)
     edges = [e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in listed]
@@ -806,7 +808,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
     else:
         shown_edges = edges
     if not all_rows:
-        shown_edges = shown_edges[:ROWS]
+        shown_edges = [] if unsure else shown_edges[:ROWS]  # relations of rows that may not belong to the question
     if not packet.edges and not packet.relations:
         lines.append("- 연결된 관계 경로 없음")
     else:
@@ -841,7 +843,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
             lines.append(f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})")
 
     lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
-    shown_excerpts, room = 0, ALL_EXCERPTS
+    shown_excerpts, room = 0, UNSURE_EXCERPTS if unsure else ALL_EXCERPTS
     for f in packet.facts:
         for ev in f.evidence:
             if ev.excerpt and ev.drift_status not in NOT_CURRENT:
