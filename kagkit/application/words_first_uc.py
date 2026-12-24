@@ -16,7 +16,7 @@ from kagkit.application.wide_uc import Wide, wide_text
 from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import BOOKKEEPING
-from kagkit.domain.redaction import mask_values
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.themes import file_of
 from kagkit.domain.told import in_text
 from kagkit.ports.protocols import KnowledgeStore
@@ -94,16 +94,16 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
     def row(node_id: str) -> str:
         old = f" [{status[node_id]}]" if node_id in status else ""
         at = _place_of(store, node_id)
-        return f"[{rows[node_id]['confidence']}]{old} {in_text(node_id)}" + (f" ({in_text(at)})" if at else "")
+        return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
 
-    lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added), code=True)) if quick.added
+    lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added
              else "[words] the word tables of this wiki added nothing; the skill `build-terms` fills them"]
     if quick.match and wide is None:
-        lines.append("[match] all words, for node_fts MATCH in a SELECT: " + in_text(mask_values(quick.match, code=True)))
+        lines.append("[match] all words, for node_fts MATCH in a SELECT: " + in_text(mask_values(quick.match)))
     lines += [f"[note] {why}" for why in [note, *(wide.notes if wide else ())] if why]
     lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it")
     for n, (name, ids, how) in enumerate(places[:limit], 1):
-        lines.append(f"{n}. {in_text(name)} ({how})")
+        lines.append(f"{n}. {in_text(mask_tree(name))} ({how})")
         lines += [f"   - {row(i)}" for i in ids[:_ROWS]]
     if wide:
         said = wide_text(wide).splitlines()

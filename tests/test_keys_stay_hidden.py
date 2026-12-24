@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application import wide_uc
+from kagkit.application import wide_uc, words_first_uc
 from kagkit.domain import redaction
 from kagkit.domain.themes import Place, Theme
 from scripts import add_source, answer, build, delete, fetch, ingest, init, query, record, review
@@ -35,7 +35,7 @@ BOTH = [
     ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),
 ]
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
-ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT")]
+ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT")]
 ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
@@ -113,6 +113,16 @@ class KeysStayHiddenTest(unittest.TestCase):
             at={i: f"docs:{key}.md"}, status={i: "changed"}, selected=1, notes=(key,))
         self.assertIn(LOOSE, wide_uc.wide_text(found))  # so the next line tries something
         self.assertNotIn(LOOSE, wide_uc.wide_text(wide_uc._hidden(found)))
+
+    def test_the_quick_search_masks_its_rows_before_it_prints(self) -> None:
+        key = f"token={LOOSE}"
+        i = f"rule.x {key}"
+        store = mock.Mock()
+        store.evidence.return_value = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
+        quick = words_first_uc.Quick(places=((f"file {key}", (i,)),), rows={i: {"id": i, "confidence": "heuristic"}}, status={}, added=(key,), match=key)
+        said = words_first_uc.quick_text(store, quick, 5)
+        self.assertIn(redaction.MASK, said)
+        self.assertNotIn(LOOSE, said)
 
     def test_a_changed_original_is_named_without_the_key(self) -> None:
         for script in (answer, query):
