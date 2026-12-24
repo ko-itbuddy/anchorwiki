@@ -8,7 +8,7 @@ import unittest
 from kagkit.domain import tsid
 from kagkit.domain.model import DumpFormatError, Rows
 from kagkit.domain.row_uids import first_key
-from scripts import build, check, delete, restore
+from scripts import build, check, delete, migrate, restore
 from scripts._wiring import load_kb_context
 from tests import test_rows_of_two_branches as base
 
@@ -218,7 +218,21 @@ class NumbersOfTwoBranches(unittest.TestCase):
         path.write_text(path.read_text(encoding="utf-8").replace("review.sql merge=union\n", ""), encoding="utf-8", newline="\n")
         out = base.run(check, "--kb", str(self.kb))[1]
         self.assertIn("FAIL C19_times_and_deletions dumps/.gitattributes lacks review.sql merge=union", out)
-        self.assertIn("scripts/migrate.py --format", out)
+        self.assertIn("scripts/migrate.py --merge-lines", out)
+
+    def test_the_merge_lines_are_filled_in_and_the_format_stays(self) -> None:
+        path = self.kb / "dumps" / ".gitattributes"
+        path.write_text(path.read_text(encoding="utf-8").replace("review.sql merge=union\n", ""), encoding="utf-8", newline="\n")
+
+        def wiki() -> dict[str, bytes]:
+            return {p.name: p.read_bytes() for p in (self.kb / "kb.toml", *(self.kb / "dumps").glob("*.sql"))}
+
+        before = wiki()
+        code, out = base.run(migrate, "--merge-lines", "--kb", str(self.kb))
+        self.assertEqual((code, "filled in dumps/.gitattributes" in out), (0, True), out)
+        self.assertIn("review.sql merge=union", path.read_text(encoding="utf-8").splitlines())
+        self.assertEqual(wiki(), before)
+        self.assertEqual(base.run(migrate, "--merge-lines", "--kb", str(self.kb)), (0, "ok migrate --merge-lines nothing to do\n"))
 
     def test_a_renamed_function_meets_a_new_one_under_its_old_name(self) -> None:
         self.write([function(F, "the first")], [proof(F, "first")], [review(F, "of the first")])

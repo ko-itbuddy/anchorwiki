@@ -78,7 +78,7 @@ def times_and_deletions(
     lines = fs.read_text(path).splitlines() if fs.exists(path) else []
     if missing := [line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines]:
         wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files; "
-                     "uv run scripts/migrate.py --format with --kb of this knowledge base fills them in")
+                     "uv run scripts/migrate.py --merge-lines with --kb of this knowledge base fills them in and changes nothing else")
     if wrong:
         return False, "; ".join(wrong[:5]) + (f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""), False
     if unclear := [*again[:5], *([f"+{len(again) - 5} more such rows"] if len(again) > 5 else []), *_unclear(state, now)]:
