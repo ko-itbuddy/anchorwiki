@@ -62,6 +62,7 @@ from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
 from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
 from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
@@ -102,6 +103,7 @@ from scripts.ddl import draw_tables_into_kb  # noqa: E402
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
     return TsCallReader(servers), SpringRouteReader(servers), LaravelRouteReader(servers), \
         FastApiRouteReader(servers), \
+        NestRouteReader(servers), \
         SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
 
 
