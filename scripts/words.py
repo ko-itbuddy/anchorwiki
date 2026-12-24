@@ -96,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
             if not errors:
                 print("ok words judged; run build.py")
             return 1 if errors else 0
+        if args.row:
+            if (row := named_row(ctx, args.row, ("words.py", argv))) is None:
+                return 2
+            args.row = row
         given = json.loads(Path(args.file).read_text(encoding="utf-8")) if args.file else {args.row: args.add.split(";")}
         if not isinstance(given, dict) or not all(isinstance(v, list) and all(isinstance(w, str) for w in v) for v in given.values()):
             raise ValueError("--file must hold an object of lists of words")

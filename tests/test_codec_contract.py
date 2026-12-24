@@ -123,11 +123,11 @@ class TestTablesOfAFormat(unittest.TestCase):
         """This program as it will be when a later format has the table `memo`."""
         self.enterContext(mock.patch.dict(TABLE_SPECS, memo=(("subject", "reason"), ("subject",))))
         for module in (model, redaction, row_uids):
-            self.enterContext(mock.patch.object(module, "TABLE_ORDER", (*SQLDUMP_2, "memo")))
-        self.enterContext(mock.patch.dict(DUMP_FORMATS, {"sqldump-new": (*TABLES, "memo")}))
+            self.enterContext(mock.patch.object(module, "TABLE_ORDER", (*SQLDUMP_2, "former_name", "memo")))
+        self.enterContext(mock.patch.dict(DUMP_FORMATS, {"sqldump-new": (*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):], "memo")}))
 
     def test_the_format_has_the_tables_it_always_had(self) -> None:
-        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, {"sqldump-4": TABLES})
+        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, {"sqldump-4": [*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):]]})
 
     def test_a_kb_keeps_its_files_and_its_fingerprint(self) -> None:
         before = self.content()

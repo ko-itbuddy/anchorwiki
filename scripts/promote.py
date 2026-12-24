@@ -21,7 +21,7 @@ from kagkit.application.review_uc import promote_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import fills_no_gap  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
 
 
 @closes_snapshots("promote")
@@ -36,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL promote {exc}", file=sys.stderr)
         return 1
+
+    if (key := named_row(ctx, args.row_key, ("promote.py", argv), key=True)) is None:
+        return 2
+    args.row_key = key
 
     evidence = [
         ev for ev in ctx.codec.read(str(ctx.dump_dir)).table("evidence") if ev["row_key"] == args.row_key

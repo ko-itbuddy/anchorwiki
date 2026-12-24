@@ -257,6 +257,8 @@ def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
     h = hashlib.sha256()
     h.update(b"sqldump\n")
     for table in tables:
+        if table == former_names.TABLE and not files.get(table):
+            continue  # a wiki without former names is the same wiki with or without a file for them
         h.update(table.encode("utf-8"))
         h.update(b"\0")
         h.update(files.get(table, b"").replace(b"\r\n", b"\n"))

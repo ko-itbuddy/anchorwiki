@@ -17,7 +17,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("restore")  # before an import that such a Python cannot do
 
 from kagkit.application.removal_uc import restore_rows  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, named_rows  # noqa: E402
 from scripts.delete import tell  # noqa: E402
 
 
@@ -31,6 +31,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ctx = load_kb_context(args.kb, sources="skip")
+        if (keys := named_rows(ctx, args.row_key, ("restore.py", argv))) is None:
+            return 2
+        args.row_key = keys
         done = restore_rows(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.clock, args.row_key, apply=args.apply)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL restore {exc}", file=sys.stderr)

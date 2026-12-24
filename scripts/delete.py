@@ -25,7 +25,7 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._copies import clear_copies  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records, named_row, named_rows  # noqa: E402
 
 OUT_OF_REACH = (
     "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and AnchorWiki "
@@ -119,6 +119,15 @@ def main(argv: list[str] | None = None) -> int:
         ctx = load_kb_context(args.kb, sources="skip")
         if args.list:
             return show_list(ctx, args.limit)
+        writes = ("delete.py", argv)
+        if (keys := named_rows(ctx, args.row_key, writes)) is None:
+            return 2
+        args.row_key = keys
+        if args.reinstates:
+            decisions = [d if d == "none" else named_row(ctx, d, writes) for d in args.reinstates]
+            if None in decisions:
+                return 2
+            args.reinstates = decisions
         if args.purge:
             done = purge_rows(ctx.codec, str(ctx.dump_dir), ctx.clock, args.row_key, apply=args.apply)
         else:

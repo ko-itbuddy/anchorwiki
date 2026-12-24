@@ -127,11 +127,16 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
 
 
 def _pointing_at(conn: sqlite3.Connection, change: Change) -> None:
-    """A row whose number went while its name stays, as after two branches were joined: the rows that hold the old number are written again."""
+    """Rows that hold a number which no longer stands for the name they say are written again, by name: the number went while the
+    name stays, as after two branches were joined, or it stays while the row got another name. What names nothing then is refused."""
+    renamed = {
+        t: {uid for uid, row in _by_number(conn, t, change.rows.get(t, {}).keys()).items() if row_pk_tuple(t, row) != row_pk_tuple(t, change.rows[t][uid])}
+        for t in TABLE_ORDER
+    }
     for table in PARENTS_FIRST:
         for kind, column in REFERENCES.get(table, {}).values():
             parents = [t for t in TABLE_ORDER if t == kind or kind == "item"]
-            went = {uid for t in parents for uid in change.gone.get(t, ())}
+            went = {uid for t in parents for uid in (*change.gone.get(t, ()), *renamed[t])}
             if went:
                 held = {r[0] for r in conn.execute(f"SELECT uid FROM {STORED[table]} WHERE {column} {_IN}", (_js(went),))}
                 again = held - change.gone.setdefault(table, set()) - change.rows.setdefault(table, {}).keys()
