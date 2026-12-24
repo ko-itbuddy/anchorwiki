@@ -99,6 +99,44 @@ class WhatAListMayMissTest(unittest.TestCase):
                 self.assertRegex(out, f"{re.escape(open_said)}.*src/CleanupJob\\.java:\\d+")
                 self.assertRegex(out, f"{re.escape(unread_said)}.*src/Nightly\\.kt")
 
+    def test_a_place_that_may_read_or_write_counts_for_both_questions(self) -> None:
+        job = CLEANUP.replace('jdbc.update("DELETE FROM " + table)', "jdbc.execute(Texts.JOB)")
+        commit(self.top / "api", {"src/CleanupJob.java": job, "src/Lister.java": ORDERS.replace("Orders", "Lister").replace(
+            'update("INSERT INTO orders (id) VALUES (?)", id)', 'queryForList("SELECT * FROM orders")')})
+        self.tables()
+        self.bind()
+        for question in (QUESTION, "orders 테이블을 누가 읽어?"):
+            with self.subTest(question):
+                self.assertRegex(self.run_it(answer, question)[1], r"정하지 못한 곳이 1곳.*src/CleanupJob\.java:\d+")
+
+        def gaps() -> dict[str, dict]:
+            nodes = SqlDumpCodec("sqldump-3").read_table(str(self.kb / "dumps"), "node")
+            return {str(n["id"]): a for n in nodes if n["type"] == "gap" and (a := json.loads(n["attrs_json"])).get("reason") == "table-dynamic"}
+
+        (gap_id, gap), = gaps().items()
+        self.assertEqual(gap["rel"], "reads or writes")
+        row = {"src": gap["from"], "rel": "writes", "dst": "table.db/shop/orders", "origin": "agent", "confidence": "heuristic"}
+        code, out = self.run_it(record, "edge", "--json", json.dumps({**row, "rel": "calls"}), "--gap", gap_id)
+        self.assertNotEqual(code, 0, out)
+        code, out = self.run_it(record, "edge", "--json", json.dumps(row), "--gap", gap_id)
+        self.assertEqual(code, 0, out)
+        # The same call, once its text is found: the answer that was given by hand is right about the table, not about the direction.
+        commit(self.top / "api", {"src/Texts.java": 'package shop;\nclass Texts { static final String JOB = "SELECT * FROM orders"; }\n'})
+        self.tables()
+        self.assertEqual(gaps()[gap_id]["state"], "contradicted")
+
+    def test_only_the_question_that_the_missing_table_belongs_to_names_the_place(self) -> None:
+        copy = CLEANUP.replace("CleanupJob", "CopyJob").replace('"DELETE FROM " + table', '"INSERT INTO orders SELECT * FROM " + table')
+        lister = ORDERS.replace("Orders", "Lister").replace('update("INSERT INTO orders (id) VALUES (?)", id)', 'queryForList("SELECT * FROM orders")')
+        commit(self.top / "api", {"src/CopyJob.java": copy, "src/Lister.java": lister})
+        self.tables()
+        self.bind()
+        self.assertRegex(self.run_it(answer, "orders 테이블을 누가 읽어?")[1], r"정하지 못한 곳이 1곳.*src/CopyJob\.java:\d+")
+        written = self.run_it(answer, QUESTION)[1]
+        self.assertIn("CopyJob.clean", written)
+        self.assertIn("2개 중 2개", written)
+        self.assertNotIn("더 있을 수 있습니다", written)
+
     def test_nothing_is_said_when_nothing_is_open(self) -> None:
         self.tables()
         self.bind()

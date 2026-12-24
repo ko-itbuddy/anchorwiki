@@ -250,6 +250,50 @@ class ReadyTest(unittest.TestCase):
         self.assertIn(out.strip(), page.read_text(encoding="utf-8"))
 
 
+    def test_a_new_comment_that_tells_history_is_named(self) -> None:
+        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\nMORE = 1\n")
+        self.git("switch", "-q", BASE)
+        self.commit("feat: a comment that stands there already", "-s")
+        self.git("switch", "-q", "feat/group-by-calls")
+        self.git("merge", "-q", BASE)
+        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # see #12\nTEXT = '#13 and 0.2.0'\n")
+        self.good()
+        out = self.said(0, "--no-tests")
+        self.assertIn("note    1 new comment line(s) name an issue or a version: kagkit/adapters/grouper/old.py:3 (#12)\n        -> say what the code does now", out)
+        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # one more\nTEXT = '#13 and 0.2.0'\n")
+        self.commit("docs: say what it is", "-s")
+        self.assertIn("ok      no new comment names an issue or a version", self.said(0, "--no-tests"))
+
+
+class HistoryTest(unittest.TestCase):
+    def test_what_is_history(self) -> None:
+        for text in ("# repaired in #81", "# #81의 오류", "# issue 81", "# 이슈 81", "# see PR 12", "# see GH-45", "# https://example.org/a/issues/7", "# https://example.org/a/pull/7", "# since 0.3.0", "# v1.2.3.", "x = 1  # 0.3.0에서 바꿈"):
+            with self.subTest(text=text):
+                self.assertEqual([line for line, _ in ready_for_pr.history_in(f"y = 0\n{text}\n")], [2])
+
+    def test_what_is_none(self) -> None:
+        for text in ("# only 127.0.0.1 may ask", "# Python 3.11 has it", "# at most 81 rows", "x = '#81 of 0.3.0'", 'x = """\n#81\n"""', "# deprecated: use new(); it goes in 0.6.0",
+                     "# deprecated: use new()\n# it goes in 0.6.0", 'def f():\n    """Old name.\n\n    Deprecated: use new(),\n    it goes in 0.6.0.\n    """', "# the colors #a1b2c3 and #112233", "x = ("):
+            with self.subTest(text=text):
+                self.assertEqual(ready_for_pr.history_in(f"{text}\n"), [])
+
+    def test_docstrings(self) -> None:
+        source = '"""Reads.\n\nAdded in 0.3.0.\n"""\nclass A:\n    """See #4."""\n    async def f(self):\n        """One.\n\n        Deprecated: use g().\n\n        Before #5 it was two.\n        """\n'
+        self.assertEqual(ready_for_pr.history_in(source), [(3, "0.3.0"), (6, "#4"), (12, "#5")])
+
+    def test_a_deprecated_mark_covers_its_own_paragraph_only(self) -> None:
+        marked = 'def a():\n    """Old.\n\n    deprecated: use b, gone in 1.0.0"""'
+        for after in ("    # changed for issue 45", "    x = 1  # changed for issue 45"):
+            with self.subTest(after=after):
+                self.assertEqual(ready_for_pr.history_in(f"{marked}\n{after}\n    return 1\n"), [(5, "issue 45")])
+        self.assertEqual(ready_for_pr.history_in(f"{marked}  # changed for issue 45\n"), [(4, "issue 45")])
+        self.assertEqual(ready_for_pr.history_in("# deprecated: use b\nx = 1  # since 0.3.0\ny = 2  # since 0.4.0\n"), [(2, "0.3.0"), (3, "0.4.0")])
+
+    def test_lines_that_a_diff_adds(self) -> None:
+        diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@ def f():\n-x\n+++ b/no.py\n+y\n@@ -9,2 +10,0 @@\n-z\n-z\ndiff --git a/b.py b/b.py\n--- a/b.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+        self.assertEqual(ready_for_pr.added_lines(diff), {"a.py": {1, 2}})
+
+
 class ChosenTestsTest(unittest.TestCase):
     def test_a_grouper_gets_its_tests(self) -> None:
         run, left = ready_for_pr.tests_for(["kagkit/adapters/grouper/mine.py", "scripts/_wiring.py", "tests/test_version.py"], ROOT / "tests")
