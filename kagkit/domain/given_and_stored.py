@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from kagkit.domain.whole_html import WholeHtml
+from kagkit.domain.whole_html import WholeXml
 
 _SHOWN_PARAMETERS = frozenset({"title", "key"})
 _FORM_ONLY = frozenset({"ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute", "ac:adf-fallback"})
@@ -75,10 +75,8 @@ def adf_texts(node: Any) -> Iterator[Given]:
 _Event = tuple[str, str, dict[str, str]]  # start, empty (a tag that ends itself), end, data or mark; tag or data; attributes
 
 
-class _Events(WholeHtml):
+class _Events(WholeXml):
     """What `html.parser` finds, one after the other."""
-
-    CDATA_CONTENT_ELEMENTS = RCDATA_CONTENT_ELEMENTS = ()  # XML knows no element whose content is read in another way  # type: ignore[misc]
 
     def __init__(self) -> None:
         super().__init__()

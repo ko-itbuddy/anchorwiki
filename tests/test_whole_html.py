@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.whole_html import WholeHtml
+from kagkit.domain.whole_html import WholeHtml, WholeXml
 
 
 class _Words(WholeHtml):
@@ -21,8 +21,12 @@ class _Words(WholeHtml):
         self.said.append(data)
 
 
-def read(page: str) -> tuple[list[str], str]:
-    words = _Words()
+class _XmlWords(_Words, WholeXml):
+    pass
+
+
+def read(page: str, parser: type[_Words] = _Words) -> tuple[list[str], str]:
+    words = parser()
     words.feed(page)
     words.close()
     return words.tags, "".join(words.said)
@@ -36,6 +40,11 @@ class WholeHtmlTest(unittest.TestCase):
         ):
             with self.subTest(page=page):
                 self.assertEqual(read(page), (tags, said))
+
+    def test_xml_has_no_element_whose_content_is_read_in_another_way(self) -> None:
+        for name in ("script", "style", "title", "textarea", "xmp", "iframe", "plaintext"):
+            with self.subTest(name=name):
+                self.assertEqual(read(f"<{name}><b>x</b></{name}>", _XmlWords), ([name, "b"], "x"))
 
     def test_tags_that_never_close_stay_text(self) -> None:
         page = '<p x="' * 2

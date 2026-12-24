@@ -32,3 +32,10 @@ class WholeHtml(HTMLParser):
             return i + 1
         self.handle_data(unescape(self.rawdata[i:]))
         return len(self.rawdata)
+
+
+class WholeXml(WholeHtml):
+    """A page of XML: no element has a content that is read in another way, as `script` of HTML has."""
+
+    def set_cdata_mode(self, elem: str, *, escapable: bool = False) -> None:
+        pass
