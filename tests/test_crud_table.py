@@ -111,7 +111,7 @@ class CrudAnswerTest(unittest.TestCase):
     def test_the_other_end_has_the_arrow_the_other_way_and_the_name_of_that_end(self) -> None:
         self.shop()
         said = self.run_it(answer, "Shop.drop 이 뭘 지워?")[1]
-        self.assertIn("`Shop.drop → *` 이 코드가 행을 지우는 테이블 (`deletes`): 1개 중 1개", said)
+        self.assertIn("`Shop.drop(Long) → *` 이 코드가 행을 지우는 테이블 (`deletes`): 1개 중 1개", said)
         packet = json.loads(self.run_it(answer, "Shop.drop 이 뭘 지워?", "--format", "json")[1])
         group = next(g for one in packet["relations"] for g in one["groups"] if g["rel"] == "deletes")
         self.assertEqual((group["arrow"], group["name"], group["name_en"]), ("→", "이 코드가 행을 지우는 테이블", "deletes from"))

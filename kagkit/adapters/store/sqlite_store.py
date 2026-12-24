@@ -15,7 +15,6 @@ from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, letters_of, match_expr, side_by_side
 from kagkit.domain import faults
-from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
@@ -725,10 +724,6 @@ class SqliteStore:
                     r[0]: r[1] for r in conn.execute(
                         f"SELECT docid, {key} FROM {name}_key WHERE {key} IN (SELECT value FROM json_each(?))", (wanted,))
                 }
-                # The row of a document repeats its first passage, so it does not make a word less rare.
-                again = set() if name != "node_fts" else {
-                    r[0] for r in conn.execute("SELECT docid FROM node_fts_key WHERE id >= ? AND id < ?", (f"{DOCUMENT}.", f"{DOCUMENT}/"))}
-                total -= len(again)
                 for word in words:
                     if not (expr := match_expr([word])):
                         continue
@@ -738,7 +733,7 @@ class SqliteStore:
                         own = alone(word, KOREAN_PARTICLES)
                         found = [d for d in found if own.search(unicodedata.normalize("NFC", texts.get(d, "")))]
                     count, holding = out.get(word, (0, set()))
-                    out[word] = (count + sum(d not in again for d in found), holding | {docs[d] for d in found if d in docs})
+                    out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
             return total, out
 
     def holding(self, asked: Sequence[tuple[Sequence[Sequence[str]], Callable[[str], str]]]) -> list[dict[str, str]]:

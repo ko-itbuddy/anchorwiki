@@ -111,7 +111,7 @@ class Servers(unittest.TestCase):
     def test_server_and_parser_find_the_same(self) -> None:
         own = {f"{at}/{path}": text for at, (path, text, _) in enumerate(OTHERS)}
         fixtures = {f.relative_to(ROOT).as_posix(): f.read_text(encoding="utf-8")
-                    for folder in ("tests/fixtures", "examples") for f in (ROOT / folder).rglob("*") if f.is_file() and f.suffix != ".pyc"}
+                    for folder in ("tests/fixtures", "examples") for f in (ROOT / folder).rglob("*") if f.is_file() and has_definitions(f.name)}
         for language, suffixes in (("java", (".java",)), ("php", (".php",)), ("typescript", (".ts", ".tsx", ".js", ".vue"))):
             with self.subTest(language):
                 if (servers := servers_for(language)) is None:

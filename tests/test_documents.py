@@ -145,7 +145,7 @@ class Drawn(Wiki):
 
 
 class Asked(Wiki):
-    def test_a_whole_document_takes_no_place_of_a_passage_that_holds_the_words(self) -> None:
+    def test_the_row_of_a_document_is_not_searched_its_passages_are(self) -> None:
         for n in range(9):
             parts = "".join(f"\n## Part {s}\n\n{f'It answered after 740ms in trial {n}-{s}.' if s in (3, 6) else 'Only weather.'}\n" for s in range(8))
             self.write(f"trials/{n}.md", f"# {'Lantern' if n < 5 else 'Other'} report {n}\n\nGeneral matters of {n}.\n{parts}")
@@ -156,7 +156,6 @@ class Asked(Wiki):
             code, out, err = run_script(answer.main, *args, "--kb", self.kb)
             self.assertEqual(code, 0, err)
             table = "\n".join(line for line in out.splitlines() if line.startswith("| `["))
-            self.assertNotIn("General matters", table if "--type" not in args and "Lantern report 2" not in args else "")
             return table.count("It answered after 740ms"), table
 
         for source in ((), ("--source", "docs")):
@@ -166,8 +165,8 @@ class Asked(Wiki):
                 self.assertGreaterEqual(few, 4)
                 self.assertGreater(more, few)
                 self.assertNotIn("(document)", table)
-        self.assertIn("document.docs/trials/2.md", shown("Lantern report 2")[1])  # asked for by its name
-        self.assertIn("(document)", shown("lantern", "--type", "document")[1])
+                self.assertNotIn("General matters", table)
+        self.assertIn("trials/2.md#Lantern report 2", shown("Lantern report 2")[1])
 
 
 class InGit(Wiki):

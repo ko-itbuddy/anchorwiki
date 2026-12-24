@@ -46,7 +46,6 @@ from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, no
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
-from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
@@ -973,12 +972,6 @@ def execute_query(
                 cited = cited_by(nid for nid in {*typed, *added, *named, *called_so} if may(nid))
                 chunk_hits += [c for c in withheld if (c["source"], c["locator_json"]) in cited]
                 withheld = [c for c in withheld if (c["source"], c["locator_json"]) not in cited]
-            if (free or not only) and not (types or where.types or sorting):
-                # A document is drawn from its passages, and each of them is found by its title too: a row whose own words were found
-                # takes no place from them. It has one when it is asked for by its name or type, or when only a keyword leads to it.
-                node_by_id.read({*typed, *added})
-                as_a_whole = {i for i in {*typed, *added} - called_so if i in node_by_id and node_by_id[i]["type"] == DOCUMENT}
-                typed, added, named = ({i: score for i, score in found.items() if i not in as_a_whole} for found in (typed, added, named))
             unjudged = {c["chunk_id"] for c in withheld}
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
@@ -992,16 +985,7 @@ def execute_query(
             answering = strong
             halves = None
             if called_so:  # then a row or passage without the name is no answer, whatever else it holds
-                node_by_id.read(strong)
-
-                def says_it(i: str) -> bool:
-                    """A passage by what it holds; a row by its own words, not by those of a passage that names many rows."""
-                    if (node := node_by_id.get(i)) is None:
-                        return any(key in kept for key in holding.get(i, ()))
-                    own = f"{i}\n{node['label']}\n{node['summary']}".lower()
-                    return any(key.lower() in own for key in kept)
-
-                without = {i for i in strong if kept and i not in called_so and i not in named and not says_it(i)}
+                without = {i for i in strong if kept and i not in called_so and i not in named and not any(key in kept for key in holding.get(i, ()))}
                 firmest = max(strong.values(), default=1.0)
                 strong = {**{i: much for i, much in strong.items() if i not in without}, **dict.fromkeys(called_so, firmest)}
                 faint = {**{i: held for i, held in faint.items() if i not in called_so}, **{i: list(holding.get(i, ())) for i in without}}
@@ -1053,7 +1037,7 @@ def execute_query(
             if shown and (free or not only):  # who filters by what only a row has asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
                 cited = {(str(ev["source"]), str(ev["locator_json"])) for nid in shown[:5] if nid in strong for ev in ev_by_key.get(format_row_key("node", (nid,)), [])}
                 documents = [by_id[i] for i in by_id if evidence_kind(by_id[i]["source"]) != "code"]
-                chunk_hits = beside_rows(documents, strong, cited, limit)
+                chunk_hits = beside_rows(documents, strong, cited)
             if halves:
                 word_places += [{"words": [w for w in subject if (w in kept) == mine], "in": _places(side, by_id, node_by_id, scored)} for mine, side in ((True, halves[0]), (False, halves[1]))]
             elif chunk_hits and not shown and hasattr(store, "holders"):
