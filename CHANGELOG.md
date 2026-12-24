@@ -22,6 +22,7 @@
 - **읽지 못하는 언어의 코드:** 저장소에 Kotlin, Go, C#처럼 읽지 못하는 언어의 파일이 있으면 `map.py`와 `map.py --status`가 그 수와 이름을 보여 주고, 모두 읽었다(`full`)고 하지 않습니다([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
 - **더 있을 수 있는 관계:** "이 테이블에 누가 써?"에 답할 때, 테이블 이름을 실행 중에 정하는 코드나 읽지 못하는 언어의 파일이 있으면 개수 아래에 그 수와 위치를 적습니다([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
 - **토큰 안내:** 토큰이 거절되면 처음 거절된 이유를 보여 줍니다. 토큰을 안전하게 넣는 방법은 [작성 규격](docs/conventions.md)에 있습니다([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
+- **여러 세션이 함께 쓸 때:** 같은 지식 베이스에 동시에 적으면 가끔 하나가 `No such file or directory`로 실패했습니다. 이제 실패하지 않습니다. 읽기만 하는 명령끼리는 서로 기다리지 않습니다([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
 
 ### 0.4.3 in English
 
@@ -43,6 +44,7 @@
 - **Code in a language that is not read:** when a repository holds files in Kotlin, Go, C# or another such language, `map.py` and `map.py --status` show how many and which, and no longer call the source `full` ([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
 - **Relations that may be missing:** the answer to "who writes this table?" names below the count the places where the table is only known at run time, and the files in a language that is not read ([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
 - **Token advice:** when a token is refused, the first reason is shown. [The conventions page](docs/conventions.md) tells how to enter a token safely ([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
+- **Several sessions at once:** when sessions wrote to one knowledge base at the same time, one of them sometimes failed with `No such file or directory`. It no longer does. Commands that only read do not wait for each other ([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
 
 ## 0.4.2
 
