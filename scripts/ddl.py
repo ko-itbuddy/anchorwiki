@@ -205,8 +205,8 @@ def draw_tables_into_kb(
         print(one_line(f"FAIL tables {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for name, sites in run.low.items():
         print(one_line(f"WARN tables {name}: text search finds {sites} places that may use a table, none was read"), file=sys.stderr)
-    for error in run.written.errors:
-        print(one_line(f"FAIL tables {error}"), file=sys.stderr)
+    for problem in run.written.errors:
+        print(one_line(f"FAIL tables {problem}"), file=sys.stderr)
     if not run.written.ok:
         return 1
     print(
