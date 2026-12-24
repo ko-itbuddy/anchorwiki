@@ -104,7 +104,7 @@ class TestRowsReachTheFiles(unittest.TestCase):
         self.refused(record_row(self.codec, self.dumps, PACK, faults_of, "node", row, [proof("node:b")]), self.files())
 
     def test_an_answer_that_none_fits(self) -> None:
-        asked = {**gap("g", "x"), "origin": "extract", "confidence": "extracted"}
+        asked = {**gap("g", "x"), "origin": "extract", "confidence": "tool-checked"}
         where = {"kind": "code", "locator_json": json.dumps({"path": "x.py", "line_start": 1, "line_end": 1})}
         self.write_x()
         found = [Change("upsert", "node", asked), *(Change("upsert", "evidence", {**proof("node:g", n), **where}) for n in (1, 2))]
