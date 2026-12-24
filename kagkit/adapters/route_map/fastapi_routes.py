@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.python_clients import _Import, _Module, _Source
+from kagkit.adapters.route_map.python_clients import _Import, _Module, _Scope, _Source
 from kagkit.adapters.route_map.spring_settings import is_private
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
@@ -101,6 +101,11 @@ class FastApiRouteReader:
         return result
 
 
+def _called(call: ast.Call) -> ast.Attribute:
+    assert isinstance(call.func, ast.Attribute)  # `read` hands on only calls written `x.name(...)`
+    return call.func
+
+
 def _argument(call: ast.Call, name: str, at: int | None = None) -> ast.expr | None:
     given = next((k.value for k in call.keywords if k.arg == name), None)
     return call.args[at] if given is None and at is not None and at < len(call.args) else given
@@ -127,14 +132,14 @@ class _Reading:
         self.server = server
         self.root = self.config.prefix or ""
         self.joined: dict[_Made, list[_Joined]] = {}
-        self.bodies: dict[int, object] = {}  # class -> the scope of its body
+        self.bodies: dict[int, _Scope | None] = {}  # class -> the scope of its body
         self.names = {id(node): (file, name) for file, module in source.modules.items() for name, node in _functions(module.tree)}
 
     def run(self) -> None:
         calls = [(file, node) for file, module in self.source.modules.items()
                  for node in ast.walk(module.tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
         for file, call in calls:
-            if call.func.attr in ("include_router", "mount"):
+            if _called(call).attr in ("include_router", "mount"):
                 self._join(file, call)
         for file, module in self.source.modules.items():
             for name, function in _functions(module.tree):
@@ -142,7 +147,7 @@ class _Reading:
                     if isinstance(mark, ast.Call) and isinstance(mark.func, ast.Attribute) and mark.func.attr in _VERBS | _LISTED:
                         self._route(file, mark, (name, file, function))
         for file, call in calls:
-            if call.func.attr in _ADDED:
+            if _called(call).attr in _ADDED:
                 self._route(file, call, self._handler(file, _argument(call, "endpoint", 1)))
 
     # which app or router an expression means
@@ -192,7 +197,7 @@ class _Reading:
         there = self.source.modules[places[0].file]
         given = there.scope_of[there.tree].names.get(name, [])
         one = given[0] if len(given) == 1 else None
-        return (places[0].file, one) if isinstance(one, ast.AST) and one.lineno == places[0].row + 1 else None
+        return (places[0].file, one) if isinstance(one, ast.AST) and getattr(one, "lineno", 0) == places[0].row + 1 else None
 
     def _top(self, file: str, name: str, depth: int) -> tuple[str, object] | None:
         module = self.source.modules[file]
@@ -242,14 +247,15 @@ class _Reading:
             return given
         if isinstance(node, ast.JoinedStr):
             parts = [self._text(file, p.value if isinstance(p, ast.FormattedValue) else p) for p in node.values]
-            if None in parts:
+            texts = [p for p in parts if p is not None]
+            if len(texts) < len(parts):
                 return None
-            return _Text("".join(p.text for p in parts), tuple(dict.fromkeys(s for p in parts for s in p.settings)))
+            return _Text("".join(p.text for p in texts), tuple(dict.fromkeys(s for p in texts for s in p.settings)))
         if isinstance(node, (ast.Name, ast.Attribute)):
             found = self._meant(file, node)
-            if found is None or not isinstance(found[1], ast.expr):
+            if found is None or not isinstance(value := found[1], ast.expr):
                 return None
-            file, node = found
+            file, node = found[0], value
         written = literal_text(self.source.value(file, node))
         return _Text(written) if written is not None else None
 
@@ -302,10 +308,10 @@ class _Reading:
         return own.names.get(name, []) if own is not None else []
 
     def _join(self, file: str, call: ast.Call) -> None:
-        mount = call.func.attr == "mount"
+        mount = _called(call).attr == "mount"
         child = self._made(file, _argument(call, "app" if mount else "router", 1 if mount else 0))
-        parent = self._made(file, call.func.value)
-        if parent == _FOREIGN or child == _FOREIGN or child is None and mount:
+        parent = self._made(file, _called(call).value)
+        if isinstance(parent, str) or isinstance(child, str) or child is None and mount:  # a str is `_FOREIGN`
             return
         if child is None:
             self._gap("unknown_router", file, call, detail=_named(_argument(call, "router", 0)))
@@ -340,15 +346,15 @@ class _Reading:
         return name, where, found[1]
 
     def _route(self, file: str, call: ast.Call, handler: tuple[str, str, _Function] | None) -> None:
-        made = self._made(file, call.func.value)
-        if made == _FOREIGN:
+        made = self._made(file, _called(call).value)
+        if isinstance(made, str):  # `_FOREIGN`
             return
         verbs = self._verbs(file, call)
         first = verbs[0] if len(verbs) == 1 else ""
         if made is None:
             # Other libraries have `.get(...)` marks too, so only an address makes this one of ours.
             if (text := self._text(file, _argument(call, "path", 0))) is not None and text.text.startswith("/"):
-                self._gap("unknown_router", file, call, first, text.text, _named(call.func.value))
+                self._gap("unknown_router", file, call, first, text.text, _named(_called(call).value))
             return
         given = _argument(call, "path", 0)
         text = self._text(file, given)
@@ -366,7 +372,7 @@ class _Reading:
         for front in sorted(self._fronts(made), key=str):
             whole = front + text if front is not None else None
             path = _segments(whole.text) if whole is not None else None
-            if front is None or path is None:
+            if whole is None or path is None:
                 self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", file, call, first, text.text, name)
                 continue
             for verb in verbs:
@@ -377,8 +383,8 @@ class _Reading:
                     self.result.routes.append(route)
 
     def _verbs(self, file: str, call: ast.Call) -> list[str]:
-        if call.func.attr in _VERBS:
-            return [call.func.attr.upper()]
+        if _called(call).attr in _VERBS:
+            return [_called(call).attr.upper()]
         given = _argument(call, "methods")
         if given is None:
             return ["GET"]

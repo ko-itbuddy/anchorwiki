@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 
 from kagkit.adapters.route_map.react import names_around, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
@@ -131,6 +131,16 @@ class Symbol:
     name: str = ""  # imported name
     owner: Ref | None = None  # function of a parameter, scope of a variable
 
+    @property
+    def declared(self) -> Ref:
+        assert self.ref is not None  # a function, class or parameter is always made with its node
+        return self.ref
+
+    @property
+    def scope(self) -> Ref:
+        assert self.owner is not None  # a variable or parameter is always made with its owner
+        return self.owner
+
 
 @dataclass(frozen=True)
 class Client:
@@ -241,7 +251,7 @@ class Project:
         for place in self._ask(at.at(site)):
             if place.library:
                 module, _, member = place.library.partition("::")
-                symbol = Symbol("import", source=module, name="default" if member == module else member)
+                symbol: Symbol | None = Symbol("import", source=module, name="default" if member == module else member)
             elif (declared := self._name_node(place)) is None:
                 continue
             else:
@@ -301,7 +311,7 @@ class Project:
             for item in named(node):
                 if item.type != "variable_declarator":
                     continue
-                target, value = child(item, "name"), child(item, "value")
+                target, value = required(item, "name"), child(item, "value")
                 if target.type != "identifier":
                     found.update({each: Symbol("value") for each in _names(target)})
                 elif value is not None and value.type in _FUNCTIONS:
@@ -335,29 +345,29 @@ class Project:
             module.exports = {}
             for node in named(module.root.node):
                 if node.type == "export_statement":
-                    self._export(module, node)
+                    self._export(module.exports, module.root, node)
         return module.exports
 
-    def _export(self, module: Module, node: Node) -> None:
+    def _export(self, exports: dict[str, object], root: Ref, node: Node) -> None:
         declaration, value = child(node, "declaration"), child(node, "value")
         default = any(c.type == "default" for c in node.children)
         if declaration is not None:
             target = child(declaration, "name")
             if default:
-                module.exports["default"] = text(target) if target is not None else module.root.at(declaration)
+                exports["default"] = text(target) if target is not None else root.at(declaration)
             elif target is not None:
-                module.exports[text(target)] = text(target)
+                exports[text(target)] = text(target)
             else:
                 for item in named(declaration):
                     if item.type == "variable_declarator":
-                        module.exports.update({n: n for n in _names(child(item, "name"))})
+                        exports.update({n: n for n in _names(child(item, "name"))})
         elif value is not None:
-            module.exports["default"] = text(value) if value.type == "identifier" else module.root.at(value)
+            exports["default"] = text(value) if value.type == "identifier" else root.at(value)
         else:
             for clause in named(node):
                 for item in named(clause) if clause.type == "export_clause" else []:
                     local = child(item, "name")
-                    module.exports[text(child(item, "alias") or local)] = text(local)
+                    exports[text(child(item, "alias") or local)] = text(local)
 
     def module_of(self, importer: str, specifier: str) -> str | None:
         """A file of the same repository named by a relative or `@/` import."""
@@ -447,7 +457,7 @@ class Project:
 
     def of_module(self, access: Ref) -> Symbol | None:
         """What `Net.send` is when `Net` is a whole module: `import * as Net from "./net"`."""
-        holder, name = child(access.node, "object"), child(access.node, "property")
+        holder, name = required(access.node, "object"), child(access.node, "property")
         if name is None or holder.type != "identifier":
             return None
         module = self.lookup(text(holder), access)
@@ -476,10 +486,10 @@ class Project:
         value = None
         for member in named(child(cls.node, "body")):
             if member.type == "method_definition":
-                label = text(child(member, "name"))
-                if label == name:
+                method = text(required(member, "name"))
+                if method == name:
                     return "method", cls.at(member)
-                if label != "constructor":
+                if method != "constructor":
                     continue
                 for parameter in self.parameters(cls.at(member)):
                     pattern = child(parameter, "pattern")
@@ -506,7 +516,7 @@ class Project:
         """What `a.name` is: the server's answer, else a member of the class around `this`."""
         if (asked := self._asked_member(access)) is not None:
             return asked
-        if child(access.node, "object").type != "this":
+        if required(access.node, "object").type != "this":
             return None
         cls = self.enclosing_class(access)
         return self.member_of_class(cls, text(child(access.node, "property"))) if cls else None
@@ -548,7 +558,7 @@ class Project:
 
     def property_of(self, literal: Ref, entry: Node) -> tuple[str, Ref] | None:
         if entry.type == "pair":
-            label = child(entry, "key")
+            label = required(entry, "key")
             if label.type == "computed_property_name":
                 return None
             return _label(label), literal.at(child(entry, "value"))
@@ -582,7 +592,7 @@ class Project:
             if found.kind == "var" and found.ref:
                 return self.instance_class(found.ref, depth + 1)
             if found.kind == "param":
-                return self.class_named(_type_name(found.ref.node), found.ref)
+                return self.class_named(_type_name(found.declared.node), found.declared)
         if node.type == "member_expression":
             member = self.member(at.at(node))
             if member and member[0] == "type":
@@ -615,7 +625,7 @@ class Project:
             if asked[0] == "value":
                 return self.function_of(asked[1], depth + 1)
             return asked[1] if asked[0] == "method" else None
-        target, name = child(node, "object"), text(child(node, "property"))
+        target, name = required(node, "object"), text(required(node, "property"))
         if holder := self.object_literal(at.at(target)):
             entry = self.entries(holder)[0].get(name)
             return self.function_of(entry, depth + 1) if entry else None
@@ -632,7 +642,7 @@ class Project:
         if node.type == "identifier":
             return self._named_client(text(node), at.at(node), depth)
         if node.type == "call_expression":
-            function, args = _function(node), _arguments(node)
+            function, args = _unwrap(required(node, "function")), _arguments(node)
             if _callee(node) == "inject" and args:
                 return self._angular(text(args[0]), at.at(node))
             if function.type == "member_expression":
@@ -665,7 +675,7 @@ class Project:
                 return Client("axios")
             return Client("superagent") if found.source == "superagent" else None
         if found.kind == "param":
-            return self._angular(_type_name(found.ref.node), found.ref)
+            return self._angular(_type_name(found.declared.node), found.declared)
         if found.kind != "var" or not found.ref:
             return None
         client = self.client_of(found.ref, depth + 1)
@@ -745,8 +755,7 @@ class Project:
     def _gives_query(self, called: Ref, depth: int) -> bool:
         """Whether a function of this repository returns only the part of an address after `?`."""
         function = self.function_of(called, depth + 1)
-        body = child(function.node, "body") if function is not None else None
-        if body is None:
+        if function is None or (body := child(function.node, "body")) is None:
             return False
         given = [body]
         if body.type == "statement_block":
@@ -759,7 +768,7 @@ class Project:
         if found is None or found.kind == "import":
             return (("name", name),)
         if found.kind == "param":
-            return (("arg", found.owner.ident, found.index, name),)
+            return (("arg", found.scope.ident, found.index, name),)
         if found.kind != "var" or found.ref is None:
             return (("value", name),)
         for change in self.assignments(found.owner, name) if found.owner else []:
@@ -783,10 +792,10 @@ class Project:
         chain = "".join(text(node).split()).replace("?.", ".")
         if node.type == "subscript_expression":
             return (("value", chain),)
-        target, name = child(node, "object"), text(child(node, "property"))
+        target, name = required(node, "object"), text(required(node, "property"))
         head = node
         while head.type in ("member_expression", "subscript_expression", "call_expression"):
-            head = child(head, "object") or child(head, "function")
+            head = child(head, "object") or required(head, "function")
         if target.type == "this":
             member = self.member(at)
             if member and member[0] == "value":
@@ -846,8 +855,7 @@ class Project:
         for entry in named(literal.node):
             if entry.type == "spread_element":
                 spread = named(entry)[0]
-                same = before is not None and text(spread) == name
-                found = before(found) if same else self._option(literal.at(spread), prop, found, depth + 1)
+                found = before(found) if before is not None and text(spread) == name else self._option(literal.at(spread), prop, found, depth + 1)
             elif (value := self.property_of(literal, entry)) is not None and value[0] == prop:
                 found = self.value(value[1], depth + 1)
         return found
@@ -871,14 +879,14 @@ class Project:
             literal = self.object_literal(first) if first is not None else None
             return self._literal_option(literal, prop, given, depth + 1) if literal is not None else OPAQUE
 
-        values = {self._assigned_option(found.owner, change, name, prop, default, depth, before) for change in whole}
+        values = {self._assigned_option(found.scope, change, name, prop, default, depth, before) for change in whole}
         if first is not None:
             values.add(before(default))
         return values.pop() if len(values) == 1 else OPAQUE
 
     def _passed_option(self, found: Symbol, name: str, prop: str, default: Value, depth: int) -> Value:
         """An option of a parameter, after what the function itself does with it."""
-        owner = found.owner
+        owner = found.scope
 
         def before(given: Value) -> Value:
             return (("prop", owner.ident, found.index, prop, given),)
@@ -1156,7 +1164,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
             value = child(node, "value")
             if value is not None and value.type in (*_FUNCTIONS, "object"):
                 label = child(node, "name")
-        elif node.type == "pair" and (value := child(node, "value")).type in (*_FUNCTIONS, "object"):
+        elif node.type == "pair" and (value := required(node, "value")).type in (*_FUNCTIONS, "object"):
             label = child(node, "key")
         elif node.type in ("public_field_definition", "field_definition"):
             label, value = child(node, "name") or child(node, "property"), child(node, "value")
@@ -1316,5 +1324,8 @@ class TsCallReader:
                 item = replace(item, said=said.get((ident, item), ()))
             if item not in seen:
                 seen.add(item)
-                (result.calls if isinstance(item, Call) else result.gaps).append(item)
+                if isinstance(item, Call):
+                    result.calls.append(item)
+                else:
+                    result.gaps.append(item)
         return result

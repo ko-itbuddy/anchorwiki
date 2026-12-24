@@ -14,6 +14,7 @@ import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 
 from kagkit.domain.code_map import CodePlace
 from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment
@@ -76,9 +77,9 @@ def _by_types(
                 gone.setdefault(id_without_types(node_id), []).append(node_id)
     every: dict[str, list[CodePlace]] = {}
     for here in defined.values():
-        for place in here:
-            if place.kind == "function":
-                every.setdefault(id_without_types(place.node_id), []).append(place)
+        for one in here:
+            if one.kind == "function":
+                every.setdefault(id_without_types(one.node_id), []).append(one)
     for plain, old in sorted(gone.items()):
         methods = sorted(every.get(plain, []), key=lambda p: p.line)
         for node_id in sorted(old):
@@ -237,7 +238,7 @@ def find_renames(
     for node_id, cited in (*nodes, *removed):
         place = place_of(node_id)
         here = defined.get((place[1], place[2])) if place and node_id not in found.nodes else None
-        if here is None or any(p.qualname == place[3] for p in here):
+        if not place or here is None or any(p.qualname == place[3] for p in here):
             continue
         longer = [p for p in here if new_id(p.kind, p.source, p.path, place[3]) == node_id
                   and without_types(p.qualname).endswith(f".{place[3]}") and f"node:{p.node_id}" not in stored]
@@ -282,9 +283,9 @@ def find_renames(
     for row in stored.values():
         if row.get("type") == GAP and str(row["id"]) not in found.nodes and (asker := str(attrs_of(row).get("from"))) in found.nodes:
             base, _, asks = str(row["id"]).rpartition("#")
-            was, now = place_of(asker), place_of(found.askers.get(str(row["id"]), found.nodes[asker]))
-            if was and now and base == new_id(GAP, *was[1:]):
-                found.nodes[str(row["id"])] = f"{new_id(GAP, *now[1:])}#{asks}"
+            was, moved = place_of(asker), place_of(found.askers.get(str(row["id"]), found.nodes[asker]))
+            if was and moved and base == new_id(GAP, *was[1:]):
+                found.nodes[str(row["id"])] = f"{new_id(GAP, *moved[1:])}#{asks}"
     return found
 
 
@@ -306,7 +307,7 @@ def take_along(rows: Rows, renames: Renames) -> tuple[Rows, dict[str, list[str]]
         for number, item in enumerate(items):
             locator = json.loads(item["locator_json"])
             tells = locator.get("symbol", "") == (was[3] if was else None)
-            if now and tells and "#" not in ids[0] and locator.get("path") == now[2] and (number == 0 or was[3]):
+            if now and tells and "#" not in ids[0] and locator.get("path") == now[2] and (number == 0 or (was and was[3])):
                 item["locator_json"] = canonical_json({**locator, "symbol": now[3]})
         return items
 
@@ -341,7 +342,7 @@ def take_along(rows: Rows, renames: Renames) -> tuple[Rows, dict[str, list[str]]
     order: dict[str, list[str]] = {}  # key of a row that was several -> the keys these had; the last one is the row that stays
     for (table, _), each in versions.items():
         if len(each) > 1:
-            each.sort(key=lambda v: _weight(table, *v, keys, verdicts, stamps))
+            each.sort(key=lambda v: _weight(table, v[0], v[1], keys, verdicts, stamps))
             order[row_key_for_row(table, each[-1][1])] = [old for old, _ in each]
         out.setdefault(table, []).append(each[-1][1])
     lost = {old for olds in order.values() for old in olds[:-1]}
@@ -353,16 +354,16 @@ def take_along(rows: Rows, renames: Renames) -> tuple[Rows, dict[str, list[str]]
         old = str(review["row_key"])
         stamp = stamps.get((old, str(review["row_sha256"])), review["row_sha256"])
         reviews.setdefault(keys.get(old, old), []).append((old, dict(review, row_key=keys.get(old, old), row_sha256=stamp)))
-    for key, items in reviews.items():
+    for key, told in reviews.items():
         if key in order:  # what was said of the row that stays counts last
-            items.sort(key=lambda r: (order[key].index(r[0]), int(r[1]["round"])))
-            items = [(old, dict(review, round=n)) for n, (old, review) in enumerate(items, 1)]
-        out.setdefault("review", []).extend(review for _, review in items)
-    return Rows({t: sorted(items, key=lambda r, t=t: row_pk_tuple(t, r)) for t, items in out.items()}), moved
+            told.sort(key=lambda r: (order[key].index(r[0]), int(r[1]["round"])))
+            told = [(old, dict(review, round=n)) for n, (old, review) in enumerate(told, 1)]
+        out.setdefault("review", []).extend(review for _, review in told)
+    return Rows({t: sorted(items, key=partial(row_pk_tuple, t)) for t, items in out.items()}), moved
 
 
 def _weight(
-    table: str, old: str, row: Row, keys: Mapping[str, str], verdicts: Mapping[str, Row], stamps: Mapping[tuple[str, str], str]
+    table: str, old: str, row: Row, keys: Mapping[str, str], verdicts: Mapping[str, Mapping[str, object]], stamps: Mapping[tuple[str, str], str]
 ) -> tuple[int, bool]:
     """Which of the rows that become one stays: the refuted one, else the confirmed one, else what a person or a model wrote."""
     said = verdicts.get(old)
@@ -380,7 +381,9 @@ def _weight(
 
 def _with_new_words(old: Row, row: Row) -> Row:
     """What a tool wrote about the name says the new one; what a person wrote stays."""
-    was, now = place_of(str(old["id"]))[3], place_of(str(row["id"]))
+    before, now = place_of(str(old["id"])), place_of(str(row["id"]))
+    assert before and now  # only function and class rows come here, and their ids name a file
+    was = before[3]
     attrs = attrs_of(row)
     if attrs.get("symbol") == was:
         attrs["symbol"] = now[3]

@@ -431,8 +431,8 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
     lines: list[str] = []
     code = _cell if korean else in_text
     if len(relations) > OPENED:
-        name, one = str(relations[0]["label"]), str(relations[0]["id"])
-        ask = to_copy("uv run scripts/answer.py --kb <dir>", one, "its full id")
+        name, first = str(relations[0]["label"]), str(relations[0]["id"])
+        ask = to_copy("uv run scripts/answer.py --kb <dir>", first, "its full id")
         lines.append(
             f"- **`{_code(name)}`: 항목 {len(relations)}개가 이 이름입니다.** 모두 아래에 있고 관계 목록은 앞의 {OPENED}개만 펼쳤습니다. 하나만 물으려면 그 전체 id 로: {ask}" if korean
             else f"  {len(relations)} things are called {in_text(name)}: all are named here, the lists of the first {OPENED} are written out; ask for one by its full id: {ask}")
