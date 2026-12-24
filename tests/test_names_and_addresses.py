@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.vcs.git_vcs import _is_ref  # noqa: E402
 from kagkit.adapters.vcs.server_turns import server_of  # noqa: E402
 from kagkit.domain.cache_policy import is_denied_cache_path  # noqa: E402

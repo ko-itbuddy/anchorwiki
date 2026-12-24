@@ -101,6 +101,7 @@ class KnowledgeBase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name).resolve()
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.top / "cache")}))
         self.kb = self.top / "wiki" / "kb"
         self.docs = self.top / "docs"
         self.docs.mkdir()
