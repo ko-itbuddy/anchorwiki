@@ -16,10 +16,6 @@ from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*-\d+$")
-_JIRA_BROWSE_URL_RE = re.compile(
-    r"^(https?://[^/?#]+(?:/[^?#]+)?)/browse/([A-Z][A-Z0-9_]*-\d+)(?:[?#].*)?$",
-    re.IGNORECASE,
-)
 
 
 def _address(url: str) -> SplitResult:
@@ -40,12 +36,12 @@ def parse_jira_url(url_or_key: str, base_url: str = "") -> dict[str, Any]:
     clean_base = base_url.strip().rstrip("/")
     parts, base = _address(raw), _address(clean_base)
 
-    m = _JIRA_BROWSE_URL_RE.match(raw)
-    if m:
-        prefix, key = m.group(1), m.group(2).upper()
+    *before, page, last = ["", "", *parts.path.split("/")]
+    key = last.upper()
+    if parts.scheme in ("http", "https") and parts.hostname and page.lower() == "browse" and all(before[3:]) and JIRA_KEY_RE.match(key):
         return {
             "ticket_key": key,
-            "origin_url": f"{prefix}/browse/{key}",
+            "origin_url": f"{parts.scheme}://{parts.netloc}{'/'.join(before[2:])}/browse/{key}",
             "host": parts.hostname or "",
             "slug": f"jira-{key.lower()}",
         }
