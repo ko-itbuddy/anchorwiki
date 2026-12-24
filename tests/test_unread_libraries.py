@@ -130,6 +130,15 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("Fastify", self.draw())
         self.assertNotIn("may be short", self.run_it(query, "--type", "route"))
 
+    def test_a_kind_that_falls_by_more_than_half_is_said_with_the_numbers(self) -> None:
+        routes = "".join(f"app.get('/r{n}', (q, r) => r.end());\n" for n in range(4))
+        head = "import express from 'express';\nconst app = express();\n"
+        commit(self.api, {"src/server.ts": head + routes})
+        self.assertNotIn("fell from", self.draw())
+        commit(self.api, {"src/server.ts": head + routes.splitlines(keepends=True)[0] * 1})
+        self.assertIn("WARN map api: routes fell from 4 to 1", self.draw())
+        self.assertNotIn("fell from", self.draw())
+
     def test_a_pack_without_the_reason_still_takes_the_map(self) -> None:
         types = self.top / "pack" / "types.toml"
         types.write_text(types.read_text(encoding="utf-8").replace('library-unread = "tool"\n', ""), encoding="utf-8")

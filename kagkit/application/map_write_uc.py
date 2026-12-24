@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -36,6 +36,9 @@ _MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"}
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
 _THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
 _UNREAD_LIBRARY = "library-unread"
+# Kind of a row -> how a fall of its count is said.
+_COUNTED = {"route": "routes", "queue": "queues", "schedule": "schedules", "requests": "requests", "routes": "route handlers",
+            "calls": "calls", "publishes": "sent messages", "consumes": "received messages", "uses_component": "uses of components"}
 _CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
@@ -84,6 +87,7 @@ class MapOutcome:
     schedules_left_out: int = 0  # the pack has no place for them
     components_left_out: int = 0  # places that use a component, for which the pack has no relation
     libraries_left_out: int = 0  # libraries that are not read, for which the pack has no gap reason or relation
+    fallen: tuple[tuple[str, str, int, int], ...] = ()  # (source, kind, before, now): a kind that lost more than half of its rows
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
 
@@ -98,6 +102,19 @@ def holds_components(pack: Pack) -> bool:
     """The same for the relation between a part of the code and a component that it shows."""
     rel = pack.rels.get(USES_COMPONENT)
     return rel is not None and rel.allows("function", "function") and "component-unresolved" in pack.gap_reasons
+
+
+def _fallen(before: Rows, after: Rows, sources: Collection[str]) -> tuple[tuple[str, str, int, int], ...]:
+    """The kinds of which a source that was read again has less than half of the rows that the tools drew for it."""
+    counted = []
+    for rows in (before, after):
+        source = {str(e["row_key"]): str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
+        counted.append(Counter(
+            (source.get(row_key_for_row(table, row), ""), str(row[column]))
+            for table, column in (("node", "type"), ("edge", "rel")) for row in rows.table(table)
+            if row["origin"] == "extract" and row[column] in _COUNTED))
+    was, now = counted
+    return tuple((name, _COUNTED[kind], n, now[name, kind]) for (name, kind), n in sorted(was.items()) if name in sources and now[name, kind] * 2 < n)
 
 
 class _MapError(ValueError):
@@ -717,6 +734,7 @@ def write_map(
         schedules_left_out=left_out,
         components_left_out=parts_left_out,
         libraries_left_out=libraries_left_out,
+        fallen=_fallen(rows, updated, commits),
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),

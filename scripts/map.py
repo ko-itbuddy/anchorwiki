@@ -549,6 +549,8 @@ def draw_into_kb(
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    for name, kind, was, now in written.fallen:
+        print(one_line(f"WARN map {name}: {kind} fell from {was} to {now} since the last map"))
     print_libraries(ctx, done, only)
     if not dry_run:
         print_waiting(ctx, only)
