@@ -8,7 +8,8 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file, is_word
+from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file
+from kagkit.domain.signs import is_word
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml

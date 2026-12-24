@@ -8,7 +8,6 @@ it comes from, so its changes are not reported.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -16,6 +15,7 @@ from typing import TYPE_CHECKING
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_types import JavaType, argument, split_generic
+from kagkit.domain.signs import begins_with
 from kagkit.domain.table_access import CALL, UPDATE, WRITE, Unsure, mark
 
 if TYPE_CHECKING:
@@ -23,18 +23,18 @@ if TYPE_CHECKING:
 
 _TRANSACTIONAL = frozenset({
     "org.springframework.transaction.annotation.Transactional", "jakarta.transaction.Transactional", "javax.transaction.Transactional"})
-_NO_TRANSACTION = re.compile(r"\b(NOT_SUPPORTED|NEVER|SUPPORTS)\b")
+_NO_TRANSACTION = frozenset({"NOT_SUPPORTED", "NEVER", "SUPPORTS"})
 _TRANSIENT = frozenset({"jakarta.persistence.Transient", "javax.persistence.Transient"})
 _IMMUTABLE = frozenset({"org.hibernate.annotations.Immutable"})
 _SETTERS = frozenset({"lombok.Setter", "lombok.Data"})
-_READS = re.compile(r"(find|get|read|query|search|stream)(?=[A-Z]|$)")
+_READS = ("find", "get", "read", "query", "search", "stream")
 # Calls that hand on what was loaded: of an Optional, a list, a stream.
 _HANDS_ON = frozenset("get orElseThrow orElse orElseGet stream filter findFirst findAny getFirst getLast next iterator".split())
 _GIVES_TO_LAMBDA = frozenset("ifPresent ifPresentOrElse forEach map flatMap peek".split())
 _FOR_EFFECT = frozenset("ifPresent ifPresentOrElse forEach peek".split())
 _LETS_GO = frozenset({"detach", "evict"})  # one entity; `clear` and `close` let all of them go
-_CHANGES_A_FIELD = re.compile(r"(add|remove|clear|put|set|replace|retain|push|poll|sort)(?=[A-Z]|$)")
-_ONLY_TELLS = re.compile(r"(get|is|has|to|equals|hashCode|compareTo)(?=[A-Z]|$)")
+_CHANGES_A_FIELD = ("add", "remove", "clear", "put", "set", "replace", "retain", "push", "poll", "sort")
+_ONLY_TELLS = ("get", "is", "has", "to", "equals", "hashCode", "compareTo")
 _DEPTH = 6
 
 
@@ -164,7 +164,8 @@ class ManagedChanges:
         only_reads = argument(mark, "readOnly")
         if only_reads is not None and text(only_reads) == "true":
             return False
-        if only_reads is not None and text(only_reads) != "false" or _NO_TRANSACTION.search(text(mark)):
+        if only_reads is not None and text(only_reads) != "false" or any(
+                n.type == "identifier" and text(n) in _NO_TRANSACTION for n in walk(mark)):
             return None
         return True
 
@@ -202,7 +203,7 @@ class ManagedChanges:
                     made = self.source._marked(kind, kind.node, _SETTERS) or self.source._marked(kind, declared[0], _SETTERS)
                     return self._stored(owner, name) if made else None
             return None
-        return False if _ONLY_TELLS.match(method) else None
+        return False if begins_with(method, _ONLY_TELLS) else None
 
     def _body_changes(self, owner: JavaType, method: Node, depth: int) -> bool | None:
         body = child(method, "body")
@@ -225,7 +226,7 @@ class ManagedChanges:
                     if inner:
                         return True
                     doubt |= inner is None
-                elif self._own_field(holder, local) and _CHANGES_A_FIELD.match(name):
+                elif self._own_field(holder, local) and begins_with(name, _CHANGES_A_FIELD):
                     doubt = True  # a list or an object inside: which table it changes is another question
         return None if doubt else False
 
@@ -291,7 +292,7 @@ class ManagedChanges:
 
     def _from_repository(self, repository: str, method: str) -> _Loaded | None:
         entity, owner = self.source.repositories[repository] or "", self.types.get(repository)
-        if not _READS.match(method) or owner is None or not self._entity(entity):
+        if not begins_with(method, _READS) or owner is None or not self._entity(entity):
             return None
         for item in owner.methods:
             if text(child(item, "name")) == method:  # a query may also give a number or another class

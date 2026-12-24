@@ -7,16 +7,15 @@ expression that makes it says so; a call that only looks like one is a gap.
 from __future__ import annotations
 
 import posixpath
-import re
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import _CONFIG, _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function
+from kagkit.adapters.route_map.ts_calls import _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, configures_typescript, enclosing_function, grammar_of
 from kagkit.adapters.route_map.ts_packages import Linked
 from kagkit.adapters.table_access.prisma_schema import PrismaModel, PrismaSchema
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
 from kagkit.domain.now_reading import one_by_one
@@ -41,8 +40,6 @@ from kagkit.domain.table_access import (
 READS = {"npm": ("@prisma/client", "typeorm", "pg", "mysql", "@neondatabase/serverless", "@vercel/postgres")}  # the libraries it reads, as adapters/libraries/known.toml names them
 
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
-_SITES = re.compile(
-    r"@Entity\(|\$(?:query|execute)Raw|\b(?:prisma|tx)\.\w+\.\w+\(|getRepository\(|\.query\(\s*[`'\"]\s*(?:select|insert|update|delete)\b", re.IGNORECASE)
 _DRIVERS = {
     "pg": "postgres", "postgres": "postgres", "pg-promise": "postgres", "@neondatabase/serverless": "postgres", "@vercel/postgres": "postgres",
     "mysql": "mysql", "mysql2": "mysql", "mysql2/promise": "mysql", "mariadb": "mysql",
@@ -91,7 +88,7 @@ _REPO_NOTHING = frozenset("create merge hasId getId extend metadata target manag
 _QB_WRITES = frozenset("insert update delete softDelete restore".split())
 _QB_ENDS = frozenset("""getMany getOne getOneOrFail getRawMany getRawOne getRawAndEntities getManyAndCount getCount getExists
     execute stream""".split())
-_QB_JOINS = re.compile(r"(?:left|inner)Join(?:AndSelect|AndMapOne|AndMapMany)?$")
+_QB_JOINS = frozenset(side + more for side in ("leftJoin", "innerJoin") for more in ("", "AndSelect", "AndMapOne", "AndMapMany"))
 _RELATIONS = frozenset("OneToMany ManyToOne OneToOne ManyToMany".split())
 Link = tuple[str, "Node | None"]
 
@@ -134,7 +131,7 @@ def _value(given: Node) -> str | None:
 
 def _configures(rel_path: str) -> bool:
     """The file says where an import leads; it holds no code."""
-    return posixpath.basename(rel_path) == "package.json" or bool(_CONFIG.search(rel_path))
+    return posixpath.basename(rel_path) == "package.json" or configures_typescript(rel_path)
 
 
 def _awaited(call: Node) -> bool:
@@ -194,6 +191,21 @@ def unroll(node: Node) -> tuple[Node, list[Link]]:
             return node, links[::-1]
 
 
+def _is_site(node: Node) -> bool:
+    """`prisma.order.findMany(..)`, `$queryRaw`, `getRepository(..)`, `db.query('SELECT ..')`, `@Entity(..)`"""
+    if node.type == "property_identifier":
+        return text(node).startswith(("$queryRaw", "$executeRaw"))
+    function = child(node, "function") if node.type == "call_expression" else None
+    if function is None:
+        return False
+    if function.type == "identifier":
+        return text(function) == "getRepository" or text(function) == "Entity" and node.parent.type == "decorator"
+    *_, before, _, name = ["", "", *(part.strip() for part in text(function).split("."))]
+    first = text(_arguments(node)[0]).strip("`'\" \t\r\n").lower() if name == "query" and _arguments(node) else ""
+    return function.type == "member_expression" and (
+        before in ("prisma", "tx") or name == "getRepository" or first.startswith(("select", "insert", "update", "delete")))
+
+
 class TypeScriptTableReader:
     name = "ts-tables"
     version = f"5+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
@@ -208,7 +220,8 @@ class TypeScriptTableReader:
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts")) else "javascript"
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITES.findall(t)) for n, t in files.items() if not n.endswith(".prisma") and not _configures(n))
+        return sum(_is_site(node) for name, source in files.items() if not name.endswith(".prisma") and not _configures(name)
+                   for node in walk(parse_loosely(grammar_of(name), source.encode("utf-8"))))
 
     def read(self, files: dict[str, str]) -> TableUse:
         use = TableUse()
@@ -244,7 +257,7 @@ class _Reader:
         self.prefixed = self.renamed = False
         # `$use` and `$extends` can turn a delete into an update.
         self.own_deletes = bool(self.schema.models) and any(
-            node.type == "call_expression" and re.search(r"\.\$(?:use|extends)$", text(child(node, "function"))) and "delete" in text(node)
+            node.type == "call_expression" and text(child(node, "function")).endswith((".$use", ".$extends")) and "delete" in text(node)
             for module in self.project.modules.values() for node in walk(module.root.node))
         if "typeorm" in self.every_driver:
             for module in self.project.modules.values():
@@ -374,7 +387,7 @@ class _Reader:
         content = self._text(at_body, seen)
         if not looks_like_sql(content):
             if name in ("query", "execute", "$queryRawUnsafe", "$executeRawUnsafe") and self.drivers[at.file] \
-                    and re.fullmatch(r"\s*(?:anc_hole_\d+\s*)+", content) and self._runs_sql(at, function):
+                    and only_holes(content) and self._runs_sql(at, function):
                 self._unsure(at, {"$queryRawUnsafe": READ, "$executeRawUnsafe": WRITE}.get(name, EITHER), "SQL from a variable")
                 return True
             return False
@@ -1221,7 +1234,7 @@ class _Reader:
                     aliases[label or first.name] = first
                 elif args and name in ("from", "into") or args and name == "update" and _unwrap(args[0]).type != "object":
                     main = None
-            elif _QB_JOINS.match(name) and args:
+            elif name in _QB_JOINS and args:
                 if "Map" in name:
                     args = args[1:]
                     first = self._entity_named(origin.at(args[0])) if args else None

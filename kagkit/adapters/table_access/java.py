@@ -38,6 +38,7 @@ from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import last, last_with_types
+from kagkit.domain.signs import begins_with
 from kagkit.domain.table_access import (
     CREATE,
     DEFAULT_BASE,
@@ -182,11 +183,6 @@ def _is_settings(path: str) -> bool:
     if name.startswith(("application", "bootstrap")):
         return name.endswith((".properties", ".yml", ".yaml"))
     return name.startswith(("hibernate", "jpa")) and name.endswith(".properties")
-
-
-def _derived(name: str, words: tuple[str, ...]) -> bool:
-    """Whether a method name begins with one of these words: `find`, `findByName`, not `finder`."""
-    return any(name.startswith(w) and (name == w or name[len(w)].isupper()) for w in words)
 
 
 def _sites(source: str) -> int:
@@ -751,9 +747,9 @@ class _Source:
             self.use.unsure.append(Unsure(spot, EITHER, "stored procedure"))
         elif name in _INHERITED:
             self._entity_use(spot, _INHERITED[name], entity, package, name, in_query=name in _IN_ONE_QUERY, by_repository=True)
-        elif _derived(name, _DERIVED_READ):
+        elif begins_with(name, _DERIVED_READ):
             self._entity_use(spot, READ, entity, package)
-        elif _derived(name, _DERIVED_WRITE):
+        elif begins_with(name, _DERIVED_WRITE):
             self._entity_use(spot, DELETE, entity, package, name)
         else:
             self.use.unsure.append(Unsure(spot, does, f"{kind.qualname}.{name} is no query by name"))
@@ -767,7 +763,7 @@ class _Source:
         name = text(child(method, "name"))
         if self._marked(kind, method, _PROCEDURE) is not None:
             return EITHER
-        return _INHERITED.get(name) or (READ if _derived(name, _DERIVED_READ) else WRITE if _derived(name, _DERIVED_WRITE) else EITHER)
+        return _INHERITED.get(name) or (READ if begins_with(name, _DERIVED_READ) else WRITE if begins_with(name, _DERIVED_WRITE) else EITHER)
 
     def _scripts(self, value: str, namespace: str) -> list[tuple[str, str]]:
         if not value.lstrip().startswith("<script>"):

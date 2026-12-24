@@ -7,12 +7,12 @@ Order of the files, the last one wins: `application.*`, then `application-<envir
 from __future__ import annotations
 
 import posixpath
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.redaction import find_values
+from kagkit.domain.signs import at_humps, is_word
 
 _ON_PROFILE = ("spring.config.activate.on-profile", "spring.profiles")
 _OTHER_CONDITION = "spring.config.activate.on-cloud-platform"
@@ -42,30 +42,31 @@ def same_key(key: str) -> str:
 
 # The last words of a name whose value is never taken over.
 _PRIVATE_WORDS = frozenset("token secret password passwd pwd pass credential credentials key".split())
-_PRIVATE_END = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|auth|sign|signing|encryption)key)\d*$")
+_PRIVATE_ENDS = ("token", "secret", "password", "passwd", "pwd", "credential", "credentials", "apikey", "accesskey", "privatekey",
+                 "secretkey", "authkey", "signkey", "signingkey", "encryptionkey")
+
+
+def ends_private(key: str) -> bool:
+    """For a name as `same_key` gives it; a number behind it changes nothing."""
+    return key.rstrip("0123456789").endswith(_PRIVATE_ENDS)
 
 
 def is_private(name: str, value: str = "") -> bool:
     """Whether a setting's name, or what it holds, says that its value is not to be shown."""
-    words = re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).lower())
+    words = "".join(c if c.isascii() and c.isalpha() else " " for c in at_humps(name, " ").lower()).split()
     if "[" in name:
         words += [w.removesuffix("s") for w in words]  # `api-keys[0]` is one of several keys
-    if any(w in _PRIVATE_WORDS or _PRIVATE_END.search(w) for w in words) or _PRIVATE_END.search(same_key(name)):
+    if any(w in _PRIVATE_WORDS or ends_private(w) for w in words) or ends_private(same_key(name)):
         return True
     return bool(value) and bool(find_values(f"{name}: {value}") or find_values(value))
 
 
-def is_word(value: str, also: str = "_") -> bool:
-    """Letters, digits and the signs of `also`, at least one of them."""
-    return bool(value) and all(c.isalnum() or c in also for c in value)
-
-
-def _place(path: str) -> tuple[bool, str] | None:
-    """(in `config/`, environment) of an application settings file; None for any other file."""
+def settings_place(path: str, names: tuple[str, ...] = ("application",)) -> tuple[bool, str] | None:
+    """(in `config/`, environment) of a settings file with one of these names; None for any other file."""
     folder, name = posixpath.split(path)
     stem, _, ending = name.rpartition(".")
     base, dash, environment = stem.partition("-")
-    if ending not in ("properties", "yml", "yaml") or base != "application" or dash and not is_word(environment, "_-"):
+    if ending not in ("properties", "yml", "yaml") or base not in names or dash and not is_word(environment, "_-"):
         return None
     under = f"/{folder}"
     config = under.endswith("/src/main/resources/config")
@@ -73,7 +74,7 @@ def _place(path: str) -> tuple[bool, str] | None:
 
 
 def is_application_file(path: str) -> bool:
-    return _place(path) is not None
+    return settings_place(path) is not None
 
 
 def _escaped(text: str, at: int) -> tuple[str, int]:
@@ -159,7 +160,7 @@ class Settings:
     unread: set[str] = field(default_factory=set)  # environments with a file that is not valid: it may set anything
 
     def add(self, name: str, source: str) -> None:
-        place = _place(name)
+        place = settings_place(name)
         assert place is not None
         config, own = place
         group = (bool(own), config, name.endswith(".properties"))

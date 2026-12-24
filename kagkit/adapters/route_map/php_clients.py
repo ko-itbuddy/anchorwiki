@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
-
-from kagkit.adapters.route_map.backend import VERBS, finished, joined, variables, with_server
+from kagkit.adapters.route_map.backend import ABSOLUTE, VERBS, finished, joined, variables, with_server
 from kagkit.adapters.route_map.laravel_jobs import LaravelJobs
 from kagkit.adapters.route_map.laravel_routes import _arguments, _array, _string
 from kagkit.adapters.route_map.messages import uses_of
 from kagkit.adapters.route_map.php_code import PhpCode, chain
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value
 from kagkit.domain.now_reading import one_by_one
@@ -22,11 +20,23 @@ READS = {"php": ("Illuminate\\Support\\Facades\\Http", "GuzzleHttp")}  # the lib
 _HTTP = "Illuminate\\Support\\Facades\\Http"
 _GUZZLE = ("GuzzleHttp\\Client", "GuzzleHttp\\ClientInterface")
 # Links of an `Http::` chain that leave the address alone.
-_NEUTRAL = re.compile(
-    r"(?:with(?!Options$|UrlParameters$|Middleware$|RequestMiddleware$)\w*|as\w+|accept\w*|timeout|connectTimeout|retry"
-    r"|throw\w*|attach|contentType|bodyFormat|replaceHeaders|sink|dump|async|maxRedirects|createPendingRequest)$")
-_ABSOLUTE = re.compile(r"https?://")
-_SITE = re.compile(r"\bHttp::(?!fake|assert|response|preventStray|macro)\w+\s*\(|new\s+\\?(?:GuzzleHttp\\)?Client\s*\(")
+_NEUTRAL = frozenset(
+    "timeout connectTimeout retry attach contentType bodyFormat replaceHeaders sink dump async maxRedirects createPendingRequest".split())
+_NEUTRAL_FRONTS = ("with", "as", "accept", "throw")
+_SETS_ADDRESS = frozenset("withOptions withUrlParameters withMiddleware withRequestMiddleware".split())
+_NO_REQUEST = ("fake", "assert", "response", "preventStray", "macro")  # how calls of `Http` begin that ask nobody
+
+
+def _is_neutral(link: str) -> bool:
+    return link in _NEUTRAL or link.startswith(_NEUTRAL_FRONTS) and link not in _SETS_ADDRESS
+
+
+def _is_site(node: Node) -> bool:
+    """`Http::get(..)`, `new Client(..)`"""
+    if node.type == "scoped_call_expression":
+        return text(child(node, "scope")).rpartition("\\")[2] == "Http" and not text(child(node, "name")).startswith(_NO_REQUEST)
+    return node.type == "object_creation_expression" and any(
+        n.type in ("name", "qualified_name") and text(n).lstrip("\\") in ("Client", "GuzzleHttp\\Client") for n in named(node)[:1])
 
 
 class PhpClientReader:
@@ -42,7 +52,8 @@ class PhpClientReader:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(source)) for source in files.values())
+        return sum(_is_site(node) for source in files.values() if "Http::" in source or "Client" in source
+                   for node in walk(parse_loosely("php", source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         return with_server(self._servers, repo, "php", files, lambda server: self._read(repo, files, config, server))
@@ -104,7 +115,7 @@ def _facade(php: PhpCode, repo: str, file: str, node: Node) -> Call | Gap | None
             filled = True
         elif step == "withOptions" and step_given and _option(step_given[0], "base_uri") is False:
             continue
-        elif not _NEUTRAL.match(step):
+        elif not _is_neutral(step):
             base = OPAQUE  # a macro or an option that may set the address
     url = php.value(file, rest[0])
     if filled:
@@ -116,7 +127,7 @@ def _facade(php: PhpCode, repo: str, file: str, node: Node) -> Call | Gap | None
 
 def _after_base(url: Value) -> Value:
     """`orders` and `/orders` mean the same behind a Laravel base URL."""
-    if url and url[0][0] == "lit" and not url[0][1].startswith("/") and not _ABSOLUTE.match(url[0][1]):
+    if url and url[0][0] == "lit" and not url[0][1].startswith(("/", *ABSOLUTE)):
         return (("lit", "/" + url[0][1]), *url[1:])
     return url
 
@@ -142,7 +153,7 @@ def _guzzle(php: PhpCode, repo: str, file: str, node: Node) -> Call | Gap | None
     made = php.made(child(node, "object"))
     if made is None:
         address = php.value(file, asked[1][0])
-        if not (address and address[0][0] == "lit" and _ABSOLUTE.match(address[0][1])):
+        if not (address and address[0][0] == "lit" and address[0][1].startswith(ABSOLUTE)):
             return None
         spot = php.spot(repo, file, node, child(node, "name"))  # a full address, but by whom?
         return Gap("call", "unknown_client", repo, file, spot.line, asked[0], line_end=spot.line_end,

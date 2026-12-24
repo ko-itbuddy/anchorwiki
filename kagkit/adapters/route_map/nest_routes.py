@@ -7,18 +7,18 @@ other one, and every part that is not a plain text, gives a gap and never a shor
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref, TsCallReader, _arguments, _function, _unwrap
+from kagkit.adapters.route_map.ts_calls import Project, Ref, TsCallReader, _arguments, _function, _unwrap, grammar_of
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, Gap, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -26,7 +26,6 @@ READS = {"npm": ("@nestjs/common",)}  # the libraries it reads, as adapters/libr
 
 _COMMON, _CORE = "@nestjs/common", "@nestjs/core"
 _VERBS = {**{v.capitalize(): v.upper() for v in "get post put patch delete head options".split()}, "All": ANY_VERB, "Sse": "GET"}
-_SITE = re.compile(rf"^[ \t]*@(?:{'|'.join(_VERBS)})\(", re.M)
 _CLASSES = ("class_declaration", "abstract_class_declaration", "class")
 _DEPTH = 12
 NEUTRAL = ""  # a version that adds nothing to the address
@@ -61,6 +60,20 @@ class _Served:
     front: str | None  # path given to its module; None = not known
 
 
+def _is_site(node: Node) -> bool:
+    """`@Get(..)`"""
+    call = named(node)[0] if node.type == "decorator" and named(node) else None
+    return call is not None and call.type == "call_expression" and text(child(call, "function")) in _VERBS
+
+
+def _above_wildcard(written: str) -> str:
+    """`orders` of `orders/*`, `orders/*rest`, `orders/{*rest}`, `orders{/*rest}` and `orders/(.*)`."""
+    if written.endswith("(.*)"):
+        return written.removesuffix("(.*)").removesuffix("/")
+    front, star, name = written.removesuffix("}").rpartition("*")
+    return front.removesuffix("/").removesuffix("{").removesuffix("/") if star and (not name or is_word(name)) else written
+
+
 class NestRouteReader:
     name = "nest-routes"
     version = f"1+{grammar_version('tree-sitter-typescript')}"
@@ -75,7 +88,9 @@ class NestRouteReader:
         return None if rel_path.endswith(".vue") else self._wanted.language(rel_path)
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(source)) for source in files.values() if _COMMON in source)
+        return sum(
+            _is_site(node) for name, source in files.items() if _COMMON in source and not name.endswith(".json")
+            for node in walk(parse_loosely(grammar_of(name), source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         if not any(_COMMON in source for name, source in files.items() if not name.endswith(".json")):
@@ -267,7 +282,7 @@ class _Reading:
                 if (method := entry.get("method")) is not None:
                     verb = text(method.node).rpartition(".")[2].replace("ALL", ANY_VERB)
             written = self._text(one)
-            front = re.sub(r"/?(?:\{?/?\*\w*\}?|\(\.\*\))$", "", written)
+            front = _above_wildcard(written)
             path = colon_segments(front)
             if path is None:
                 raise _Unsure("options_not_literal")

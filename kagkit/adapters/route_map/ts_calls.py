@@ -13,12 +13,11 @@ syntax tree gives what a server does not: literals, call arguments and line rang
 from __future__ import annotations
 
 import posixpath
-import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.react import names_around, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
@@ -36,6 +35,7 @@ from kagkit.adapters.route_map.ts_values import (
 )
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, Lines, MapConfig, Unread
+from kagkit.domain.signs import is_word
 from kagkit.domain.whole_html import WholeHtml
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
@@ -50,7 +50,6 @@ _CLASSES = ("class_declaration", "class", "abstract_class_declaration")
 _SCOPES = ("program", "statement_block")
 _ENV_OBJECTS = ("env", "environment", "config", "settings")  # how the name of such an object ends
 _HTTPISH = ("fetch", "request", "http", "api")
-_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")  # other readers of these files search with it too
 _SERVED = (".js", ".jsx", ".cjs", ".cjsx", ".mjs", ".mjsx")  # endings an import writes for a file of another one
 _DEPTH = 40
 _LIBRARIES = {
@@ -61,12 +60,27 @@ _LIBRARIES = {
 _ASSETS = (".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".json", ".html",
            ".graphql", ".gql", ".md", ".woff", ".woff2")
 _FULL_ADDRESS = ("//", "http://", "https://")
-# Lines that look like an HTTP request in a plain text search.
-_SITE = re.compile(
-    r"\bfetch\(|\baxios(?:\s*\.\s*\w+)?\(|\b\w*(?:http|api|client|agent|requests?)\w*\s*\.\s*"
-    r"(?:get|post|put|patch|delete|del|request)\b\s*[<(]",
-    re.IGNORECASE,
-)
+_CLIENTISH = ("http", "api", "client", "agent", "request")  # what the name of an object holds that sends requests
+
+
+def configures_typescript(path: str) -> bool:
+    """`tsconfig.json`, and what one may extend: `tsconfig.base.json`"""
+    name = posixpath.basename(path)
+    return name.startswith(("tsconfig", "jsconfig")) and name.endswith(".json") and is_word(name, "_.-")
+
+
+def grammar_of(path: str) -> str:
+    return "typescript" if path.endswith((".ts", ".mts", ".cts")) else "tsx"
+
+
+def _is_site(node: Node) -> bool:
+    """What looks like a request by its names alone: `fetch(..)`, `axios.get(..)`, `this.apiClient.post(..)`."""
+    function = child(node, "function") if node.type == "call_expression" else None
+    if function is None or function.type not in ("identifier", "member_expression"):
+        return False
+    *_, holder, name = ["", *text(function).lower().replace("?.", ".").split(".")]
+    holder, name = holder.strip(), name.strip()
+    return name in ("fetch", "axios") or holder == "axios" or name in (*_VERBS, "request") and any(w in holder for w in _CLIENTISH)
 
 
 class _Scripts(WholeHtml):
@@ -1245,10 +1259,12 @@ class TsCallReader:
 
     def count_sites(self, files: dict[str, str]) -> int:
         return sum(
-            len(_SITE.findall(script_of(s)[0] if n.endswith(".vue") else s)) for n, s in files.items())
+            _is_site(node) for name, source in files.items() if not name.endswith(".json")
+            for script, grammar in [script_of(source) if name.endswith(".vue") else (source, grammar_of(name))]
+            for node in walk(parse_loosely(grammar, script.encode("utf-8"))))
 
     def language(self, rel_path: str) -> str | None:
-        if self._servers is not None and _CONFIG.search(rel_path):
+        if self._servers is not None and configures_typescript(rel_path):
             return "typescript-config"  # path aliases, for the language server
         if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(_EXTENSIONS):
             return None

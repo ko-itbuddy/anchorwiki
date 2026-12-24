@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import ast
-import re
+import io
+import tokenize
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.backend import VERBS, Spot, finished, joined, with_server
+from kagkit.adapters.route_map.backend import VERBS, Spot, finished, holes, joined, with_server
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -19,11 +21,26 @@ READS = {"python": ("requests", "httpx")}  # the libraries it reads, as adapters
 
 _LIBRARIES = ("requests", "httpx")
 _CLIENTS = {"requests.Session": False, "requests.session": False, "httpx.Client": True, "httpx.AsyncClient": True}
-_SITE = re.compile(r"\b(?:requests|httpx)\.(?:get|post|put|patch|delete|head|options|request)\(")
+_SETTING_ENDS = ("url", "uri", "host", "base")  # of a name that stands for an address
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _SCOPES = (*_FUNCTIONS, ast.ClassDef, ast.Module)
 _MANY = object()  # bound in a way that is not one plain value
 _DEPTH = 20
+
+
+def code_lines(source: str) -> Iterator[list[str]]:
+    """The names, numbers and signs of each statement of Python code, without comments and strings; as far as it can be read."""
+    line: list[str] = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type in (tokenize.NAME, tokenize.NUMBER, tokenize.OP):
+                line.append(token.string)
+            elif token.type == tokenize.NEWLINE:
+                yield line
+                line = []
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    yield line
 
 
 @dataclass
@@ -224,7 +241,7 @@ class _Source:
             return self.value(file, node.left, again) + self.value(file, node.right, again)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant):
             given = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
-            return self._filled(file, re.split(r"%[sd]", str(node.left.value)), given, again)
+            return self._filled(file, str(node.left.value).replace("%d", "%s").split("%s"), given, again)
         if (setting := self._setting(file, node)) is not None:
             return setting
         if isinstance(node, ast.Call):
@@ -275,8 +292,9 @@ class _Source:
         named = {k.arg: k.value for k in node.keywords if k.arg}
         found: Value = ()
         end = at = 0
-        for hole in re.finditer(r"\{(\w*)\}", pattern):
-            key = hole.group(1)
+        for start, after, key in holes(pattern):
+            if key and not is_word(key):
+                return OPAQUE
             if key and not key.isdigit():
                 given = named.get(key)
             else:
@@ -285,8 +303,8 @@ class _Source:
                 at += 1
             if given is None:
                 return OPAQUE
-            found += lit(pattern[end:hole.start()]) + self.value(file, given, depth)
-            end = hole.end()
+            found += lit(pattern[end:start]) + self.value(file, given, depth)
+            end = after
         rest = pattern[end:]
         return OPAQUE if "{" in rest or "}" in rest else found + lit(rest)
 
@@ -315,8 +333,8 @@ class _Source:
             if len(given) == 1 and isinstance(given[0], ast.expr):
                 return self.value(where, given[0], depth)
             return OPAQUE
-        return (("name", name.lstrip(".")),) if re.fullmatch(r"[A-Z][A-Z0-9_]*|\w*(?:url|uri|host|base)", last) else (
-            ("value", shown),)
+        names_address = last.isupper() and last[0] != "_" or last.endswith(_SETTING_ENDS)
+        return (("name", name.lstrip(".")),) if names_address else (("value", shown),)
 
     # ---- clients -----------------------------------------------------------
 
@@ -362,7 +380,10 @@ class PythonClientReader:
         return "python" if rel_path.endswith(".py") else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(source)) for source in files.values())
+        return sum(
+            line[at] in _LIBRARIES and line[at + 1] == "." and line[at + 2] in (*VERBS, "request") and line[at + 3] == "("
+            for source in files.values() if any(name in source for name in _LIBRARIES)
+            for line in code_lines(source) for at in range(len(line) - 3))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         return with_server(self._servers, repo, "python", files, lambda server: self._read(repo, files, server))

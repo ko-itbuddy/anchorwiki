@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection
 
 from kagkit.adapters.route_map.backend import Spot
@@ -10,6 +9,7 @@ from kagkit.adapters.route_map.laravel_routes import _arguments, _array, _string
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer
 
 FUNCTIONS = ("method_declaration", "function_definition", "anonymous_function", "arrow_function",
@@ -65,17 +65,17 @@ class PhpCode:
             for clause in named(group if group is not None else node):
                 if clause.type not in ("namespace_use_clause", "namespace_use_group_clause"):
                     continue
-                words = [w for w in re.split(r"\s+as\s+", text(clause))]
-                full = front + words[0].strip().lstrip("\\")
-                found[words[-1].strip().rsplit("\\", 1)[-1]] = full
+                written = named(clause)[0]
+                found[text(child(clause, "alias") or written).rsplit("\\", 1)[-1]] = front + text(written).lstrip("\\")
         self._imports[name] = found, space
         for node in walk(root):
             if node.type in CLASSES and child(node, "name") is not None:
                 self.classes[f"{space}\\{text(child(node, 'name'))}".lstrip("\\")] = name, node
-        if (at := re.search(r"(?:^|/)config/([\w-]+)\.php$", name)) is not None:
+        folder, _, stem = f"/{name}".removesuffix(".php").rpartition("/")
+        if folder.endswith("/config") and name.endswith(".php") and is_word(stem, "_-"):
             for node in walk(root):
                 if node.type == "return_statement" and named(node):
-                    self._settings(named(node)[0], at.group(1))
+                    self._settings(named(node)[0], stem)
 
     def _settings(self, node: Node, path: str) -> None:
         items = _array(node)
@@ -254,7 +254,7 @@ class PhpCode:
         if name in ("urlencode", "rawurlencode"):
             return (("value", "encoded"),)
         if name == "sprintf" and given and (pattern := _string(given[0])) is not None:
-            parts = re.split(r"%[sd]", pattern)
+            parts = pattern.replace("%d", "%s").split("%s")
             if len(parts) == len(given) and not any("%" in p for p in parts):
                 found = lit(parts[0])
                 for one, after in zip(given[1:], parts[1:]):

@@ -8,17 +8,17 @@ of a field in a settings class counts as its value; the path then says that it i
 from __future__ import annotations
 
 import ast
-import re
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.python_clients import _Import, _Module, _Scope, _Source
+from kagkit.adapters.route_map.python_clients import _Import, _Module, _Scope, _Source, code_lines
 from kagkit.adapters.route_map.spring_settings import is_private
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -29,11 +29,9 @@ _ROUTERS = frozenset({"fastapi.APIRouter", "fastapi.routing.APIRouter"})
 _VERBS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
 _LISTED = frozenset({"api_route", "route"})  # the verbs stand in `methods`
 _ADDED = frozenset({"add_api_route", "add_route"})
-_SITE = re.compile(r"^[ \t]*@\w[\w.]*\.(?:get|post|put|patch|delete|head|options|api_route)\(|^[ \t]*\w[\w.]*\.add_api_route\(", re.M)
-_IMPORTS = re.compile(r"^[ \t]*(?:from|import)[ \t]+fastapi\b", re.M)
 # Libraries whose marks look the same, `@web.get("/x")`; a router of any other library is one we do not know.
 _OTHERS = frozenset({"flask", "quart", "sanic", "aiohttp", "bottle"})
-_PARAMETER = re.compile(r"\{\w+(?::(?:str|int|float|uuid))?\}")
+_CONVERTERS = ("str", "int", "float", "uuid")  # that take one part of an address; `path` takes several
 _DEPTH = 12
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -67,6 +65,19 @@ class _Joined:
 _FOREIGN = "foreign"  # certainly neither an app nor a router of FastAPI
 
 
+def _imports_fastapi(source: str) -> bool:
+    return "fastapi" in source and any(
+        line[:2] == ["from", "fastapi"] or line[:1] == ["import"] and any(
+            before in ("import", ",") and name == "fastapi" for before, name in zip(line, line[1:]))
+        for line in code_lines(source))
+
+
+def _is_site(line: list[str]) -> bool:
+    """`@router.get(..)`, `app.add_api_route(..)`"""
+    called = line[line.index("(") - 2:][:2] if "(" in line[2:] else []
+    return called[:1] == ["."] and called[1] in (_VERBS | {"api_route"} if line[0] == "@" else {"add_api_route"})
+
+
 class FastApiRouteReader:
     name = "fastapi-routes"
     version = "1"
@@ -80,10 +91,10 @@ class FastApiRouteReader:
         return "python" if rel_path.endswith(".py") else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(text)) for text in files.values() if _IMPORTS.search(text))
+        return sum(_is_site(line) for text in files.values() if _imports_fastapi(text) for line in code_lines(text))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
-        if not any(_IMPORTS.search(text) for text in files.values()):
+        if not any(_imports_fastapi(text) for text in files.values()):
             return ReadResult()
         return with_server(self._servers, repo, "python", files, lambda server: self._read(repo, files, config, server))
 
@@ -399,7 +410,13 @@ class _Reading:
             self.result.gaps.append(gap)
 
 
+def _is_parameter(segment: str) -> bool:
+    """`{id}`, `{id:int}`"""
+    name, colon, kind = segment[1:-1].partition(":")
+    return segment[:1] + segment[-1:] == "{}" and is_word(name) and (not colon or kind in _CONVERTERS)
+
+
 def _segments(text: str) -> Path | None:
     """None when a parameter takes several parts of an address, or only a piece of one."""
-    found = tuple(PARAM if _PARAMETER.fullmatch(s) else s for s in split_path(text))
+    found = tuple(PARAM if _is_parameter(s) else s for s in split_path(text))
     return None if any(s != PARAM and ("{" in s or "}" in s) for s in found) else found

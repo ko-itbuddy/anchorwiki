@@ -7,7 +7,6 @@ Words that the program puts together while it runs are left out, never guessed.
 from __future__ import annotations
 
 import html
-import re
 from collections.abc import Hashable, Iterable, Iterator, Mapping
 from typing import Any
 
@@ -19,10 +18,9 @@ from kagkit.domain.route_map import Screen
 
 Ident = tuple[str, int, int]
 
-_WORTH_READING = re.compile(rb"<h[12]\b|\bonClick\b|\bonSubmit\b")
+_WORTH_READING = (b"<h1", b"<h2", b"onClick", b"onSubmit")
 _TITLES = ("h1", "h2")
-_BUTTON = re.compile(r"^(?:button|a|input)$|(?:Button|Btn|Link)$")
-_FORM = re.compile(r"^form$|Form$")
+_BUTTONS, _BUTTON_ENDS = ("button", "a", "input"), ("Button", "Btn", "Link")
 _NO_WORDS = ("svg", "style", "script")
 _ELEMENTS = ("jsx_element", "jsx_self_closing_element", "jsx_fragment")
 _LONGEST = 80  # a longer text is not what a button or a title says
@@ -115,7 +113,7 @@ class ScreenWords:
     def _elements(self) -> Iterator[Ref]:
         for name, module in self.project.modules.items():
             root = module.root
-            if not is_test_file(name) and _WORTH_READING.search(root.node.text or b""):
+            if not is_test_file(name) and any(sign in (root.node.text or b"") for sign in _WORTH_READING):
                 yield from (root.at(n) for n in walk(root.node) if n.type in _ELEMENTS)
 
     def _function(self, at: Ref) -> Ref | None:
@@ -173,7 +171,7 @@ class ScreenWords:
     def _submits(self, button: Ref, attributes: Mapping[str, Node | None]) -> tuple[Ref | None, bool]:
         """(what the form around the button is given to call, whether that is certain)."""
         form = button.node.parent
-        while form is not None and not (form.type == "jsx_element" and _FORM.search(_tag(form))):
+        while form is not None and not (form.type == "jsx_element" and _tag(form).endswith(("form", "Form"))):
             form = form.parent
         if form is None or _tag(button.node) == "a":
             return None, True
@@ -200,7 +198,8 @@ class ScreenWords:
         """(call expression, what it sends) -> the (file, text) of the buttons that start only this."""
         found: dict[tuple[Ident, Any], set[tuple[str, str]]] = {}
         for at in self._elements():
-            if not _BUTTON.search(_tag(at.node)) or not (words := _label(at.node, _attributes(at.node)[0])):
+            tag = _tag(at.node)
+            if tag not in _BUTTONS and not tag.endswith(_BUTTON_ENDS) or not (words := _label(at.node, _attributes(at.node)[0])):
                 continue
             starts = self._starts(self._handlers(at))
             if len(starts) == 1:

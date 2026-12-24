@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from xml.parsers import expat
 
 from kagkit.adapters.table_access.sql import filled, hole
+from kagkit.domain.signs import is_word
 
 STATEMENTS = ("select", "insert", "update", "delete")
 _MAX_VARIANTS = 40
@@ -58,14 +58,16 @@ def parse_xml(source: str) -> Element:
     parser.buffer_text = True
     top = Element("", {}, 0)
     open_elements = [top]
+    body = source.lstrip()  # its first line says `<?xml ..>`, which may stand only at the start
+    above = source[:len(source) - len(body)].count("\n")
 
     def start(tag: str, attrs: dict[str, str]) -> None:
-        made = Element(tag, attrs, parser.CurrentLineNumber)
+        made = Element(tag, attrs, above + parser.CurrentLineNumber)
         open_elements[-1].parts.append(made)
         open_elements.append(made)
 
     def end(_: str) -> None:
-        open_elements.pop().line_end = parser.CurrentLineNumber
+        open_elements.pop().line_end = above + parser.CurrentLineNumber
 
     def entity(*_: object) -> None:
         raise XmlUnread("declares entities")
@@ -74,7 +76,7 @@ def parse_xml(source: str) -> Element:
     parser.CharacterDataHandler = lambda text: open_elements[-1].parts.append(text)
     parser.EntityDeclHandler = entity
     try:
-        parser.Parse(re.sub(r"^\s*<\?xml[^>]*\?>", lambda m: "\n" * m.group().count("\n"), source), True)
+        parser.Parse(body, True)
     except expat.ExpatError as error:
         raise XmlUnread("syntax error") from error
     return next(p for p in top.parts if isinstance(p, Element))
@@ -135,7 +137,7 @@ class _Renderer:
         self.only, self.branch, self._seen = only, branch, 0
         text = self._inside(element, self.namespace, ())
         self.optional = max(self.optional, self._seen)
-        return re.sub(r"\s+", " ", text).strip()
+        return " ".join(text.split())
 
     def _values(self, text: str) -> str:
         def variable() -> str:
@@ -170,14 +172,14 @@ class _Renderer:
             return f" {self._trimmed(inside, prefix, before, after, attrs.get('suffix', ''))} "
         if tag == "foreach":
             return f" {attrs.get('open', '')}{inside}{attrs.get('close', '')} "
-        self.unsure = f"unknown element {tag}" if re.fullmatch(r"\w{1,30}", tag) else "unknown element"
+        self.unsure = f"unknown element {tag}" if is_word(tag) and len(tag) <= 30 else "unknown element"
         return " "
 
     @staticmethod
     def _trimmed(text: str, prefix: str, before: str, after: str, suffix: str) -> str:
-        for word in filter(None, before.split("|")):
-            if re.match(re.escape(word.strip()) + (r"\b" if word.strip()[-1:].isalnum() else ""), text, re.IGNORECASE):
-                text = text[len(word.strip()):]
+        for word in (w.strip() for w in before.split("|") if w):
+            if text.upper().startswith(word.upper()) and not (word[-1:].isalnum() and is_word(text[len(word):][:1])):
+                text = text[len(word):]
                 break
         for word in filter(None, after.split("|")):
             if text.upper().endswith(word.strip().upper()):
