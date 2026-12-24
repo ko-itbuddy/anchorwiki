@@ -63,11 +63,13 @@ def _compute_pack_fingerprint(pack_dir: Path, relations: Path) -> str:
 class TomlPackLoader:
     def __init__(self, relations: Path = SHIPPED_RELATIONS) -> None:
         self._relations = relations
+        self._catalogue: Catalogue | None = None
 
     def catalogue(self) -> Catalogue:
         """The relations all packs share; it comes with the program, also for a pack that lies elsewhere."""
         try:
-            return read_catalogue(_parse_toml(self._relations))
+            self._catalogue = self._catalogue or read_catalogue(_parse_toml(self._relations))
+            return self._catalogue
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{self._relations.name}: {exc}") from exc
 

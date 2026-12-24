@@ -24,7 +24,7 @@ from kagkit.domain.model import (
     says_person,
     unsafe_relpath,
 )
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_schema import TWO_WAY, Pack
 from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
@@ -290,6 +290,16 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
     return ""
 
 
+def _one_way_round(rows: Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
+    """A two-way relation is one row whichever end is said first: the way that is stored, else the smaller id first."""
+    src, rel, dst = edge["src"], edge["rel"], edge["dst"]
+    ends = rows.get("node", (src,)), rows.get("node", (dst,))
+    if None in ends or rows.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, ends[0]["type"], ends[1]["type"])):
+        return edge
+    turned = rows.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(ends[1]["type"], ends[0]["type"]))
+    return {**edge, "src": dst, "dst": src} if meant.way == TWO_WAY and turned else edge
+
+
 @locks_dumps
 def record_row(
     codec: DumpCodec,
@@ -318,6 +328,8 @@ def record_row(
         norm_row = normalize_row(table, row_data)
         if table == "term":
             norm_row["term"] = norm_row["term"].lower()
+        if table == "edge":
+            norm_row = _one_way_round(rows, pack, norm_row)
         changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
         if table == "edge" and gap_id:
             evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])

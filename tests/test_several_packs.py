@@ -17,7 +17,7 @@ import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.fs import LocalFS, pack_line, with_packs
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application import kb_packs_uc
-from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.gateway import apply_gateway_changes, record_row
 from kagkit.application.migrate_uc import apply_pending_migrations, check_migrations
 from kagkit.domain.model import Change, KBConfig
 from kagkit.domain.pack_merge import merge_packs
@@ -234,6 +234,22 @@ class InAWiki(_Own):
         out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack)
         self.assertTrue(result.ok, result.error)
         self.assertEqual(len(out.table("edge")), 1)
+
+    def test_a_two_way_relation_is_one_row_whichever_end_is_said_first(self) -> None:
+        self.add("packs/jira-tickets")
+        ctx = self.opened()
+        self.assertEqual(ctx.pack.meaning("relates_to", "ticket", "ticket").way, "two")
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        for name in "abcd":
+            rows.upsert("node", {**item(name, "ticket", TICKET), "confidence": "heuristic"})
+        rows.upsert("edge", {**joined("d", "relates_to", "c"), "confidence": "heuristic"})  # stored the other way round
+        ctx.codec.write(str(ctx.dump_dir), rows)
+        for src, rel, dst in (("b", "relates_to", "a"), ("a", "relates_to", "b"), ("c", "relates_to", "d"), ("b", "blocks", "a")):
+            row = {**joined(src, rel, dst), "confidence": "heuristic"}
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "edge", row)
+            self.assertTrue(done.ok, done.error)
+        stored = {(e["src"], e["rel"], e["dst"]) for e in ctx.codec.read(str(ctx.dump_dir)).table("edge")}
+        self.assertEqual(stored, {("a", "relates_to", "b"), ("d", "relates_to", "c"), ("b", "blocks", "a")})
 
     def test_the_search_database_refuses_a_pair_that_no_pack_joins(self) -> None:
         merged = shipped("code-repo", "confluence-wiki")

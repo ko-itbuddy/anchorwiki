@@ -78,7 +78,7 @@ Measured on the two examples with new questions (`eval.blind.json`) that a model
 The application layer never names an adapter. `kb.toml` chooses them:
 
 ```toml
-pack = "packs/code-repo"
+pack = "packs/code-repo"  # or a list of packs
 store = "sqlite"        # or "jsonfile"
 codec = "sqldump-3"     # with the times of the rows and the deleted ones; "sqldump-2" is without, "sqldump" its pre-0.2.0 name
 cache = "sqlite-cache"  # or "null"
@@ -236,6 +236,11 @@ dst = ["regulation"]
 
 - A pack carries `migrations/NNNN_<slug>.toml`. Each holds declarative steps: `add_type`, `add_field` (with default), `rename_field`, `rename_type`, `add_rel`, `retire_type` (rows must be zero or re-typed in the same migration), `map_values`.
 - `build` applies migrations in order to the **dumps** through the gateway (the dumps are the truth), records each in `schema_migration` with the file's sha256, then rebuilds the store.
+- **Several packs in one KB.** `pack` in `kb.toml` may be a list. `domain/pack_merge.py` reads the packs as one; what two packs say differently is refused with both names. A relation then joins *pairs* of types: those that one pack names, and between types of two packs those whose roles fit in `packs/relations.toml`. Who may write is kept for each pair. One pack alone is used as it is, and its generated DDL is the same.
+- **Numbers for each pack.** `version` is the key of `schema_migration` and every pack begins with `0001`, so one pack has the plain numbers and the others `<pack>/<number>`. The column `pack` says which one, never the order in `kb.toml`.
+- **Order of writing.** `pack.py add` writes `kb.toml` first and the dumps last, `pack.py remove` the other way round. A pack whose changes are not recorded is only pending; a recorded change without its pack stops every command.
+- **A row that stands twice.** Dumps are sorted, so a row can stand twice only where a merge kept both sides. Equal rows are read once, rows that differ are named and refused.
+- **A two-way relation is one row.** `record` turns it to the way that is stored, else the smaller id is the source.
 - A migration already recorded with a different sha256 → FAIL (history was edited). A gap in numbering → FAIL.
 - `check` validates every row against the **current** pack: unknown type, unknown field, missing required field, wrong field type, relation endpoint not allowed → FAIL. The core has no type list of its own.
 
