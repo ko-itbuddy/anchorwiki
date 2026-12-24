@@ -16,6 +16,7 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import NoReturn
 
+from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
@@ -337,7 +338,7 @@ class GitWorktreeSnapshotter:
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         env = self._lfs(repo, commit)
         for left in reversed(range(_TRIES)):
-            tree = Path(tempfile.mkdtemp(prefix="kag-snapshot-")).resolve()
+            tree = make_folder("kag-snapshot-")
             self._created.append((repo, tree))
             cp = self._git(repo, "worktree", "add", "--quiet", "--detach", str(tree), commit, env=env)
             if cp.returncode == 0:
@@ -412,6 +413,7 @@ class GitWorktreeSnapshotter:
         for tree in (t for trees in mine.values() for t in trees):
             if tree.exists() and tree.parent == temp_root:
                 shutil.rmtree(tree, ignore_errors=True)
+            let_go(tree)
             if tree.exists():
                 self._warn(f"temporary worktree could not be removed: {tree}")
         self._trees.clear()

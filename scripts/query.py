@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("query")  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
@@ -109,8 +109,8 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"FAIL query sync {err}", file=sys.stderr)
         return 1
-    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
-        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
