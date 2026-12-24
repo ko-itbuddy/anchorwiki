@@ -66,6 +66,7 @@ class TestTheNameOfACollection(Reads):
             ('const s = new mongoose.Schema<IOrder>({});\nconst NAMES = { orders: "d" };', 'mongoose.model<IOrder>("Order", s, NAMES.orders)', "d"),
             ('const base = { collection: "e" };', 'model("Order", new Schema({}, { timestamps: true, ...base }))', "e"),
             ('const { Schema: S } = mongoose;', 'model("Order", new S({}), undefined)', "orders"),
+            ('const s = mongoose.Schema({}, { collection: "f" });', 'mongoose.model("Order", s)', "f"),
         ):
             with self.subTest(definition):
                 self.assertEqual((self.named(before, definition), self.gaps), ({f"reads {wanted}"}, []))
@@ -92,6 +93,9 @@ class TestTheNameOfACollection(Reads):
             ('import { s } from "shared-schemas";', 'model("Order", s)'),
             ('let name = "a";\nname = "b";', 'model("Order", new Schema({}), name)'),
             ('const s = new Schema({}, { collection: "a" });\ns.set("collection", "b");', 'model("Order", s)'),
+            ('const s = new Schema({});\ns.set(key, "a");', 'model("Order", s)'),
+            ('const o = { collection: "a" };\no.collection = pick();', 'model("Order", new Schema({}, o))'),
+            ('let o = {};\no = load();', 'model("Order", new Schema({}, o))'),
         ):
             with self.subTest(before + definition):
                 self.assertEqual((self.named(before, definition), self.gaps, self.found.named), (set(), ["Order"], []))
@@ -158,6 +162,16 @@ class TestWhereAModelComesFrom(Reads):
         files = {"a.ts": LOAD + 'const s = new Schema({});\ns.statics.drop = function drop() { return this.deleteMany({}); };\nmodel("Order", s);\n'}
         self.assertEqual((self.links(files, None), self.gaps), (set(), ["deleteMany() on this in a method of a schema"]))
 
+    def test_a_model_that_is_taken_first_and_made_only_then(self) -> None:
+        made = LOAD + ('let M: any;\ntry { M = mongoose.model("Order"); } catch { M = mongoose.model("Order", new Schema({})); }\n'
+                       'export default M;\n')
+        files = {"m.ts": made, "a.ts": 'import O from "./m";\nexport function f() { O.deleteMany({}); }\n'}
+        self.assertEqual((self.links(files), self.gaps), ({"deletes orders"}, []))
+
+    def test_a_class_that_a_schema_loads(self) -> None:
+        files = {"a.ts": LOAD + 'class C { static wipe() { return (this as any).deleteMany({}); } }\nconst s = new Schema({});\ns.loadClass(C);\nmodel("Order", s);\n'}
+        self.assertEqual((self.links(files, None), self.gaps), (set(), ["deleteMany() on this in a method of a schema"]))
+
     def test_nothing_without_mongoose(self) -> None:
         self.assertEqual(self.links({"a.ts": "export function f(x: any) { x.find(); x.save(); x.deleteMany(); }\n"}), set())
         self.assertEqual((self.gaps, self.found.files), ([], 0))
@@ -187,9 +201,10 @@ class TestWhatACallDoes(Reads):
         self.assertEqual(self.one("await Order.findOneAndUpdate({}, x, { upsert: false, new: true });"), {"updates orders"})
         self.assertEqual(self.one("await Order.find().updateOne(x).setOptions({ upsert: true });"),
                          {"reads orders", "updates orders", "creates orders"})
-        for options in ("x", "{ ...x }", "{ upsert: x }"):
+        for options in ("x", "OPTIONS", "{ ...x }", "{ upsert: x }"):
             with self.subTest(options):
-                self.assertEqual(self.one(f"await Order.updateMany({{}}, {{}}, {options});"), {"updates orders"})
+                body = f"const OPTIONS = {{ new: true }}; await Order.updateMany({{}}, {{}}, {options});"
+                self.assertEqual(self.one(body), {"updates orders"})
                 self.assertEqual([a.why for a in self.found.accesses], ["options from a variable: it may also create"])
 
     def test_an_update_that_marks_a_deletion(self) -> None:
@@ -253,6 +268,7 @@ class TestWhatACallDoes(Reads):
             ('await Order.findById(x).populate("customer tags").exec();', {"customers", "tags"}),
             ('await Order.find().populate({ path: "items.product" });', {"products"}),
             ('await Order.find().populate(["notes", { path: "customer" }]);', {"notes", "customers"}),
+            ('const o = await Order.findById(x); await o.populate("customer");', {"customers"}),
             ('await Order.populate(x, { path: "customer" });', {"customers"}),
         ):
             with self.subTest(body):
@@ -304,6 +320,103 @@ class TestACollectionIsNoTable(unittest.TestCase):
         uses = [Access(SPOT, "reads", name, MONGO_BASE, AT), Access(SPOT, "writes", name, named=AT)]
         links, _ = join(TableUse(uses), {}, [], own)
         self.assertEqual([link.table[1] for link in links], ["mongodb", "shop"])
+
+
+UNKNOWN_SAVE = "save() on an object of unknown origin"
+KEEPS = "the schema is changed by the code: a delete may keep the document"
+
+
+@needs_parsers
+class TestDocuments(Reads):
+    def test_what_a_document_does_depends_on_where_it_came_from(self) -> None:
+        for body, wanted in (
+            ("const o = new Order(x); await o.save();", {"creates"}),
+            ("await new Order(x).save();", {"creates"}),
+            ("const o = await Order.findOne(x); o.status = 1; await o.save();", {"reads", "updates"}),
+            ("let o; o = await Order.findById(x).populate('a').exec(); await o!.save({ session: x });", {"reads", "updates"}),
+            ("const o = await Order.create(x); await o.save();", {"creates", "updates"}),
+            ("const o = await Order.findById(x); await o.deleteOne();", {"reads", "deletes"}),
+            ("(await Order.findById(x)).remove();", {"reads", "deletes"}),
+            ("const o = await new Order(x).save(); await o.deleteOne();", {"creates", "deletes"}),
+            ("const o = await Order.findById(x); await o.updateOne({ deletedAt: new Date() });", {"reads", "updates"}),
+        ):
+            with self.subTest(body):
+                got = self.one(body, LOAD + 'export const Order = model("Order", new Schema({ a: { ref: "Order" } }));\n')
+                self.assertEqual((got, self.gaps), ({f"{rel} orders" for rel in wanted}, []))
+
+    def test_a_document_known_by_its_type_only_is_written(self) -> None:
+        made = ('import { Schema, model, HydratedDocument } from "mongoose";\nexport interface IOrder { a: string }\n'
+                'export type OrderDoc = HydratedDocument<IOrder>;\nexport const Order = model<IOrder>("Order", new Schema<IOrder>({}));\n')
+        for imports, declared in (
+            ('import { HydratedDocument } from "mongoose";\nimport type { IOrder } from "./m";', "HydratedDocument<IOrder>"),
+            ('import { OrderDoc } from "./m";', "OrderDoc"),
+        ):
+            for word in ("save", "deleteOne"):
+                with self.subTest(f"{declared} {word}"):
+                    files = {"m.ts": made, "a.ts": f"{imports}\nexport async function f(o: {declared}) {{ await o.{word}(); }}\n"}
+                    self.assertEqual((self.links(files), self.gaps), ({"writes orders"}, []))
+
+    def test_a_document_of_unknown_origin_is_a_gap(self) -> None:
+        for body in (
+            "await x.save();",
+            "for (const o of await Order.find()) await o.save();",
+            "let o = await Order.findOne(x); if (!o) o = new Order(); await o.save();",
+            "const o = await Order.findById(x).lean(); await o.save();",
+            "const [o] = await Order.create([x]); await o.save();",
+        ):
+            with self.subTest(body):
+                got = self.one(body)
+                self.assertEqual(self.gaps, [UNKNOWN_SAVE])
+                self.assertFalse({"updates orders", "writes orders"} & got)
+
+    def test_save_in_a_file_without_models_says_nothing(self) -> None:
+        files = {"m.ts": ORDER, "a.ts": "export async function f(form: any) { await form.save(); form.remove(); }\n"}
+        self.assertEqual((self.links(files), self.gaps), (set(), []))
+
+
+@needs_parsers
+class TestASchemaThatChangesDeletes(Reads):
+    def deletes(self, before: str, body: str = "await Order.deleteMany({});") -> tuple[set[str], list[str]]:
+        made = f'{LOAD}{before}\nexport const Order = model("Order", s);\n'
+        links = self.one(body, made)
+        return links, [a.why for a in self.found.accesses if a.why]
+
+    def test_a_delete_may_keep_the_document(self) -> None:
+        for before in (
+            'const s = new Schema({});\ns.pre("deleteMany", function () {});',
+            'const s = new Schema({});\ns.pre(["save", "findOneAndDelete"], function () {});',
+            'const s = new Schema({});\ns.pre(/delete|update/i, function () {});',
+            'const s = new Schema({}).pre("deleteOne", function () {});',
+            'import mongooseDelete from "mongoose-delete";\nconst s = new Schema({});\ns.plugin(mongooseDelete, {});',
+            'import { softDeletePlugin } from "./plugins";\nconst s = new Schema({});\ns.plugin(softDeletePlugin);',
+            'import keep from "soft-delete-plugin";\nconst s = new Schema({});\nmongoose.plugin(keep);',
+        ):
+            with self.subTest(before):
+                self.assertEqual(self.deletes(before), ({"writes orders"}, [KEEPS]))
+
+    def test_other_hooks_and_plugins_change_no_delete(self) -> None:
+        for before in (
+            'const s = new Schema({});\ns.pre("save", function () {});\ns.pre(/^find/, function () {});',
+            'const s = new Schema({});\ns.post("deleteMany", function () {});',
+            'import paginate from "mongoose-paginate";\nconst s = new Schema({});\ns.plugin(paginate);',
+        ):
+            with self.subTest(before):
+                self.assertEqual(self.deletes(before), ({"deletes orders"}, []))
+
+
+@needs_parsers
+class TestTheOldForm(Reads):
+    OLD = 'const mongoose = require("mongoose");\nconst Order = mongoose.model("Order", {});\nOrder.deleteMany({});\n'
+
+    def test_is_said_beside_what_was_read(self) -> None:
+        self.links({"m.ts": ORDER + "Order.find();\n", "old.js": self.OLD}, None)
+        self.assertEqual(self.gaps, ["mongoose is loaded with require: the file is not read"])
+
+    def test_counts_as_a_place_when_nothing_was_read(self) -> None:
+        from kagkit.adapters.table_access.mongoose import MongooseReader
+
+        self.assertEqual((self.links({"old.js": self.OLD}, None), self.gaps), (set(), []))
+        self.assertEqual(MongooseReader().count_sites({"old.js": self.OLD, "a.js": "x.find(1); x.deleteMany();"}), 1)
 
 
 MONGO = "table.code.api/mongodb/orders"

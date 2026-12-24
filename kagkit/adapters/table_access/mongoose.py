@@ -66,6 +66,14 @@ _NAMELESS = "model name from a variable"
 _OUTSIDE = "model given from outside"
 _UPSERT = "options from a variable: it may also create"
 _BULK_WHY = "the list of operations is not in the code"
+_KEEPS = "the schema is changed by the code: a delete may keep the document"
+_UNKNOWN_SAVE = "save() on an object of unknown origin"
+
+# What a document does, apart from `save`: it is gone, or it is changed.
+_DOCUMENT = {"deleteOne": DELETE, "remove": DELETE, "updateOne": UPDATE, "replaceOne": UPDATE}
+_FROM = frozenset("findOne findById create insertOne".split())  # what these give back is a document
+_DELETION = re.compile(r"delete|remove", re.IGNORECASE)
+NEW, FOUND, TYPED = "new", "found", "typed"  # where a document came from; TYPED: only its type says it
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,7 @@ class SchemaAt:
     definition: Ref | None
     options: Ref | None = None
     made: bool = False  # `new Schema(..)`; else a plain object
+    typed: Ref | None = None  # the first type argument of `new Schema<..>`
 
 
 @dataclass(frozen=True)
@@ -104,6 +113,12 @@ def _plain(node: Node) -> Node:
     while node.type in _WRAPPERS and named(node):
         node = named(node)[-1 if node.type == "type_assertion" else 0]
     return node
+
+
+def _type_argument(node: Node) -> Node | None:
+    """`T` of `new Schema<T>()` or `model<T>()`."""
+    holder = child(node, "type_arguments") or next((c for c in named(node) if c.type == "type_arguments"), None)
+    return named(holder)[0] if holder is not None and named(holder) else None
 
 
 class MongooseReader:
@@ -152,6 +167,12 @@ class _Reader:
         self.methods: dict[tuple[str, int, int], bool] = {}  # function of a schema -> it is a middleware
         self.rules: set[bool] = set()  # `pluralize(..)`: True switches the rule off, False replaces it
         self.gapped: set[str] = set()  # reasons of unnamed models that a use has said
+        self.changed: set[tuple] = set()  # schemas that change what a delete does
+        self.every_changed = False  # a plugin of all schemas does
+        self.with_model: set[str] = set()  # files that have a model at hand
+        self.saves: list[Ref] = []  # `save()` on objects that nothing says anything about
+        self.assigned: dict[tuple[str, int, int], dict[str, list[Node]]] = {}  # scope -> variable -> what it is set to
+        self.imports: dict[str, bool] = {}  # file -> it imports a model
 
     def run(self) -> None:
         nodes = [m.root.at(n) for m in self.project.modules.values() for n in walk(m.root.node)]
@@ -170,6 +191,9 @@ class _Reader:
                 self._define(at)
         for at in calls:
             self._call(at)
+        for at in self.saves:
+            if at.file in self.with_model or self._imports_model(at.file):
+                self._gap(at, WRITE, _UNKNOWN_SAVE)
         self._finish()
 
     def _finish(self) -> None:
@@ -207,8 +231,11 @@ class _Reader:
         self.use.unsure.append(Unsure(self._spot(at), rel, raw))
 
     def _emit(self, at: Ref, rel: str, model: Model, said: str = "", why: str = "") -> None:
+        self.with_model.add(at.file)
         if model.why:
             return self._gap(at, rel, model.why)
+        if rel == DELETE and model.schema is not None and (self.every_changed or model.schema.ident in self.changed):
+            rel, why = WRITE, _KEEPS
         self.uses.append(Use(self._spot(at), rel, model.collection, model.named, "" if rel == READ else said, why))
 
     # names
@@ -225,6 +252,8 @@ class _Reader:
             kind = "func" if exported.node.type in _FUNCTIONS else "class" if exported.node.type == "class" else "var"
             return Symbol(kind, exported, owner=root if kind == "var" else None)
         if isinstance(exported, str) and (found := self.project.table(root).get(exported)) is not None:
+            if found.kind == "var" and found.ref is None:
+                found = Symbol("var", owner=found.owner, name=exported)
             return found if found.kind != "import" or found.name == "*" or found.source == "mongoose" \
                 else self._follow(target, found.name, found.source, seen) or found
         passed: list[Symbol] = []
@@ -255,14 +284,52 @@ class _Reader:
         if symbol.kind != "var":
             return []
         values = [symbol.ref] if symbol.ref is not None else []
-        if symbol.ref is not None:
-            declared = symbol.ref.node.parent
-            if declared is None or declared.type != "variable_declarator":
-                return values  # the value of `export default`
-            name = text(child(declared, "name"))
+        if symbol.ref is not None and (symbol.ref.node.parent is None or symbol.ref.node.parent.type != "variable_declarator"):
+            return values  # the value of `export default`
+        name = self._declared_name(symbol, name)
         if symbol.owner is not None:
-            values += [symbol.owner.at(child(n, "right")) for n in self.project.assignments(symbol.owner, name)]
+            values += [symbol.owner.at(node) for node in self._assigned(symbol.owner).get(name, ())]
         return [v for v in values if v.node.type not in _NOTHING]
+
+    @staticmethod
+    def _declared_name(symbol: Symbol, name: str) -> str:
+        """The name where the variable is declared; an import may call it otherwise."""
+        parent = symbol.ref.node.parent if symbol.ref is not None else None
+        return text(child(parent, "name")) if parent is not None and parent.type == "variable_declarator" else symbol.name or name
+
+    def _literal(self, at: Ref, depth: int = 0) -> Ref | None:
+        """The object literal an expression stands for, when nothing sets it or a property of it again."""
+        node = _unwrap(at.node)
+        at = at.at(node)
+        if depth > 8:
+            return None
+        if node.type == "object":
+            return at
+        if node.type in ("identifier", "shorthand_property_identifier"):
+            symbol = self._resolve(text(node), at)
+            values = self._values(symbol, text(node)) if symbol is not None else []
+            if len(values) != 1:
+                return None
+            name = self._declared_name(symbol, text(node))
+            if symbol.owner is not None and any(k.startswith((f"{name}.", f"{name}[")) for k in self._assigned(symbol.owner)):
+                return None
+            return self._literal(values[0], depth + 1)
+        if node.type == "member_expression":
+            held = self._member(at)
+            return self._literal(held[1], depth + 1) if held is not None and held[0] == "value" else None
+        if node.type == "call_expression" and text(child(node, "function")) == "Object.freeze" and _arguments(node):
+            return self._literal(at.at(_arguments(node)[0]), depth + 1)
+        return None
+
+    def _assigned(self, scope: Ref) -> dict[str, list[Node]]:
+        """What `Project.assignments` gives, for every name at once: a file is walked once, not once a name."""
+        found = self.assigned.get(scope.ident)
+        if found is None:
+            found = self.assigned[scope.ident] = {}
+            for node in walk(scope.node):
+                if node.type in ("assignment_expression", "augmented_assignment_expression"):
+                    found.setdefault(text(child(node, "left")), []).append(child(node, "right"))
+        return found
 
     def _value_of(self, at: Ref) -> Ref | None:
         """The one value of the variable named here."""
@@ -305,7 +372,7 @@ class _Reader:
         if holder.type == "this":
             held = self.project.member(at)
             return held if held is not None and held[0] in ("value", "type") else None
-        literal = self.project.object_literal(at.at(holder))
+        literal = self._literal(at.at(holder))
         entry = self.project.entries(literal)[0].get(text(name)) if literal is not None else None
         return ("value", entry) if entry is not None else None
 
@@ -361,7 +428,7 @@ class _Reader:
             return _OPEN
         for entry in named(literal.node):
             if entry.type == "spread_element":
-                inner = self.project.object_literal(literal.at(named(entry)[0]))
+                inner = self._literal(literal.at(named(entry)[0]))
                 got = self._option(inner, key, depth + 1) if inner is not None else _OPEN
                 found = found if got is None else got
             elif (prop := self.project.property_of(literal, entry)) is not None:
@@ -410,16 +477,14 @@ class _Reader:
         if node.type == "object":
             return SchemaAt(at.ident, at)
         if node.type == "new_expression":
-            if self._mongoose(at.at(child(node, "constructor"))) != "Schema":
-                return None
-            args = _arguments(node)
-            return SchemaAt(at.ident, at.at(args[0]) if args else None,
-                            at.at(args[1]) if len(args) > 1 and args[1].type not in _NOTHING else None, True)
+            return self._made_schema(at) if self._mongoose(at.at(child(node, "constructor"))) == "Schema" else None
         if node.type in ("identifier", "shorthand_property_identifier"):
             value = self._value_of(at)
             return self._schema(value, depth + 1) if value is not None else None
         if node.type == "call_expression":
             function = _unwrap(child(node, "function"))
+            if self._mongoose(at.at(function)) == "Schema":
+                return self._made_schema(at)
             if function.type == "member_expression" and text(child(function, "property")) in _SAME_SCHEMA:
                 return self._schema(at.at(child(function, "object")), depth + 1)
             return None
@@ -431,6 +496,12 @@ class _Reader:
             held = self._member(at)
             return self._schema(held[1], depth + 1) if held is not None and held[0] == "value" else None
         return None
+
+    def _made_schema(self, at: Ref) -> SchemaAt:
+        args, typed = _arguments(at.node), _type_argument(at.node)
+        return SchemaAt(at.ident, at.at(args[0]) if args else None,
+                        at.at(args[1]) if len(args) > 1 and args[1].type not in _NOTHING else None, True,
+                        at.at(typed) if typed is not None else None)
 
     def _pluralize(self, at: Ref) -> None:
         args = _arguments(at.node)
@@ -453,24 +524,56 @@ class _Reader:
         if function.type != "member_expression" or not args:
             return
         word = text(child(function, "property"))
-        if word not in ("set", "virtual", "static", "method", "pre", "post"):
+        if word == "plugin" and self._mongoose(at.at(function)) == "plugin":
+            self.every_changed = self.every_changed or self._keeps_deleted(at.at(args[0]))
+        if word not in ("set", "virtual", "static", "method", "pre", "post", "plugin", "loadClass"):
             return
         schema = self._schema(at.at(child(function, "object")))
         if schema is None or not schema.made:
             return
-        if word == "set" and len(args) > 1:
+        if word == "loadClass":
+            cls = self.project.class_named(text(args[0]), at.at(args[0]))
+            for member in named(child(cls.node, "body")) if cls is not None else []:
+                self._function_of_schema(cls.at(member), False)
+        elif word == "set" and len(args) > 1:
             key = self._constant(at.at(args[0]))
-            if key is None or key == "collection":
+            if key == "collection":
                 self._set_collection(schema, at.at(args[1]))
+            elif key is None:  # which option it sets is not in the code
+                self.sets.setdefault(schema.ident, []).append((None, NamedAt(at.file, *lines(at.node))))
         elif word == "virtual" and len(args) > 1:
             path = self._constant(at.at(args[0]))
-            options = self.project.object_literal(at.at(args[1]))
+            options = self._literal(at.at(args[1]))
             ref = self._option(options, "ref") if options is not None else None
             if path is not None and isinstance(ref, Ref):
                 self.virtuals.setdefault(schema.ident, {})[path] = ref
-        elif word != "virtual" and word != "set":
+        elif word == "plugin":
+            if self._keeps_deleted(at.at(args[0])):
+                self.changed.add(schema.ident)
+        elif word not in ("virtual", "set"):
+            if word == "pre" and self._is_deletion(at.at(args[0])):
+                self.changed.add(schema.ident)
             for given in args[1:]:
                 self._function_of_schema(at.at(given), word in ("pre", "post"))
+
+    def _is_deletion(self, at: Ref) -> bool:
+        """The first argument of `pre` names a call that deletes."""
+        node = _unwrap(at.node)
+        if node.type == "regex":
+            return bool(_DELETION.search(text(node)))
+        words = named(node) if node.type == "array" else [node]
+        return any(_EFFECTS.get(self._constant(at.at(word)) or "") == DELETE for word in words)
+
+    def _keeps_deleted(self, at: Ref) -> bool:
+        """A plugin whose import has `delete` in its name."""
+        node = _unwrap(at.node)
+        while node.type in ("call_expression", "member_expression"):
+            node = _unwrap(child(node, "function" if node.type == "call_expression" else "object"))
+        if node.type != "identifier":
+            return False
+        symbol = self.project.lookup(text(node), at.at(node))
+        return symbol is not None and symbol.kind == "import" and any(
+            "delete" in said.lower() for said in (symbol.source, symbol.name, text(node)))
 
     def _schema_assignment(self, at: Ref) -> None:
         left, right = child(at.node, "left"), child(at.node, "right")
@@ -506,7 +609,7 @@ class _Reader:
         """(name, where it is said), _OPEN when it may be set and the code does not say how, or None."""
         said: list[tuple[str | None, NamedAt]] = []
         if schema.options is not None:
-            literal = self.project.object_literal(schema.options)
+            literal = self._literal(schema.options)
             found = self._option(literal, "collection") if literal is not None else _OPEN
             if found == _OPEN:
                 return _OPEN
@@ -725,11 +828,11 @@ class _Reader:
             return
         if word == "populate":
             return self._populate(at, holder, args)
-        if word not in _WORDS and word not in _STAGE_CALLS and word != "drop":
+        if word not in _WORDS and word not in _STAGE_CALLS and word not in ("drop", "save"):
             return
         query = self._query(holder)
         if query is None or query[0] is None:
-            return
+            return self._on_document(at, word, holder, args)
         model, chain = query
         collection_itself = _plain(holder.node).type == "member_expression" and text(child(_plain(holder.node), "property")) == "collection"
         if "aggregate" in chain:
@@ -795,13 +898,17 @@ class _Reader:
         for options in given:
             if options.type in _NOTHING or options.type in _FUNCTIONS:
                 continue
-            literal = self.project.object_literal(at.at(options))
-            found = self._option(literal, "upsert") if literal is not None else _OPEN
+            found = self._upsert_of(at.at(options))
             if isinstance(found, Ref) and found.node.type == "true":
                 return True
             if found is not None and not (isinstance(found, Ref) and found.node.type in ("false", *_NOTHING)):
                 result = _OPEN
         return result
+
+    def _upsert_of(self, options: Ref) -> Ref | str | None:
+        """`upsert` of options that are written at the call; _OPEN for options from a variable."""
+        node = _unwrap(options.node)
+        return self._option(options.at(node), "upsert") if node.type == "object" else _OPEN
 
     def _marked(self, given: Ref) -> str:
         """` deletedAt` for `{ $set: { deletedAt: new Date() } }`, see `mark`."""
@@ -833,16 +940,142 @@ class _Reader:
                 continue
             word, value = entries[0]
             rel = _BULK[word]
-            upsert: Ref | str | None = None
-            if rel == UPDATE:
-                inner = self.project.object_literal(value)
-                upsert = self._option(inner, "upsert") if inner is not None else _OPEN
+            upsert = self._upsert_of(value) if rel == UPDATE else None
             open_ = upsert is not None and not (isinstance(upsert, Ref) and upsert.node.type in ("true", "false", *_NOTHING))
             self._emit(at, rel, model, "bulkWrite", _UPSERT if open_ else "")
             if isinstance(upsert, Ref) and upsert.node.type == "true":
                 self._emit(at, CREATE, model, "bulkWrite")
         if unknown:
             self._emit(at, WRITE, model, "bulkWrite", _BULK_WHY)
+
+    # documents
+
+    def _on_document(self, at: Ref, word: str, holder: Ref, args: list[Node]) -> None:
+        if word != "save" and word not in _DOCUMENT:
+            return
+        document = self._document(holder)
+        if document is None:
+            if word == "save" and not args:
+                self.saves.append(at)
+            return
+        model, origin = document
+        if word == "save":
+            rel = {NEW: CREATE, FOUND: UPDATE, TYPED: WRITE}[origin]
+            return self._emit(at, rel, model, word)
+        marked = self._marked(at.at(args[0])) if word == "updateOne" and args else ""
+        self._emit(at, WRITE if origin == TYPED else _DOCUMENT[word], model, word + marked)
+
+    def _document(self, at: Ref, depth: int = 0) -> tuple[Model, str] | None:
+        """(model, where it came from) when the expression is one document of a known model."""
+        node = _plain(at.node)
+        at = at.at(node)
+        if depth > 8:
+            return None
+        if node.type == "new_expression":
+            model = self._model(at.at(child(node, "constructor")))
+            return (model, NEW) if model is not None else None
+        if node.type == "await_expression":
+            return self._awaited(at.at(named(node)[0]), depth + 1)
+        if node.type != "identifier":
+            return None
+        symbol = self._resolve(text(node), at)
+        if symbol is None or symbol.ref is None and symbol.kind != "var":
+            return None
+        if symbol.kind == "param":
+            return self._typed(symbol.ref)
+        values = self._values(symbol, text(node))
+        if len(values) == 1 and (found := self._document(values[0], depth + 1)) is not None:
+            return found
+        declared = self._declarator(symbol, self._declared_name(symbol, text(node)))
+        return self._typed(declared) if declared is not None else None
+
+    def _awaited(self, at: Ref, depth: int) -> tuple[Model, str] | None:
+        """What `await` gives: a document, or nothing the reader knows."""
+        node = _plain(at.node)
+        while node.type == "call_expression" and (function := _unwrap(child(node, "function"))).type == "member_expression":
+            word = text(child(function, "property"))
+            if word == "save":
+                saved = self._document(at.at(child(function, "object")), depth + 1)
+                return (saved[0], FOUND) if saved is not None else None
+            if word not in ("exec", "orFail"):
+                break
+            node = _plain(child(function, "object"))
+        query = self._query(at.at(node))
+        if query is None or query[0] is None or not query[1] or query[1][0] not in _FROM or "lean" in query[1]:
+            return None
+        if query[1][0] == "create":  # several documents give a list
+            call = node
+            while (inner := _unwrap(child(_unwrap(child(call, "function")), "object"))).type == "call_expression" \
+                    and len(query[1]) > 1:
+                call = inner
+            given = _arguments(call)
+            if len(given) != 1 or given[0].type == "array":
+                return None
+        return query[0], FOUND
+
+    def _declarator(self, symbol: Symbol, name: str) -> Ref | None:
+        """Where the variable is declared, for its written type."""
+        if symbol.ref is not None and symbol.ref.node.parent is not None and symbol.ref.node.parent.type == "variable_declarator":
+            return symbol.ref.at(symbol.ref.node.parent)
+        if symbol.ref is None and symbol.owner is not None:
+            return next((symbol.owner.at(n) for n in walk(symbol.owner.node)
+                         if n.type == "variable_declarator" and text(child(n, "name")) == name), None)
+        return None
+
+    def _typed(self, declared: Ref) -> tuple[Model, str] | None:
+        """A `HydratedDocument<..>`, when one model is made for that type."""
+        kind = child(declared.node, "type")
+        of = self._hydrated(declared.at(kind)) if kind is not None else None
+        if of is None:
+            return None
+        found = {ident: model for ident, (model, at) in self.definitions.items() if of in self._types_of(model, at)}
+        return (next(iter(found.values())), TYPED) if len(found) == 1 else None
+
+    def _hydrated(self, at: Ref, depth: int = 0) -> tuple[str, str] | None:
+        """Where the type of a `HydratedDocument<..>` is declared, also behind `type OrderDoc = ..`."""
+        node = at.node
+        while node.type in ("type_annotation", "parenthesized_type", "readonly_type") and named(node):
+            node = named(node)[0]
+        name, given = self._mongoose_type(at.at(node))
+        if name == "HydratedDocument":
+            return self._type_home(text(given), at)[0] if given is not None else None
+        if node.type != "type_identifier" or depth > 4:
+            return None
+        declared = self._type_home(text(node), at)[1]
+        value = child(declared.node, "value") if declared is not None and declared.node.type == "type_alias_declaration" else None
+        return self._hydrated(declared.at(value), depth + 1) if value is not None else None
+
+    def _type_home(self, name: str, at: Ref, depth: int = 0) -> tuple[tuple[str, str], Ref | None]:
+        """((file, name), declaration) of a type written in the file of `at`."""
+        root = self.project.modules[at.file].root
+        for statement in named(root.node):
+            declared = child(statement, "declaration") if statement.type == "export_statement" else statement
+            if declared is not None and declared.type in ("type_alias_declaration", "interface_declaration", "class_declaration") \
+                    and text(child(declared, "name")) == name:
+                return (at.file, name), root.at(declared)
+        symbol = self.project.table(root).get(name)
+        if symbol is not None and symbol.kind == "import" and depth < 6:
+            target = self.project.module_of(at.file, symbol.source)
+            if target is not None:
+                return self._type_home(symbol.name, self.project.modules[target].root, depth + 1)
+        return (at.file, name), None
+
+    def _types_of(self, model: Model, at: Ref) -> set[tuple[str, str]]:
+        """The types that `model<..>` or `new Schema<..>` of this model name."""
+        typed = _type_argument(at.node)
+        given = [at.at(typed)] if typed is not None else []
+        if model.schema is not None and model.schema.typed is not None:
+            given.append(model.schema.typed)
+        return {self._type_home(text(one.node), one)[0] for one in given}
+
+    def _imports_model(self, file: str) -> bool:
+        if file not in self.imports:
+            root = self.project.modules[file].root
+            self.imports[file] = any(at.file == file for _, at in self.definitions.values()) or any(
+                self._model(root.at(node)) is not None
+                for statement in named(root.node) if statement.type == "import_statement"
+                for node in walk(statement) if node.type == "identifier")
+        return self.imports[file]
 
     # pipelines
 
@@ -911,8 +1144,10 @@ class _Reader:
         if model is not None:  # `Model.populate(documents, paths)`
             paths = args[1:2]
         else:
-            query = self._query(holder)
-            model, paths = (query[0] if query else None), args[:1]
+            query, paths = self._query(holder), args[:1]
+            model = query[0] if query else None
+            if model is None and (document := self._document(holder)) is not None:
+                model = document[0]
         if model is not None and paths:
             self._paths(at, model, at.at(paths[0]))
 
@@ -961,7 +1196,7 @@ class _Reader:
         virtual = self.virtuals.get(schema.ident, {}).get(".".join(path))
         if virtual is not None:
             return virtual
-        literal = self.project.object_literal(schema.definition) if schema.definition is not None else None
+        literal = self._literal(schema.definition) if schema.definition is not None else None
         return self._ref_in(literal, path, depth) if literal is not None else None
 
     def _ref_in(self, literal: Ref, path: list[str], depth: int) -> Ref | None:
@@ -978,7 +1213,7 @@ class _Reader:
         schema = self._schema(value)
         if schema is not None and schema.made:
             return self._ref(schema, rest, depth + 1) if rest else None
-        literal = self.project.object_literal(value)
+        literal = self._literal(value)
         if literal is None:
             return None
         kind, ref = self._option(literal, "type"), self._option(literal, "ref")
