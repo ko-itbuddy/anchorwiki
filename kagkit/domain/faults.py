@@ -33,7 +33,7 @@ SAYS: dict[str, str] = {
     "review_stays": "{row}: a written review is never changed or removed. Write a new one.",
 }
 _WHAT = {"src": "the row", "dst": "the row", "node_id": "the row", "row_key": "the row", "source": "the source", "chunk_id": "the passage",
-         "parent_id": "the passage", "concept": "the concept"}
+         "parent_id": "the passage", "concept": "the concept", "node": "the row"}
 _WORDS = {"type": "type", "rel": "relation", "kind": "kind of source", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
 
 
@@ -53,7 +53,7 @@ def in_words(table: str, row: Mapping[str, Any]) -> str:
         "chunk": "Passage {chunk_id}", "chunk_node": "Link of passage {chunk_id} to {node_id}", "concept": "Concept {key}",
         "concept_rel": "Relation {src} -> {rel} -> {dst} of concepts", "term": "Search word {term} for {concept}",
         "node_concept": "Concept {concept} on {node_id}", "review": "Review {round} of {row_key}",
-        "schema_migration": "Migration {version}",
+        "schema_migration": "Migration {version}", "former_name": "Former name {name} of {node}",
     }[table].format_map({k: str(v).replace("\n", "\\n").replace("\r", "\\r") for k, v in row.items()})
 
 

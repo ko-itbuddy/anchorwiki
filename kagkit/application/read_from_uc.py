@@ -77,7 +77,8 @@ def fill_read_from(
             changed[name] = row
     if changed:
         rows = rows.copy() if rows is stored else rows
-        rows.set_table("source", [changed.get(str(r["name"]), r) for r in rows.table("source")])
+        for row in changed.values():
+            rows.upsert("source", row)
         done.sources = sorted(changed)
     if done.evidence or changed:
         if refused := codec.write(dump_dir, rows):
