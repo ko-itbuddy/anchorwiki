@@ -102,7 +102,7 @@ class FittingRelations(unittest.TestCase):
         self.addCleanup(conn.close)
         for sql in of_nodes:
             plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}")]
-            self.assertEqual([step for step in plan if step.startswith("SCAN")], [], plan)
+            self.assertEqual([step for step in plan if step.startswith("SCAN") and not step.startswith("SCAN json_each ")], [], plan)  # the list of ids itself
 
     def test_an_older_store_says_what_to_do_and_types_still_work(self) -> None:
         kb = self.tmp / "older"

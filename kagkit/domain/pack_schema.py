@@ -31,7 +31,7 @@ MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
 # What a type is, across domains. The catalogue of relations says which roles a relation joins.
 ROLES = (
-    "code", "door", "queue", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
+    "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
 )
 ANY = "*"
 _DECISION_FIELDS = {
