@@ -44,11 +44,11 @@ class _Answered(_Left):
         path.write_text(json.dumps(answers), encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = migrate.main(["--format", "--answers", str(path), "--kb", str(self.kb)])
+            code = migrate.main(["--format", "--without-text-of", "shop", "--answers", str(path), "--kb", str(self.kb)])
         return code, out.getvalue() + err.getvalue()
 
     def rows(self):  # noqa: ANN201
-        return SqlDumpCodec().read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-5").read(str(self.kb / "dumps"))
 
     def node(self, key: str) -> dict[str, Any]:
         return self.rows().by_key("node")[(key,)]
@@ -63,7 +63,7 @@ class RowAnswerTest(_Answered):
         code, said = self.answer({"1": {"row": ROW}})
 
         self.assertEqual(code, 0, said)
-        self.assertIn('codec = "sqldump-4"', self.settings())
+        self.assertIn('codec = "sqldump-5"', self.settings())
         self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})
         self.assertIn(f"\nreview these again: {KEY}\n", said)
         self.assertEqual(said.splitlines()[-1], f"all {total} lines accounted for: {total - 1} moved, 0 repaired, 1 answered, 0 left out")
@@ -404,6 +404,8 @@ class LoopTest(_Answered):
         for name, line in sound:
             if line != rule:
                 values = line.partition(b" VALUES (")[2].removesuffix(b");")
+                if name == "chunk.sql":  # the text is the last value there, and the new files hold none
+                    values = values.partition(b", 'words'")[0]
                 self.assertTrue(values)
                 self.assertIn(values, moved[name], name)
         self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})

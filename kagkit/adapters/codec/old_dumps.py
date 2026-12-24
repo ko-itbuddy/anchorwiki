@@ -1,6 +1,6 @@
 """The files of a knowledge base in an older format, for `migrate.py --format` alone: what reads them, keeps them, puts the new ones.
 
-The tables of the older formats are written out here: a table that the program gets later belongs to none of them.
+The tables of these formats are written out here: a table that the program gets later belongs to none of them.
 """
 
 from __future__ import annotations
@@ -16,11 +16,13 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
-from kagkit.adapters.codec.with_git import refuse_gone
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, refuse_newer, parse_line
+from kagkit.adapters.codec.with_git import refuse_gone, refuse_while_git_writes
+from kagkit.adapters.codec.sqldump import (
+    SqlDumpCodec, _encoded, _files, _look_at_text, _parse_files, _parse_time, _parse_values_expr, parse_line, refuse_newer,
+)
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
-from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, normalize_row
+from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, local_columns, normalize_row
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_problem
@@ -28,8 +30,10 @@ from kagkit.domain.stale_note import note_problem
 _TWELVE: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
 )
-OLD_TABLES: dict[str, tuple[str, ...]] = {"sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row")}
-_NEW_TABLES: tuple[str, ...] = (*_TWELVE, "former_name", "row_time", "note", "deleted_row")
+_NUMBERED: tuple[str, ...] = (*_TWELVE, "former_name", "row_time", "note", "deleted_row")
+TABLES: dict[str, tuple[str, ...]] = {
+    "sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row"), "sqldump-4": _NUMBERED, "sqldump-5": _NUMBERED,
+}
 _ATTRIBUTES = ".gitattributes"
 _BOM = b"\xef\xbb\xbf"
 _WHOLE = re.compile(r"-?[0-9]+")
@@ -38,10 +42,14 @@ _ONE_LINE = (*_TWELVE, deleted.TABLE)  # one row has one line: the same line aga
 Rows_ = dict[str, list[dict[str, Any]]]
 
 
-def _read_line(table: str, text: str) -> tuple[dict[str, Any], str | None]:
-    """The row of one line and the number that it has. ValueError says why, without a word of what stands there."""
+def _read_line(table: str, text: str, local: tuple[str, ...] = ()) -> tuple[dict[str, Any], str | None]:
+    """The row of one line and the number that it has. ValueError says why, without a word of what stands there.
+
+    `local`: the columns that the format keeps out of the files; they are None in the row."""
     row = _parse_time(text) if table == "row_time" else parse_line(text, table)
     number = None if table == "row_time" else row.pop(UID, None)
+    if local:
+        _look_at_text(row, local)
     if table in SIDE_SPECS:
         own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table)
         if problem := line_problem(table, row) or (own(row) if own else ""):
@@ -98,12 +106,12 @@ def _set_aside(bodies: list[bytes]) -> tuple[dict[int, str], dict[int, str]]:
     return empty, open_
 
 
-def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool = True) -> list[DumpLine]:
+def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool = True, form: str = "") -> list[DumpLine]:
     """Every line of these files, each on its own: one that cannot be read does not stop the others.
 
     What has exactly one right answer is put right and named: a byte order mark, a line end of Windows, a blank line, a row that
     stands twice where one row has one line, and a git conflict whose sides are equal or hold rows of their own. Without `repair`
-    the lines are taken as they stand: so the new files are read, which nobody may have to put right.
+    the lines are taken as they stand: so the new files are read, which nobody may have to put right. `form`: the format of the files.
     """
     found: list[DumpLine] = []
     for table in (t for t in tables if t in files):
@@ -122,7 +130,7 @@ def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool
                 nothing = f"the same line as line {first[body] + 1}"
             if not nothing and not problem:
                 try:
-                    row, uid = _read_line(table, body.decode("utf-8"))
+                    row, uid = _read_line(table, body.decode("utf-8"), local_columns(form, table))
                     first.setdefault(body, at)
                 except UnicodeDecodeError:
                     problem = "its bytes are not UTF-8"
@@ -153,24 +161,25 @@ class OldWiki:
         """What lies in dumps/ and is no file of this format: a link or a folder too."""
         if not self.dumps.is_dir():
             return []
-        known = {*(f"{table}.sql" for table in OLD_TABLES[old]), _ATTRIBUTES}
+        known = {*(f"{table}.sql" for table in TABLES[old]), _ATTRIBUTES}
         return sorted(path.name for path in self.dumps.iterdir() if path.name not in known or path.is_symlink() or not path.is_file())
 
     def files(self) -> dict[str, bytes]:
         refuse_gone(self.dumps, (*TABLE_SPECS, *SIDE_SPECS))  # else what is gone would be moved as an empty table
         return _files(self.dumps)
 
-    def lines(self, old: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
-        return read_lines(files, OLD_TABLES[old], repair)
+    def lines(self, form: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
+        return read_lines(files, TABLES[form], repair, form)
 
-    def new_rows(self, files: dict[str, bytes]) -> Rows_:
-        """The rows as the codec of the new format reads these files."""
-        tables = _parse_files(files, _NEW_TABLES, strict=True, uids={})[0]
+    def rows(self, form: str, files: dict[str, bytes]) -> Rows_:
+        """The rows as the codec of this format, one with numbers, reads these files."""
+        tables = _parse_files(files, TABLES[form], strict=True, uids={}, dump_format=form)[0]
         return {table: items for table, items in tables.items() if table not in SIDE_SPECS}
 
-    def encode(self, table: str, rows: list[dict[str, Any]]) -> bytes:
-        """The file of the new format with these rows, in this order; each has its number under `uid`."""
+    def encode(self, form: str, table: str, rows: list[dict[str, Any]]) -> bytes:
+        """The file of this format, one with numbers, with these rows in this order; each has its number under `uid`."""
         columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
+        columns = tuple(column for column in columns if column not in local_columns(form, table))
         if table != "row_time":  # the one table whose lines have no number
             columns = (*columns, UID)
         return "".join(f"{line}\n" for line in _encoded(table, columns, rows)).encode("utf-8")
@@ -184,6 +193,7 @@ class OldWiki:
         def looked_at(journal: Path) -> None:
             strange = sorted(path.name for path in journal.iterdir() if path.name not in changed or path.is_symlink())
             staged = {path.stem: path.read_bytes() for path in journal.glob("*.sql") if path.name not in strange}
+            refuse_while_git_writes(self.dumps)
             check({**self.files(), **staged}, strange)
 
         self.dumps.mkdir(parents=True, exist_ok=True)
