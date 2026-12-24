@@ -111,6 +111,15 @@ uv run python tests/verify.py --files test_version test_guard
 
 On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](../maintainers/scripts.md) says why.
 
+## Measuring speed
+
+A person runs this before and after a change of storage or search. No test, CI job or release list starts it, and no time in its result makes anything pass or fail. It invents a wiki in a temporary folder and measures the daily work (build, question, record, review, delete and restore, update); load is measured only with `load` or by name. `--against` measures another commit in turn with yours. Exit code 1 means that a result was wrong, 2 that it could not measure.
+
+```bash
+uv run python tests/bench.py --against <commit before your change>
+uv run python tests/bench.py --list
+```
+
 ## Rules of the code
 
 1. **Keep the hexagon**: no I/O imports in `kagkit/domain/` and `kagkit/application/`. `C13_layers` checks it.

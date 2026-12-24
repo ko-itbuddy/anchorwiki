@@ -161,6 +161,15 @@ uv run python tests/verify.py --files test_version test_guard
 
 전체를 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py`를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
+## 속도 재기
+
+저장이나 검색을 바꾸기 전과 후에 사람이 직접 돌립니다. 테스트, CI, 릴리스 목록은 이 명령을 부르지 않고, 결과의 시간으로 통과와 실패를 정하지 않습니다. 지어낸 위키를 임시 폴더에 만들어 매일 하는 일(빌드, 질문, 기록, 검토, 삭제와 복구, 갱신)을 재고, 부하는 `load`나 이름을 붙였을 때만 잽니다. `--against`는 다른 커밋을 번갈아 함께 잽니다. 종료 코드 1은 결과가 틀렸다는 뜻이고, 2는 재지 못했다는 뜻입니다.
+
+```bash
+uv run python tests/bench.py --against <바꾸기 전 커밋>
+uv run python tests/bench.py --list
+```
+
 ## 핵심 규칙
 1. **헥사고날 경계 유지**: `kagkit/domain/`·`kagkit/application/`에는 I/O import를 넣지 않습니다(`C13_layers`가 자동 검증).
 2. **투영 파일 직접 수정 금지**: 에이전트 규칙·스킬·플러그인은 `agent-src/`만 편집하고 `uv run scripts/project.py`로 재생성합니다.
