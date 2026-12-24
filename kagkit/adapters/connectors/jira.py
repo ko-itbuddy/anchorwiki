@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import base64
 import os
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._cloud import CloudDoor
-from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._atlassian import AtlassianConnector
 from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.design_unit import (
     ALLOWED_IMAGE_EXTS,
@@ -22,19 +20,6 @@ from kagkit.domain.design_unit import (
 )
 from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url
 from kagkit.domain.unit_links import UnitLink, link_of, part_of
-from kagkit.ports.protocols import BinaryAssetCachePort
-
-JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
-BytesGetter = Callable[[str, dict[str, str]], bytes]
-
-
-def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
-    return safe_get_json(url, headers, allowed_origin_url=url)
-
-
-def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
-    return safe_get_bytes(url, headers, allowed_origin_url=None)
-
 
 _IN_KOREAN = {"blocks": "이 티켓이 막고 있음", "is blocked by": "이 티켓을 막고 있음"}
 
@@ -58,56 +43,10 @@ def _links(fields: dict[str, Any]) -> tuple[UnitLink, ...]:
     return tuple(link for link in found if link)
 
 
-class JiraConnector:
+class JiraConnector(AtlassianConnector):
     kind = "jira"
+    holds = "Jira tickets"
     reader = "3"  # raise it when the same answer is stored as another text
-
-    def __init__(
-        self,
-        *,
-        base_url: str | None = None,
-        token: str | None = None,
-        email: str | None = None,
-        http_get_json: JsonGetter | None = None,
-        http_get_bytes: BytesGetter | None = None,
-        image_cache: BinaryAssetCachePort | None = None,
-    ) -> None:
-        self._base_url = base_url
-        self._token = token
-        self._email = email
-        self._get_json = http_get_json or _default_get_json
-        self._get_bytes = http_get_bytes or _default_get_bytes
-        self._door = CloudDoor("jira", self._get_json, self._get_bytes)
-        self._cache = image_cache
-        self.left_out: tuple[str, ...] = ()
-        self.answer: dict[str, Any] = {}
-
-    def _resolve_base_url(self) -> str:
-        raw = self._base_url if self._base_url is not None else os.environ.get("JIRA_BASE_URL", "")
-        if not raw and self._get_json is _default_get_json:
-            raise NotSetUp(
-                "JIRA_BASE_URL environment variable is not set; export JIRA_BASE_URL "
-                "and JIRA_TOKEN in a terminal window of your own before syncing Jira tickets."
-            )
-        return raw.rstrip("/")
-
-    def keep_images_in(self, folder: Path) -> None:
-        self._cache = DesignImageCache(folder)
-
-    def _headers(self) -> dict[str, str]:
-        tok = self._token if self._token is not None else os.environ.get("JIRA_TOKEN", "")
-        email = self._email if self._email is not None else os.environ.get("JIRA_EMAIL", "")
-        if not tok and self._get_json is _default_get_json:
-            raise NotSetUp(
-                "JIRA_TOKEN environment variable is not set; export JIRA_TOKEN "
-                "(and JIRA_EMAIL for Cloud Basic auth) in a terminal window of your own."
-            )
-        if not tok:
-            return {}
-        if email:
-            b64 = base64.b64encode(f"{email}:{tok}".encode("utf-8")).decode("ascii")
-            return {"Authorization": f"Basic {b64}"}
-        return {"Authorization": f"Bearer {tok}"}
 
     def parse_target(self, target: str) -> dict[str, Any]:
         base = self._base_url if self._base_url is not None else os.environ.get("JIRA_BASE_URL", "")
