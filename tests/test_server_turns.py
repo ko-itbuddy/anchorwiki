@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import http.server
 import io
 import json
@@ -255,6 +256,36 @@ class ServerTurnsTest(unittest.TestCase):
         (self.top / "k").chmod(0o500)
         self.addCleanup((self.top / "k").chmod, 0o700)
         self.assertEqual(self.ask().returncode, 0)
+
+    def answered_once(self) -> str:
+        self.server.asked, shown, begun = 0, io.StringIO(), time.monotonic()
+        with contextlib.redirect_stderr(shown), mock.patch.object(server_turns, "_said", set()):
+            answer = self.ask()
+        self.assertEqual((answer.returncode, self.server.asked), (0, 1), answer.stderr)
+        self.assertIn("refs/heads/main", answer.stdout)
+        self.assertLess(time.monotonic() - begun, 10)
+        return shown.getvalue()
+
+    def test_a_disk_without_locks_or_room_does_not_stop_a_question(self) -> None:
+        with mock.patch.object(server_turns, "try_lock", side_effect=OSError(errno.ENOLCK, "No locks available")):
+            self.assertIn("NOTE the cache folder cannot be used (No locks available)", self.answered_once())
+        write = server_turns._write
+        for full in ("began", "ended"):
+            def fails(file: Path, what: dict[str, object], full: str = full) -> None:
+                if full in what:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                write(file, what)
+
+            with self.subTest(full), mock.patch.object(server_turns, "_write", fails):
+                self.assertIn("(No space left on device)", self.answered_once())
+
+    def test_only_a_lock_of_somebody_else_counts_as_taken(self) -> None:
+        with (self.top / "x").open("a+b") as one, (self.top / "x").open("a+b") as two:
+            self.assertTrue(try_lock(one))
+            self.assertFalse(try_lock(two))
+        if os.name != "nt":
+            with (self.top / "x").open("a+b") as one, mock.patch("fcntl.flock", side_effect=OSError(errno.ENOLCK, "No locks available")):
+                self.assertRaises(OSError, try_lock, one)
 
     def test_which_addresses_name_a_server(self) -> None:
         for address, server in (

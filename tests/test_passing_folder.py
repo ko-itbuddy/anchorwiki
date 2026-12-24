@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import subprocess
@@ -75,14 +76,33 @@ class PassingFolderTest(unittest.TestCase):
         run(query, "x", "--kb", str(kb))
         self.assertEqual((list((self.top / "tmp").glob("kag-*")), list((self.top / "k" / "running").glob("*"))), ([], []))
 
-    def test_a_folder_without_a_file_goes_after_a_day(self) -> None:
-        new, old, other = (self.top / "tmp" / name for name in ("kag-view-new", "kag-view-old", "someone-else"))
-        for folder in (new, old, other):
-            folder.mkdir()
-        for folder in (old, other):
-            os.utime(folder, (time.time() - 90_000,) * 2)
+    def aged(self, folder: Path, mode: int) -> Path:
+        folder.mkdir(exist_ok=True)
+        (folder / "mine.txt").write_text("work", encoding="utf-8")
+        folder.chmod(mode)
+        os.utime(folder, (time.time() - 2 * 86_400,) * 2)
+        return folder
+
+    def test_a_folder_that_a_person_made_is_kept(self) -> None:
+        names = ("kag-eval-results", "kag-view-of-my-team", "kag-snapshot-before-move", "kag-notes")
+        folders = [self.aged(self.top / "tmp" / name, 0o700) for name in names]
+        folders.append(self.aged(self.top / "tmp" / "kag-eval-mytrials", 0o755))
+        self.assertTrue(passing_folder.remove_left())
+        self.assertEqual([f.name for f in folders if not (f / "mine.txt").is_file()], [])
+
+    @unittest.skipIf(os.name == "nt", "no mode tells there who made a folder, so all are kept")
+    def test_a_folder_of_the_program_without_a_file_goes_after_a_day(self) -> None:
+        new, old = (Path(tempfile.mkdtemp(prefix="kag-view-")) for _ in range(2))
+        self.aged(old, 0o700)
         passing_folder.remove_left()
-        self.assertEqual([f.exists() for f in (new, old, other)], [True, False, True])
+        self.assertEqual((new.exists(), old.exists()), (True, False))
+
+    def test_without_locks_or_room_the_command_goes_on_and_leaves_no_file(self) -> None:
+        for error in (errno.ENOLCK, errno.ENOSPC):
+            with self.subTest(error), mock.patch.object(passing_folder, "try_lock", side_effect=OSError(error, "no")):
+                with passing_folder.passing_folder("kag-view-") as folder:
+                    self.assertTrue(folder.is_dir())
+                self.assertEqual((folder.exists(), list((self.top / "k" / "running").iterdir())), (False, []))
 
     def test_a_file_that_names_another_folder_removes_nothing(self) -> None:
         kept = self.top / "kag-view-of-the-user"

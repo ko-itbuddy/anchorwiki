@@ -10,6 +10,7 @@ Everything lies in the cache folder. A lock is the operating system's, so a kill
 
 from __future__ import annotations
 
+import contextlib
 import email.utils
 import hashlib
 import json
@@ -70,16 +71,23 @@ def ask_server(address: str, asker: str, args: list[str], git: Git) -> Answer:
     server = server_of(address)
     if not server:
         return git({})
+    until, asked = time.monotonic() + WAIT, False
+
+    def once(more: dict[str, str]) -> Answer:
+        nonlocal asked
+        asked = True
+        return git(more)
+
     try:
         folder = _folder()
-    except OSError as exc:
-        _note(f"the cache folder cannot be written ({exc.strerror}), so this command counts its questions to git servers alone")
-        return _start(None, server, address, args, git)
-    until = time.monotonic() + WAIT
-    try:
         if args[0] != "ls-remote":
-            return _in_a_place(folder, server, address, args, git, until)
-        return _shared(folder, server, address, asker, args, git, until)
+            return _in_a_place(folder, server, address, args, once, until)
+        return _shared(folder, server, address, asker, args, once, until)
+    except OSError as exc:
+        if asked:  # it is git itself that could not start
+            raise
+        _alone_note(exc)
+        return _start(None, server, address, args, git)
     except _Late:
         return _failed(args, f"{server} was not asked: for {WAIT:.0f} s other commands on this computer were asking git servers. Try again")
 
@@ -111,13 +119,23 @@ def _shared(folder: Path, server: str, address: str, asker: str, args: list[str]
             return subprocess.CompletedProcess(args, 0, kept["out"], "")
         mine = max(came, _number(kept, "began")) + 1
 
+        told = True
+
         def begin(more: dict[str, str]) -> Answer:
-            _write(file, {"began": mine})
+            nonlocal told
+            try:
+                _write(file, {"began": mine})
+            except OSError as exc:
+                told = False
+                _alone_note(exc)
             return git(more)
 
         answer = _in_a_place(folder, server, address, args, begin, until)
-        if answer.returncode == 0:
-            _write(file, {"began": mine, "ended": mine, "out": answer.stdout})
+        if told and answer.returncode == 0:  # who came in the meantime could not see an asking that was not told
+            try:
+                _write(file, {"began": mine, "ended": mine, "out": answer.stdout})
+            except OSError as exc:
+                _alone_note(exc)
         return answer
 
 
@@ -204,7 +222,8 @@ def _leave_alone(folder: Path, server: str, why: str, after: float | None, first
 def _answered(folder: Path, server: str) -> None:
     file = _pause_file(folder, server)
     if file.exists() and not _left_alone(folder, server):  # an answer to an older question does not end a pause
-        file.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            file.unlink()
 
 
 @contextmanager
@@ -271,6 +290,10 @@ def _write(file: Path, what: dict[str, Any]) -> None:
 
 def _failed(args: list[str], why: str) -> Answer:
     return subprocess.CompletedProcess(args, 128, "", why)
+
+
+def _alone_note(exc: OSError) -> None:
+    _note(f"the cache folder cannot be used ({exc.strerror}), so this command counts its questions to git servers alone")
 
 
 def _note(text: str) -> None:

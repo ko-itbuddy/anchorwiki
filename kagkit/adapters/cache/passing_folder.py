@@ -6,8 +6,11 @@ ended: the next command removes that folder.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import re
 import shutil
+import stat
 import tempfile
 import time
 from collections.abc import Iterator
@@ -19,6 +22,7 @@ from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.file_lock import try_lock
 
 PREFIXES = ("kag-view-", "kag-eval-", "kag-snapshot-")
+_NAME = re.compile(f"(?:{'|'.join(PREFIXES)})[a-z0-9_]{{8}}")  # as mkdtemp names them
 _DAY = 24 * 60 * 60  # a folder without a file beside it: nobody can tell whether its program still runs
 _held: dict[Path, tuple[IO[str], Path]] = {}
 
@@ -34,17 +38,22 @@ def make_folder(prefix: str) -> Path:
     try:
         _files().mkdir(mode=0o700, parents=True, exist_ok=True)
         handle, name = tempfile.mkstemp(prefix="new-", dir=_files())
-        file = os.fdopen(handle, "w", encoding="utf-8")
-        ready = _files() / f"{folder.name}.held"
-        if not try_lock(file):
-            file.close()
-            return folder
-        file.write(str(folder))
-        file.flush()
-        os.replace(name, ready)  # only a file that is locked already gets the name that others look for
-        _held[folder] = (file, ready)
     except OSError:
-        pass  # no place for the file: the folder is still removed at the end of the command, or after a day
+        return folder  # no place for the file: the folder is still removed at the end of the command, or after a day
+    file, ready = os.fdopen(handle, "w", encoding="utf-8"), _files() / f"{folder.name}.held"
+    try:
+        if try_lock(file):
+            file.write(str(folder))
+            file.flush()
+            os.replace(name, ready)  # only a file that is locked already gets the name that others look for
+            _held[folder] = (file, ready)
+            return folder
+    except OSError:
+        pass  # the same: a disk that is full or has no locks
+    with contextlib.suppress(OSError):
+        file.close()
+    with contextlib.suppress(OSError):
+        Path(name).unlink()
     return folder
 
 
@@ -69,7 +78,7 @@ def _is_ours(folder: Path) -> bool:
     """What a file names is only removed when it is a folder of this user that this program could have made."""
     try:
         return (
-            folder.parent == Path(tempfile.gettempdir()).resolve() and folder.name.startswith(PREFIXES)
+            folder.parent == Path(tempfile.gettempdir()).resolve() and _NAME.fullmatch(folder.name) is not None
             and folder.is_dir() and not folder.is_symlink() and (os.name == "nt" or folder.lstat().st_uid == os.getuid())
         )
     except OSError:
@@ -95,11 +104,14 @@ def remove_left() -> bool:
                         continue
             file.unlink(missing_ok=True)
         except OSError:
-            continue
+            in_use.add(file.stem)  # nobody can tell
+    if os.name == "nt":  # nothing there tells a folder of mkdtemp from one that a person made
+        return whole
     for prefix in PREFIXES:
         for folder in Path(tempfile.gettempdir()).resolve().glob(f"{prefix}*"):
             try:
-                old = folder.name not in in_use and time.time() - folder.lstat().st_mtime > _DAY
+                info = folder.lstat()
+                old = folder.name not in in_use and time.time() - info.st_mtime > _DAY and stat.S_IMODE(info.st_mode) == 0o700
             except OSError:
                 continue
             if old and _is_ours(folder):
