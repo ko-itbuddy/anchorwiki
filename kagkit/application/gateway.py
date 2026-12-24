@@ -318,6 +318,7 @@ def record_row(
     by_person: bool = False,
     gap_id: str = "",
     found: Sequence[Change] = (),
+    also: Sequence[Change] = (),
 ) -> ApplyResult:
     """Write one row. `gap_id` names the open gap that a hand-written code relation fills.
 
@@ -383,6 +384,7 @@ def record_row(
     elif gap_id:
         return ApplyResult(ok=False, error="--gap is only for relations and node types that tools write")
 
+    changes = [*changes, *also]  # written with the row, under the same rules
     updated, result = apply_gateway_changes(
         rows, changes, pack, allow_confirmed=allow_confirmed, by_person=by_person
     )

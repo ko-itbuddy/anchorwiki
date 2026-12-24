@@ -150,7 +150,7 @@ def take_in(
     words = _Words(rows, limits)
     asked = {w: words.question(w, chooser.most_options) for w in words.open()[:chooser.most_questions]}
     try:
-        answers = list(chooser.choose(list(asked.values()))) if asked else []
+        answers = list(chooser.choose(list(asked.values())))
     except Exception as exc:  # noqa: BLE001 - whoever answers may fail; the words wait
         return Taken(error=f"{chooser.name} gave no answer: {type(exc).__name__}")
     changes: list[Change] = []
@@ -215,7 +215,7 @@ def take_in(
     updated, result = apply_gateway_changes(rows, changes, pack)
     if not result.ok:
         return Taken(error=result.error)
-    linked = attach(rows, updated, [(c.table, ()) for c in changes if c.table == "concept"] or [("term", ())], limits=limits)
+    linked = attach(rows, updated, [("term", ())], limits=limits)  # a word changed: every file is linked anew
     if no := codec.write(dump_dir, linked, whole=True):
         return Taken(error="; ".join(r.format() for r in no))
     came, went = link_difference(rows, linked)
@@ -256,3 +256,55 @@ def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str,
         for key, t in chosen.items()
     ]
     return sorted(found, key=lambda d: (d["when"], d["keyword"], d["word"]), reverse=True)[:max(last, 0)]
+
+
+GIVEN = "agent: given when saved"  # the evidence of a link that was said together with its row
+
+
+def given_when_saved(
+    rows: Rows, node: Mapping[str, Any], keywords: str, new: Mapping[str, Any] | None, *, limits: Limits
+) -> tuple[list[Change], str]:
+    """The changes that go into the same write as a row: its links to `keywords` (separated by ','),
+    and to a new keyword. (changes, why nothing may be written)."""
+    words = _Words(rows, limits)
+    called = {plain_form(word): key for key, said in words.keywords.items() for word in said}
+    called |= {plain_form(key): key for key in words.keywords}
+    changes: list[Change] = []
+    wanted: list[str] = []
+    for given in filter(None, (part.strip() for part in keywords.split(","))):
+        if key := called.get(plain_form(given)):
+            wanted.append(key)
+            continue
+        near = sorted(words.keywords, key=lambda k: (-max(likeness(given, w) for w in words.keywords[k]), k))[:3]
+        return [], f"unknown keyword {given!r}" + (f"; the nearest: {', '.join(near)}" if near else "; there is none yet")
+    if new is not None:
+        if not str(new.get("reason") or "").strip():
+            return [], "a keyword made with a row needs a reason"
+        said = [w for field in ("words", "from") if isinstance(new.get(field, []), list)
+                for w in new.get(field, []) if isinstance(w, str)]
+        covered = {w: len(words.covered(w)) for w in map(spoken, said) if words.covered(w)}
+        latin = sum(not _HANGUL.search(w) for w in words.holds) * 2 >= len(words.holds)
+        if why := refused_keyword(
+            new, words.keywords, covered, rows=len(words.nodes), keywords=len(words.keywords),
+            latin_names=latin, limits=limits):
+            return [], f"new keyword {new.get('key')!r}: {why}"
+        changes.append(_concept(new["key"], new["words"][0]))
+        changes += [_term(w, new["key"], "made by session") for w in dict.fromkeys(w.lower() for w in said)]
+        wanted.append(new["key"])
+    changes += [
+        Change("upsert", "node_concept", {"node_id": node["id"], "concept": key, "evidence": GIVEN, "confidence": "heuristic"})
+        for key in dict.fromkeys(wanted) if rows.get("node_concept", (node["id"], key)) is None
+    ]
+    return changes, ""
+
+
+def words_leading_nowhere(rows: Rows, node: Mapping[str, Any], limits: Limits, most: int = 5) -> list[str]:
+    """The words of the name of this row that lead to no keyword and were not found to say nothing."""
+    if node.get("type") not in limits.node_types:
+        return []
+    words, names = _Words(rows, limits), Names(rows)
+    return [
+        w for w in dict.fromkeys(name_words(node))
+        if len(w) >= 2 and not w.isdigit() and not only_common(w)
+        and not names.in_text(w) and plain_form(w) not in words.silent
+    ][:most]

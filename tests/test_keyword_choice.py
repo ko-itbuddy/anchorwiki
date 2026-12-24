@@ -4,11 +4,13 @@ and what is written."""
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -18,11 +20,13 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.keywords_uc import (  # noqa: E402
-    open_questions, take_in, waiting_line, would_link,
+    given_when_saved, open_questions, take_in, waiting_line, would_link,
 )
+from kagkit.application.words_first_uc import marked_words  # noqa: E402
 from kagkit.domain.alignment import expand, known_words, names_of_concepts  # noqa: E402
 from kagkit.domain.keyword_choice import Limits, refused_keyword  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from scripts import words as words_script  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 LIMITS = Limits()
@@ -181,6 +185,47 @@ class AnswersTest(unittest.TestCase):
         self.assertEqual(len(open_questions(ten, LIMITS)), 10)
         self.assertTrue(line.startswith("words: 10 words stand in many names"), line)
         self.assertTrue(line.endswith("-> skill build-terms"), line)
+
+
+class CommandTest(unittest.TestCase):
+    def test_a_word_that_nobody_reviewed_says_so(self) -> None:
+        store = _Held(_shop())
+        _take(store, _say(self, ("chargeback", "refund")))
+        self.assertEqual(marked_words(["chargeback", "환불"], store.rows), ("chargeback (not reviewed)", "환불"))
+
+    def test_what_ask_prints_is_masked(self) -> None:
+        token = "ghp_" + "a1B2c3D4" * 5  # made here: no file holds a value of this shape
+        rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback"]})
+        rows.upsert("node", _node("fn.app/pay.py::chargeback", "function", f"chargeback {token}"))
+        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps")
+        args = SimpleNamespace(ask=True, answers="", would_link=False, decisions=False, last=20)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(words_script._keywords(ctx, args), 0)
+        self.assertIn('"word": "chargeback"', out.getvalue())
+        self.assertNotIn(token, out.getvalue())
+        self.assertNotIn(token.lower(), out.getvalue())
+
+
+class SavedWithARowTest(unittest.TestCase):
+    def saved(self, keywords: str = "", new: dict | None = None):
+        row = _node("fn.app/pay.py::pay_late", "function", "pay_late")
+        return given_when_saved(_shop(), row, keywords, new, limits=LIMITS)
+
+    def test_a_keyword_is_said_by_its_key_or_one_of_its_words(self) -> None:
+        changes, problem = self.saved("환불")
+        self.assertEqual(
+            (problem, [(c.table, c.row["concept"], c.row["evidence"]) for c in changes]),
+            ("", [("node_concept", "refund", "agent: given when saved")]),
+        )
+
+    def test_an_unknown_keyword_is_refused_with_the_nearest(self) -> None:
+        self.assertEqual(self.saved("refunds, refnd"), ([], "unknown keyword 'refnd'; the nearest: refund"))
+
+    def test_a_new_keyword_needs_a_reason_and_comes_with_its_words(self) -> None:
+        new = {"key": "penalty", "words": ["벌금", "penalty"], "from": ["late"], "reason": ""}
+        self.assertEqual(self.saved(new=new), ([], "a keyword made with a row needs a reason"))
+        changes, problem = self.saved(new=new | {"reason": "asked often"})
+        self.assertEqual((problem, [c.table for c in changes]), ("", ["concept", "term", "term", "term", "node_concept"]))
 
 
 class NewKeywordsTest(unittest.TestCase):
