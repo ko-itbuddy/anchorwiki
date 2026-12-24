@@ -456,12 +456,21 @@ def _came_with_git(origin: str, cwd: Path, repository: list[Path]) -> bool:
     return not any(_lies_in(file, folder) for file in (Path(name), own.resolve()) for folder in repository)
 
 
+_PROGRAMS_OF_GIT: dict[tuple[Any, ...], str] = {}
+
+
 def _settings_beside_git(cwd: Path) -> Path | None:
     """<prefix>/share/git-core/gitconfig of the git whose programs lie in <prefix>/libexec/git-core."""
     env = {k: v for k, v in git_env().items() if k != "GIT_EXEC_PATH"}  # git would only repeat it
-    said = _ask(cwd, "--exec-path", env=env)
-    programs = Path(said.stdout.removesuffix("\n"))
-    if said.returncode != 0 or not programs.is_absolute() or programs.parts[-2:] != ("libexec", "git-core"):
+    program = Path(_program()).resolve()
+    now = program.stat()
+    # Where git keeps its programs is no fact about a repository: one answer holds as long as the program is the same file.
+    same = (str(program), now.st_ino, now.st_size, now.st_mtime_ns, tuple(sorted(env.items())))
+    if same not in _PROGRAMS_OF_GIT:
+        said = _ask(cwd, "--exec-path", env=env)
+        _PROGRAMS_OF_GIT[same] = said.stdout.removesuffix("\n") if said.returncode == 0 else ""
+    programs = Path(_PROGRAMS_OF_GIT[same])
+    if not programs.is_absolute() or programs.parts[-2:] != ("libexec", "git-core"):
         return None
     return programs.parent.parent / "share" / "git-core" / "gitconfig"
 
