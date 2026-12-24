@@ -574,6 +574,16 @@ class TestChecks(_KB):
         path.write_text(path.read_text(encoding="utf-8").replace("deleted_row.sql merge=union\n", ""), encoding="utf-8")
         found = self.look("C19")
         self.assertEqual((found.ok, "lacks deleted_row.sql merge=union" in found.detail), (False, True))
+        self.assertIn("migrate.py --format --kb <dir>` adds it", found.detail)
+
+    def test_an_older_kb_without_the_line_for_reviews_is_told_the_command_and_does_not_fail(self) -> None:
+        self.start()
+        path = Path(self.dumps) / ".gitattributes"
+        path.write_text(path.read_text(encoding="utf-8").replace("review.sql merge=union\n", ""), encoding="utf-8")
+        found = self.look("C19")
+        self.assertEqual((found.ok, found.warning), (True, True), found.detail)
+        self.assertIn("lacks review.sql merge=union", found.detail)
+        self.assertIn("migrate.py --format --kb <dir>` adds it", found.detail)
 
     def line(self) -> str:
         return next(x for x in self.files()["row_time.sql"].decode().splitlines() if "'node:a'" in x)

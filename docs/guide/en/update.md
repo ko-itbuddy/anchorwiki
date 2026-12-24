@@ -99,7 +99,7 @@ Now team members only need to get it with `git -C ../team-wiki pull` and can ask
 
 ### When the merge button reports a conflict
 
-If the merge button of GitHub or a similar service reports a conflict in `deleted_row.sql`, `row_time.sql` or `note.sql`, merge on your own computer. Git on your computer keeps both sides of these files.
+If the merge button of GitHub or a similar service reports a conflict in `deleted_row.sql`, `row_time.sql`, `note.sql` or `review.sql`, merge on your own computer. Git on your computer keeps both sides of these files.
 
 ```bash
 git -C ../team-wiki fetch origin
