@@ -155,7 +155,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         body = "1. `uv run scripts/review.py next --kb kb`\n2. Invoke `kb-reviewer`."
         self.assertIsNone(violation("review", body))
         self.assertIsNotNone(violation("demo", body))
-        words = "1. `uv run scripts/words.py --kb <dir> --review`\n2. Give this JSON to `kb-reviewer`."
+        words = "1. `uv run scripts/words.py --kb <dir> --ask`\n2. Give this JSON to `kb-reviewer`."
         self.assertIsNone(violation("build-terms", words))
         self.assertIsNotNone(violation("build-terms", words.replace("--ask", "--missing")))
         self.assertIsNotNone(violation("demo", words))

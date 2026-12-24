@@ -354,7 +354,7 @@ class ShownTest(GitKBCase):
 
     def test_every_item_says_which_kb_it_is_from(self) -> None:
         pin = {"kind": "code", "source": "s", "seq": 1, "locator_json": "{}", "anchor_json": "{}"}
-        row = {"id": "a", "type": "function"}
+        row = {"id": "a", "type": "function", "attrs_json": "{}"}
         for kbs, name in (((), ""), (({"name": "shop", "id": "k1", "visibility": "private"},), "shop")):
             found = build_answer_packet(
                 question="q", kb="kb", ev_by_key={"node:a": [pin], "node:b": [pin]}, adapter_by_kind={}, kbs=kbs, leads=[dict(row, id="b")],
