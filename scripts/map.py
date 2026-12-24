@@ -462,6 +462,8 @@ def draw_into_kb(
         print(one_line(f"  the comment in the code has changed, review it again: {key}"))
     for old, new in sorted(written.renamed.items()):
         print(one_line(f"  renamed {old} -> {new}"))
+    for said in written.unclear:
+        print(one_line(f"  {said}"))
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"

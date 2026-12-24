@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from kagkit.adapters.call_graph.sites import FileCode, Site
 from kagkit.adapters.route_map.syntax import Node, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.qualified_name import last
+from kagkit.domain.qualified_name import last, without_types
 
 Target = tuple[str, str]  # file, qualified name
 DEPTH = 12
@@ -102,7 +102,7 @@ class Receivers:
         self._trees: dict[str, object] = {}
         self._classes: Classes | None = None
         self.members: dict[Target, bool] = {
-            (file, d.symbol.qualname): True for file, code in codes.items() for d in code.definitions
+            (file, without_types(d.symbol.qualname)): True for file, code in codes.items() for d in code.definitions
         }
 
     def tree(self, file: str) -> object:

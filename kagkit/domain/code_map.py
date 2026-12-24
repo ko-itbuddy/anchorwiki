@@ -185,3 +185,4 @@ class CodeMap:
     screens: tuple[MapScreen, ...] = ()
     # (source, path) -> every definition of a file whose calls were read
     defined: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)
+    unplaced: tuple[str, ...] = ()  # sentences: a name that several definitions have, and no line tells which is meant

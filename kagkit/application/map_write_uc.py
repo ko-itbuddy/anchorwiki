@@ -22,6 +22,7 @@ from kagkit.domain.grouping import is_calculated, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import without_types
 from kagkit.domain.redaction import Refusal, find_values
 from kagkit.domain.renamed import find_renames, take_along
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
@@ -76,6 +77,7 @@ class MapOutcome:
     without_comment: tuple[str, ...] = ()  # reviewed as they stand: the comment in the code is not added to them
     reworded: tuple[str, ...] = ()  # reviewed with a comment that says something else by now: they need a new review
     refused: tuple[Refusal, ...] = ()
+    unclear: tuple[str, ...] = ()  # sentences: names that several definitions have, and functions that were not linked
     schedules_left_out: int = 0  # the pack has no place for them
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
@@ -601,6 +603,18 @@ def _stands(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: M
     return int(line) if line is not None else None
 
 
+def _several(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: Mapping[str, Any], name: str) -> bool:
+    """Whether the cited file, as it was cited, defines more than one function of this name."""
+    src = sources.get(str(evidence["source"]))
+    if src is None or evidence["kind"] != src.kind:
+        return False
+    path = str(json.loads(evidence["locator_json"]).get("path", ""))
+    commit = str(json.loads(evidence["anchor_json"]).get("commit", ""))
+    read = adapter.definitions(src, commit, [path]).get(path) if path and commit else None
+    return sum(len(lines) for (kind, qualname), lines in (read or {}).items()
+               if kind == "function" and without_types(qualname) == name) > 1
+
+
 def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """The id of every deleted node with its evidence, as far as its text is still there."""
     for key in state.deletions.keys() if state.deletions is not None else ():
@@ -686,7 +700,8 @@ def write_map(
         statements = [(open_call, *drawer.call_statement(open_call)) for open_call in found.open_calls]
         renames = find_renames(
             rows, _removed_nodes(state), found.defined, drawer.drawn.rows,
-            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e))
+            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e),
+            lambda e, name: _several(adapter, sources, e, name))
         rows, moved = take_along(rows, renames) if renames.nodes or renames.edges else (rows, {})
         open_calls: dict[str, OpenCall] = {}
         stored = {str(n["id"]) for n in rows.table("node")}
@@ -732,6 +747,7 @@ def write_map(
         reworded=tuple(merge.reworded),
         renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
         refused=(*drawer.drawn.refused, *refused),
+        unclear=(*found.unplaced, *renames.unclear),
         open_calls=open_calls,
         vanishing=vanishing,
     )
