@@ -8,7 +8,9 @@ import shutil
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for folder in (ROOT, ROOT / "tests"):
@@ -248,6 +250,47 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         self.assertEqual(self.gaps()[gap_id]["state"], "void")
         self.assertEqual(self.edges("writes")[gap["from"], "writes", "table.db/shop/order_item"], "heuristic")
+
+    def test_an_answer_stays_when_the_reader_names_the_place_differently(self) -> None:
+        """Each call: how another reader named the place, what was written there, what is asked now."""
+        from kagkit.adapters.table_access.java import JavaTableReader
+
+        cases = (
+            ("one", "execute(table)", "reads", "reads", "reads or writes", "filled"), ("two", "execute(table)", "reads or writes", "writes", "reads or writes", "filled"),
+            ("three", 'queryForList("SELECT * FROM " + table)', "reads", "reads", "reads", "filled"), ("four", "update(table)", "reads", "reads", "writes", "open"),
+        )
+        methods = "".join(f"  void {name}(String table) {{ jdbc.{call}; }}\n" for name, call, *_ in cases)
+        commit(self.root / "api", {"src/OrderService.java": SERVICE.replace("  void none()", methods + "  void none()")})
+        said, read = {f"OrderService.{name}": rel for name, _, rel, *_ in cases}, JavaTableReader.read
+
+        def other_words(reader, *args, **more):
+            use = read(reader, *args, **more)
+            use.unsure = [replace(u, rel=said[u.spot.qualname], raw="other words") if u.spot.qualname in said else u for u in use.unsure]
+            return use
+
+        def of(name: str) -> dict[str, dict]:
+            return {i: a for i, a in self.gaps().items() if a.get("from", "").endswith(f"OrderService.{name}")}
+
+        with mock.patch.object(JavaTableReader, "read", other_words):
+            self.ddl()
+            self.bind()
+            self.ddl()
+            ids = {name: next(iter(of(name))) for name, *_ in cases}
+            for name, _, _, answer, *_ in cases:
+                self.record("edge", {"src": of(name)[ids[name]]["from"], "rel": answer, "dst": ORDERS}, ids[name])
+        self.ddl("--full")
+        for name, call, _, answer, asked, state in cases:
+            with self.subTest(call):
+                live = {i: a for i, a in of(name).items() if a["state"] != "void"}
+                self.assertEqual([(a["rel"], a["state"]) for a in live.values()], [(asked, state)])
+                self.assertEqual(set(live) == {ids[name]}, state == "filled")
+                self.assertIn((next(iter(live.values()))["from"], answer, ORDERS), self.edges(answer))
+        told = run(map_cli.main, "--kb", str(self.kb), "--gaps")[1]
+        self.assertEqual(told.count("answered before:"), 1)
+        self.assertIn(f"answered before: reads {ORDERS}", told)
+        before = self.bytes()
+        self.ddl("--full")
+        self.assertEqual(self.bytes(), before)
 
     def test_a_file_that_breaks_keeps_its_rows(self) -> None:
         self.ddl()
