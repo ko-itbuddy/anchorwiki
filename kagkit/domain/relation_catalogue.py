@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.domain.pack_schema import RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
+from kagkit.domain.pack_schema import ANY, RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
 
 PURPOSES = ("structure", "execution", "data", "rule", "change", "order", "conflict", "sameness", "undecided")
 WAYS = ("one", TWO_WAY)
@@ -26,10 +26,13 @@ class Catalogue:
     relations: Mapping[str, RelationMeaning] = field(default_factory=dict)
     parts: Mapping[str, str] = field(default_factory=dict)  # known type name -> what it is
 
-    def of(self, name: str) -> RelationMeaning | None:
-        """The meaning of `name`; of a retired name the meaning of the one that is used instead."""
+    def of(self, name: str) -> tuple[tuple[str, RelationMeaning], ...]:
+        """What `name` means, for a role of the source or ANY; where it is retired, the relation used instead."""
         found = self.relations.get(name)
-        return self.relations.get(found.now) if found and found.now else found
+        if found is None:
+            return ()
+        instead = tuple((role, self.relations[other]) for role, other in found.now.items())
+        return instead if ANY in found.now else (*instead, (ANY, found))
 
 
 def _names(relation: str, end: str, raw: Any) -> Names:
@@ -49,6 +52,8 @@ def _meaning(relation: str, raw: Mapping[str, Any]) -> RelationMeaning:
         said.setdefault("at_dst", said["at_src"])
     if "between" in said:
         said["between"] = tuple((str(a), str(b)) for a, b in said["between"])
+    if isinstance(said.get("now"), str):
+        said["now"] = {ANY: said["now"]}
     if "fields" in said:
         said["fields"] = {name: FieldSpec.parse(name, str(spec)) for name, spec in said["fields"].items()}
     return RelationMeaning(name=relation, **said)
@@ -69,9 +74,12 @@ def _values(r: RelationMeaning) -> Iterable[str]:
 def _wrong(r: RelationMeaning, known: Mapping[str, RelationMeaning]) -> Iterable[str]:
     if r.name.startswith(RESERVED):
         yield f"names that begin with {RESERVED!r} are kept for links between knowledge bases"
-    if r.now:
-        if r.now not in known or known[r.now].now:
-            yield f"now = {r.now!r} is no relation in use"
+    for role, other in r.now.items():
+        if role not in (ANY, *ROLES):
+            yield f"now names the unknown role {role!r}"
+        if other == r.name or other not in known or ANY in known[other].now:
+            yield f"now = {other!r} is no relation in use"
+    if ANY in r.now:
         return
     yield from _values(r)
     if not r.means.strip():
@@ -84,24 +92,22 @@ def _wrong(r: RelationMeaning, known: Mapping[str, RelationMeaning]) -> Iterable
         yield "both ends have the same name, so nobody can tell who acts"
     if r.way == TWO_WAY and (r.waits or r.follows in ENDS):
         yield "a two-way relation has no end that waits or follows alone"
-    if r.under and (r.under == r.name or r.under not in known or known[r.under].now or known[r.under].under):
+    if r.under and (r.under == r.name or r.under not in known or ANY in known[r.under].now or known[r.under].under):
         yield f"under = {r.under!r} is no wider relation in use"
     if not r.between:
         yield "between is missing"
-    for part in sorted({p for pair in r.between for p in pair} - {"*", *ROLES}):
+    for part in sorted({p for pair in r.between for p in pair} - {*ROLES}):
         yield f"between names the unknown role {part!r}"
 
 
 def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
     """Raises ValueError with everything that is wrong."""
-    if unknown := sorted(set(raw) - {"relations", "roles"}):
-        raise ValueError(f"unknown table {', '.join(unknown)}")
     made = Catalogue(
-        {str(name): _meaning(str(name), said) for name, said in raw.get("relations", {}).items()},
-        {str(name): str(part) for name, part in raw.get("roles", {}).items()},
+        {name: _meaning(name, said) for name, said in raw.items() if name != "roles"},
+        {str(kind): role for role, kinds in raw.get("roles", {}).items() for kind in kinds},
     )
     wrong = [f"relation {r.name!r}: {what}" for r in made.relations.values() for what in _wrong(r, made.relations)]
-    wrong += [f"type {name!r}: unknown role {part!r}" for name, part in made.parts.items() if part not in ROLES]
+    wrong += [f"unknown role {role!r}" for role in raw.get("roles", {}) if role not in ROLES]
     if wrong:
         raise ValueError("; ".join(wrong))
     return made
@@ -111,13 +117,16 @@ def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
 _FIXED = ("way", "purpose", "waits", "follows")
 
 
-def _pairs(pack: Pack, name: str) -> tuple[list[str], list[str]]:
-    """The pairs of types that have the shared meaning of the relation, and the others."""
-    rel, fits, others = pack.rels[name], [], []
+def _pairs(pack: Pack, name: str) -> tuple[dict[str, RelationMeaning], list[str]]:
+    """The pairs of types that have a shared meaning under this name, and the others."""
+    rel, fits, others = pack.rels[name], {}, []
     for src in rel.src:
         for dst in rel.dst:
-            held = rel.shared is not None and pack.meaning(name, src, dst) is rel.shared
-            (fits if held else others).append(f"{src} -> {dst}")
+            meant = pack.meaning(name, src, dst)
+            if meant is None or meant is rel.own:
+                others.append(f"{src} -> {dst}")
+            else:
+                fits[f"{src} -> {dst}"] = meant
     return fits, others
 
 
@@ -136,11 +145,13 @@ def with_meanings(pack: Pack, catalogue: Catalogue) -> Pack:
     types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
     made = replace(pack, rels=rels, node_types=types)
     for name, rel in rels.items():
-        if rel.shared and rel.own and _pairs(made, name)[0]:
+        if rel.own is None:
+            continue
+        for pair, meant in _pairs(made, name)[0].items():
             wrong += [
-                f"relation {name!r}: {what} = {rel.said[what]!r}, but packs/relations.toml says {getattr(rel.shared, what) or 'none'!r}; "
+                f"relation {name!r}, {pair}: {what} = {rel.said[what]!r}, but packs/relations.toml says {getattr(meant, what) or 'none'!r}; "
                 "give the relation of this pack another name"
-                for what in _FIXED if what in rel.said and rel.said[what] != getattr(rel.shared, what)
+                for what in _FIXED if what in rel.said and rel.said[what] != getattr(meant, what)
             ]
     if wrong:
         raise ValueError("; ".join(wrong))
@@ -154,7 +165,7 @@ def meaning_warnings(pack: Pack) -> list[str]:
         if name.startswith(RESERVED):
             continue
         fits, others = _pairs(pack, name)
-        if rel.shared is None:
+        if not rel.shared:
             if rel.own is None:
                 found.append(f"relation {name!r} is not in packs/relations.toml and says neither its way nor a name for each end")
             continue
@@ -163,10 +174,10 @@ def meaning_warnings(pack: Pack) -> list[str]:
             meant = f"give a role to {', '.join(bare)}" if bare else "use a relation that joins these types"
             found.append(
                 f"relation {name!r} is shown by its plain name for {', '.join(others)}: packs/relations.toml means "
-                f"{rel.shared.means!r} by it, between other roles. If that is meant, {meant}; if not, give the relation another name"
+                f"{rel.shared[-1][1].means!r} by it, between other roles. If that is meant, {meant}; if not, give the relation another name"
             )
-        if fits and rel.shared.name != name:
-            found.append(f"relation {name!r} is retired; use {rel.shared.name!r}")
-        if fits and rel.shared.writer and not rel.writer:
-            found.append(f"relation {name!r} may be written by anyone here; in packs/relations.toml it is for {rel.shared.writer!r}")
+        for other in sorted({m.name for m in fits.values()} - {name}):
+            found.append(f"relation {name!r} is retired for {', '.join(p for p, m in fits.items() if m.name == other)}; use {other!r}")
+        if not rel.writer and (writers := sorted({m.writer for m in fits.values()} - {""})):
+            found.append(f"relation {name!r} may be written by anyone here; in packs/relations.toml it is for {', '.join(writers)}")
     return found

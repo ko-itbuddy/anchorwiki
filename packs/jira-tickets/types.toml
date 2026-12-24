@@ -39,7 +39,7 @@ label_ko = "명세"
 src = ["requirement", "decision"]
 dst = ["ticket"]
 
-# What a decision says about a ticket. `specifies` from a decision is kept for rows that have it.
+# `specifies` from a decision is read as this; it stays for the rows that have it.
 [rels.decides]
 label_ko = "정함"
 src = ["decision"]

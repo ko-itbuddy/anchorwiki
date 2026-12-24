@@ -17,7 +17,7 @@ from kagkit.domain.relation_catalogue import read_catalogue
 ROOT = Path(__file__).resolve().parents[1]
 
 WAITING = """
-[relations.holds_up]
+[holds_up]
 purpose = "order"
 means = "dst cannot go on until src is done"
 way = "one"
@@ -27,7 +27,7 @@ between = [["work", "work"]]
 waits = "dst"
 """
 TWIN = """
-[relations.twin_of]
+[twin_of]
 purpose = "sameness"
 means = "both say the same"
 way = "two"
@@ -36,8 +36,8 @@ between = [["work", "text"]]
 """
 ROLES = """
 [roles]
-errand = "work"
-note = "text"
+work = ["errand"]
+text = ["note"]
 """
 
 
@@ -47,26 +47,28 @@ def read(text: str):
 
 class Reading(unittest.TestCase):
     def test_a_relation_has_a_way_and_a_name_for_each_end(self) -> None:
-        r = read(WAITING + ROLES).of("holds_up")
+        r = read(WAITING + ROLES).relations["holds_up"]
         self.assertEqual((r.way, r.waits, r.at_src.en, r.at_dst.ko), ("one", "dst", "holds up", "이것을 막는 일"))
         self.assertTrue(r.joins("work", "work"))
         self.assertFalse(r.joins("work", "text"))
 
     def test_a_two_way_relation_has_one_name_and_joins_both_ways(self) -> None:
-        r = read(TWIN).of("twin_of")
+        r = read(TWIN).relations["twin_of"]
         self.assertEqual(r.at_src, r.at_dst)
         self.assertTrue(r.joins("work", "text") and r.joins("text", "work"))
 
     def test_a_retired_name_leads_to_the_one_in_use(self) -> None:
-        shared = read(WAITING + '[relations.stops]\nnow = "holds_up"\n')
-        self.assertEqual(shared.of("stops").name, "holds_up")
-        self.assertIsNone(shared.of("never_heard_of"))
+        shared = read(WAITING + '[stops]\nnow = "holds_up"\n')
+        self.assertEqual([(role, r.name) for role, r in shared.of("stops")], [("*", "holds_up")])
+        self.assertEqual(shared.of("never_heard_of"), ())
 
     def test_what_is_wrong_is_named(self) -> None:
         for change, said in (
             (('purpose = "order"', 'purpose = "sorting"'), "purpose = 'sorting' is none of"),
             (('way = "one"', 'way = "both"'), "way = 'both' is none of"),
             (('waits = "dst"', 'waits = "left"'), "waits = 'left' is none of"),
+            (('waits = "dst"', 'now = "nowhere"'), "now = 'nowhere' is no relation in use"),
+            (('waits = "dst"', 'now = { wrok = "holds_up" }'), "now names the unknown role 'wrok'"),
             (('waits = "dst"', 'colour = "red"'), "unknown field colour"),
             (('waits = "dst"', 'under = "nowhere"'), "under = 'nowhere' is no wider relation"),
             (('waits = "dst"', 'fields = { until = "moment?" }'), "field 'until' has the unknown type 'moment'"),
@@ -125,7 +127,7 @@ class InAPack(unittest.TestCase):
         self.assertNotIn("carries", self.warnings())
 
     def test_a_pack_cannot_turn_a_shared_relation_round(self) -> None:
-        with self.assertRaisesRegex(ValueError, "'holds_up': way = 'two', but packs/relations.toml says 'one'"):
+        with self.assertRaisesRegex(ValueError, "'holds_up', errand -> errand: way = 'two', but packs/relations.toml says 'one'"):
             self.with_relation('[rels.holds_up]\nsrc = ["errand"]\ndst = ["errand"]\nway = "two"\n')
 
     def test_a_wrong_word_of_its_own_is_refused(self) -> None:
@@ -151,8 +153,9 @@ class InAPack(unittest.TestCase):
 
 
 SHIPPED = sorted(p.parent for p in (ROOT / "packs").glob("*/types.toml"))
-# Kept for rows that have it; `decides` joins the same types.
-PLAIN = {("jira-tickets", "specifies", "decision", "ticket")}
+# `has` says its types in two lists, so it allows these as well. No reader writes them.
+PLAIN = {("code-repo", "has", *pair) for pair in (
+    ("database", "column"), ("schema", "column"), ("table", "schema"), ("table", "table"))}
 _ENDINGS = re.compile(r"(하는|되는|은|는|을|를|에서|에|의|으로|로|이|가|한|된)$")
 
 
@@ -175,14 +178,18 @@ class Shipped(unittest.TestCase):
         without = set()
         for folder in SHIPPED:
             pack = TomlPackLoader().load(str(folder))
-            if folder.name == "jira-tickets":
-                self.assertEqual(pack.meaning("decides", "decision", "ticket").name, "decides")
             without |= {(folder.name, *pair) for pair, meaning in pairs(pack).items() if meaning is None}
         self.assertEqual(without, PLAIN)
 
+    def test_a_name_can_be_retired_for_one_role_alone(self) -> None:
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "jira-tickets"))
+        self.assertEqual(pack.meaning("specifies", "requirement", "ticket").name, "specifies")
+        for name in ("specifies", "decides"):
+            self.assertEqual(pack.meaning(name, "decision", "ticket").name, "decides")
+
     def test_the_names_tell_who_acts(self) -> None:
         for r in TomlPackLoader().catalogue().relations.values():
-            if r.now or r.way == "two":
+            if "*" in r.now or r.way == "two":
                 continue
             with self.subTest(r.name):
                 for name in (r.at_src.ko, r.at_dst.ko):

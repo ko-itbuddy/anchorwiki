@@ -30,7 +30,10 @@ VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
 # What a type is, across domains. The catalogue of relations says which roles a relation joins.
-ROLES = ("code", "door", "queue", "data", "work", "text", "view", "rule", DECISION, "option", "penalty", "group")
+ROLES = (
+    "code", "door", "queue", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
+)
+ANY = "*"
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
 }
@@ -84,19 +87,18 @@ class RelationMeaning:
     way: str = "one"
     at_src: Names | None = None
     at_dst: Names | None = None
-    between: tuple[tuple[str, str], ...] = ()  # pairs of roles; "*" is any
+    between: tuple[tuple[str, str], ...] = ()  # pairs of roles
     writer: str = ""
     proof: str = ""  # "both": a quote for each end
     waits: str = ""  # the end that waits while the other one is not done
     follows: str = ""  # the end to look at when the other one changes
     under: str = ""  # the wider relation it belongs to
     weak: bool = False  # says only that there is something
-    now: str = ""  # retired: the name that is used instead
+    now: dict[str, str] = field(default_factory=dict)  # role of the source, or ANY -> the name that is used instead
     fields: dict[str, FieldSpec] = field(default_factory=dict)
 
     def joins(self, src: str, dst: str) -> bool:
-        pairs = {*self.between, *((b, a) for a, b in self.between if self.way == TWO_WAY)}
-        return any(a in ("*", src) and b in ("*", dst) for a, b in pairs)
+        return (src, dst) in self.between or (self.way == TWO_WAY and (dst, src) in self.between)
 
 
 @dataclass(frozen=True)
@@ -109,7 +111,8 @@ class RelSpec:
     role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
     said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
     own: RelationMeaning | None = None  # read from `said`
-    shared: RelationMeaning | None = None  # what the catalogue says of this name; ask `Pack.meaning`, never this
+    # What the catalogue says of this name, each for a role of the source or ANY. Ask `Pack.meaning`, never this.
+    shared: tuple[tuple[str, RelationMeaning], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -204,8 +207,9 @@ class Pack:
         spec = self.rels.get(rel)
         if spec is None:
             return None
-        ends = [self.node_types[t].part if t in self.node_types else "" for t in (src, dst)]
-        return spec.shared if spec.shared and all(ends) and spec.shared.joins(*ends) else spec.own
+        a, b = (self.node_types[t].part if t in self.node_types else "" for t in (src, dst))
+        fits = (meant for role, meant in spec.shared if role in (ANY, a) and meant.joins(a, b))
+        return next(fits, spec.own)
 
 
 def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[str]) -> None:
