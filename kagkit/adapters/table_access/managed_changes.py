@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_types import JavaType, annotations, argument, split_generic
-from kagkit.domain.table_access import WRITE, Unsure
+from kagkit.domain.table_access import UPDATE, WRITE, Unsure
 
 if TYPE_CHECKING:
     from kagkit.adapters.table_access.java import _Around, _Source
@@ -51,8 +51,8 @@ class ManagedChanges:
         self.open: list[tuple[str, Unsure]] = []  # (entity, place) of changes in doubt
 
     def finish(self) -> None:
-        """List what stayed in doubt, except where the same function writes the entity anyway."""
-        written = {(a.spot.file, a.spot.qualname, a.table) for a in self.source.use.accesses if a.rel == WRITE}
+        """List what stayed in doubt, except where the same function updates or saves the entity anyway."""
+        written = {(a.spot.file, a.spot.qualname, a.table) for a in self.source.use.accesses if a.rel in (UPDATE, WRITE)}
         self.source.use.unsure += [
             u for entity, u in self.open if (u.spot.file, u.spot.qualname, self.source.entities.get(entity)) not in written]
 
@@ -123,7 +123,7 @@ class ManagedChanges:
         if loaded.certain and self._let_go(member, around, loaded.entity, holder):
             loaded = _Loaded(loaded.entity, loaded.package, certain=False)
         if changes and writes and loaded.certain:
-            self.source._entity_use(spot, WRITE, loaded.entity, loaded.package)
+            self.source._entity_use(spot, UPDATE, loaded.entity, loaded.package, what)
             return
         why = "the transaction is not certain" if changes and loaded.certain else "whether it changes a loaded entity is not certain"
         self.open.append((loaded.entity, Unsure(spot, WRITE, f"{what}: {why}")))

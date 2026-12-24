@@ -14,11 +14,11 @@ from kagkit.domain.model import Rows, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED
-from kagkit.domain.table_access import EITHER, asks_for
+from kagkit.domain.table_access import EITHER, READ, WRITE, WRITES, asks_for
 from kagkit.domain.writer_rules import GAP, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
-FROM_CODE = frozenset({"reads", "writes", "requests", "calls"})  # what the map draws from code to another thing
+FROM_CODE = frozenset({READ, *WRITES, "requests", "calls"})  # what the map draws from code to another thing
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
 _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error"})
 _NAMED = 3  # places that are written out
@@ -34,7 +34,7 @@ def _place(store: KnowledgeStore, gap: str) -> str:
 
 
 def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
-    rels = (rel, EITHER) if asks_for(EITHER, rel) else (rel,)
+    rels = tuple(asked for asked in (READ, WRITE, EITHER) if asks_for(asked, rel)) or (rel,)
     where = Where(types=(GAP,), conditions=(Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
     found = store.matching(where)
     places = set()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -194,6 +195,58 @@ class Models:
         if libraries & _DECLARATIVE or flask or made:
             return self._sqlalchemy(file, cls, line, flask)
         return None
+
+    def own_delete(self, model: Model, *, by_query: bool = False, above: bool = False) -> str:
+        """Why nobody can say that a Django `delete` takes the row out of the table; "" when it does.
+
+        `by_query`: the one of a query set, which asks the manager and not the model. `above`: `super().delete()`."""
+        line = self.names.line(model.file, model.node)
+        for file, cls in line[1:] if above else line:
+            if not by_query and self.names.own(cls, "delete"):
+                return f"{cls.name} has a delete of its own"
+            if self._unread(file, cls):
+                return "parent class not read"
+            for name, given in self.names.scopes[cls].names.items() if by_query and cls in self.names.scopes else ():
+                for made in (g for g in given if isinstance(g, ast.Call)):
+                    if why := self._manager_deletes(file, made, name == "objects"):
+                        return why
+        return ""
+
+    def _unread(self, file: str, cls: ast.ClassDef) -> bool:
+        """A class above this one is neither in the source nor of Django or Python."""
+        for base in cls.bases:
+            named = base.value if isinstance(base, ast.Subscript) else base
+            found = self.names.target(file, named)
+            if found is not None and isinstance(found[1], ast.ClassDef) or isinstance(named, ast.Name) and named.id == "object":
+                continue
+            package = self.names.library(file, named).partition(".")[0]
+            if package != "django" and package not in sys.stdlib_module_names:
+                return True
+        return False
+
+    def _manager_deletes(self, file: str, made: ast.Call, is_manager: bool) -> str:
+        """`objects = OrderQuerySet.as_manager()`: a delete in the manager, or in a class it uses."""
+        waiting = [(file, n) for n in ast.walk(made) if isinstance(n, (ast.Name, ast.Attribute))]
+        seen: set[ast.ClassDef] = set()
+        while waiting:
+            where, node = waiting.pop()
+            found = self.names.target(where, node)
+            if found is None or not isinstance(found[1], ast.ClassDef):
+                package = str(found[1]).partition(".")[0] if found is not None and found[0] == LIBRARY else "django"
+                if where == file and is_manager and package != "django" and package not in sys.stdlib_module_names:
+                    return "manager class not read"
+                continue
+            for holder, cls in self.names.line(found[0], found[1]):
+                if cls in seen or len(seen) > 30:
+                    continue
+                seen.add(cls)
+                if self.names.own(cls, "delete"):
+                    return f"{cls.name} has a delete of its own"
+                if is_manager and self._unread(holder, cls):
+                    return "manager class not read"
+                if is_manager:
+                    waiting += [(holder, n) for n in ast.walk(cls) if isinstance(n, ast.Name)]
+        return ""
 
     # SQLAlchemy
 

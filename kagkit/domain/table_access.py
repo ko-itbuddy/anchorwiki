@@ -12,7 +12,10 @@ from dataclasses import dataclass, field
 from kagkit.domain.db_schema import TableKey, TableName
 from kagkit.domain.node_id import new_id
 
-READ, WRITE = "reads", "writes"
+READ, WRITE = "reads", "writes"  # `writes`: the code does not say which of the three it does
+CREATE, UPDATE, DELETE = "creates", "updates", "deletes"
+WRITES = frozenset({CREATE, UPDATE, DELETE, WRITE})
+SOFT_DELETE = "soft delete"  # the framework marks the row as deleted: it stays in the table
 EITHER = "reads or writes"  # a gap only: the code does not say which of the two
 DEFAULT_BASE = "db:default"
 
@@ -51,10 +54,12 @@ class NamedAt:
 @dataclass(frozen=True)
 class Access:
     spot: Spot
-    rel: str  # reads | writes
+    rel: str  # reads | creates | updates | deletes | writes
     table: TableName
     base: str = DEFAULT_BASE  # which connection of the application
     named: NamedAt | None = None  # None: the statement itself holds the name
+    said: str = ""  # the word of the code: `REPLACE`, `save`, or SOFT_DELETE; for changes only
+    why: str = ""  # why it is only `writes`, when the word alone would say more
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,9 @@ class Unsure:
     rel: str  # reads | writes | reads or writes
     raw: str  # names only; never a source line or a literal value
     reason: str = DYNAMIC
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rel", direction(self.rel))
 
 
 @dataclass(frozen=True)
@@ -174,7 +182,17 @@ def own_tables(source: str, named: Sequence[NamedTable], tables: Collection[Tabl
 
 def asks_for(gap_rel: str, rel: str) -> bool:
     """Whether a relation of this kind can be what an open place stands for."""
-    return gap_rel == rel or gap_rel == EITHER and rel in (READ, WRITE)
+    return gap_rel == rel or gap_rel == EITHER and rel == READ or gap_rel in (WRITE, EITHER) and rel in WRITES
+
+
+def says_the_same(one: str, other: str) -> bool:
+    """Two relations between the same ends do not contradict each other: `writes` leaves open which change it is."""
+    return one == other or {one, other} <= WRITES and WRITE in (one, other)
+
+
+def direction(rel: str) -> str:
+    """An open place says only whether something is read or changed there."""
+    return WRITE if rel in WRITES else rel
 
 
 def join(
@@ -184,6 +202,7 @@ def join(
     a target, `own` tells what a name stands for; a defined table found that way is not certain."""
     links: list[TableLink] = []
     gaps = [AccessGap(u.spot, u.reason, u.rel, u.raw) for u in use.unsure]
+    missing: dict[AccessGap, None] = {}  # an upsert creates and updates: that is one open place
     unbound: dict[str, list[Access]] = {}
     for access in use.accesses:
         target = targets.get(access.base)
@@ -207,7 +226,8 @@ def join(
         raw = f"{access.table.schema}.{access.table.name}".strip(".")
         # Without a schema nobody can say that the table is missing: a person must name the schema.
         reason = NO_SCHEMA if target.groups and not schema else NO_TABLE if target.complete else NOT_INDEXED
-        gaps.append(AccessGap(access.spot, reason, access.rel, raw, candidates=tuple(sorted(near))))
+        missing[AccessGap(access.spot, reason, direction(access.rel), raw, candidates=tuple(sorted(near)))] = None
+    gaps += missing
     for base, items in unbound.items():
         gaps.append(AccessGap(
             items[0].spot, UNBOUND, "binding", base=base, waits=len(items), candidates=_schemas_with(items, tables)))

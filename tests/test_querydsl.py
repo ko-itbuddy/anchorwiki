@@ -13,7 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.table_access import READ, WRITE, TableUse  # noqa: E402
+from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, TableUse  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop.domain;\nimport jakarta.persistence.*;\n"
@@ -106,11 +106,31 @@ class TestQueryDsl(unittest.TestCase):
   void open() { queryFactory.selectFrom(order).where(hasNoRefund()).fetch(); }"""
         self.assertEqual(self.seen(body), ({("hasNoRefund", READ, "refund"), ("open", READ, "orders")}, []))
 
-    def test_e_changes_are_writes(self) -> None:
+    def test_e_what_a_change_does(self) -> None:
         body = """void set(Long id, Long riderId) { queryFactory.update(order).set(order.rider.id, riderId).where(order.id.eq(id)).execute(); }
   void drop() { queryFactory.delete(order).execute(); }
   void clause() { new JPAUpdateClause(entityManager, order).execute(); }"""
-        self.assertEqual(self.seen(body), ({(m, WRITE, "orders") for m in ("set", "drop", "clause")}, []))
+        self.assertEqual(self.seen(body), ({("set", UPDATE, "orders"), ("drop", DELETE, "orders"), ("clause", UPDATE, "orders")}, []))
+
+    def test_e_each_way_to_change_with_the_classes_for_sql(self) -> None:
+        for method, wanted in (("insert", {CREATE}), ("insertIgnore", {CREATE}), ("update", {UPDATE}), ("delete", {DELETE}),
+                               ("insertOnDuplicateKeyUpdate", {CREATE, UPDATE}), ("replace", {CREATE, UPDATE, DELETE})):
+            with self.subTest(method):
+                code = f"""package shop.app;
+import com.querydsl.sql.mysql.MySQLQueryFactory;
+import static shop.sql.QOrder.order;
+class Desk {{ private final MySQLQueryFactory factory; void go() {{ factory.{method}(order).execute(); }} }}
+"""
+                use = self.read({"sql/QOrder": SQL_CLASS, "Desk": code})
+                self.assertEqual({(a.rel, a.said) for a in use.accesses}, {(rel, method) for rel in wanted})
+                self.assertEqual({u.rel for u in self.read({"Desk": code}).unsure}, {WRITE})
+
+    def test_e_a_deletion_that_only_marks(self) -> None:
+        marked = ORDER.replace("@Entity", "@org.hibernate.annotations.SoftDelete @Entity")
+        self.assertIn("SoftDelete", marked)
+        files = {**ENTITIES, "Order": marked, **MADE}
+        code = f"{IMPORTS}class Desk {{ {FACTORY} void drop() {{ queryFactory.delete(order).execute(); }} }}"
+        self.assertEqual({(a.rel, a.table.name) for a in self.read({**files, "Desk": code}).accesses}, {(UPDATE, "orders")})
 
     def test_f_many_rows_with_the_classes_for_sql(self) -> None:
         code = """package shop.app;
@@ -128,7 +148,7 @@ class Desk {
 }
 """
         use = self.read({"sql/QOrder": SQL_CLASS, "Desk": code})
-        self.assertEqual([(a.spot.qualname, a.rel, a.table.name) for a in use.accesses], [("Desk.all", WRITE, "orders")])
+        self.assertEqual([(a.spot.qualname, a.rel, a.table.name) for a in use.accesses], [("Desk.all", CREATE, "orders"), ("Desk.all", UPDATE, "orders")])
         self.assertEqual(use.unsure, [])
         use = self.read({"Desk": code})
         self.assertEqual((use.accesses, [(u.spot.qualname, u.spot.line) for u in use.unsure]), ([], [("Desk.all", 9)]))

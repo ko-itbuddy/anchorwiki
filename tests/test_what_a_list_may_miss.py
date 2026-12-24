@@ -7,12 +7,15 @@ import os
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.domain.code_files import without_reader
+from kagkit.domain.table_access import direction
 from scripts import add_source, answer, build, ddl, fetch, init, map as draw, query, record, update
 from tests.test_ddl_kb import DDL, commit, git
 from tests.test_peers import run
@@ -136,6 +139,38 @@ class WhatAListMayMissTest(unittest.TestCase):
         self.assertIn("CopyJob.clean", written)
         self.assertIn("2개 중 2개", written)
         self.assertNotIn("더 있을 수 있습니다", written)
+
+    def test_who_writes_names_the_same_places_as_with_the_old_relations(self) -> None:
+        """The same code, once stored as `writes` only and once with the kind of change."""
+        code = ORDERS.replace("}\n}\n", '}\n  void drop() { jdbc.update("DELETE FROM orders"); }\n  Object see() { return jdbc.queryForList("SELECT * FROM orders"); }\n}\n')
+        self.assertIn("void drop", code)
+        commit(self.top / "api", {"src/Orders.java": code})
+
+        def places() -> dict[str, set[str]]:
+            lines, found, group = self.run_it(answer, QUESTION)[1].splitlines(), {}, ""
+            for line in lines[lines.index(next(x for x in lines if x.startswith("## 1a."))) + 1:]:
+                if line.startswith("## "):
+                    break
+                if named := re.match(r"  - \*\*.*\(`(\w+)`\)", line):
+                    group = named[1]
+                elif where := re.search(r"Orders\.(?!java)(\w+)", line):
+                    found.setdefault(group, set()).add(where[1])
+            return found
+
+        read = JavaTableReader.read
+
+        def coarse(reader, *args, **more):
+            use = read(reader, *args, **more)
+            use.accesses = [replace(a, rel=direction(a.rel), said="", why="") for a in use.accesses]
+            return use
+
+        with mock.patch.object(JavaTableReader, "read", coarse):
+            self.tables()
+            self.bind()
+            self.assertEqual(places(), {"writes": {"add", "drop"}})
+        self.assertEqual(self.run_it(ddl, "--full")[0], 0)
+        self.tables()
+        self.assertEqual(places(), {"creates": {"add"}, "deletes": {"drop"}})
 
     def test_nothing_is_said_when_nothing_is_open(self) -> None:
         self.tables()

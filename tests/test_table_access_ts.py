@@ -39,7 +39,7 @@ class TestSqlText(Base):
               const { rows } = await pool.query<Row>('UPDATE "Stock" SET n = 1');
               return (await sql`DELETE FROM old WHERE id = ${id}`).count;
             }'''})
-        self.assertEqual(links, {"reads orders", "writes items", "writes Stock", "writes old"})
+        self.assertEqual(links, {"reads orders", "creates items", "updates Stock", "deletes old"})
         self.assertEqual(self.gaps, [])
 
     def test_what_is_not_certain_is_a_gap(self) -> None:
@@ -96,13 +96,13 @@ class TestPrisma(Base):
     def test_uses(self) -> None:
         for code, expected in (
             ("await db.user.findMany()", {"reads users"}),
-            ("return tx.tag.create({ data: { id: 1 } })", {"writes Tag"}),
+            ("return tx.tag.create({ data: { id: 1 } })", {"creates Tag"}),
             ("await db.user.findMany({ include: { posts: { include: { tags: true } } } })",
              {"reads users", "reads blog.Post", "reads Tag", "reads blog._PostToTag"}),
             ("await db.post.findMany({ where: { author: { is: { id: 1 } } } })", {"reads blog.Post", "reads users"}),
-            ("await db.user.update({ where: { id: 1 }, data: { posts: { create: [{ id: 2 }] } } })", {"writes users", "writes blog.Post"}),
-            ("await db.post.update({ where: { id: 1 }, data: { author: { connect: { id: 2 } } } })", {"writes blog.Post", "reads users"}),
-            ("await db.$transaction(async (t) => { await t.user.delete({ where: { id: 1 } }); })", {"writes users"}),
+            ("await db.user.update({ where: { id: 1 }, data: { posts: { create: [{ id: 2 }] } } })", {"updates users", "creates blog.Post"}),
+            ("await db.post.update({ where: { id: 1 }, data: { author: { connect: { id: 2 } } } })", {"updates blog.Post", "reads users"}),
+            ("await db.$transaction(async (t) => { await t.user.delete({ where: { id: 1 } }); })", {"deletes users"}),
             ("await db.$queryRaw`SELECT * FROM users WHERE id = ${x}`", {"reads users"}),
         ):
             with self.subTest(code):
@@ -168,12 +168,12 @@ class TestTypeOrm(Base):
             ("await this.orders.find({ relations: ['items'] })", {"reads orders", "reads order_item"}),
             ("await this.orders.find({ relations: { labels: true } })", {"reads orders", "reads ref.label", "reads orders_labels_label"}),
             ("await this.ds.getRepository(OrderItem).findOneBy({ order: { state: 'a' } })", {"reads order_item", "reads orders"}),
-            ("await m.delete(Label, 1)", {"writes ref.label"}),
+            ("await m.delete(Label, 1)", {"deletes ref.label"}),
             ("await this.ds.transaction(async (t) => { await t.save(Order, x); })", {"writes orders"}),
             ("const o = new Order(); await m.save(o)", {"writes orders"}),
             ("await this.orders.createQueryBuilder('o').leftJoinAndSelect('o.items', 'i').where('i.a = 1').getMany()",
              {"reads orders", "reads order_item"}),
-            ("await this.ds.createQueryBuilder().delete().from(Label).where('a = 1').execute()", {"writes ref.label"}),
+            ("await this.ds.createQueryBuilder().delete().from(Label).where('a = 1').execute()", {"deletes ref.label"}),
             ("const q = this.orders.createQueryBuilder('o'); q.innerJoin('o.items', 'i'); return q.getCount()",
              {"reads orders", "reads order_item"}),
             ("await this.ds.query('SELECT * FROM other')", {"reads other"}),

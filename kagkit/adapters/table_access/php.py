@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
@@ -18,7 +18,21 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import (
+    CREATE,
+    DEFAULT_BASE,
+    DELETE,
+    EITHER,
+    READ,
+    SOFT_DELETE,
+    UPDATE,
+    WRITE,
+    Access,
+    NamedAt,
+    Spot,
+    TableUse,
+    Unsure,
+)
 
 _MODELS = frozenset({
     "Illuminate\\Database\\Eloquent\\Model", "Illuminate\\Database\\Eloquent\\Relations\\Pivot",
@@ -30,10 +44,19 @@ _SQL_CALLS = {
     **dict.fromkeys("insert update delete affectingStatement".split(), WRITE),
     **dict.fromkeys("statement unprepared".split(), EITHER),
 }
-_WRITES = frozenset("""insert insertOrIgnore insertGetId insertUsing update upsert updateOrInsert delete forceDelete truncate
-    increment decrement incrementEach decrementEach create createQuietly createMany forceCreate destroy restore save saveQuietly
-    saveOrFail saveMany updateQuietly touch push""".split())
-_BOTH = frozenset("firstOrCreate updateOrCreate createOrFirst".split())
+# What a word does to the rows of the table. `save` makes a new row or changes an old one: known when it runs.
+_EFFECTS = {
+    **dict.fromkeys("insert insertOrIgnore insertGetId insertUsing create createQuietly createMany forceCreate".split(), (CREATE,)),
+    **dict.fromkeys("update updateQuietly increment decrement incrementEach decrementEach touch restore".split(), (UPDATE,)),
+    **dict.fromkeys("upsert updateOrInsert".split(), (CREATE, UPDATE)),
+    **dict.fromkeys("delete forceDelete truncate destroy forceDestroy".split(), (DELETE,)),
+    **dict.fromkeys("save saveQuietly saveOrFail saveMany push".split(), (WRITE,)),
+}
+_WRITES = frozenset(_EFFECTS)
+_LOOK_FIRST = {"firstOrCreate": (CREATE,), "createOrFirst": (CREATE,), "updateOrCreate": (CREATE, UPDATE)}
+_BOTH = frozenset(_LOOK_FIRST)
+_MAY_MARK = frozenset("delete destroy".split())  # with `SoftDeletes` they keep the row
+_SOFT_DELETES = "Illuminate\\Database\\Eloquent\\SoftDeletes"
 _READS = frozenset("""get first firstOrFail firstWhere firstOr firstOrNew find findOrFail findMany findOr findOrNew all pluck
     value sole count exists doesntExist max min sum avg average paginate simplePaginate cursorPaginate cursor chunk chunkById
     each eachById lazy lazyById implode fresh refresh""".split())
@@ -42,7 +65,11 @@ _NO_ROWS = frozenset("""factory observe withoutEvents unguard reguard preventLaz
     creating created updating updated saving saved deleting deleted retrieved booted boot addGlobalScope morphMap make
     resolveRelationUsing preventsLazyLoading getModel""".split())
 _RELATIONS = "hasOne hasMany belongsTo belongsToMany morphOne morphMany morphToMany morphedByMany hasManyThrough hasOneThrough".split()
-_PIVOT_WRITES = frozenset("attach detach sync syncWithoutDetaching syncWithPivotValues toggle updateExistingPivot".split())
+_PIVOT_EFFECTS = {
+    "attach": (CREATE,), "detach": (DELETE,), "sync": (CREATE, DELETE), "syncWithoutDetaching": (CREATE,),
+    "syncWithPivotValues": (CREATE, UPDATE, DELETE), "toggle": (CREATE, DELETE), "updateExistingPivot": (UPDATE,),
+}
+_PIVOT_WRITES = frozenset(_PIVOT_EFFECTS)
 _NO_QUERY = frozenset("associate dissociate make".split())
 _MAKES = frozenset("create createMany createQuietly forceCreate save saveMany saveQuietly firstOrCreate updateOrCreate createOrFirst".split())
 _ONE = frozenset("find findOrFail first firstOrFail firstWhere create firstOrCreate updateOrCreate sole".split())
@@ -91,6 +118,7 @@ class _Model:
     base: str = DEFAULT_BASE
     why: str = ""
     named: NamedAt | None = None
+    keeps: str = ""  # SOFT_DELETE, or why nobody can say whether a deleted row stays in the table
 
 
 @dataclass(frozen=True)
@@ -128,6 +156,13 @@ def _given(call: Node) -> list[Node]:
     return [named(a)[-1] for a in named(holder) if a.type == "argument" and named(a)] if holder is not None else []
 
 
+def _effects(model: _Model, word: str) -> list[tuple[str, str, str]]:
+    """(relation, word, why it is only `writes`) of one step on this model."""
+    if word in _MAY_MARK and model.keeps:
+        return [(UPDATE, SOFT_DELETE, "")] if model.keeps == SOFT_DELETE else [(WRITE, word, model.keeps)]
+    return [(rel, word, "") for rel in _EFFECTS[word]]
+
+
 def _does(links: list[tuple[str, list[Node]]]) -> str:
     """What the steps of a chain do to the table, as far as their names say."""
     names = {name for name, _ in links}
@@ -138,7 +173,7 @@ def _does(links: list[tuple[str, list[Node]]]) -> str:
 
 class PhpTableReader:
     name = "php-tables"
-    version = f"3+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
+    version = f"4+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -165,7 +200,7 @@ class _Source:
                 self.use.unread[name] = f"parse_error: {error}"
         self.prefix = self._prefix()
         self.user = self._user_model()
-        self.models = {n: self._model(c[0]) for n, c in self.classes.items() if len(c) == 1 and self._is_model(n)}
+        self.models = {n: replace(self._model(c[0]), keeps=self._keeps(n)) for n, c in self.classes.items() if len(c) == 1 and self._is_model(n)}
         self.relation_names = {
             text(child(n, "name")) for f in self.files for n in walk(f.root)
             if n.type == "method_declaration" and re.search(r"\$this\s*->\s*(?:" + "|".join(_RELATIONS) + r")\s*\(", text(n))
@@ -272,6 +307,21 @@ class _Source:
             for node in walk(value) if node.type == "class_constant_access_expression"
         }
         return found.pop() if len(found) == 1 else ""
+
+    def _keeps(self, name: str) -> str:
+        """Whether `delete` on this model only marks the row. The chain of a model is read up to Eloquent's own class."""
+        unread = ""
+        for kind in self._with_traits(name):
+            for member in named(child(kind.node, "body")):
+                for used in named(member) if member.type == "use_declaration" else ():
+                    if used.type not in ("name", "qualified_name"):
+                        continue
+                    full = self._full(self.by_path[kind.path], used)
+                    if full == _SOFT_DELETES:
+                        return SOFT_DELETE
+                    if full not in self.classes and re.search(r"delet|trash|archiv", full.rpartition("\\")[2], re.IGNORECASE):
+                        unread = f"trait {full.rpartition(chr(92))[2]} not read"
+        return unread
 
     def _model(self, kind: _Class) -> _Model:
         base = DEFAULT_BASE
@@ -500,7 +550,10 @@ class _Source:
         names = [n for n, _ in links]
         model = self.models.get(relation.related)
         if any(n in _PIVOT_WRITES for n in names):
-            rels = [WRITE]
+            # `sync([1 => ['note' => ..]])` also changes the rows that stay.
+            rels = [(rel, n) for n, given in links if n in _PIVOT_WRITES for rel in (
+                *_PIVOT_EFFECTS[n], *([UPDATE] if n.startswith("sync") and any(
+                    a.type == "array_creation_expression" and any(len(named(i)) == 2 for i in named(a)) for a in given[:1]) else []))]
         elif any(n in _NO_QUERY for n in names):
             return
         else:
@@ -511,15 +564,15 @@ class _Source:
             if not any(n in _WRITES | _READS | _BOTH for n in names):
                 return
             # Making a related row also makes the one between; changing rows only reads it.
-            rels = [WRITE] if any(n in _MAKES for n in names) else [READ]
+            rels = [(CREATE, n) for n in names if n in _MAKES][:1] or [(READ, "")]
         base = model.base if model else DEFAULT_BASE
-        for rel in rels:
+        for rel, word in dict.fromkeys(rels):
             if relation.unsure or relation.pivot is None and any(n in _PIVOT_WRITES for n in names):
                 self.use.unsure.append(Unsure(spot, rel, relation.unsure or "a table between two models"))
             elif relation.pivot is not None and self.prefix:
                 self.use.unsure.append(Unsure(spot, rel, "a table prefix is configured"))
             elif relation.pivot is not None:
-                self.use.accesses.append(Access(spot, rel, relation.pivot, base))
+                self.use.accesses.append(Access(spot, rel, relation.pivot, base, said=word))
 
     def _instance(self, root: Node, links: list[tuple[str, list[Node]]], spot: Spot, around: _Around) -> None:
         method = links[0][0]
@@ -560,16 +613,17 @@ class _Source:
 
     def _builder(self, model: _Model, links: list[tuple[str, list[Node]]], spot: Spot, around: _Around) -> None:
         names = [name for name, _ in links]
-        rels = [WRITE] if any(n in _WRITES for n in names) else [READ, WRITE] if any(n in _BOTH for n in names) else (
-            [READ] if any(n in _READS for n in names) else [])
+        rels = [use for n in names if n in _WRITES for use in _effects(model, n)] or [
+            use for n in names if n in _BOTH for use in ((READ, "", ""), *((rel, n, "") for rel in _LOOK_FIRST[n]))] or (
+            [(READ, "", "")] if any(n in _READS for n in names) else [])
         if not rels:
             self.use.unsure.append(Unsure(spot, EITHER, model.why or f"{model.table.name if model.table else ''}: what the query does is decided elsewhere"))
             return
-        for rel in rels:
+        for rel, word, why in dict.fromkeys(rels):
             if model.table is None:
                 self.use.unsure.append(Unsure(spot, rel, model.why))
             else:
-                self.use.accesses.append(Access(spot, rel, model.table, model.base, model.named))
+                self.use.accesses.append(Access(spot, rel, model.table, model.base, model.named, word, why))
         for name, given in links:
             if name in _JOINS and given:
                 other = _string(given[0])
@@ -605,7 +659,7 @@ class _Source:
                 self.use.unsure.append(Unsure(spot, rel, "SQL from a variable"))
                 return
             found = read_sql(value)
-            self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
+            self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
             if found.unsure:
                 self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 

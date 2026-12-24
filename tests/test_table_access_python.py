@@ -42,7 +42,7 @@ class TestSqlText(Base):
                     cur.executemany(f"INSERT INTO items (a) VALUES ({x})", [])
                     return cur.execute("UPDATE stock SET n = %(n)s WHERE id = %(id)s RETURNING id", {}).fetchone()
         '''})
-        self.assertEqual(links, {"reads orders", "writes items", "writes stock"})
+        self.assertEqual(links, {"reads orders", "creates items", "updates stock"})
         self.assertEqual(self.gaps, [])
         self.assertEqual({a.spot.qualname for a in self.found.accesses}, {"Repo.all", "Repo.put"})
 
@@ -110,10 +110,10 @@ class TestSqlAlchemy(Base):
             ("select(Order).where(Order.id == 1)", {"reads orders"}),
             ("select(Order.id, Item).join(Item)", {"reads orders", "reads sales.order_items"}),
             ("select(Order).join(Order.tags)", {"reads orders", "reads tags", "reads order_tag"}),
-            ("insert(Tag).values(a=1)", {"writes tags"}),
-            ("update(Order).where(Order.id.in_(select(Item.id)))", {"writes orders", "reads sales.order_items"}),
-            ("delete(links)", {"writes order_tag"}),
-            ("links.insert().values(a=1)", {"writes order_tag"}),
+            ("insert(Tag).values(a=1)", {"creates tags"}),
+            ("update(Order).where(Order.id.in_(select(Item.id)))", {"updates orders", "reads sales.order_items"}),
+            ("delete(links)", {"deletes order_tag"}),
+            ("links.insert().values(a=1)", {"creates order_tag"}),
         ):
             with self.subTest(code):
                 self.assertEqual(self.both(f'''
@@ -132,7 +132,7 @@ class TestSqlAlchemy(Base):
                 db.get(Tag, 1)
                 order = Order(id=1)
                 db.add(order)
-        '''), {"writes orders", "reads tags"})
+        '''), {"writes orders", "deletes orders", "reads tags"})
         self.assertEqual(self.gaps, [])
 
     def test_traps(self) -> None:
@@ -217,13 +217,13 @@ class TestDjango(Base):
     def test_uses(self) -> None:
         for code, expected in (
             ("Author.objects.all()", {"reads shop_author"}),
-            ("Tag.objects.create(a=1)", {"writes labels"}),
+            ("Tag.objects.create(a=1)", {"creates labels"}),
             ("Book.objects.filter(title__icontains='a', author=x, author_id=2, author__id=3)", {"reads shop_book"}),
-            ("Book.objects.filter(author__name='a').update(title='b')", {"writes shop_book", "reads shop_author"}),
+            ("Book.objects.filter(author__name='a').update(title='b')", {"updates shop_book", "reads shop_author"}),
             ("Book.objects.filter(Q(tags__a=1))", {"reads shop_book", "reads labels", "reads shop_book_tags"}),
             ("Author.objects.select_related().prefetch_related('books__tags')",
              {"reads shop_author", "reads shop_book", "reads labels", "reads shop_book_tags"}),
-            ("qs = Book.objects.filter(title='a')\n    qs.delete()", {"reads shop_book", "writes shop_book"}),
+            ("qs = Book.objects.filter(title='a')\n    qs.delete()", {"reads shop_book", "deletes shop_book"}),
             ("b = get_object_or_404(Tag, pk=1)\n    b.save()", {"reads labels", "writes labels"}),
             ("Novel.objects.get(pk=1)", {"reads shop_novel", "reads shop_book"}),
             ("Shown.objects.get(pk=1)", {"reads shop_book"}),
@@ -257,7 +257,7 @@ class TestDjango(Base):
     def test_raw_sql_on_a_named_connection(self) -> None:
         code = "with connections['old'].cursor() as c:\n        c.execute('SELECT * FROM t')"
         body = f"from django.db import connection, connections\ndef f():\n    {code}\n    connection.cursor().execute('DELETE FROM u')\n"
-        self.assertEqual(self.links({"a.py": body}), {"reads t db:old", "writes u"})
+        self.assertEqual(self.links({"a.py": body}), {"reads t db:old", "deletes u"})
 
     def test_a_class_that_only_looks_like_a_model(self) -> None:
         self.assertEqual(self.links({"a.py": "import django\nclass Model: pass\nclass A(Model): objects = 1\ndef f(): A.objects.all()\n"}), set())

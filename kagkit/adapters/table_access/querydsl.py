@@ -15,14 +15,17 @@ from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_types import JavaFile, JavaType, split_generic
 from kagkit.domain.db_schema import TableName
-from kagkit.domain.table_access import READ, WRITE, Access, Spot, Unsure
+from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, Unsure
 
 if TYPE_CHECKING:
     from kagkit.adapters.table_access.java import _Around, _Source
 
 _JOINS = frozenset("join innerJoin leftJoin rightJoin fullJoin".split())
 _READS = _JOINS | {"from", "selectFrom"}
-_WRITES = frozenset("update insert delete insertOnDuplicateKeyUpdate insertIgnore replace".split())
+_WRITES = {  # method -> what it does to the rows
+    "update": (UPDATE,), "insert": (CREATE,), "insertIgnore": (CREATE,), "delete": (DELETE,),
+    "insertOnDuplicateKeyUpdate": (CREATE, UPDATE), "replace": (CREATE, UPDATE, DELETE),
+}
 _ONLY_HERE = frozenset({"selectFrom", "insertOnDuplicateKeyUpdate"})  # names that other libraries do not have
 
 
@@ -203,7 +206,7 @@ class QueryDsl:
         if holder is None or text(holder) in ("this", "super"):
             if holder is None and self._static(around.type.file, method):
                 return True
-            if method in _READS | _WRITES and self._inherits(around.type, method):
+            if (method in _READS or method in _WRITES) and self._inherits(around.type, method):
                 return True
             return self._method_returns(around.type, method)
         on = self._is_query(holder, around, method, depth + 1)
@@ -303,15 +306,17 @@ class QueryDsl:
         self.source.use.unsure.append(Unsure(self._spot(node, around), WRITE if method in _WRITES else READ, why))
 
     def _use(self, node: Node, method: str, item: Node, around: _Around) -> None:
-        rel, spot = WRITE if method in _WRITES else READ, self._spot(node, around)
+        does, spot = _WRITES.get(method, (READ,)), self._spot(node, around)
         name, file = self._query_class(item, around)
         if not name and method in _JOINS and self._association(spot, item, around):
             return
         table = self._table(name, file) if name else None
         if isinstance(table, str):
-            self.source._entity_use(spot, rel, table, "")
+            for rel in does:
+                self.source._entity_use(spot, rel, table, "", method, in_query=True)
         elif table is not None and self.source._base(""):
-            self.source.use.accesses.append(Access(spot, rel, table, named=self.source.named[name]))
+            said = method if method in _WRITES else ""
+            self.source.use.accesses += [Access(spot, rel, table, named=self.source.named[name], said=said) for rel in does]
         elif table is not None:
             self._unsure(node, method, around, "one of several connections")
         else:

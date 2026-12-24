@@ -15,7 +15,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.grouper.by_table import ByTable  # noqa: E402
 from kagkit.adapters.grouper.none import NoGrouper  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.grouping import Group, GroupEdge  # noqa: E402
+from kagkit.domain.grouping import Group, GroupEdge, GroupNode  # noqa: E402
 from scripts._wiring import load_kb_context, make_grouper  # noqa: E402
 from tests.grouper_contract import EDGES, NODES, GrouperContract  # noqa: E402
 
@@ -58,6 +58,16 @@ class TestByTable(GrouperContract, unittest.TestCase):
         more = [*EDGES, GroupEdge("fn.app/users.py::read", "reads", self.table)]
         found = ByTable().group(NODES, more)
         self.assertEqual([(g.key, len(g.members)) for g in found], [(self.table, 3)])
+
+    def test_the_groups_do_not_depend_on_how_closely_a_change_is_told(self) -> None:
+        other = "table.db/shop/items"
+        nodes = [*NODES, GroupNode(other, "table", "items")]
+        wide = [("fn.a::put", "writes", self.table), ("fn.a::drop", "writes", self.table), ("fn.a::see", "reads", other), ("fn.b::set", "writes", other)]
+        close = [("fn.a::put", "creates", self.table), ("fn.a::put", "updates", self.table), ("fn.a::drop", "deletes", self.table),
+                 ("fn.a::see", "reads", other), ("fn.b::set", "updates", other)]
+        before, after = (ByTable().group(nodes, [GroupEdge(*e) for e in edges]) for edges in (wide, close))
+        self.assertEqual([len(g.members) for g in before], [3, 3])
+        self.assertEqual(after, before)
 
     def test_no_use_no_group(self) -> None:
         calls = [e for e in EDGES if e.rel == "calls"]

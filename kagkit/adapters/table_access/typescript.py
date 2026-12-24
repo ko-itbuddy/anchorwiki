@@ -18,7 +18,21 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import (
+    CREATE,
+    DEFAULT_BASE,
+    DELETE,
+    EITHER,
+    READ,
+    SOFT_DELETE,
+    UPDATE,
+    WRITE,
+    Access,
+    NamedAt,
+    Spot,
+    TableUse,
+    Unsure,
+)
 
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 _SITES = re.compile(
@@ -35,13 +49,33 @@ _TAGS = frozenset({"sql", "$queryRaw", "$executeRaw"})
 _CLASSES = ("class_declaration", "abstract_class_declaration", "class")
 
 _PRISMA_READS = frozenset("findUnique findUniqueOrThrow findFirst findFirstOrThrow findMany count aggregate groupBy".split())
-_PRISMA_WRITES = frozenset("create createMany createManyAndReturn update updateMany updateManyAndReturn upsert delete deleteMany".split())
-_NESTED_WRITES = frozenset("create createMany connectOrCreate update updateMany upsert delete deleteMany".split())
+_PRISMA_EFFECTS = {
+    **dict.fromkeys("create createMany createManyAndReturn connectOrCreate".split(), (CREATE,)),
+    **dict.fromkeys("update updateMany updateManyAndReturn".split(), (UPDATE,)),
+    **dict.fromkeys("delete deleteMany".split(), (DELETE,)),
+    "upsert": (CREATE, UPDATE),
+}
+_PRISMA_WRITES = frozenset(_PRISMA_EFFECTS) - {"connectOrCreate"}
+_NESTED_WRITES = frozenset(_PRISMA_EFFECTS) - {"createManyAndReturn", "updateManyAndReturn"}
+# What a step does to the table between two models that link to many of each other.
+_BETWEEN = {
+    **dict.fromkeys("create createMany connectOrCreate connect upsert".split(), (CREATE,)),
+    **dict.fromkeys("disconnect delete deleteMany".split(), (DELETE,)),
+    **dict.fromkeys("update updateMany".split(), (READ,)),
+    "set": (CREATE, DELETE),
+}
 _LINKS = frozenset("connect disconnect set".split())
 
 _REPO_READS = frozenset("""find findBy findOne findOneBy findOneOrFail findOneByOrFail findAndCount findAndCountBy count countBy exist
     exists existsBy sum average minimum maximum findByIds findOneById preload findTrees findRoots findDescendants findAncestors""".split())
-_REPO_WRITES = frozenset("save insert update upsert delete remove softDelete softRemove restore recover increment decrement clear".split())
+# (relation, word). `delete` and `remove` always take the row out: only the soft ones look at `@DeleteDateColumn`.
+_REPO_EFFECTS = {
+    "save": ((WRITE, "save"),), "insert": ((CREATE, "insert"),), "upsert": ((CREATE, "upsert"), (UPDATE, "upsert")),
+    **{n: ((UPDATE, n),) for n in "update increment decrement restore recover".split()},
+    **{n: ((DELETE, n),) for n in "delete remove clear".split()},
+    **{n: ((UPDATE, SOFT_DELETE),) for n in "softDelete softRemove".split()},
+}
+_REPO_WRITES = frozenset(_REPO_EFFECTS)
 _REPO_NOTHING = frozenset("create merge hasId getId extend metadata target manager createQueryBuilder query".split())
 _QB_WRITES = frozenset("insert update delete softDelete restore".split())
 _QB_ENDS = frozenset("""getMany getOne getOneOrFail getRawMany getRawOne getRawAndEntities getManyAndCount getCount getExists
@@ -130,6 +164,10 @@ class _Reader:
         self.drivers = {f: self._drivers(m.root.node) for f, m in self.project.modules.items()}
         self.every_driver = set().union(*self.drivers.values()) if self.drivers else set()
         self.prefixed = self.renamed = False
+        # `$use` and `$extends` can turn a delete into an update.
+        self.own_deletes = bool(self.schema.models) and any(
+            node.type == "call_expression" and re.search(r"\.\$(?:use|extends)$", text(child(node, "function"))) and "delete" in text(node)
+            for module in self.project.modules.values() for node in walk(module.root.node))
         if "typeorm" in self.every_driver:
             for module in self.project.modules.values():
                 for node in walk(module.root.node):
@@ -183,14 +221,16 @@ class _Reader:
     def _unsure(self, at: Ref, rel: str, raw: str) -> None:
         self.use.unsure.append(Unsure(self._spot(at), rel, raw))
 
-    def _access(self, at: Ref, rel: str, table: TableName, where: NamedAt | None = None, base: str = DEFAULT_BASE) -> None:
-        self.use.accesses.append(Access(self._spot(at), rel, table, base, where))
+    def _access(
+        self, at: Ref, rel: str, table: TableName, where: NamedAt | None = None, base: str = DEFAULT_BASE, word: str = "", why: str = "",
+    ) -> None:
+        self.use.accesses.append(Access(self._spot(at), rel, table, base, where, word, why))
 
-    def _emit(self, at: Ref, rel: str, entity: Entity) -> None:
+    def _emit(self, at: Ref, rel: str, entity: Entity, word: str = "") -> None:
         if entity.table is None:
             self._unsure(at, rel, entity.why or entity.name)
         else:
-            self._access(at, rel, entity.table, entity.named)
+            self._access(at, rel, entity.table, entity.named, word=word)
 
     # SQL text
 
@@ -265,11 +305,11 @@ class _Reader:
             elif not own & _ORMS:
                 base = f"db:{next(iter(own))}"
         found = read_sql(content)
-        for rel, table in found.uses:
+        for rel, table, word in found.uses:
             if why:
                 self._unsure(at, rel, why)
             else:
-                self._access(at, rel, table, base=base)
+                self._access(at, rel, table, base=base, word=word)
         if found.unsure:
             self._unsure(at, found.open_rel(content), found.unsure)
         return True
@@ -650,7 +690,8 @@ class _Reader:
             return
         if entity is None:
             return self._unsure(at, rel, f"{name}() of a repository without a known entity")
-        self._emit(at, rel, entity)
+        for kind, word in _REPO_EFFECTS.get(name, ((READ, ""),)):
+            self._emit(at, kind, entity, word)
         for relation in self._relation_names(entity):
             _, _, options, _ = self._relation(entity, relation) or (None, None, {}, "")
             if rel == READ and name.startswith("find") and "eager" in options and text(options["eager"].node) == "true":
@@ -703,7 +744,10 @@ class _Reader:
     def _builder(self, at: Ref, holds: Holds, ended: bool) -> None:
         """One chain of a query builder. Without an end (`getMany`) only its joins are certain."""
         names = [n for n, _ in holds.links]
-        writes = bool(set(names) & _QB_WRITES)
+        does = [effect for n in names if n in _QB_WRITES for effect in _REPO_EFFECTS[n]]
+        writes = bool(does)
+        if "insert" in names and "orUpdate" in names:
+            does.append((UPDATE, "orUpdate"))
         aliases: dict[str, Entity | None] = {}
         main = holds.entity
         mine = {id(c) for c in ()}
@@ -753,7 +797,8 @@ class _Reader:
             return self._unsure(at, WRITE if writes else EITHER, f"a query of {main.name if main else 'an entity from a variable'} that runs elsewhere")
         if main is None:
             return self._unsure(at, WRITE if writes else READ, "a query of an entity from a variable")
-        self._emit(at, WRITE if writes else READ, main)
+        for kind, word in dict.fromkeys(does) or [(READ, "")]:
+            self._emit(at, kind, main, word)
 
     # Prisma
 
@@ -780,13 +825,30 @@ class _Reader:
         if front is None or self.schema.why:
             self._unsure(at, rel, self.schema.why or f"{model.name}.{name}() on an object of unknown type")
             return True
-        self._access(at, rel, model.table, model.named)
+        args = _arguments(call)
+        self._prisma_does(at, model, name, at.at(args[0]) if args else None)
         if name == "upsert":
             self._access(at, READ, model.table, model.named)
-        args = _arguments(call)
         if args:
             self._prisma_args(at, model, at.at(args[0]))
         return True
+
+    def _prisma_does(self, at: Ref, model: PrismaModel, name: str, given: Ref | None) -> None:
+        effects = _PRISMA_EFFECTS.get(name, (READ,))
+        if name == "upsert" and given is not None and self._leaves_what_is_there(given):
+            effects = (CREATE,)
+        for rel in effects:
+            own = rel == DELETE and self.own_deletes
+            why = "the client is changed by the code: a delete may keep the row" if own else ""
+            self._access(at, WRITE if own else rel, model.table, model.named, word="" if rel == READ else name, why=why)
+
+    def _leaves_what_is_there(self, given: Ref) -> bool:
+        """An `upsert` with `update: {}`: a row that exists stays as it is."""
+        node = _unwrap(given.node)
+        parts = [self.project.object_literal(given.at(n)) for n in (named(node) if node.type == "array" else [node])]
+        updates = [self.project.entries(part)[0].get("update") if part is not None else None for part in parts]
+        literals = [self.project.object_literal(u) if u is not None else None for u in updates]
+        return bool(literals) and all(one is not None and not named(one.node) for one in literals)
 
     def _prisma_args(self, at: Ref, model: PrismaModel, given: Ref) -> None:
         literal = self.project.object_literal(given)
@@ -854,11 +916,13 @@ class _Reader:
                 if literal is None:
                     self._unsure(at, WRITE, f"{model.name}.{name} from a variable")
                     continue
+                steps = self.project.entries(literal)[0]
                 if between is not None:
-                    self._access(at, WRITE, *between)
-                for step, inner in self.project.entries(literal)[0].items():
+                    for rel, step in dict.fromkeys((rel, s) for s in steps for rel in _BETWEEN.get(s, ())) or [(WRITE, "")]:
+                        self._access(at, rel, *between, word="" if rel == READ else step)
+                for step, inner in steps.items():
                     if step in _NESTED_WRITES:
-                        self._access(at, WRITE, related.table, related.named)
+                        self._prisma_does(at, related, step, inner)
                         for part in self._objects(at, related, inner, step, WRITE):
                             for place in [part[k] for k in ("data", "create", "update") if k in part]:
                                 self._prisma_data(at, related, place, step)
@@ -866,5 +930,5 @@ class _Reader:
                             self._prisma_data(at, related, inner, step)
                     elif step in _LINKS:
                         # The key is stored on the side that holds it.
-                        side = READ if relation.holds_key or between is not None else WRITE
-                        self._access(at, side, related.table, related.named)
+                        side = READ if relation.holds_key or between is not None else UPDATE
+                        self._access(at, side, related.table, related.named, word="" if side == READ else step)

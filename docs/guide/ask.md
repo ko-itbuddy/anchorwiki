@@ -66,14 +66,14 @@ uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by 
 ```
 
 ```text
-writes table.api/bookshop/orders
+creates table.api/bookshop/orders
   fn.web/src/api.ts::placeOrder -requests-> route.api/POST /api/orders  [tool-checked] web:src/api.ts:10
   route.api/POST /api/orders -routes-> fn.api/src/main/java/bookshop/OrderController.java::OrderController.create  [tool-checked] api:src/main/java/bookshop/OrderController.java:18
   fn.api/src/main/java/bookshop/OrderController.java::OrderController.create -calls-> fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save  [tool-checked] api:src/main/java/bookshop/OrderController.java:20
-  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -writes-> table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
+  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -creates-> table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
 ```
 
-화면의 `placeOrder`가 `orders` 테이블에 씁니다. 줄마다 끝에 근거 위치가 있습니다. `fn.`은 함수, `route.`는 서버가 받는 API, `table.`은 테이블입니다. 이름이 같은 함수가 여럿이면 이름 대신 답의 근거 명세표 둘째 열(ID)에 나온 값(`fn.web/src/api.ts::placeOrder`)을 넣으세요.
+화면의 `placeOrder`가 `orders` 테이블에 행을 넣습니다(`creates`). 줄마다 끝에 근거 위치가 있습니다. `fn.`은 함수, `route.`는 서버가 받는 API, `table.`은 테이블입니다. 이름이 같은 함수가 여럿이면 이름 대신 답의 근거 명세표 둘째 열(ID)에 나온 값(`fn.web/src/api.ts::placeOrder`)을 넣으세요.
 
 ## 알아 둘 점
 

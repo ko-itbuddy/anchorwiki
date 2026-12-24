@@ -13,7 +13,7 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, asked_for, grouped
+from kagkit.domain.relations import IN, OUT, asked_for, grouped, without_the_wider
 from kagkit.ports.protocols import KnowledgeStore
 
 if TYPE_CHECKING:
@@ -87,6 +87,10 @@ def _collected(
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
                 "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
 
+    def under(edge: Mapping[str, Any]) -> str:
+        meant = pack.meaning(str(edge["rel"]), *(str(nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))
+        return meant.under if meant else ""
+
     entries: dict[str, list[dict[str, Any]]] = {nid: [] for nid in called}
     for edge in edges:
         key = _key(edge)
@@ -94,7 +98,7 @@ def _collected(
         why = "" if row else _worst([e["status"] for k in (key, f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
-                entries[nid].append({"rel": edge["rel"], "direction": way, "why": why, "item": item(row, other) if row else None})
+                entries[nid].append({"rel": edge["rel"], "direction": way, "under": under(edge), "why": why, "item": item(row, other) if row else None})
     there = {_key(e) for e in edges}
     for key in sorted(k for k in view.refuted if k.startswith("edge:") and k not in there):
         src, rel, dst = key.removeprefix("edge:").split("|")
@@ -102,6 +106,7 @@ def _collected(
             if nid in entries:
                 entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None})
 
+    entries = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
     types = [word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)]
     asked = {nid: asked_for(question, written, called.values(), labels, types) for nid, written in called.items()}

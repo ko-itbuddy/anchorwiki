@@ -13,7 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.table_access import READ, WRITE  # noqa: E402
+from kagkit.domain.table_access import READ, UPDATE, WRITE  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop;\nimport jakarta.persistence.*;\n"
@@ -40,7 +40,7 @@ interface Items extends JpaRepository<Item, Long> { List<Item> findByN(int n); i
 """
 BOXES = REPO.replace("Items", "Boxes").replace("Item", "Box").replace("N(int n)", "Size(int size)")
 TX = "@Transactional"
-WRITES, READS = {(READ, "item"), (WRITE, "item")}, {(READ, "item")}
+UPDATES, READS = {(READ, "item"), (UPDATE, "item")}, {(READ, "item")}
 
 
 @needs_parsers
@@ -52,12 +52,12 @@ class TestManagedChanges(unittest.TestCase):
         code = ("package shop;\nimport org.springframework.transaction.annotation.*;\nimport jakarta.persistence.EntityManager;\n"
                 f"{on_class}\nclass Desk {{\n  Items repo;\n  Boxes boxes;\n  EntityManager em;\n  {mark}\n  {head} {{\n    {body}\n  }}\n  {more}\n}}\n")
         use = JavaTableReader().read({"Item.java": ITEM, "Box.java": LOMBOK, "Items.java": REPO, "Boxes.java": BOXES, "Desk.java": code})
-        self.lines = {a.spot.line for a in use.accesses if a.spot.qualname == "Desk.run" and a.rel == WRITE}
+        self.lines = {a.spot.line for a in use.accesses if a.spot.qualname == "Desk.run" and a.rel == UPDATE}
         return ({(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "Desk.run"},
                 [u.raw.partition(": ")[2] for u in use.unsure if u.spot.qualname == "Desk.run"])
 
-    def test_a_change_in_a_transaction_is_a_write_at_its_line(self) -> None:
-        self.assertEqual(self.run_in("Item i = repo.findById(id).orElseThrow();\n    i.setN(5);"), (WRITES, []))
+    def test_a_change_in_a_transaction_is_an_update_at_its_line(self) -> None:
+        self.assertEqual(self.run_in("Item i = repo.findById(id).orElseThrow();\n    i.setN(5);"), (UPDATES, []))
         self.assertEqual(self.lines, {12})
 
     def test_the_ways_to_load_and_to_change(self) -> None:
@@ -72,14 +72,14 @@ class TestManagedChanges(unittest.TestCase):
             "repo.findAll().forEach(i -> i.setN(5));",
         ):
             with self.subTest(body):
-                self.assertEqual(self.run_in(body), (WRITES, []))
+                self.assertEqual(self.run_in(body), (UPDATES, []))
         # The query is a method of the repository, and that one has the read.
-        self.assertEqual(self.run_in("for (Item i : repo.findByN(3)) { i.setN(5); }"), ({(WRITE, "item")}, []))
-        self.assertEqual(self.run_in("Box b = boxes.findById(id).get(); b.setSize(5);"), ({(READ, "box"), (WRITE, "box")}, []))
+        self.assertEqual(self.run_in("for (Item i : repo.findByN(3)) { i.setN(5); }"), ({(UPDATE, "item")}, []))
+        self.assertEqual(self.run_in("Box b = boxes.findById(id).get(); b.setSize(5);"), ({(READ, "box"), (UPDATE, "box")}, []))
 
     def test_a_helper_of_the_same_class_that_loads(self) -> None:
         more = "private Item find(Long id) { return repo.findById(id).orElseThrow(); }"
-        self.assertEqual(self.run_in("Item i = find(id); i.setN(5);", more=more), ({(WRITE, "item")}, []))
+        self.assertEqual(self.run_in("Item i = find(id); i.setN(5);", more=more), ({(UPDATE, "item")}, []))
 
     def test_nothing_is_changed(self) -> None:
         for body in ("Item i = repo.findById(id).get(); i.getN();", "Item i = repo.findById(id).get(); i.check();",
@@ -94,9 +94,9 @@ class TestManagedChanges(unittest.TestCase):
         for mark, on_class, wanted in (
             (only_reads, "", (READS, [])),
             ("", only_reads, (READS, [])),
-            ("", TX, (WRITES, [])),
-            (TX, only_reads, (WRITES, [])),
-            ("@Transactional(readOnly = false)", "", (WRITES, [])),
+            ("", TX, (UPDATES, [])),
+            (TX, only_reads, (UPDATES, [])),
+            ("@Transactional(readOnly = false)", "", (UPDATES, [])),
             ("", "", (READS, doubt)),
             ("@Transactional(readOnly = Modes.READ)", "", (READS, doubt)),
             ("@Transactional(propagation = Propagation.NOT_SUPPORTED)", "", (READS, doubt)),
@@ -121,15 +121,15 @@ class TestManagedChanges(unittest.TestCase):
         for line in ("tags.clear();", "em.detach(b);"):  # neither has to do with the item
             with self.subTest(line):
                 body = f"Item i = em.find(Item.class, id); Box b = new Box(); {line} i.setN(5);"
-                self.assertEqual(self.run_in(body, more="List<String> tags;"), (WRITES, []))
+                self.assertEqual(self.run_in(body, more="List<String> tags;"), (UPDATES, []))
         more = "private Item find(Long id) { Item i = em.find(Item.class, id); em.detach(i); return i; }"
         self.assertEqual(self.run_in("Item i = find(id); i.setN(5);", more=more), (set(), doubt))
 
     def test_a_method_that_is_only_named(self) -> None:
         doubt = ["whether it changes a loaded entity is not certain"]
         for body, wanted in (
-            ("repo.findAll().forEach(Item::raise);", (WRITES, [])),
-            ("repo.findById(id).ifPresent(Item::raise);", (WRITES, [])),
+            ("repo.findAll().forEach(Item::raise);", (UPDATES, [])),
+            ("repo.findById(id).ifPresent(Item::raise);", (UPDATES, [])),
             ("repo.findAll().stream().map(Item::getN);", (READS, [])),
             ("repo.findAll().stream().map(Box::of);", (READS, [])),
             ("repo.findAll().forEach(Item::missing);", (READS, doubt)),
@@ -140,7 +140,7 @@ class TestManagedChanges(unittest.TestCase):
         self.assertEqual(self.run_in("repo.findAll().forEach(Item::raise);", "@Transactional(readOnly = true)"), (READS, []))
 
     def test_a_save_leaves_no_doubt(self) -> None:
-        self.assertEqual(self.run_in("Item i = repo.findById(id).get(); i.setN(5); repo.save(i);", mark=""), (WRITES, []))
+        self.assertEqual(self.run_in("Item i = repo.findById(id).get(); i.setN(5); repo.save(i);", mark=""), ({(READ, "item"), (WRITE, "item")}, []))
 
 
 if __name__ == "__main__":
