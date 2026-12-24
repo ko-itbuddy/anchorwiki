@@ -150,7 +150,7 @@ class SeededView(unittest.TestCase):
         row = {**node("rule.new"), "type": "policy_rule", "label": "new refund rule", "summary": "an invented rule", "origin": "agent",
                "attrs_json": json.dumps({"doc_id": "shipping.md", "section": "출고 기준"})}
         at, asked = ("--kb", str(kb / "kb")), ("new refund rule", "--format", "json")
-        for done in (("init", "-q"), ("add", "-A"), ("-c", "user.name=someone", "-c", "user.email=someone@example.com", "commit", "-qm", "begin")):
+        for done in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=someone", "-c", "user.email=someone@example.com", "commit", "-qm", "begin")):
             subprocess.run(["git", "-C", str(kb), *done], check=True, capture_output=True)
         with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache")}):
             for script, given in ((build, ()), (record, ("node", "--evidence", "shop-docs:shipping.md:출고 기준", "--json", json.dumps(row))), (build, ())):
