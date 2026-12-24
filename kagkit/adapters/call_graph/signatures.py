@@ -73,9 +73,12 @@ def _script_param(node: Node) -> dict[str, Any] | None:
 
 def _script(node: Node) -> tuple[list[dict[str, Any]], str] | None:
     listed, alone = child(node, "parameters"), child(node, "parameter")
-    if listed is None and alone is None:
+    if listed is not None:
+        items = named(listed)
+    elif alone is not None:
+        items = [alone]
+    else:
         return None
-    items = named(listed) if listed is not None else [alone]
     params = [p for item in items if item.type not in _NOT_PART and (p := _script_param(item))]
     return params, _typed(child(node, "return_type"))
 
