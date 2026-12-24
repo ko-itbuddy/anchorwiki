@@ -29,11 +29,11 @@ def _definitions(lines: list[str], rules: list[ExtractorRule]) -> list[SymbolFac
                 matched.append((idx + 1, _symbol_block_end(lines, idx), rule.node_type, m.group(1)))
     symbols: list[SymbolFact] = []
     enclosing: list[SymbolFact] = []
-    for line, line_end, kind, name in sorted(matched):
-        while enclosing and enclosing[-1].line_end < line:
+    for start, line_end, kind, name in sorted(matched):
+        while enclosing and enclosing[-1].line_end < start:
             enclosing.pop()
         qualname = f"{enclosing[-1].qualname}.{name}" if enclosing else name
-        symbol = SymbolFact(kind, qualname, line, line_end, _first_doc_line(lines, line - 1))
+        symbol = SymbolFact(kind, qualname, start, line_end, _first_doc_line(lines, start - 1))
         symbols.append(symbol)
         enclosing.append(symbol)
     return symbols
