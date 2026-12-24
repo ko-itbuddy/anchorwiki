@@ -44,7 +44,7 @@ class WikiCase(GitKBCase):
         self.register()
 
     def _write_kb_toml(self, pack: Path) -> None:  # the format of a new KB, which keeps deletions
-        (self.kb / "kb.toml").write_text(f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-3"\ncache = "null"\n', encoding="utf-8")
+        (self.kb / "kb.toml").write_text(f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n', encoding="utf-8")
 
     def publish(self, files: dict[str, str]) -> None:
         commit_push(self.author, files, "change")
