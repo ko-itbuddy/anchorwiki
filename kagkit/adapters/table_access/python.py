@@ -633,12 +633,17 @@ class _Reader:
 
     def _mapped_relation(self, model: Model, name: str) -> tuple[bool, list[Model] | None]:
         """(the attribute is a relationship, the models it leads to)."""
+        target: ast.expr
         for file, cls in self.names.line(model.file, model.node):
             for part in cls.body:
-                target = part.target if isinstance(part, ast.AnnAssign) else part.targets[0] if isinstance(part, ast.Assign) else None
+                if isinstance(part, ast.AnnAssign):
+                    target, value = part.target, part.value
+                elif isinstance(part, ast.Assign):
+                    target, value = part.targets[0], part.value
+                else:
+                    continue
                 if not isinstance(target, ast.Name) or target.id != name:
                     continue
-                value = part.value  # type: ignore[union-attr]
                 if not isinstance(value, ast.Call):
                     return False, None
                 dotted = self.names.library(file, value.func)
