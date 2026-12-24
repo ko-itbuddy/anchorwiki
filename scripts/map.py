@@ -464,6 +464,10 @@ def draw_into_kb(
         print(one_line(f"  renamed {old} -> {new}"))
     for said in written.unclear:
         print(one_line(f"  {said}"))
+    for old, new in sorted(written.again.items()):
+        was, now = (i.partition("::")[2] for i in (old, new))
+        print(one_line(f"  `{was}` is called `{now}` now; its confirmation has to be given again: uv run scripts/review.py add"
+                       f" --row-key {quoted(f'node:{new}')} --verdict pass --reason '<what you saw>' --kb {quoted(str(ctx.kb_dir))}"))
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"

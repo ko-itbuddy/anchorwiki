@@ -78,6 +78,7 @@ class MapOutcome:
     reworded: tuple[str, ...] = ()  # reviewed with a comment that says something else by now: they need a new review
     refused: tuple[Refusal, ...] = ()
     unclear: tuple[str, ...] = ()  # sentences: names that several definitions have, and functions that were not linked
+    again: Mapping[str, str] = field(default_factory=dict)  # old id -> new one of a renamed function that had a review
     schedules_left_out: int = 0  # the pack has no place for them
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
@@ -615,6 +616,19 @@ def _several(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: 
                if kind == "function" and without_types(qualname) == name) > 1
 
 
+def _lines(
+    adapter: EvidenceAdapter, sources: Mapping[str, Source], source: str, locator: Mapping[str, Any], anchor: Mapping[str, Any]
+) -> str | None:
+    """The cited lines at the commit of the anchor; None when they cannot be read."""
+    src = sources.get(source)
+    if src is None or src.kind != "code" or not anchor.get("commit"):
+        return None
+    try:
+        return adapter.read(src, Locator(kind="code", data=dict(locator)), Anchor(kind="code", data=dict(anchor)))
+    except (RuntimeError, OSError, ValueError):
+        return None
+
+
 def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """The id of every deleted node with its evidence, as far as its text is still there."""
     for key in state.deletions.keys() if state.deletions is not None else ():
@@ -701,7 +715,10 @@ def write_map(
         renames = find_renames(
             rows, _removed_nodes(state), found.defined, drawer.drawn.rows,
             {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e),
-            lambda e, name: _several(adapter, sources, e, name))
+            lambda e, name: _several(adapter, sources, e, name),
+            lambda e: _lines(adapter, sources, str(e["source"]), json.loads(e["locator_json"]), json.loads(e["anchor_json"])),
+            lambda p: _lines(adapter, sources, p.source, {"path": p.path, "line": p.line, "line_end": p.line_end},
+                             {"commit": commits.get(p.source)}))
         rows, moved = take_along(rows, renames) if renames.nodes or renames.edges else (rows, {})
         open_calls: dict[str, OpenCall] = {}
         stored = {str(n["id"]) for n in rows.table("node")}
@@ -748,6 +765,7 @@ def write_map(
         renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
         refused=(*drawer.drawn.refused, *refused),
         unclear=(*found.unplaced, *renames.unclear),
+        again=renames.again,
         open_calls=open_calls,
         vanishing=vanishing,
     )

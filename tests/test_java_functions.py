@@ -30,9 +30,10 @@ from tests.test_renamed_definitions import EARLY, LATE, ROOT
 FILE = "src/P.java"
 
 
-def java(*methods: tuple[str, str]) -> str:
-    """A class with `pay` and one method `of` per (parameters, what only it says)."""
-    bodies = "".join(f"    void of({given}) {{\n        pay();\n        note({word});\n    }}\n" for given, word in methods)
+def java(*methods: tuple[str, ...]) -> str:
+    """A class with `pay` and one method per (parameters, what only it says, its name when that is not `of`)."""
+    bodies = "".join(f"    void {(*more, 'of')[0]}({given}) {{\n        pay();\n        note({word});\n    }}\n"
+                     for given, word, *more in methods)
     return f"class P {{\n    void pay() {{}}\n{bodies}}}\n"
 
 
@@ -150,6 +151,39 @@ class JavaRows(unittest.TestCase):
         self.assertEqual(len(done.unclear), 1)
         self.assertIn("2 functions `P.of` are gone and 2 are new", done.unclear[0])
         self.assertIn(node("P.of(int)"), done.unclear[0])
+
+    def test_a_function_with_a_new_name_stays_its_row_and_is_to_be_confirmed_again(self) -> None:
+        self.write(java(CENTS))
+        self.approve("P.of(int)")
+        self.later()
+        renamed = java((*CENTS, "from"))
+        done = self.write(renamed)
+        self.assertEqual((self.grade("P.of(int)"), self.made("P.from(int)")), (None, "2026-12-01"))
+        self.assertNotEqual(self.grade("P.from(int)"), "confirmed")
+        self.assertEqual(done.again, {node("P.of(int)"): node("P.from(int)")})
+        before = {f.name: f.read_bytes() for f in Path(self.dumps).rglob("*") if f.is_file()}
+        self.assertEqual(self.write(renamed).renamed, {})
+        self.assertEqual({f.name: f.read_bytes() for f in Path(self.dumps).rglob("*") if f.is_file()}, before)
+
+    def test_a_new_name_with_a_new_body_is_not_linked(self) -> None:
+        self.write(java(CENTS))
+        self.later()
+        done = self.write(java(("int cents", "5", "from")))
+        self.assertEqual((done.renamed, self.made("P.from(int)")), ({}, "2026-12-09"))
+        self.assertEqual(done.unclear, ("in web:src/P.java, functions gone: 1, new: 1; none of them are linked",))
+
+    def test_a_body_that_two_have_tells_nothing(self) -> None:
+        self.write(java(CENTS, ("String text", "1")))
+        self.later()
+        done = self.write(java((*CENTS, "from"), ("String text", "1")))
+        self.assertEqual(done.renamed, {})
+        self.assertEqual(len(done.unclear), 1)
+
+    def test_a_short_body_tells_nothing(self) -> None:
+        short = "class P {\n    void pay() {}\n    void of(int a) {\n        pay();\n    }\n}\n"
+        self.write(short)
+        self.later()
+        self.assertEqual(self.write(short.replace(" of(", " from(")).renamed, {})
 
     def test_mapped_again_nothing_changes(self) -> None:
         self.write(java(CENTS, TEXT), typed=False)

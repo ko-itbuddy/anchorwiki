@@ -3,12 +3,14 @@
 Its rows are the same rows. They go to the new id with their grade, their evidence and their reviews.
 A row moves only when its evidence still says the same and stands where the new name stands.
 A function whose name carries the types of its parameters also keeps its row when the types change, as far as there is
-no doubt which one it is.
+no doubt which one it is. So does a function with a new name whose body stayed as it was.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -16,7 +18,7 @@ from kagkit.domain.code_map import CodePlace
 from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
-from kagkit.domain.qualified_name import id_without_types, inside_file, parts, types_of, without_types
+from kagkit.domain.qualified_name import around, id_without_types, inside_file, parts, types_of, without_types
 from kagkit.domain.removal import Row, moved_row
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
@@ -26,6 +28,8 @@ Defined = Mapping[tuple[str, str], Sequence[CodePlace]]  # (source, path) of a f
 Stands = Callable[[Row], "int | None"]  # evidence -> the line where its text is now; None: it no longer says the same
 Drawn = Mapping[str, tuple[str, Row, list[Row]]]  # row key -> (table, row, evidence)
 Several = Callable[[Row, str], bool]  # (evidence, name without types) -> its commit's file has more than one of that name
+Then = Callable[[Row], "str | None"]  # evidence -> the lines it cites, at its commit; None: they cannot be read
+Now = Callable[[CodePlace], "str | None"]  # a definition -> its lines in the file as it was read
 _DEFINITIONS = ("function", "class")
 _WITH_TIMES = frozenset(TIMED_TABLES) - {"source"}  # the tables whose rows may name a node
 
@@ -36,6 +40,8 @@ class Renames:
     edges: dict[str, str] = field(default_factory=dict)  # row key -> new one, where the ids alone do not tell it
     unsure: set[str] = field(default_factory=set)  # old ids that stood for several methods: no review of them holds
     unclear: list[str] = field(default_factory=list)  # sentences: what was not linked
+    changed: set[str] = field(default_factory=set)  # old ids of functions with a new name: their own reviews do not hold
+    again: dict[str, str] = field(default_factory=dict)  # those of them that had a review -> the new id
 
 
 def _first_line(evidence: Row) -> int:
@@ -108,9 +114,57 @@ def _to_their_methods(
             found.edges[key] = format_row_key("edge", (held[0].node_id, row["rel"], row["dst"]))
 
 
+def _body(text: str | None) -> str:
+    """The SHA-256 of the lines behind the head; "" when there are too few to tell one function from another."""
+    rows = [row.rstrip() for row in (text or "").split("\n")]
+    head = next((n for n, row in enumerate(rows) if row.endswith(("{", ":"))), len(rows))
+    body = rows[head + 1:]
+    if sum(1 for row in body if row) < 3:
+        return ""
+    return hashlib.sha256("\n".join(body).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _by_body(
+    found: Renames, stored: Mapping[str, Row], evidence: Mapping[str, list[Row]], defined: Defined, then: Then, now: Now
+) -> None:
+    """A function with another name: the same file and class around it, and a body that no other one has."""
+    rows: dict[tuple[str, str], list[tuple[str, str]]] = {}  # file -> (id, name inside it) of the rows without a definition
+    for key, row in stored.items():
+        node_id = str(row.get("id", ""))
+        if key.startswith("node:") and row.get("type") == "function" and node_id not in found.nodes and (place := place_of(node_id)):
+            here = defined.get((place[1], place[2]))
+            if here is not None and all(p.qualname != place[3] for p in here):
+                rows.setdefault((place[1], place[2]), []).append((node_id, place[3]))
+    linked = set(found.nodes.values())
+    for file, gone in sorted(rows.items()):
+        functions = [p for p in defined[file] if p.kind == "function" and p.qualname]
+        new = [p for p in functions if f"node:{p.node_id}" not in stored and p.node_id not in linked]
+        if not new:
+            continue
+        today = {p: _body(now(p)) for p in functions}
+        earlier = {node_id: _body(then(cited[0])) if (cited := evidence.get(f"node:{node_id}")) else "" for node_id, _ in gone}
+        times, was = Counter(today.values()), Counter(earlier.values())
+        for node_id, name in gone:
+            body = earlier[node_id]
+            if not body or was[body] != 1 or times[body] != 1:
+                continue
+            match = [p for p in new if today[p] == body and without_types(around(p.qualname)) == without_types(around(name))]
+            if len(match) == 1:
+                found.nodes[node_id] = match[0].node_id
+                found.changed.add(node_id)
+                new.remove(match[0])
+        said = {without_types(name) for node_id, name in gone if node_id not in found.nodes}
+        same = said & {without_types(p.qualname) for p in new}  # those are told of by their name
+        left = [name for node_id, name in gone if node_id not in found.nodes and without_types(name) not in same]
+        fresh = [p for p in new if without_types(p.qualname) not in same]
+        if left and fresh:
+            found.unclear.append(f"in {file[0]}:{file[1]}, functions gone: {len(left)}, new: {len(fresh)}; none of them are linked")
+
+
 def find_renames(
     rows: Rows, removed: Iterable[tuple[str, list[Row]]], defined: Defined, drawn: Drawn,
     open_calls: Mapping[str, tuple[CodePlace, Row]], stands: Stands, several: Several = lambda evidence, name: False,
+    then: Then = lambda evidence: None, now: Now = lambda place: None,
 ) -> Renames:
     """`removed`: ids of deleted nodes with their evidence, which is gone when they were purged;
     `open_calls`: gap id -> (its caller, its evidence)."""
@@ -131,6 +185,9 @@ def find_renames(
             longer = [p for p in longer if p.line == line]
         if len(longer) == 1:
             found.nodes[node_id] = longer[0].node_id
+    _by_body(found, stored, evidence, defined, then, now)
+    reviewed = {str(r["row_key"]) for r in rows.table("review")}
+    found.again.update({old: found.nodes[old] for old in found.changed if f"node:{old}" in reviewed})
 
     callers = {p.node_id: p for places in defined.values() for p in places}
     for key, (table, row, cited) in drawn.items():
@@ -205,6 +262,8 @@ def take_along(rows: Rows, renames: Renames) -> tuple[Rows, dict[str, list[str]]
                 ends = (row.get("id"), row.get("src"), row.get("dst"))
                 if renames.unsure.intersection(e for e in ends if e):
                     continue  # what was confirmed was a mixture of methods
+                if row.get("id") in renames.changed:
+                    continue  # its name and its cited text changed
                 stamps[(old, compute_row_sha256(table, row, evidence.get(old, [])))] = compute_row_sha256(
                     table, changed, cited(old, new))
     keys = {old: new for new, olds in moved.items() for old in olds}
