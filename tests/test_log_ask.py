@@ -83,6 +83,13 @@ class TestAsk(AskCase):
             with self.subTest(args=args):
                 self.assertEqual(set(self.found(*args)), expected)
 
+    def test_a_lesson_comes_only_when_lessons_are_asked_for(self) -> None:
+        for args in (("하루 짧았다",), ("--when", "2026-12-14"), ("--project", "shop"), ("--project", "shop", "--when", "2026-12-14")):
+            with self.subTest(args=args):
+                self.assertNotIn("l1", self.found(*args))
+                self.assertEqual(self.found(*args, "--type", "lesson"), ["l1"])
+        self.assertEqual(set(self.found("--project", "shop", "--when", "2026-12-14")), {"a1", "d1", "t2", "t3", "w1", "w2"})
+
     def test_words_bring_the_lines_that_hold_them_and_not_the_whole_project(self) -> None:
         for args, expected in (
             (("환불 기한",), {"a1", "d1", "d2"}), (("환불 기한", "--type", "decision"), {"d1", "d2"}), (("영수증 글꼴", "--open"), {"t2"}),

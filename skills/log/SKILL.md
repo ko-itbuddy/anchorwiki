@@ -49,7 +49,7 @@ Exit 4 means that a person has to do something first, such as `init`: pass on th
 | "답 기다리는 거 뭐 있어?" | `--type waiting --open` |
 | "사흘 안에 끝낼 거 있어?" | `--due-within 3`; it shows what is overdue too |
 | "왜 7일로 했지?" | `'7일' --type decision`; a decision that was replaced is no longer the reason |
-| "shop에서 얻은 교훈 있어?" | `--type lesson --project 'shop'` |
+| "shop에서 얻은 교훈 있어?" | `--type lesson --project 'shop'`; without `--type lesson` no lesson is shown |
 
 - Cite file and line for each thing and keep the marks. `tool-checked` says that the log says so, not that it is true.
 - When it names lines that are not in the index yet, run `index` and `anc build` as above and ask again.

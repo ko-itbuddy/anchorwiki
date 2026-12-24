@@ -73,6 +73,7 @@ from scripts.push_check import agrees, keep_push_check, missing_push_check  # no
 ONLY_A_PERSON, PARTLY = 4, 5
 SHOWN = 3  # lessons at once: they are read in the middle of other work
 PACK, NAME = "packs/work-log", "work"
+_FACTS = tuple(kind for kind in HEADINGS if kind != LESSON)  # a lesson says how to work; it comes when lessons are asked for
 _ANSWER_LEFT_OUT = "- 맞지만 자리가 없어 뺀 것:"  # how the answer begins its own count
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # without those that look alike
 
@@ -435,8 +436,8 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     more = [*(["--after", args.after] if args.after else []), *(["--format", "json"] if args.json else []), "--kb", kb]
     if args.words:
         limit = args.limit or 10
-        if not args.type:  # not the projects, whose name may be one of the words
-            given += ["--type", ",".join([*HEADINGS, "option"])]
+        if "--type" not in given:  # not the projects, whose name may be one of the words
+            given += ["--type", ",".join([*_FACTS, "option"])]
         with _only_with(args.words, ctx.pack.max_rows) as plan:
             fits = _page(kb, [*given, *plan])["facts"]
         left = max(len(fits) - limit, 0)
@@ -454,6 +455,8 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         if left:
             print(f"{left} more: --limit {len(fits)}", file=sys.stderr if args.json else sys.stdout)
         return code
+    if "--type" not in given:
+        given += ["--type", ",".join(_FACTS)]
     return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True)
 
 
@@ -704,7 +707,7 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(confirm, preview=True, what=which)
     ask = verbs.add_parser("ask", help="find lines by words, type, project and day; writes nothing")
     ask.add_argument("words", nargs="?", default=None, metavar="WORDS")
-    ask.add_argument("--type", type=_types, default=None, metavar="T[,T]", help=f"{', '.join(HEADINGS)}, or the Korean headings")
+    ask.add_argument("--type", type=_types, default=None, metavar="T[,T]", help=f"{', '.join(HEADINGS)}, or the Korean headings; without it all but lessons")
     ask.add_argument("--project", default=None, help="the name in the brackets of a line")
     ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, this-week, last-week, last-month, ...")
     ask.add_argument("--since", default=None, metavar="D", help="from this day on; 7d is seven days ago")
