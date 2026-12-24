@@ -8,7 +8,7 @@ table prefix in the source says otherwise or the plural of the word has exceptio
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
@@ -148,11 +148,28 @@ def _parts(node: Node) -> str:
     return "".join(text(node).split()).lstrip("\\")
 
 
+_WRITTEN = {"\\n": "\n", "\\t": "\t", "\\r": "\r"}  # what a double-quoted string makes of these; others stay as written
+
+
 def _string(node: Node | None) -> str | None:
     if node is not None and node.type in ("string", "encapsed_string") and all(
             c.type in ("string_content", "escape_sequence") for c in node.named_children):
         return "".join(text(c) for c in node.named_children)
     return None
+
+
+def _body(node: Node, other: Callable[[Node], str]) -> str:
+    """The text of a string or heredoc with its line ends: a written `\\n` is one, and so is each end of line that the parser leaves out."""
+    holder = child(node, "value") if node.type in ("heredoc", "nowdoc") else node
+    made, row = "", None
+    for c in holder.named_children if holder is not None else []:
+        made += "\n" * (0 if row is None else c.start_point[0] - row)
+        row = c.end_point[0]
+        if c.type == "escape_sequence":
+            made += _WRITTEN.get(text(c), text(c))
+        else:
+            made += text(c) if c.type in ("string_content", "nowdoc_string") else other(c)
+    return made
 
 
 def _given(call: Node) -> list[Node]:
@@ -191,7 +208,7 @@ def _does(links: list[tuple[str, list[Node]]]) -> str:
 
 class PhpTableReader:
     name = "php-tables"
-    version = f"4+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
+    version = f"5+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -429,7 +446,7 @@ class _Source:
                 self._property(node, around)
         for node in nodes:
             if node.type in ("string", "encapsed_string", "heredoc", "nowdoc") and (around.file.path, node.start_byte) not in self.used_text:
-                body = "".join(text(c) for c in walk(node) if c.type in ("string_content", "nowdoc_string"))
+                body = _body(node, lambda held: "".join(text(c) for c in walk(held) if c.type == "string_content"))
                 if looks_like_sql(body):
                     rel = rel_of(body)
                     self.use.unsure.append(Unsure(self._spot(around, node), rel, "SQL text that no known call runs"))
@@ -688,12 +705,7 @@ class _Source:
             return None
         if node.type in ("string", "encapsed_string", "heredoc", "nowdoc"):
             self.used_text.add((around.file.path, node.start_byte))
-            holder = child(node, "value") if node.type in ("heredoc", "nowdoc") else node
-            parts = [
-                text(c) if c.type in ("string_content", "nowdoc_string", "escape_sequence") else hole(c.start_byte)
-                for c in (holder.named_children if holder is not None else [])
-            ]
-            return re.sub(r"\\n|\\t", " ", "".join(parts))
+            return re.sub(r"\\n|\\t", " ", _body(node, lambda c: hole(c.start_byte)))
         if node.type == "parenthesized_expression":
             return self._text(named(node)[0], around, depth + 1)
         if node.type == "binary_expression" and any(c.type == "." for c in node.children):
