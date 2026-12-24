@@ -1041,7 +1041,7 @@ def execute_query(
             if shown and (free or not only):  # who filters by what only a row has asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
                 cited = {(str(ev["source"]), str(ev["locator_json"])) for nid in shown[:5] if nid in strong for ev in ev_by_key.get(format_row_key("node", (nid,)), [])}
                 documents = [by_id[i] for i in by_id if evidence_kind(by_id[i]["source"]) != "code"]
-                chunk_hits = beside_rows(documents, strong, cited)
+                chunk_hits = beside_rows(documents, strong, cited, limit)
             if halves:
                 word_places += [{"words": [w for w in subject if (w in kept) == mine], "in": _places(side, by_id, node_by_id, scored)} for mine, side in ((True, halves[0]), (False, halves[1]))]
             elif chunk_hits and not shown and hasattr(store, "holders"):

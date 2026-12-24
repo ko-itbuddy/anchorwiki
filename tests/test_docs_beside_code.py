@@ -190,6 +190,8 @@ class BesideRowsTest(unittest.TestCase):
         hits = [{"chunk_id": f"c{i}", "source": "docs", "locator_json": f"p{i}"} for i in range(6)]
         self.assertEqual([c["chunk_id"] for c in beside_rows(hits, {"c0", "c2", "c3", "c4", "c5"}, {("docs", "p0")})], ["c2", "c3", "c4"])
         self.assertEqual(beside_rows(hits, set(), set()), [])
+        every = {hit["chunk_id"] for hit in hits}
+        self.assertEqual([len(beside_rows(hits, every, set(), limit)) for limit in (4, 10, 12, 20)], [3, 3, 5, 6])  # as the answer promises
 
 
 if __name__ == "__main__":

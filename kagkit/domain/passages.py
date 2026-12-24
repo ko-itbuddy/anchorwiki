@@ -12,7 +12,8 @@ from typing import Any
 from kagkit.domain.derived import chunk_title
 
 
-BESIDE = 3  # how many passages of documents are shown beside rows
+BESIDE = 3  # how many passages of documents are shown beside rows, at the usual limit
+USUAL = 10  # the limit of a question that names none; each place asked for above it is one passage more
 IN_ONE_FILE = 3  # how many passages of one file come before those of others
 NEARLY = 0.75  # of what the best passage holds of the rest of a question
 Hit = Mapping[str, Any]
@@ -144,14 +145,14 @@ def in_different_places(first: Hit, hits: Sequence[Hit], held: Mapping[str, Coll
     return out
 
 
-def beside_rows(hits: Sequence[Mapping[str, Any]], strong: Collection[str], evidence: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+def beside_rows(hits: Sequence[Mapping[str, Any]], strong: Collection[str], evidence: Collection[tuple[str, str]], limit: int = USUAL) -> list[dict[str, Any]]:
     """Of the passages of documents, best first, those that are shown although rows were found.
 
     Only those that hold enough of the question (`strong`): a weak one beside rows is noise. Never one that is the
     `evidence` (source, place) of a shown row: that row brings its text.
     """
     fit = [hit for hit in hits if hit["chunk_id"] in strong and (hit["source"], hit["locator_json"]) not in evidence]
-    return [{**hit, "beside": True} for hit in fit[:BESIDE]]
+    return [{**hit, "beside": True} for hit in fit[:BESIDE + max(0, limit - USUAL)]]
 
 
 def best_first(hits: Sequence[Mapping[str, Any]], strong: Mapping[str, float], held: Mapping[str, float] | None = None) -> list[Mapping[str, Any]]:
