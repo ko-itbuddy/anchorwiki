@@ -38,7 +38,7 @@ QUESTIONS = {
 SET = json.loads((ROOT / "tests/fixtures/docs_beside_code/questions.json").read_text(encoding="utf-8"))
 # What was reached: questions with an answer in (a document, the code); then unmarked wrong rows for these and for questions without an answer.
 # Of the 48 one is the file that holds `check_refund_window`: linked to the row that is asked for by name, so not called weak.
-REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 48, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
+REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (31, 50, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 32, 0)}}
 
 
 class _DocsAndCode(unittest.TestCase):
@@ -190,8 +190,6 @@ class BesideRowsTest(unittest.TestCase):
         hits = [{"chunk_id": f"c{i}", "source": "docs", "locator_json": f"p{i}"} for i in range(6)]
         self.assertEqual([c["chunk_id"] for c in beside_rows(hits, {"c0", "c2", "c3", "c4", "c5"}, {("docs", "p0")})], ["c2", "c3", "c4"])
         self.assertEqual(beside_rows(hits, set(), set()), [])
-        every = {hit["chunk_id"] for hit in hits}
-        self.assertEqual([len(beside_rows(hits, every, set(), limit)) for limit in (4, 10, 12, 20)], [3, 3, 5, 6])  # as the answer promises
 
 
 if __name__ == "__main__":

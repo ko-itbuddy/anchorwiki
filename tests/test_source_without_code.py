@@ -20,6 +20,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from folders import remove_tree  # noqa: E402
 from old_form import commit  # noqa: E402
 from scripts import add_source, check, extract, fetch, init, update  # noqa: E402
 from test_map_kb import run  # noqa: E402
@@ -107,7 +108,7 @@ class TestSourceWithoutCode(unittest.TestCase):
         kept = [part for part in re.split(r"(?m)^(?=\[)", rules.read_text(encoding="utf-8")) if not part.startswith("[[extractor")]
         rules.write_text("".join(kept), encoding="utf-8")
         toml = self.kb / "kb.toml"
-        toml.write_text(toml.read_text(encoding="utf-8").replace(tomllib.loads(toml.read_text(encoding="utf-8"))["pack"], str(pack)), encoding="utf-8")
+        toml.write_text(toml.read_text(encoding="utf-8").replace(tomllib.loads(toml.read_text(encoding="utf-8"))["pack"], pack.as_posix()), encoding="utf-8")
         self.source("seeds", {**DATA, "load.py": "def load():\n    return 1\n"})
         out = self.ok(extract.main)
         self.assertRegex(out, "has no extractor for code, so load.py and other code is NOT read")
@@ -126,7 +127,7 @@ class TestSourceWithoutCode(unittest.TestCase):
         self.assertFalse(self.index("empty"))
 
         gone = self.source("seeds", DATA)
-        shutil.rmtree(gone)
+        remove_tree(gone)
         self.assertNotEqual(run(extract.main, "--kb", str(self.kb), "--source", "seeds")[0], 0)
         self.assertFalse(self.index("seeds"))
 
