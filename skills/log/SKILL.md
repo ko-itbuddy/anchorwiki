@@ -1,6 +1,6 @@
 ---
 name: log
-description: Work log: done, put off, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?".
+description: Work log, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.

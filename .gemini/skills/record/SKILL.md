@@ -1,6 +1,6 @@
 ---
 name: record
-description: Save a fact with evidence, or link to another wiki. "이 사실 적어 둬", "위키에 남겨", "note this fact".
+description: Save a fact with evidence, or link wikis. "이 사실 적어 둬", "위키에 남겨", "note this fact".
 ---
 
 # record

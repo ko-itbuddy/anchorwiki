@@ -69,6 +69,6 @@ collab:
 # 초기 컨텍스트 예산 & 동반 MCP
 context:
   skill_profile: "all"            # minimal | core | connectors | all
-  # 14 skills need 3282. Shorter descriptions were tried on 2026-12-23 and made agents pick the wrong skill more often.
+  # Every skill keeps the sentences that people say in its description: without them agents pick the wrong skill more often.
   max_always_bytes: 3300
   companion_mcp: "context-mode"

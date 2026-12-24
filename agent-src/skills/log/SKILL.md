@@ -1,6 +1,6 @@
 ---
 name: log
-description: Work log: done, put off, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?".
+description: Work log, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?".
 ---
 
 # log
