@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+USES_COMPONENT = "uses_component"  # `<CartList/>`: what is around the tag shows the component
+
 
 @dataclass(frozen=True)
 class SymbolFact:
@@ -25,7 +27,7 @@ class SymbolFact:
 class RefFact:
     """One call or import statement. `target` is set only when the analyzer is certain."""
 
-    rel: str  # calls | imports | a pack's own relation
+    rel: str  # calls | uses_component | imports | a pack's own relation
     from_qualname: str
     target: tuple[str, str] | None  # (path in the source, qualified name)
     line: int
@@ -48,7 +50,12 @@ class FileFacts:
     outside_by_server: int = 0  # the language server found the definition outside this source
     outside_by_receiver: int = 0  # the type it is called on belongs to a library
 
+    # The uses of components (`<X/>`) are counted apart, in the same way:
+    components_read: int = 0
+    components_outside: int = 0  # of a library, said by the language server or by what holds them
+
     @property
     def unaccounted(self) -> int:
-        """Calls that were read and are nowhere: a mistake of the reader, never of the source."""
-        return self.calls_read - sum(r.rel == "calls" for r in self.refs) - self.outside_by_server - self.outside_by_receiver
+        """Calls, or uses of components, that were read and are nowhere: a mistake of the reader, never of the source."""
+        calls = self.calls_read - sum(r.rel == "calls" for r in self.refs) - self.outside_by_server - self.outside_by_receiver
+        return calls or self.components_read - sum(r.rel == USES_COMPONENT for r in self.refs) - self.components_outside

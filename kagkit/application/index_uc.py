@@ -157,6 +157,7 @@ class SourceStatus:
     methods: dict[str, str] = field(default_factory=dict)  # kind -> server | mixed | parse | none
     links: int = 0
     calls: int = 0  # relations inside the source
+    components: int = 0  # relations from a part of the source to a component that it shows
     open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows; uncertain calls are counted one by one
     drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
     unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
@@ -211,9 +212,9 @@ def source_status(
     `unreached` are sources that must not be opened, with the reason."""
     first = {e["row_key"]: str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
     sound = without_refuted(rows).table("edge")
-    links, calls = (
+    links, calls, components = (
         Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in sound if e["rel"] in rels)
-        for rels in (("requests",), ("calls", "overrides"))
+        for rels in (("requests",), ("calls", "overrides"), ("uses_component",))
     )
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
@@ -225,8 +226,8 @@ def source_status(
         elif node["type"] == GAP:
             attrs = attrs_of(node)
             count = gaps.setdefault(first.get(f"node:{node['id']}", ""), Counter())
-            if attrs["reason"] == "call-unresolved":
-                count["call-unresolved"] += attrs["waits"]
+            if attrs["reason"] in ("call-unresolved", "component-unresolved"):
+                count[attrs["reason"]] += attrs["waits"]
             elif attrs["reason"] == "call-ambiguous":  # one of the calls counted above
                 count["call-unresolved"] -= attrs["waits"] if attrs["state"] in (FILLED, NONE) else 0
                 if attrs["state"] == NONE:
@@ -278,6 +279,7 @@ def source_status(
                 methods=_pairs(index.get("methods", ""), "="),
                 links=links[src.name],
                 calls=calls[src.name],
+                components=components[src.name],
                 open_gaps={k: n for k, n in sorted(gaps.get(src.name, Counter()).items()) if n > 0},
                 drawn_by={k: drawn.get(src.name, Counter())[k] for k in ("tool", "model", "person")},
                 unreviewed=unreviewed[src.name],

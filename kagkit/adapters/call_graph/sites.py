@@ -6,13 +6,13 @@ import ast
 import re
 import warnings
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.call_graph.comments import comment_of, described, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.code_facts import USES_COMPONENT, SymbolFact
 
 ANONYMOUS = "<anonymous>"
 
@@ -27,7 +27,7 @@ class Definition:
 
 @dataclass(frozen=True)
 class Site:
-    """One call. `form`: bare `f()`, self `this.f()`, new `new F()`, or other `x.f()`."""
+    """One call, or one use of a component. `form`: bare `f()`, self `this.f()`, new `new F()`, or other `x.f()`."""
 
     name: str
     row: int
@@ -38,6 +38,8 @@ class Site:
     owner: str  # qualified name of the class around it
     form: str
     unsure: str = ""  # why this is no certain call, whatever the name turns out to be
+    rel: str = "calls"  # or USES_COMPONENT
+    holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
 
 
 @dataclass(frozen=True)
@@ -231,6 +233,25 @@ def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
             yield child(value, "property"), form, "" if host else HANDED_OVER
 
 
+OF_OBJECT = "component of an object"  # `<Menu.Item/>`: what the object holds there is not followed
+
+
+def _component(node: Node) -> Site | None:
+    """The component that an opening tag names, with no caller yet; None for a fragment and for a tag of HTML or SVG."""
+    if node.type not in ("jsx_opening_element", "jsx_self_closing_element"):
+        return None
+    name, holder = child(node, "name"), ""
+    if name is None or name.type == "jsx_namespace_name":
+        return None
+    if name.type == "member_expression":
+        name, holder = child(name, "property"), text(child(name, "object"))
+    elif text(name)[:1].islower() or "-" in text(name):
+        return None
+    first, last = lines(node)
+    return Site(text(name), *name.start_point, first, last, "", "", "other" if holder else "bare",
+                OF_OBJECT if holder else "", USES_COMPONENT, holder)
+
+
 MOST_NAMES = 100  # names within names: each name holds all around it, so a file with thousands takes minutes
 
 
@@ -255,6 +276,8 @@ def syntax_code(root: Node) -> FileCode:
             code.sites.append(Site(
                 text(name), *name.start_point, first, last, around.caller, around.owner,
                 "other" if form == "self" and around.rebound else form))
+        if (used := _component(node)) is not None:
+            code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node):
             code.sites.append(Site(
                 text(name), *name.start_point, name.start_point.row + 1, name.end_point.row + 1, around.caller,
