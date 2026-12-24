@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
-from kagkit.application.part_files_uc import remove_old_parts  # noqa: E402
+from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -38,6 +39,8 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
+from kagkit.domain.redaction import mask_output  # noqa: E402
+from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
@@ -56,6 +59,19 @@ def _folders(ctx: KBContext) -> dict[str, Path]:
 def _look_there(words: tuple[str, ...], folders: dict[str, Path]) -> str:
     lacking = f"어느 행에도 없는 낱말: {', '.join(words)}" if words else "질문에 꼭 맞는 행이 없음"
     return f"{LOOK} {lacking}. 원본 폴더: {', '.join(f'{name}={place}' for name, place in folders.items())}"
+
+
+def _fitted(whole: str, most: int, ctx: KBContext) -> str:
+    whole = mask_output(whole)  # the file does not go through the output, which masks
+    if len(whole.encode("utf-8", "surrogateescape")) <= most:
+        return whole
+    name = hashlib.sha256(whole.encode("utf-8", "surrogateescape")).hexdigest()[:10]
+    try:
+        (path,) = write_parts(ctx.fs, ctx.clock, str(ctx.kb_dir), name, [whole.rstrip("\n")])
+    except OSError as exc:
+        print(f"WARN answer the whole answer could not be written to a file, so it stands here: {one_line(exc)}", file=sys.stderr)
+        return whole
+    return fit(whole, path, most)
 
 
 def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
@@ -98,6 +114,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     parser.add_argument("--all-rows", action="store_true", help="Every row and relation that was found, also those that fit less (Markdown; JSON always holds them)")
+    parser.add_argument("--max-bytes", type=int, metavar="N", help="Print at most N bytes: the best rows. The whole answer goes to a file of which the lines are named; it is deleted after six hours")
     parser.add_argument("--place", action="append", metavar="SOURCE:PATH:LINE-LINE", help="Print these lines of an original as answers read it; once for each place that somebody found by looking there")
     add_part_options(parser)
     add_filter_options(parser)
@@ -181,6 +198,10 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     beside = sys.stderr if as_json else sys.stdout  # JSON stays whole
     if asked or kb.why not in ("", "--kb"):
         print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
+
+    if args.max_bytes is not None and (as_json or args.max_bytes < LEAST):
+        print(f"FAIL answer the limit has to be {LEAST} bytes or more, and JSON is never shortened", file=sys.stderr)
+        return 2
 
     if args.place:
         return _places(args.place, ctx, str(cfg["answer"]["unverified_badge"]), as_json)
@@ -308,7 +329,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
     else:
-        print(render_answer_markdown(packet, args.all_rows), end="")
+        whole = render_answer_markdown(packet, args.all_rows)
+        print(_fitted(whole, args.max_bytes, ctx) if args.max_bytes else whole, end="")
     if asked:
         print(program_line(ROOT), file=beside)
     return 0

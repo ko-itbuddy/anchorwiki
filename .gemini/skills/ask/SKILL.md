@@ -9,10 +9,11 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 1. Run the DB-first static sync + standardized answer script:
    ```bash
-   uv run scripts/answer.py --kb <dir> '<question>'
+   uv run scripts/answer.py --kb <dir> --max-bytes 3800 '<question>'
    ```
    Standard KB paths: `kb/`, `examples/shop/kb`, `examples/town-library/kb`.
    It checks the originals by itself. One call is enough: do not ask again with other words, and open no original, dump or script yourself.
+   - `--max-bytes` keeps the answer below what tools cut off. The best rows come with their excerpts, others in one line, and the whole answer lies in the file that it names. Need the excerpt of a row, or `1a`: read only the named lines of that file, with offset and limit, never the whole file.
    - Read the excerpts first. One states what was asked: give the answer now, by the rules from 5 on, also when the answer says `look in the originals`; that line only means that the program is not sure. `left out: ... --all-rows` matters only when the user wants every row.
    - No excerpt states what was asked: start ONE `kb-finder` with the question, the words that no row holds and the folders as printed behind `look in the originals` (`name=/folder`; not printed: the `location` of each source), nothing else. Put its lines, up to 30, into one command, each in single quotes:
      ```bash

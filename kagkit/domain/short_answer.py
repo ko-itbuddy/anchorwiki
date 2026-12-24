@@ -1,0 +1,142 @@
+"""An answer that stays below a number of bytes, for a tool that cuts or replaces a longer output.
+
+It takes the best rows with their excerpts as they stand in the whole answer, as many as fit, and names the lines of the
+file that holds the whole one. Bytes are counted, as such tools do: a Korean sign has three.
+"""
+
+from __future__ import annotations
+
+import re
+
+LEAST = 3000  # below that hardly a row has room beside the head
+HEAD_SHARE, HEAD_LINE = 0.4, 700  # of the limit for all of the head, and bytes of one line of it
+_CELL = re.compile(r"(?<!\\) \| ")
+_EXCERPT = re.compile(r"- \*\*`(.+?)`\*\*")
+_WEAK = re.compile(r" \*\*\[weak: [^\]]*\]\*\*")
+_HELD = re.compile(r" \[맞는 낱말: [^\]]*\]")
+BRIEF_SHARE = 0.8  # of the room, for the rows that get one line only: a row that is not seen costs more than an excerpt
+_NOTHING = ("- 연결된 관계 경로 없음", "- 발췌 본문 없음")
+
+
+def _size(lines: list[str]) -> int:
+    return sum(len(line.encode("utf-8", "surrogateescape")) + 1 for line in lines)
+
+
+def _sections(lines: list[str]) -> list[tuple[str, int, int]]:
+    """The number of each section with its first and last line, counted from 1; one that says that it holds nothing is left out."""
+    starts = [n for n, line in enumerate(lines) if line.startswith("## ")] + [len(lines)]
+    found = []
+    for begin, end in zip(starts, starts[1:], strict=False):
+        while end > begin and not lines[end - 1]:
+            end -= 1
+        if end > begin + 1 and not lines[begin + 1].startswith(_NOTHING):
+            found.append((lines[begin].split()[1].rstrip("."), begin + 1, end))
+    return found
+
+
+def _excerpts(lines: list[str]) -> dict[str, list[str]]:
+    """The quoted lines of each place."""
+    found: dict[str, list[str]] = {}
+    at: list[str] | None = None
+    for line in lines:
+        if m := _EXCERPT.match(line):
+            at = None if m[1] in found else found.setdefault(m[1], [])
+        elif at is not None and line.startswith("  "):
+            at.append(line)
+        else:
+            at = None
+    return found
+
+
+def _head(lines: list[str], room: float) -> list[str]:
+    """What must be known before the rows. The line that sends to the originals comes first, because the next step hangs on it."""
+    kept: list[str] = []
+    cut = False
+    for line in sorted(lines, key=lambda line: (not line.startswith(("# ", ">")), "look in the originals" not in line)):
+        short = line.encode("utf-8", "surrogateescape")[:HEAD_LINE].decode("utf-8", "ignore")
+        if _size([*kept, short]) > room:
+            cut = True
+            continue
+        cut |= short != line
+        kept.append(short if short == line else f"{short}…")
+    return [*kept, "- 여기 줄인 것은 1 에 모두 있습니다 (cut here, whole in 1)"] if cut else kept
+
+
+def _cells(row: str) -> list[str]:
+    return _CELL.split(row.removeprefix("| ").removesuffix(" |"))
+
+
+def _line(row: str) -> str:
+    return "- " + " · ".join(cell for cell in _cells(row) if cell != "-")
+
+
+def _brief(row: str) -> str:
+    """Badge, id, place, version, what it says and whether it is weak; which words it holds and the source stand in the file."""
+    cells = _cells(row)
+    if len(cells) != 7:
+        return _line(row)
+    badge, name, _, place, _, version, text = cells
+    version = version.split(" ")[0].strip("`")
+    text = _HELD.sub("", _WEAK.sub(" **[weak]**", text))
+    return f"- {badge} {name.split(' (')[0]} {place}{f' `{version}`' if version != '-' else ''}: {text}"
+
+
+def _cut(block: list[str], room: int) -> list[str]:
+    """The block with as many of its quoted lines as fit; it says when some are left out."""
+    if _size(block) <= room:
+        return block
+    kept = list(block)
+    while len(kept) > 1 and _size(kept) + 100 > room:
+        kept.pop()
+    return [*kept, "  (발췌를 줄였습니다. 나머지는 4 에 있습니다, cut: the rest stands in 4)"]
+
+
+def fit(whole: str, path: str, most: int) -> str:
+    """`whole` when it is short enough, otherwise its best rows and where the rest stands in the file at `path`."""
+    if len(whole.encode("utf-8", "surrogateescape")) <= most:
+        return whole
+    lines = whole.rstrip("\n").split("\n")
+    sections = _sections(lines)
+    part = {name: lines[begin - 1:end] for name, begin, end in sections}
+    first = next((begin for _, begin, _ in sections), 1)
+    head = [line for line in lines[:first - 1] if line]
+    head += [line for line in part.get("1", [])[1:] if not line.startswith(("- KB:", "- 동기화:", "- 조회 건수:"))]
+    places = " · ".join(f"{name}: offset {begin} limit {end - begin + 1}" for name, begin, end in sections)
+    rest = [f"전체 답은 {len(lines)}줄입니다 (the whole answer): `{path}`", f"더 필요한 절만 그 줄로 읽으세요 (read only these lines): {places}"]
+    out = [*_head(head, most * HEAD_SHARE), ""]
+    room = most - _size(out) - _size(["", *rest]) - 200  # for the line that counts the rows
+    if related := part.get("1a"):
+        if _size([*related, ""]) <= room:
+            out += [*related, ""]
+            room -= _size([*related, ""])
+        else:
+            out.append(f"물은 이름의 관계 {sum(line.lstrip().startswith('- ') for line in related)}줄은 여기 다 들어가지 않습니다. 빠짐없이 읽으려면 1a 를 읽으세요 (too long for here, read 1a).")
+            room -= _size(out[-1:])
+    rows = [line for name in ("2", "5a") for line in part.get(name, []) if line.startswith("| `")]
+    same = [line for line in part.get("2", []) if line.startswith("모든 행 · ")]
+    if len(rows) > 2 and len(marks := {"".join(_WEAK.findall(row)) for row in rows}) == 1 and (mark := marks.pop()):
+        rows = [row.replace(mark, "") for row in rows]
+        same.append(f"모든 행 · {mark.strip()}")
+    room -= _size(same)
+    quotes = _excerpts(lines)
+    blocks = []
+    for row in rows:
+        blocks.append([_line(row)])
+        for place in [p for p in quotes if f"| `{p}` |" in row]:
+            blocks[-1] += quotes.pop(place)
+    if blocks:
+        blocks[0] = _cut(blocks[0], room - 200)
+    briefs = [[_brief(row)] for row in rows]
+    listed = len(rows)
+    while listed > 1 and _size([line for brief in briefs[1:listed] for line in brief]) > room * BRIEF_SHARE:
+        listed -= 1
+    count = 0
+    while count < len(rows) and _size([line for block in (*blocks[:count + 1], *briefs[count + 1:listed]) for line in block]) <= room:
+        count += 1
+    out += [*same, *(line for block in blocks[:count] for line in block)]
+    if count < listed:
+        out += ["", f"그다음 {listed - count}행은 발췌 없이 한 줄씩 적습니다 (the next {listed - count} row(s), without excerpt):", *(line for brief in briefs[count:listed] for line in brief)]
+    out.append("")
+    if (more := len(rows) - max(count, listed)) > 0:
+        out.append(f"{more}행이 더 있습니다 ({more} more row(s) in 5a).")
+    return "\n".join([*out, *rest]) + "\n"
