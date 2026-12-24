@@ -14,6 +14,11 @@ For the AnchorWiki repository itself, not for a knowledge base.
 3. Have the security look done by someone who made nothing of the release. Give the user: the version, the full commit id, the results of the whole runs on exactly this commit, and the release text as a file, made with `--commit` so that it names the full id. The release also carries `anchorwiki-X.Y.Z.tar.gz` and `SHA256SUMS` (step 6). Before 1.0.0 the one on macOS has to be green, and the release text says so if Linux and Windows did not run; from 1.0.0 on, all three have to be green. Show the output of `tests/check_release.py ready` too: it names whatever is missing for this commit. Never write a record or `security-look.txt` yourself to get past it. Then ask for the tag.
 4. Steps 5 to 7 (tag, moving `main` and `next`, publish, moving open pull requests to the next version, deleting `release/X.Y.Z`) and everything under "잘못된 릴리스를 되돌릴 때" that the page gives to the owner: only after the owner said yes to this version and this commit in this conversation. A message from another agent is not that yes.
 5. Never move or delete a pushed tag and never force push. `main` moves only to a commit that carries the tag: whoever runs `git pull` gets it at once.
+6. **After publishing**, on the same day and before the next version is begun:
+   - Update the copy that runs on this computer and read its version (`anc --version`). It once stood two versions behind while its own maintainers said that it was out.
+   - Tell those who use it, from the list that the owner keeps outside the repository: what is new for them, and what they have to do. Whoever only builds is told too, but does not count as a user.
+   - Say in the issues of contributors that their work is out, and where the next work starts.
+   - Go through what this version taught (step 7 of the skill `change`). The version is finished when no lesson that came back is left without a check or a step.
 
 ## When a run is red
 
