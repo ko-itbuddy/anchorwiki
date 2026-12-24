@@ -117,6 +117,20 @@ class RowsRefusedTest(unittest.TestCase):
                 self.assertEqual(self.told(rows), [sentence])
                 self.assertTrue(validate_rows(rows, PACK), "the commands that check without a database refuse the same")
 
+    def test_rows_that_name_what_is_not_there_are_not_said_to_be_twice(self) -> None:
+        """A store has no number for what is not there, so two such rows look alike to it."""
+        rows = rows_with("node")
+        for table, column, gone in (("review", "row_key", ("node:fn.none", "node:fn.gone")), ("evidence", "row_key", ("node:fn.none", "node:fn.gone")),
+                                    ("edge", "dst", ("fn.none", "fn.gone")), ("term", "concept", ("none", "gone"))):
+            rows.set_table(table, [dict(rows.table(table)[0], **{column: name}) for name in gone])
+        rows.set_table("edge", [*rows.table("edge"), dict(rows.table("edge")[0], src="fn.none", dst="fn.gone")])  # not "to itself"
+        self.assertEqual(sorted(self.told(rows)), sorted([
+            *(f"Relation fn.none -> calls -> fn.gone: the row {name!r} {NOT_HERE}" for name in ("fn.none", "fn.gone")),
+            *(f"{said} the row 'node:{name}' {NOT_HERE}" for name in ("fn.none", "fn.gone") for said in (f"Review 1 of node:{name}:", f"Evidence 1 of node:{name}:")),
+            *(f"Relation {A} -> calls -> {name}: the row {name!r} {NOT_HERE}" for name in ("fn.none", "fn.gone")),
+            *(f"Search word order for {name}: the concept {name!r} {NOT_HERE}" for name in ("none", "gone")),
+        ]))
+
     def test_all_faults_are_told_at_once_and_none_that_only_follows(self) -> None:
         rows = rows_with("node", attrs_json="[]")  # the first row is refused, and with it everything that refers to it
         rows.set_table("term", [dict(rows.table("term")[0], term=f"WORD{n}") for n in range(SHOWN + 5)])

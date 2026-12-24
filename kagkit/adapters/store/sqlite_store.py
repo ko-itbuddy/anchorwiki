@@ -270,9 +270,16 @@ class SqliteStore:
         return refused
 
     @staticmethod
-    def _faults(conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int]) -> list[str]:
+    def _faults(
+        conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int], numbers: Mapping[str, Mapping[Any, int]],
+    ) -> list[str]:
         """A sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
-        found = [_why(exc, table, row, pack, rows) for table, row, exc in refused]
+        found = []
+        for table, row, exc in refused:
+            # What is not there is told first: the store holds 0 for each such name, and two such rows would read as one row twice.
+            gone = [faults.nothing_there(table, row, column) for column, (kind, _) in REFERENCES.get(table, {}).items()
+                    if row[column] is not None and row[column] not in numbers[kind]]
+            found.extend(gone or [_why(exc, table, row, pack, rows)])
         broken = conn.execute("PRAGMA foreign_key_check").fetchall()
         if not broken:
             return found
@@ -367,7 +374,7 @@ class SqliteStore:
             every = numbers_for(rows, uids or {})
             numbers = numbers_by_name(rows, every)
             refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
-            if found := self._faults(conn, rows, pack, refused, every):
+            if found := self._faults(conn, rows, pack, refused, every, numbers):
                 raise faults.RowsRefused(found)
             if dates is not None:
                 conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
