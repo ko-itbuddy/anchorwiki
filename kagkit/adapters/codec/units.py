@@ -14,7 +14,12 @@ from kagkit.domain.removal import Deletions
 from kagkit.domain.stored_tables import with_parents
 from kagkit.ports.rows import FINDABLE, Key, Row, Why
 
-_OPEN = threading.local()  # the knowledge bases that a unit of work of this thread is open on
+# The knowledge bases that this thread has a `look` or a `change` open on. Other threads hold units of their own.
+_OPEN = threading.local()
+
+
+def _open(kind: str) -> list[Path]:
+    return _OPEN.__dict__.setdefault(kind, [])
 
 
 def _checked(table: str, row: Row) -> Row:
@@ -57,16 +62,33 @@ class FileUnit:
     def about(self, keys: Collection[tuple[str, Key]]) -> Rows:
         return with_parents(self.everything(), keys).copy()
 
-    def everything(self) -> Rows:
+    def _whole(self) -> None:
         if self._only:
             raise ValueError("only some tables were asked for")
+
+    def everything(self) -> Rows:
+        self._whole()
         return self._rows
 
     def deletions(self) -> Deletions:
-        return Deletions([]) if self._only else self._codec.settled(self._state)  # `part` reads all where a line hides a row
+        return self._codec.settled(self._state)
 
     def mark(self) -> str:
         return str(self._state.fingerprint)
+
+    def times(self, keys: Collection[str] | None = None) -> dict[str, list[Row]]:
+        self._whole()
+        lines = self._state.times
+        wanted = lines if keys is None else [key for key in set(keys) if key in lines]
+        return {key: [dict(line) for line in lines[key]] for key in wanted}
+
+    def uids(self) -> dict[tuple[str, Key], int]:
+        self._whole()
+        return dict(self._state.uids)
+
+    def format_errors(self) -> list[str]:
+        self._whole()
+        return list(self._state.format_errors)
 
 
 class FileChange(FileUnit):
@@ -74,7 +96,15 @@ class FileChange(FileUnit):
         super().__init__(codec, dump_dir, ())
         self._rows = self._rows.copy()
 
+    def end(self) -> None:
+        self._over = True
+
+    def _going_on(self) -> None:
+        if self._over:
+            raise RuntimeError("this unit of work has ended: what it is given now would be lost")
+
     def put(self, table: str, rows: Iterable[Row]) -> None:
+        self._going_on()
         held = {row_pk_tuple(table, r): r for r in self._table(table)}
         for row in rows:
             new = _checked(table, row)
@@ -82,6 +112,7 @@ class FileChange(FileUnit):
         self._replace(table, [held[key] for key in sorted(held)])
 
     def take(self, table: str, keys: Iterable[Key]) -> None:
+        self._going_on()
         gone = set(keys)
         self._replace(table, [r for r in self._table(table) if row_pk_tuple(table, r) not in gone])
 
@@ -90,31 +121,40 @@ class FileChange(FileUnit):
         self._rows = Rows.in_order({t: items if t == table else self._rows.table(t) for t in TABLE_ORDER})
 
     def become(self, rows: Rows) -> None:
+        self._going_on()
         self._rows = rows.copy()
 
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
-        if self._over:
-            raise RuntimeError("this unit of work has ended")
-        self._over = True
-        # A batch writes through `Staged`, which takes no moved, restored or deleted keys: to give it one is an error.
-        more = {name: value for name, value in (("moved", why.moved), ("restored", why.restored), ("deletions", why.deletions)) if value is not None}
-        return tuple(self._codec.write(self._dir, self._rows, why.by_hand, seen=why.seen, whole=why.whole, **more))
+        self._going_on()
+        self.end()
+        return tuple(self._codec.write(
+            self._dir, self._rows, by_hand=why.by_hand, moved=why.moved, restored=why.restored, deletions=why.deletions,
+            seen=why.seen, whole=why.whole))
 
 
 @contextmanager
 def look(codec: Any, dump_dir: str, tables: tuple[str, ...]) -> Iterator[FileUnit]:
-    yield FileUnit(codec, dump_dir, tables)
+    looks, base = _open("looks"), Path(dump_dir).resolve()
+    unit = FileUnit(codec, dump_dir, tables)
+    looks.append(base)
+    try:
+        yield unit
+    finally:
+        looks.remove(base)
 
 
 @contextmanager
 def change(codec: Any, dump_dir: str) -> Iterator[FileChange]:
+    changes, base = _open("changes"), Path(dump_dir).resolve()
+    if base in changes:
+        raise RuntimeError("a unit of work is open already: hand it on")
+    if base in _open("looks"):
+        raise RuntimeError("a look at this knowledge base is open: end it before a change")
     with codec.locked(dump_dir):
-        held: set[Path] = _OPEN.__dict__.setdefault("dirs", set())
-        base = Path(dump_dir).resolve()
-        if base in held:
-            raise RuntimeError("a unit of work is open already: hand it on")
-        held.add(base)
+        unit = FileChange(codec, dump_dir)
+        changes.append(base)
         try:
-            yield FileChange(codec, dump_dir)
+            yield unit
         finally:
-            held.discard(base)
+            changes.remove(base)
+            unit.end()
