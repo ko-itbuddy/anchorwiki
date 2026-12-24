@@ -325,6 +325,15 @@ model Tag { id Int @id
 
 
 class TestOpenPlaces(unittest.TestCase):
+    def test_the_kinds_of_change_are_those_of_the_catalogue(self) -> None:
+        import tomllib
+        from pathlib import Path
+
+        from kagkit.domain.table_access import WRITE, WRITES
+
+        said = tomllib.loads((Path(__file__).resolve().parents[1] / "packs" / "relations.toml").read_text(encoding="utf-8"))
+        self.assertEqual({name for name, one in said.items() if isinstance(one, dict) and one.get("under") == WRITE} | {WRITE}, set(WRITES))
+
     def test_an_open_place_says_only_whether_it_reads_or_changes(self) -> None:
         from kagkit.domain.db_schema import TableName
         from kagkit.domain.table_access import Access, Spot, TableUse, Target, Unsure, asks_for, join
