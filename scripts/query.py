@@ -17,16 +17,20 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("query")  # before an import that such a Python cannot do
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.application.wide_uc import search_wide, wide_text  # noqa: E402
+from kagkit.application.words_first_uc import quick_text, search_words  # noqa: E402
 from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.grouping import GROUPS  # noqa: E402
 from kagkit.domain.links import render_links  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
+from scripts._filters import add_filter_options, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, wants_wide, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -51,6 +55,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
+    parser.add_argument("--global", dest="wide", action="store_true", help="For a question about a whole subject: list the places it touches, found by --global-sql and by the calculated groups (kb.toml: grouper)")
+    parser.add_argument("--quick", action="store_true", help="List the places that the words of the question lead to, with the words that the word tables of the wiki add, and print all of them for a SELECT; with --global: both searches in one list")
+    parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
+    parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
     add_filter_options(parser)
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
@@ -75,8 +83,9 @@ def main(argv: list[str] | None = None) -> int:
             print(deleted_text(deleted_of(args, ctx), args, ctx))
             return 0
         listing = wants_groups(args)
+        wide = wants_wide(args, ctx)
         where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
-        page = None if listing else page_of(args, ctx.pack, where)
+        page = None if listing or wide else page_of(args, ctx.pack, where)
         if not listing and not args.question and not args.plan and not where:
             raise FilterError("without a question a filter is needed, such as --type")
     except FilterError as exc:
@@ -91,6 +100,14 @@ def main(argv: list[str] | None = None) -> int:
             plan = parse_plan(plan_data, max_steps=ctx.pack.max_steps)
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL query invalid plan: {exc}", file=sys.stderr)
+            return 2
+
+    sql = None
+    if args.global_sql is not None:
+        try:
+            sql = Path(args.global_sql).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"FAIL query --global-sql names a file that cannot be read: {exc}", file=sys.stderr)
             return 2
 
     cache = None
@@ -127,6 +144,28 @@ def main(argv: list[str] | None = None) -> int:
             except FilterError as exc:
                 print(f"FAIL query {exc}", file=sys.stderr)
                 return 2
+            return 0
+        if wide:
+            words = (args.global_words or "").replace(",", " ").split()
+            limit = args.limit or 20
+            engine = args.wide and not (args.quick and GROUPS not in ctx.pack.rels)
+            note = "--global was not asked: the pack of this KB has no calculated groups" if args.wide and not engine else ""
+            try:
+                found = search_wide(
+                    view, ctx.pack, ctx.cfg.grouper, args.question, words, sql, include_stale=args.include_stale, limit=limit) if engine else None
+                if args.quick:
+                    quick = search_words(view, ctx.pack, args.question, words, match_expr, include_stale=args.include_stale)
+                    print(quick_text(view.full, quick, limit, found, note))
+                elif found:
+                    print(wide_text(found))
+            except FilterError as exc:
+                print(f"FAIL query {exc}", file=sys.stderr)
+                return 2
+            age, unread = ctx.age()
+            if age:
+                print(f"read: {age}")
+            if unread:
+                print(f"not read: {unread}")
             return 0
         res = query_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,

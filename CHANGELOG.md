@@ -21,6 +21,7 @@
 - **설명을 코드와 대조하는 검토:** 이름과 주석은 근거로 보지 않고, 부르는 곳을 찾지 못한 함수는 미확인으로 남깁니다. `review.py next --sample`은 먼저 검토할 설명 50개를 고릅니다([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
 - **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
+- **고쳐 적은 내용 지키기:** 티켓, 페이지, 화면, 규정을 고쳐 적어도 다음 갱신 때 말없이 원본 값으로 돌아갔습니다. 이제 고친 내용이 남고, 그 뒤에 원본이 바뀌면 알려 줍니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
 
 ### 0.5.1 in English
 
@@ -41,6 +42,37 @@
 - **Descriptions are checked against the code:** names and comments are no evidence, and a function without a known caller stays unconfirmed. `review.py next --sample` draws 50 descriptions to review first ([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
 - **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
+- **Corrections stay:** the next update undid a correction of a ticket, page, screen or regulation without a word. The correction now stays, and you are told when its original changes afterwards ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+
+## 0.5.0
+
+[English](#050-in-english)
+
+### 새로워진 점
+
+- **단어 사전으로 먼저 찾기:** 「환불은 어디서 처리해?」처럼 물으면 위키의 단어 사전이 일상어를 코드의 낱말로 바꿔 먼저 찾습니다(`query.py --quick`). 첫 줄에 사전이 더한 낱말을 보여 줍니다. 여러 곳을 묻는 질문은 `--global --quick`으로 넓은 검색과 한 목록에 봅니다([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
+- **넓은 질문:** 여러 파일에 걸친 일을 물으면 AI가 SQL과 함수 묶음으로 함께 찾아, 관련 파일을 더 많이 더 빨리 보여 줍니다([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
+### 고친 점
+
+- **큰 위키의 속도:** 질문할 때 저장소의 표를 통째로 읽지 않고 인덱스로 찾습니다. 25,000줄 위키에서 낱말 두 개를 물을 때 CPU 시간이 2.0초에서 0.7초로 줄었습니다. 넓은 검색(`--global`)은 아직 표를 통째로 읽습니다([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- **업데이트한 뒤 첫 질문:** 저장소를 한 번 새로 만듭니다. 25,000줄이면 13초쯤 걸리고, 저장소는 15% 커집니다([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- **조건만으로 물을 때:** 맞는 항목이 없으면 원문 단락의 개수 대신, 찾을 말을 함께 적으라고 안내합니다. JSON의 `texts`는 이제 개수가 아니라 `true`입니다([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- 큰 위키에서 답이 빨라졌습니다. 답에 나온 함수마다 전체 항목을 다시 훑지 않고, 관계와 묶음은 필요한 것만 읽습니다.
+
+### 0.5.0 in English
+
+#### New
+
+- **The word tables first:** when you ask something like "where are refunds handled?", the word tables of the wiki turn everyday words into those of the code and look there first (`query.py --quick`). The first line shows the words they added. For a question about several places, `--global --quick` puts this and the wide search into one list ([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
+- **Wide questions:** when you ask about something spread over many files, the AI searches with SQL and with groups of functions together, and shows more of the files that matter, sooner ([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
+#### Fixed
+
+- **Speed of large wikis:** a question finds its rows through indexes and no longer reads whole tables of the store. In a wiki of 25,000 rows a question of two words takes 0.7 s of CPU time instead of 2.0 s. The wide search (`--global`) still reads whole tables ([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- **The first question after the update:** it builds the local store anew once. This takes about 13 seconds at 25,000 rows, and the store grows by 15% ([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- **Conditions without words:** when no row fits, the answer asks for words instead of counting the passages of the originals. In JSON, `texts` is now `true` and no longer a number ([#193](https://github.com/ko-itbuddy/anchorwiki/issues/193)).
+- Answers from large wikis are faster. All items are no longer walked again for each function in an answer, and only the relations and group members that are needed are read.
 
 ## 0.4.3
 
