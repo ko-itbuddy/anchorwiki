@@ -1,14 +1,13 @@
 ---
 name: change
 description: Bring a change into AnchorWiki, from the brief to the merge, and measure it when it changes wording or search. For its maintainers only.
-disable-model-invocation: true
 ---
 
 # change
 
 For the AnchorWiki repository itself. Four parts: who decides, who writes, who reviews, who merges. The writer is never the reviewer, and the merge is done by somebody else than the writer. "Another agent" with a fresh context counts as somebody else.
 
-1. **Brief.** The work has an issue with a milestone, and a comment there says who takes it: the rule in `CONTRIBUTING.md` holds for us too. Write down what is wrong and how it shows, what was decided and why, which files belong to the writer, what must not change, and what proves that it is done. Two writers were once at work in the same four files.
+1. **Brief.** The work is a task on the board with a milestone, an assignee and a comment that says which files change: the rule in `CONTRIBUTING.md` holds for us too. Write down what is wrong and how it shows, what was decided and why, which files belong to the writer, what must not change, and what proves that it is done. Two writers were once at work in the same four files.
 2. **Branch.** One of its own, in its own worktree, from the published `release/X.Y.Z` that the milestone names. A branch that stood on a commit which was taken back had to be moved before anybody could push.
 3. **Test first.** Write the test, see it fail for the reason you expect, then change the product. Every test of the guard hook passed while one kind of command could still write to a protected file: no test had tried it. Then run the tests of what you touched (`git grep -l NAME tests`), `uv run scripts/project.py --check` and `uv run scripts/security_audit.py --include-git-history`, and nothing more: whole runs of several writers at once brought one computer to a load of 60 on 12 cores.
 4. **Review.** Give a fresh reviewer the brief and the diff, not your opinion of it: a reviewer who is told the answer confirms it. A second one is needed when the change touches what is trusted or started, private content, deletion, or the stored format. After a writer had reported "done", a fresh reviewer found that a shortened answer said "no match" although facts had been cut, and that it named a private knowledge base.

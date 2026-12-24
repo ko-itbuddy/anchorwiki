@@ -35,6 +35,7 @@ class ClaudeProjection:
         out: dict[str, str] = {}
         models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
         ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+        off: dict[str, str] = {}
 
         if "instructions.md" in agent_src:
             out["CLAUDE.md"] = (
@@ -50,15 +51,19 @@ class ClaudeProjection:
                     continue
                 out[f".claude/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
             elif rel.startswith("maintainer/") and rel.endswith("/SKILL.md"):
-                # For work on this repository: not in the plugin bundles, and kept as written because
-                # `disable-model-invocation` keeps it out of every user's context.
-                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = content.replace("\r\n", "\n")
+                # For work on this repository: not in the plugin bundles, and out of every user's context. One with
+                # `disable-model-invocation` stays so; the others a contributor turns on with /skills, for themselves.
+                text = content.replace("\r\n", "\n")
+                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = text
+                if "\ndisable-model-invocation: true\n" not in text.split("\n---\n")[0] + "\n":
+                    off[rel.split("/")[1]] = "user-invocable-only"
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 out[f".claude/{rel}"] = f"{agent_head(rel, meta, models)}{body}\n"
 
         settings = {
             "model": models["default_model"],
+            **({"skillOverrides": off} if off else {}),
             "hooks": {
                 "PreToolUse": [
                     {

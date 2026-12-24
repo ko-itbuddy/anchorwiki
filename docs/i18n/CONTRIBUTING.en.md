@@ -18,12 +18,35 @@ Contributions to `anchorwiki` are welcome.
 
 ## Work begins with an issue
 
-Contributors and maintainers keep to the same order.
+The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what. Contributors and maintainers follow the same steps.
 
-1. **Issue:** Pick an [issue](https://github.com/ko-itbuddy/anchorwiki/issues) or [open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
-2. **Comment:** Before you start, comment on the issue that you take it. A maintainer assigns it to you and names your files and the tests to run. An issue without a milestone gets one from a maintainer before anybody starts.
-3. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`.
-4. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+- An **issue** is one fault or one wish. Anybody opens one at any time. It is not on the board.
+- A **task** is what one person does in one go: an issue with the label `task` whose title begins with `[작업]`. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
+
+1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
+2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
+3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.
+4. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`. Sub-issues follow the milestone of their task. No milestone, or no branch `release/X.Y.Z` for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest `release/X.Y.Z` (`git cherry-pick -s`), and its numbers are measured again.
+5. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.
+7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) of a version names who leads it.
+
+Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released, or closed because it will not be done; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
+
+What to do when:
+
+- **Data gets lost or a command hangs:** do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported [in private](../../SECURITY.md).
+- **Two tasks change the same place:** the one that began first merges first. The order written in a task is advice for the time when neither has begun. To do it differently, agree and write it in both. If you cannot agree, the maintainer who leads the version decides, and the owner when the versions differ.
+- **A related issue appears after a task has begun:** it waits for the next task.
+- **The version comes before the task is finished:** merge what is done and leave that task in 합침. The rest becomes a new task for the next version with the same person. Is nothing done, the task, its sub-issues and the pull request move together. The maintainer who leads the version does this.
+- **An experiment is worth it:** write the numbers and the version they were measured on, and let somebody confirm them. Code for users becomes a new task that names the experiment. Close the experiment as completed.
+- **It turns out not to be worth it:** write what you measured and why, and close it as not planned.
+- **No review for more than two days:** ask once more. Then the maintainer who leads the version may merge after a review by somebody else or by a fresh AI session. A change about data loss or security waits for a person.
+- **No word from a task in work for more than three days:** ask in a comment. The maintainer who leads the version decides, nobody just takes it.
+
+Without the right to change the board, comment "I'll take this" on the issue or task. A maintainer assigns it and names your files and the tests to run. If it is one issue of a task, the maintainer also says so in a comment there. The owner gives maintainers the right to change the board; to move cards by command, run `gh auth refresh -s project` once.
+
+The maintainer who leads the version bundles new issues whenever the task in hand is finished. The owner agrees which version they go into.
 
 A typo needs no issue. Send it to the open `release/X.Y.Z` with the lowest number.
 
@@ -40,9 +63,14 @@ If your work is not finished when the version comes out, a maintainer moves the 
 - The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
-- A push starts no check on GitHub. Windows, Linux and macOS are all checked for a release. See [releasing.md](../releasing.md) (Korean).
+- A push starts no check on GitHub. The whole check runs for a release: on macOS before 1.0.0, on Windows, Linux and macOS from 1.0.0 on. See [releasing.md](../releasing.md) (Korean).
+- `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
+
+## Turn on the maintenance skills
+
+The Claude Code skills `who-does-what`, `change` and `plan-release` are for people who build AnchorWiki together. They are **off by default**. If you contribute regularly, open Claude Code in this repository, type `/skills`, press Space on a skill until it says `on`, and save with Esc. This is stored only on your computer, in `.claude/settings.local.json`. Without it you can still type `/who-does-what` to use a skill once. `release`, `publish` and `newcomer-trial` run only when you type their names.
 
 ## Sign-off (DCO)
 
