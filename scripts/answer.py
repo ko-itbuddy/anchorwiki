@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if ctx.snapshotted:
         raw_mode = "always"
     with passing_folder("kag-view-") as view_dir:
-        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, view_dir)
+        stores, view_cache, notes = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
             what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
             _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
@@ -259,7 +259,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
                 with step("read"):
                     view, errors = open_view(
                         ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), **what, stores=stores,
-                        cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+                        notes=notes, cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
             if view is None:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1
@@ -300,6 +300,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             fs=ctx.fs,
             codec=ctx.codec,
             stores=stores,
+            findings=notes,
             view_cache=view_cache,
             clock=ctx.clock,
             pack=ctx.pack,

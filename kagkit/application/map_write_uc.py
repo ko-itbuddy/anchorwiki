@@ -14,6 +14,7 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import new_table
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
 )
@@ -23,6 +24,7 @@ from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import without_types
 from kagkit.domain.redaction import Refusal, find_values
 from kagkit.domain.renamed import find_renames, take_along
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
@@ -34,7 +36,7 @@ from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, W
 _MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
 _THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
-_CALL_RELS = frozenset({"calls", "overrides"})
+_CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
@@ -77,7 +79,10 @@ class MapOutcome:
     without_comment: tuple[str, ...] = ()  # reviewed as they stand: the comment in the code is not added to them
     reworded: tuple[str, ...] = ()  # reviewed with a comment that says something else by now: they need a new review
     refused: tuple[Refusal, ...] = ()
+    unclear: tuple[str, ...] = ()  # sentences: names that several definitions have, and functions that were not linked
+    again: Mapping[str, str] = field(default_factory=dict)  # old id -> new one of a renamed function that had a review
     schedules_left_out: int = 0  # the pack has no place for them
+    components_left_out: int = 0  # places that use a component, for which the pack has no relation
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
 
@@ -86,6 +91,12 @@ def holds_schedules(pack: Pack) -> bool:
     """A pack that people keep themselves may not have this kind; the rest of the map does not need it."""
     kinds = [k for k in pack.evidence_kinds.values() if k.adapter == "code" and k.node_types]
     return "schedule" in pack.node_types and "runs_at" in pack.rels and all({"*", "schedule"} & set(k.node_types) for k in kinds)
+
+
+def holds_components(pack: Pack) -> bool:
+    """The same for the relation between a part of the code and a component that it shows."""
+    rel = pack.rels.get(USES_COMPONENT)
+    return rel is not None and rel.allows("function", "function") and "component-unresolved" in pack.gap_reasons
 
 
 class _MapError(ValueError):
@@ -606,6 +617,31 @@ def _stands(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: M
     return int(line) if line is not None else None
 
 
+def _several(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: Mapping[str, Any], name: str) -> bool:
+    """Whether the cited file, as it was cited, defines more than one function of this name."""
+    src = sources.get(str(evidence["source"]))
+    if src is None or evidence["kind"] != src.kind:
+        return False
+    path = str(json.loads(evidence["locator_json"]).get("path", ""))
+    commit = str(json.loads(evidence["anchor_json"]).get("commit", ""))
+    read = adapter.definitions(src, commit, [path]).get(path) if path and commit else None
+    return sum(len(lines) for (kind, qualname), lines in (read or {}).items()
+               if kind == "function" and without_types(qualname) == name) > 1
+
+
+def _lines(
+    adapter: EvidenceAdapter, sources: Mapping[str, Source], source: str, locator: Mapping[str, Any], anchor: Mapping[str, Any]
+) -> str | None:
+    """The cited lines at the commit of the anchor; None when they cannot be read."""
+    src = sources.get(source)
+    if src is None or src.kind != "code" or not anchor.get("commit"):
+        return None
+    try:
+        return adapter.read(src, Locator(kind="code", data=dict(locator)), Anchor(kind="code", data=dict(anchor)))
+    except (RuntimeError, OSError, ValueError):
+        return None
+
+
 def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """The id of every deleted node with its evidence, as far as its text is still there."""
     for key in state.deletions.keys() if state.deletions is not None else ():
@@ -658,6 +694,12 @@ def write_map(
     if not holds_schedules(pack):
         kept = tuple(u for u in found.uses if u.type != "schedule")
         left_out, found = len(found.uses) - len(kept), replace(found, uses=kept)
+    parts_left_out = 0
+    if not holds_components(pack):
+        calls = tuple(c for c in found.calls if c.rel != USES_COMPONENT)
+        gaps = tuple(g for g in found.gaps if g.rel != USES_COMPONENT)
+        parts_left_out = len(found.calls) - len(calls) + sum(g.waits for g in found.gaps if g.rel == USES_COMPONENT)
+        found = replace(found, calls=calls, gaps=gaps)
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
     rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
@@ -691,7 +733,11 @@ def write_map(
         statements = [(open_call, *drawer.call_statement(open_call)) for open_call in found.open_calls]
         renames = find_renames(
             rows, _removed_nodes(state), found.defined, drawer.drawn.rows,
-            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e))
+            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e),
+            lambda e, name: _several(adapter, sources, e, name),
+            lambda e: _lines(adapter, sources, str(e["source"]), json.loads(e["locator_json"]), json.loads(e["anchor_json"])),
+            lambda p: _lines(adapter, sources, p.source, {"path": p.path, "line": p.line, "line_end": p.line_end},
+                             {"commit": commits.get(p.source)}))
         rows, moved = take_along(rows, renames) if renames.nodes or renames.edges else (rows, {})
         open_calls: dict[str, OpenCall] = {}
         stored = {str(n["id"]) for n in rows.table("node")}
@@ -730,6 +776,7 @@ def write_map(
     return replace(
         stored_counts(updated),
         schedules_left_out=left_out,
+        components_left_out=parts_left_out,
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),
@@ -737,6 +784,8 @@ def write_map(
         reworded=tuple(merge.reworded),
         renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
         refused=(*drawer.drawn.refused, *refused),
+        unclear=(*found.unplaced, *renames.unclear),
+        again=renames.again,
         open_calls=open_calls,
         vanishing=vanishing,
     )

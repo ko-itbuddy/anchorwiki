@@ -21,6 +21,7 @@ from hosted import HOST, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
 
 CODE_V1 = "def apply_refund(amount):\n    return amount\n"
 CODE_V2 = "def apply_refund(amount):\n    return amount - 1\n"
@@ -65,13 +66,14 @@ class GitKBCase(unittest.TestCase):
         self.kb = self.tmp / "kb"
         self.kb.mkdir()
         self._write_kb_toml(ROOT / "packs" / "code-repo")
-        (self.kb / "dumps").mkdir()
 
     def _write_kb_toml(self, pack: Path) -> None:
         (self.kb / "kb.toml").write_text(
             f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n',
             encoding="utf-8",
         )
+        (self.kb / "dumps").mkdir(exist_ok=True)
+        (self.kb / "dumps" / ".gitattributes").write_text(with_merge_attributes(""), encoding="utf-8")
 
     def cli(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, TMPDIR=str(self.scratch), TEMP=str(self.scratch), TMP=str(self.scratch))

@@ -105,6 +105,13 @@ src = ["function", "class", "module"]
 dst = ["function", "class"]
 writer = "tool"
 
+# `<CartList/>`: what is around the tag shows the component. That is no call, and one place is never both.
+[rels.uses_component]
+label_ko = "컴포넌트 사용"
+src = ["function", "class", "module"]
+dst = ["function", "class"]
+writer = "tool"
+
 # A method and the interface method it stands for; `implements` is about policy rules.
 [rels.overrides]
 label_ko = "메서드 구현"
@@ -236,6 +243,7 @@ url-dynamic = "model"
 path-not-literal = "model"
 handler-unresolved = "model"
 call-unresolved = "tool"
+component-unresolved = "tool"
 call-ambiguous = "model"
 route-ambiguous = "model"
 no-route = "person"

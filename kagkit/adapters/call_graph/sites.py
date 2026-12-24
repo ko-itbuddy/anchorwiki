@@ -5,14 +5,16 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 
+from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.call_graph.comments import comment_of, described, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.code_facts import USES_COMPONENT, SymbolFact
+from kagkit.domain.qualified_name import parts
 
 ANONYMOUS = "<anonymous>"
 
@@ -27,7 +29,7 @@ class Definition:
 
 @dataclass(frozen=True)
 class Site:
-    """One call. `form`: bare `f()`, self `this.f()`, new `new F()`, or other `x.f()`."""
+    """One call, or one use of a component. `form`: bare `f()`, self `this.f()`, new `new F()`, or other `x.f()`."""
 
     name: str
     row: int
@@ -38,6 +40,8 @@ class Site:
     owner: str  # qualified name of the class around it
     form: str
     unsure: str = ""  # why this is no certain call, whatever the name turns out to be
+    rel: str = "calls"  # or USES_COMPONENT
+    holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
 
 
 @dataclass(frozen=True)
@@ -93,7 +97,9 @@ def _unwrap(node: Node) -> Node:
     return node
 
 
-def _definition(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
+def _definition(
+    node: Node, around: _Around, types: Callable[[Node], str] | None = None
+) -> tuple[Definition, _Around] | None:
     kind, name, abstract = node.type, child(node, "name"), False
     if kind in _HOLDERS:
         value = child(node, "value")
@@ -107,7 +113,7 @@ def _definition(node: Node, around: _Around) -> tuple[Definition, _Around] | Non
     if name is None or name.type not in (
             "identifier", "type_identifier", "property_identifier", "private_property_identifier", "name"):
         return None
-    inner = around.inside(text(name), is_class=kind in _TYPES)
+    inner = around.inside(text(name) + (types(node) if types and kind in _ROUTINES else ""), is_class=kind in _TYPES)
     first, last = lines(node)
     body = child(node, "body")
     header = max(first, body.start_point.row + 1) if body is not None else first
@@ -158,7 +164,7 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     given = [n for n in walk(body) if n.type == "assignment_expression" and text(child(n, "left")) == text(left)]
     if text(name) in members or len(given) != 1:
         return None
-    inner = _Around(tuple(around.owner.split(".")), around.owner).inside(text(name))
+    inner = _Around(tuple(parts(around.owner)), around.owner).inside(text(name))
     first, last = lines(node)
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first
@@ -231,11 +237,30 @@ def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
             yield child(value, "property"), form, "" if host else HANDED_OVER
 
 
+OF_OBJECT = "component of an object"  # `<Menu.Item/>`: what the object holds there is not followed
+
+
+def _component(node: Node) -> Site | None:
+    """The component that an opening tag names, with no caller yet; None for a fragment and for a tag of HTML or SVG."""
+    if node.type not in ("jsx_opening_element", "jsx_self_closing_element"):
+        return None
+    name, holder = child(node, "name"), ""
+    if name is None or name.type == "jsx_namespace_name":
+        return None
+    if name.type == "member_expression":
+        name, holder = child(name, "property"), text(child(name, "object"))
+    elif text(name)[:1].islower() or "-" in text(name):
+        return None
+    first, last = lines(node)
+    return Site(text(name), *name.start_point, first, last, "", "", "other" if holder else "bare",
+                OF_OBJECT if holder else "", USES_COMPONENT, holder)
+
+
 MOST_NAMES = 100  # names within names: each name holds all around it, so a file with thousands takes minutes
 
 
-def syntax_code(root: Node) -> FileCode:
-    """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree."""
+def syntax_code(root: Node, types: Callable[[Node], str] | None = None) -> FileCode:
+    """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree. `types`: what a routine carries behind its name."""
     code = FileCode()
     react = react_names(root)
     stack = [(root, _Around())]
@@ -255,11 +280,13 @@ def syntax_code(root: Node) -> FileCode:
             code.sites.append(Site(
                 text(name), *name.start_point, first, last, around.caller, around.owner,
                 "other" if form == "self" and around.rebound else form))
+        if (used := _component(node)) is not None:
+            code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node):
             code.sites.append(Site(
                 text(name), *name.start_point, name.start_point.row + 1, name.end_point.row + 1, around.caller,
                 around.owner, "other" if form == "self" and around.rebound else form, unsure))
-        if (found := _definition(node, around) or _assigned(node, around)) is not None:
+        if (found := _definition(node, around, types) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
             around = found[1]
         elif (made := _wrapped(node, around, react)) is not None:
@@ -342,4 +369,4 @@ def _python_site(call: ast.Call, around: _Around) -> Site | None:
 
 
 def parse_code(name: str, source: str, grammar: str) -> FileCode:
-    return python_code(source) if name.endswith(".py") else syntax_code(parse(grammar, source))
+    return python_code(source) if name.endswith(".py") else syntax_code(parse(grammar, source), java_types if grammar == "java" else None)

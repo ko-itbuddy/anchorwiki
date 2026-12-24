@@ -91,7 +91,9 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
         if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN:
             continue
         proof = evidence.get(format_row_key("node", (node_id,)), [])
-        whole = "from" not in attrs and attrs["rel"] in ("binding", "calls") and proof and proof[0]["source"] in passed
+        # The one row for the open uses of components of a source stands for all of them, though it starts at one file.
+        whole = ("from" not in attrs and attrs["rel"] in ("binding", "calls") or attrs["reason"] == "component-unresolved") \
+            and proof and proof[0]["source"] in passed
         if attrs.get("from") in visited or whole:
             what = " ".join(str(attrs[k]) for k in ("rel", "method", "path", "base", "raw") if attrs.get(k))
             gaps.append(OpenGap(node_id, str(attrs["reason"]), what, _place(proof[0]) if proof else "no evidence"))

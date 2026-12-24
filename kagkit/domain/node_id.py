@@ -16,6 +16,7 @@ from typing import Any
 
 from kagkit.domain.model import Rows, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import without_types
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 
 KIND_PREFIX = {"function": "fn", "class": "cla", "module": "mod", "binding": "bind", "source_index": "idx"}
@@ -70,7 +71,7 @@ def search_text(node_id: str) -> str:
         return node_id
     path, _, qualname = node_id.partition("::")
     stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-    return f"{stem} {qualname}".strip()
+    return f"{stem} {without_types(qualname)}".strip()
 
 
 def old_ids(node_type: str, source: str, path: str, name: str) -> set[str]:

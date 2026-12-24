@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
+from kagkit.application.findings import Found, KeepsFindings, Made
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
@@ -43,6 +45,7 @@ from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
+from kagkit.domain.told import span, told
 from kagkit.domain.row_hash import checked_by_person, cited_subject, confirmed_problems, parse_row_key, row_key_for_row
 from kagkit.domain.steps import count, step
 from kagkit.domain.validator import validate_rows
@@ -82,18 +85,23 @@ class View:
 class CheckedView:
     """A view loaded into stores: `full` holds every row, `current` leaves the stale ones out.
 
-    Refuted rows are in neither, unless the view was opened with `include_refuted`.
+    Refuted rows are in neither, unless the view was opened with `include_refuted`. What the check
+    found is read by key, for the rows that a question has in hand (`findings.Found`).
     """
 
     full: KnowledgeStore
     current: KnowledgeStore
-    stale: dict[str, list[dict[str, str]]]
-    superseded: dict[tuple[str, int], str]
-    downgraded: list[str]
-    refuted: frozenset[str] = frozenset()
-    by_person: frozenset[str] = frozenset()  # keys of the rows that a person passed
+    stale: Found  # row key or passage -> what is wrong with its evidence
+    superseded: Made  # (row key or passage, number of its evidence) -> citation of the newer version
+    newer: Found  # row key or passage -> number of its evidence, as text -> that citation
+    downgraded: Found  # keys of the rows that count lower than stored
+    refuted: Found  # keys of what review refuted
+    refuted_at: Found  # node id -> the refuted relations with this end
+    by_person: Found  # keys of the rows that a person passed
+    decisions: Found  # node id -> how this decision stands
+    noticed: Found  # cited text -> when its change was first noticed
+    warned: int = 0  # how many different warnings about rows there are in all
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
-    decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
     links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
     timed: bool = False  # this KB stores times; those of a row lie in `full`
     history: SourceHistory | None = None  # where an old text is read again that is not kept
@@ -225,6 +233,7 @@ def open_view(
     kb_dir: str,
     dump_dir: str,
     stores: Callable[[str], KnowledgeStore],
+    notes: KeepsFindings,
     cache: ViewCache | None = None,
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
@@ -237,6 +246,7 @@ def open_view(
     sources were just fetched. The
     inputs are the states of the sources that evidence was read from. Both are compared in full:
     there is no age limit and no guess, so a kept view says what checking everything again would.
+    What the check finds is written to `notes`, and the view answers from there, new or kept.
     A view with the refuted rows is asked for rarely: it is neither taken from the cache nor kept.
     """
     if include_refuted:
@@ -256,23 +266,8 @@ def open_view(
         )
         if kept is not None:
             full = stores("full")
-            return CheckedView(
-                full,
-                stores("current") if kept["stale"] else full,  # the same object: what is not stale is searched once
-                kept["stale"],
-                {(item, seq): cite for item, seq, cite in kept["superseded"]},
-                kept["downgraded"],
-                frozenset(kept["refuted"]),
-                frozenset(kept["by_person"]),
-                kept["addresses"],
-                kept["decisions"],
-                [Link(**link) for link in kept["links"]],
-                kept["timed"],
-                groups=StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
-                history=history,
-                left_out=kept["beside"][0],
-                not_compared=kept["beside"][1],
-            ), []
+            # The same object when nothing is stale: what is not stale is then searched once.
+            return _opened(full, stores("current") if kept["current"] else full, notes, kept, history), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
@@ -326,6 +321,21 @@ def open_view(
         current = stores("current")
         with step("index"):
             current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
+    newer: dict[str, dict[str, str]] = {}
+    for (item, seq), cite in view.superseded.items():
+        newer.setdefault(item, {})[str(seq)] = cite
+    downgraded = set(view.downgraded)
+    notes.write_findings(_findings(view, newer, view.by_person | passed, dump.notes if "note" in codec.tables else {}))
+    meta = {
+        "inputs": before,
+        "timed": known_times is not None,
+        "current": bool(view.stale),
+        "addresses": view.addresses,
+        "links": [asdict(link) for link in links],
+        "groups": groups.to_meta() if groups else None,
+        "beside": [shown.left_out, shown.not_compared],
+        "warned": len(set(warnings_of_rows(downgraded, view.stale, newer, downgraded | newer.keys()))),
+    }
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (
@@ -335,30 +345,72 @@ def open_view(
         and states() == before
         and not refuse_rows(view.rows, stored)[1]  # text that may not enter the dumps is not kept either
     ):
-        cache.keep(
-            view_key(fingerprint, cache.program),
-            {
-                "rules": rules,
-                "same": same,
-                "cut": view.cut,
-                "inputs": before,
-                "stale": {item: [_without_old_text(e) for e in entries] for item, entries in view.stale.items()},
-                "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
-                "downgraded": view.downgraded,
-                "refuted": sorted(view.refuted),
-                "by_person": sorted(view.by_person | passed),
-                "addresses": view.addresses,
-                "decisions": view.decisions,
-                "links": [asdict(link) for link in links],
-                "timed": known_times is not None,
-                "groups": groups.to_meta() if groups else None,
-                "beside": [shown.left_out, shown.not_compared],
-            },
-        )
+        cache.keep(view_key(fingerprint, cache.program), meta, {"rules": rules, "inputs": before, "same": same, "cut": view.cut})
+    return _opened(full, current, notes, meta, history), []
+
+
+def _findings(
+    view: View, newer: Mapping[str, Mapping[str, str]], by_person: Collection[str], noticed: Mapping[str, str]
+) -> Iterator[tuple[str, str, Any]]:
+    """What a check found, as (kind, key, what it says); a key is given once for its kind."""
+    yield from (("stale", item, [_without_old_text(e) for e in entries]) for item, entries in view.stale.items())
+    yield from (("superseded", item, found) for item, found in newer.items())
+    for kind, keys in (("refuted", view.refuted), ("person", by_person), ("downgraded", view.downgraded)):
+        yield from ((kind, key, 1) for key in sorted(set(keys)))
+    ends: dict[str, set[str]] = {}
+    for key in view.refuted:
+        if key.startswith("edge:"):
+            src, _, dst = key.removeprefix("edge:").split("|")
+            ends.setdefault(src, set()).add(key)
+            ends.setdefault(dst, set()).add(key)
+    yield from (("refuted-at", node, sorted(keys)) for node, keys in ends.items())
+    yield from (("decision", one, how) for one, how in view.decisions.items())
+    yield from (("noticed", cited, when) for cited, when in noticed.items())
+
+
+def _opened(
+    full: KnowledgeStore, current: KnowledgeStore, notes: KeepsFindings, meta: Mapping[str, Any], history: SourceHistory | None
+) -> CheckedView:
+    """The view of a new check and of a kept one: the stores, what `meta` holds, and the findings in `notes`."""
+    newer = Found(notes, "superseded")
     return CheckedView(
-        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times is not None,
-        groups=groups, history=history, left_out=shown.left_out, not_compared=shown.not_compared,
-    ), []
+        full=full,
+        current=current,
+        stale=Found(notes, "stale"),
+        superseded=Made(lambda key: newer.get(key[0], {}).get(str(key[1]))),
+        newer=newer,
+        downgraded=Found(notes, "downgraded"),
+        refuted=Found(notes, "refuted"),
+        refuted_at=Found(notes, "refuted-at"),
+        by_person=Found(notes, "person"),
+        decisions=Found(notes, "decision"),
+        noticed=Found(notes, "noticed"),
+        warned=meta["warned"],
+        addresses=meta["addresses"],
+        links=[Link(**link) for link in meta["links"]],
+        timed=meta["timed"],
+        history=history,
+        groups=StoredGroups.from_meta(meta["groups"]) if meta["groups"] else None,
+        left_out=meta["beside"][0],
+        not_compared=meta["beside"][1],
+    )
+
+
+def warnings_of_rows(
+    downgraded: Collection[str], stale: Mapping[str, Sequence[Mapping[str, str]]], newer: Mapping[str, Mapping[str, str]], keys: Iterable[str]
+) -> list[str]:
+    """The warnings about these rows: each that counts lower than stored, then each piece of their evidence with a newer version."""
+    asked = sorted(set(keys))
+    found = []
+    for rk in asked:
+        if rk in downgraded:
+            seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in stale.get(rk, ()))
+            why = "원본이 바뀌어" if seen else "원본을 확인하지 못해" if rk in stale else "지금 내용은 검토를 통과한 적이 없어"
+            found.append(f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+    for item in asked:
+        for seq, cite in sorted(newer.get(item, {}).items(), key=lambda one: int(one[0])):
+            found.append(f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(cite)}")
+    return found
 
 
 def _grouping_times(dump: DumpState, pack: Pack) -> dict[str, Any]:
@@ -554,10 +606,24 @@ def _cited_items(bundle: dict) -> list[str]:
     return list(dict.fromkeys(items))
 
 
-def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
-    """What is wrong with a piece of evidence, for each that no longer holds as it was recorded."""
-    found = dict.fromkeys(view.superseded, DriftStatus.SUPERSEDED.value)
-    return found | {(item, int(e["seq"])): e["status"] for item, entries in view.stale.items() for e in entries}
+def _drifted(view: CheckedView, place: tuple[str, int]) -> tuple[str, str] | None:
+    """(status, detail) of a piece of evidence that no longer holds as it was recorded: what is stale of it, else its newer version."""
+    item, seq = place
+    for entry in reversed(view.stale.get(item, [])):
+        if int(entry["seq"]) == seq:
+            return entry["status"], entry["detail"]
+    cite = view.superseded.get(place)
+    return None if cite is None else (DriftStatus.SUPERSEDED.value, cite)
+
+
+def drift_of(view: CheckedView) -> Made:
+    """What is wrong with a piece of evidence, for each that no longer holds as it was recorded: (row, number) -> status."""
+    return Made(lambda place: found[0] if (found := _drifted(view, place)) else None)
+
+
+def drift_detail_of(view: CheckedView) -> Made:
+    """`drift_of` with the detail: (row, number) -> (status, detail)."""
+    return Made(partial(_drifted, view))
 
 
 def dates_of(view: CheckedView, codec: DumpCodec, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
@@ -590,16 +656,16 @@ def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], view: C
     """Where git has no date: when `refresh` first noticed the change. In a KB that stores no such notes nothing is added."""
     if "note" not in codec.tables or not entries:
         return entries
-    notes = codec.notes(dump_dir)
     subjects = [
         "" if entry["outdated_since"] or entry["status"] != DriftStatus.CHANGED.value else cited_subject(entry["source"], *json.loads(raw["place"])[:2])
         for entry, raw in zip(entries, found, strict=True)
     ]
-    keys = {e["id"] for e, s in zip(entries, subjects, strict=True) if s in notes and e["id"].startswith(("node:", "edge:"))}
+    view.noticed.read(subjects)
+    keys = {e["id"] for e, s in zip(entries, subjects, strict=True) if s in view.noticed and e["id"].startswith(("node:", "edge:"))}
     since = dates_of(view, codec, dump_dir, keys, now) if keys else {}
 
     def at(entry: dict[str, str], subject: str) -> str:
-        when = notes.get(subject, "")
+        when = view.noticed.get(subject, "")
         # A note from before the row was written is about an earlier change, which was over by then.
         return "" if when and entry["id"] in since and when < since[entry["id"]].first_recorded_at else when
 
@@ -628,8 +694,16 @@ def query_view(
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
-    labels = {item: f" [{entries[0]['status']}]" for item, entries in view.stale.items()}
-    labels.update({item: f"{labels.get(item, '')} [refuted]" for item in view.refuted})
+    def label(item: str) -> str | None:
+        entries = view.stale.get(item)
+        said = f" [{entries[0]['status']}]" if entries else ""
+        return (f"{said} [refuted]" if item in view.refuted else said) or None
+
+    def status_of(node_id: str) -> str | None:
+        entries = view.stale.get(f"node:{node_id}")
+        return entries[0]["status"] if entries else None
+
+    labels, outdated = Made(label), Made(status_of)
 
     store = view.full if include_stale else view.current
     if where.group:
@@ -657,6 +731,7 @@ def query_view(
     if not full.ok:
         return ViewQuery(full, view.full, [], [])
     cited = _cited_items(full.bundle)
+    view.stale.read(cited)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
     matched = _noticed([
@@ -694,7 +769,7 @@ def query_view(
             lines.extend(render_stale(unchecked))
         outcome.rendered_text = "\n".join(lines)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    outdated = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
+    view.stale.read(f"node:{node_id}" for node_id in answer)
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])

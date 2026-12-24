@@ -9,6 +9,7 @@ from kagkit.adapters.route_map.syntax import Node, named, text
 from kagkit.adapters.route_map.syntax import field as child
 
 _WRAPPERS = frozenset(("memo", "forwardRef"))
+_CONTEXT = "createContext"
 _AROUND = ("parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression")
 FUNCTIONS = ("arrow_function", "function_expression", "generator_function")
 _HOLDERS = ("variable_declarator", "public_field_definition", "field_definition", "pair")
@@ -20,6 +21,7 @@ class ReactNames:
 
     wrappers: Collection[str] = ()
     whole: Collection[str] = ()
+    contexts: Collection[str] = ()  # names of `createContext`
 
     def __bool__(self) -> bool:
         return bool(self.wrappers or self.whole)
@@ -34,7 +36,7 @@ class Wrapped:
 
 
 def react_names(root: Node) -> ReactNames:
-    wrappers, whole = set(), set()
+    wrappers, whole, contexts = set(), set(), set()
     for node in named(root):
         source = child(node, "source") if node.type == "import_statement" else None
         if source is None or text(source).strip("'\"") != "react":
@@ -48,7 +50,9 @@ def react_names(root: Node) -> ReactNames:
                 for item in named(part) if part.type == "named_imports" else ():
                     if text(child(item, "name")) in _WRAPPERS:
                         wrappers.add(text(child(item, "alias") or child(item, "name")))
-    return ReactNames(frozenset(wrappers), frozenset(whole))
+                    elif text(child(item, "name")) == _CONTEXT:
+                        contexts.add(text(child(item, "alias") or child(item, "name")))
+    return ReactNames(frozenset(wrappers), frozenset(whole), frozenset(contexts))
 
 
 def names_around(node: Node) -> ReactNames:
@@ -79,6 +83,17 @@ def within(value: Node, names: ReactNames) -> Node | None:
             break
         found = node = _bare(given[0])
     return found
+
+
+def is_context(value: Node, names: ReactNames) -> bool:
+    """`createContext(...)` of React: its `Provider` and `Consumer` are components of React."""
+    node = _bare(value)
+    if node.type != "call_expression":
+        return False
+    called = _bare(child(node, "function"))
+    if called.type == "member_expression":
+        return text(child(called, "object")) in names.whole and text(child(called, "property")) == _CONTEXT
+    return called.type == "identifier" and text(called) in names.contexts
 
 
 def wrapped(node: Node, names: ReactNames) -> Wrapped | None:

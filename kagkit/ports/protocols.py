@@ -337,16 +337,18 @@ class LineHistory(Protocol):
 
 
 class ViewCache(Protocol):
-    """Keeps the files and findings of the last checked view between commands."""
+    """Keeps the files of the last checked view between commands, with what a question needs beside them and what a new check needs."""
 
     program: str
 
     def last(self) -> dict[str, Any] | None:
-        """The findings kept last, whatever key they have."""
+        """The `proof` kept last, whatever key it has."""
         ...
 
     def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None: ...
-    def keep(self, key: str, meta: dict[str, Any]) -> None: ...
+    def keep(self, key: str, meta: dict[str, Any], proof: dict[str, Any] | None = None) -> None:
+        """`meta` comes back with the files of `key`; `proof` serves only the next check and is not read to answer."""
+        ...
 
 
 class SourceArchive(Protocol):

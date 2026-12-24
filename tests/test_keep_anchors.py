@@ -48,7 +48,7 @@ class ExtractAndIngestTest(GitKBCase):
     def test_an_unrelated_commit_rewrites_no_evidence(self) -> None:
         self.assertEqual(self.again(), set())
         commit_push(self.author, {"code/README": "x\n"}, "unrelated")
-        self.assertEqual({row.split(":")[0] for row in self.again()}, {"node.sql"})  # the index of the source
+        self.assertEqual({row.split(":")[0] for row in self.again()}, {"node.sql", "row_time.sql"})  # the index of the source, and since when it is so
 
     def test_a_table_of_a_newer_version_stops_every_command(self) -> None:
         (self.kb / "dumps" / "later.sql").write_text("", encoding="utf-8")

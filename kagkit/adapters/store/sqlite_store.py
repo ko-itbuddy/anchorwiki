@@ -568,12 +568,16 @@ class SqliteStore:
                 out[c.field] = conn.execute(sql, [*c.types, c.field, *given]).fetchone()[0]
         return out
 
-    def values(self, field: str) -> dict[str, Any]:
-        """Row -> its value for a field that rows are filtered by."""
+    def values(self, field: str, ids: Collection[str] | None = None) -> dict[str, Any]:
+        """Row -> its value for a field that rows are filtered by; of the rows `ids`, or of every row that has one."""
         if not self.db_path.is_file():
             return {}
+        sql, given = "SELECT node_id, val FROM node_attr WHERE field = ?", [field]
+        if ids is not None:
+            sql += " AND node_id IN (SELECT value FROM json_each(?))"
+            given.append(json.dumps(sorted(ids), ensure_ascii=False))
         with self._read() as conn:
-            return {r[0]: r[1] for r in conn.execute("SELECT node_id, val FROM node_attr WHERE field = ?", (field,))}
+            return {r[0]: r[1] for r in conn.execute(sql, given)}
 
     def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
         """The ids of one page of what `where` leaves, and one more when there is more."""

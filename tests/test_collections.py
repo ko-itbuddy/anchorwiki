@@ -488,7 +488,7 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         return done[1]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
 
     def nodes(self, kind: str) -> dict[str, dict]:
         return {n["id"]: n for n in self.rows().table("node") if n["type"] == kind}

@@ -39,10 +39,10 @@ def checked_view(kb: Path, *, keep: bool) -> dict[str, object]:
     with command_scope(), tempfile.TemporaryDirectory() as work:
         try:
             ctx = load_kb_context(str(kb))
-            stores, cache = make_view(ctx.cfg, ctx.kb_dir, Path(work))
+            stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(work))
             view, errors = view_uc.open_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
-                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=cache if keep else None,
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache if keep else None,
                 latest_sources=ctx.snapshotted, history=make_history(),
             )
             if view is None:
@@ -50,9 +50,9 @@ def checked_view(kb: Path, *, keep: bool) -> dict[str, object]:
             return {
                 "full": [view.full.load_all().table(t) for t in TABLE_ORDER],
                 "current": [view.current.load_all().table(t) for t in TABLE_ORDER],
-                "stale": list(view.stale.items()),
-                "superseded": list(view.superseded.items()),
-                "downgraded": view.downgraded,
+                "stale": list(view.stale.every().items()),
+                "superseded": list(view.newer.every().items()),
+                "downgraded": list(view.downgraded.every()),
             }
         finally:
             close_snapshots()

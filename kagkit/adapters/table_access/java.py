@@ -33,6 +33,7 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.qualified_name import last
 from kagkit.domain.table_access import (
     CREATE,
     DEFAULT_BASE,
@@ -303,7 +304,7 @@ class _Source:
         if not name:
             entity = self._marked(kind, kind.node, _ENTITY)
             given = argument(entity, "name") if entity is not None else None
-            name = self._constant(given, kind) if given is not None else kind.qualname.rpartition(".")[2]
+            name = self._constant(given, kind) if given is not None else last(kind.qualname)
             if not is_jpa or not name or self.naming not in ("snake", "as written"):
                 return f"{kind.qualname} names no table; {self.naming if is_jpa else 'its naming rule is not known'}"
         name = name.strip("`\"")
@@ -554,7 +555,7 @@ class _Source:
             custom = {
                 text(child(m, "name"))
                 for label in [owner.qualname, *(k.qualname for k in above)]
-                for t in self.types.all() if t.qualname.rpartition(".")[2] == f"{label.rpartition('.')[2]}Impl" for m in t.methods
+                for t in self.types.all() if last(t.qualname) == f"{last(label)}Impl" for m in t.methods
             }
             own = {text(child(m, "name")) for m in owner.methods}
             for kind in above:
@@ -674,7 +675,7 @@ class _Source:
             name = text(node)
         elif node is not None and node.type == "field_access" and text(child(node, "object")).endswith(".this"):
             name, wanted = text(child(node, "field")), text(child(node, "object")).removesuffix(".this")
-            while within.outer is not None and within.qualname.rpartition(".")[2] != wanted:
+            while within.outer is not None and last(within.qualname) != wanted:
                 within = within.outer
         elif node is not None and node.type == "field_access" and child(node, "object").type == "this":
             name = text(child(node, "field"))

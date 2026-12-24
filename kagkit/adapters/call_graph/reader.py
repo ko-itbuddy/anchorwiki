@@ -24,11 +24,12 @@ from kagkit.adapters.call_graph.templates import Component, components, template
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
-from kagkit.adapters.route_map.react import FUNCTIONS, names_around, within
+from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import FileFacts, RefFact
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.qualified_name import around, last, without_types
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 # A bundle or a minified library: its calls are not the source's own.
@@ -36,6 +37,12 @@ _GENERATED = re.compile(r"__webpack_require__|[^\n]{5000}")
 _MOST_WRAPPED = 20  # `memo(memo(...))`; more is a name that is given to itself
 Target = tuple[str, str]
 Fallback = Callable[[str, Site], "Target | None"]
+# Of a use of a component, before and after it is looked up: (file, site, the reason it was left with) -> the reason.
+Components = Callable[[str, Site, str], "str | Outside"]
+_OF_CONTEXT = ("Provider", "Consumer")
+# A specifier that begins so names a file of the repository.
+_OWN_FILES = (".", "/", "@/", "~/", "#")
+_REACT = ("react", "react-dom")  # never a short name for a folder of the source
 
 NOT_HERE = "no such name in this source"  # a library's, or one a build generates
 NO_ANSWER = "definition not certain"
@@ -60,14 +67,14 @@ class _Read:
         self.places: dict[tuple[str, int, int], Definition] = {}
         self.names: set[str] = set()
         self.others: dict[tuple[str, int, int], tuple[str, int, int]] = {}  # place -> the place that is meant
-        self.members: dict[Target, Definition] = {}
+        self.members: dict[Target, list[Definition]] = {}  # (file, name without types) -> the definitions
 
     def add(self, file: str, code: FileCode) -> None:
         self.codes[file] = code
         for item in code.definitions:
             self.places[(file, item.row, item.column)] = item
-            self.names.add(item.symbol.qualname.rpartition(".")[2])
-            self.members.setdefault((file, item.symbol.qualname), item)
+            self.names.add(last(item.symbol.qualname))
+            self.members.setdefault((file, without_types(item.symbol.qualname)), []).append(item)
         for other in code.others:
             self.others[(file, other.row, other.column)] = (file, other.real_row, other.real_column)
             if other.name:
@@ -75,8 +82,22 @@ class _Read:
 
     def own_member(self, file: str, site: Site) -> Target | None:
         """`site` as a member that the class around it defines itself."""
-        found = self.members.get((file, f"{site.owner}.{site.name}")) if site.owner else None
-        return (file, found.symbol.qualname) if found is not None and found.symbol.kind == "function" else None
+        if not site.owner:
+            return None
+        name = without_types(f"{site.owner}.{site.name}")
+        found = self.members.get((file, name), [])
+        here = {d.symbol.qualname for d in found if around(d.symbol.qualname) == site.owner}
+        if not found or found[0].symbol.kind != "function":
+            return None
+        return file, here.pop() if len(here) == 1 else name
+
+    def meant(self, target: Target) -> list[Target]:
+        """The definitions of a name: itself when it is one, else all that are the same without types."""
+        file, name = target
+        found = {d.symbol.qualname for d in self.members.get((file, without_types(name)), ())}
+        if name in found or not found:
+            return [target]
+        return sorted((file, one) for one in found if without_types(one) == name) or [target]
 
 
 def _declared(
@@ -117,15 +138,32 @@ def _holds(outer: Node, inner: Node) -> bool:
 
 def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[Target] = ()) -> RefFact:
     return RefFact(
-        "calls", site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
+        site.rel, site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
         () if target else tuple(sorted(among)))
+
+
+def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
+    """A text reader says `Class.of`: the one definition of that name, or all of them to choose from."""
+    if found.target is None:
+        return _call(site, None, found.reason, {one for t in found.among for one in read.meant(t)})
+    ends = read.meant(found.target)
+    return _call(site, ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
 
 
 def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
+    real: dict[str, str], fallback: Fallback, receivers: Receivers | None, components: Components | None,
 ) -> RefFact | Outside:
+    judge = components if site.rel == USES_COMPONENT else None
+    # What holds a component may show that it is a library's, whatever is called the same here.
+    if judge is not None and site.holder and judge(file, site, "") is Outside.BY_RECEIVER:
+        return Outside.BY_RECEIVER
     found = _look_up(read, file, site, server, shown, real, fallback, receivers)
+    if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
+        reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
+        found = found if reason == NOT_HERE else replace(found, reason=reason)
+    if not isinstance(found, Outside):
+        found = _by_definitions(read, site, found)
     if isinstance(found, Outside) or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
@@ -154,7 +192,7 @@ def _look_up(
                 else:
                     return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
             if site.form == "new" and len(found) == 2:  # the class and its own constructor
-                found = {t for t in found if (t[0], t[1].rpartition(".")[0]) in found} or found
+                found = {t for t in found if (t[0], around(t[1])) in found} or found
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)
@@ -185,14 +223,17 @@ def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str],
 
 
 def _facts(
-    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[Outside]]
+    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]]
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
+        shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
             name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
-            line_count=files[name].count("\n") + 1, calls_read=len(code.sites),
-            outside_by_server=left[name][Outside.BY_SERVER], outside_by_receiver=left[name][Outside.BY_RECEIVER]))
+            line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
+            outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
+            components_read=shown,
+            components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
 
 
@@ -256,23 +297,28 @@ class _Reader:
         """What tells a library's call from an uncertain one, where the text can."""
         return None
 
+    def _components(self, read: _Read, files: dict[str, str]) -> Components | None:
+        """Where the language has components written as tags; asked for after `_fallback`."""
+        return None
+
     def _answer(
         self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> list[FileFacts]:
         real = {there: here for here, there in shown.items()}
         fallback, receivers = self._fallback(read, files), self._receivers(read, files)
+        components = self._components(read, files)
         refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
-        left: dict[str, Counter[Outside]] = {}
+        left: dict[str, Counter[tuple[str, Outside]]] = {}
         for file, code in read.codes.items():
-            made = [_resolve(read, file, s, server, shown, real, fallback, receivers) for s in code.sites]
-            refs.setdefault(file, []).extend(r for r in made if isinstance(r, RefFact))
-            left[file] = Counter(r for r in made if isinstance(r, Outside))
+            made = [(s.rel, _resolve(read, file, s, server, shown, real, fallback, receivers, components)) for s in code.sites]
+            refs.setdefault(file, []).extend(r for _, r in made if isinstance(r, RefFact))
+            left[file] = Counter((rel, r) for rel, r in made if isinstance(r, Outside))
         return _facts(read, files, refs, left)
 
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"3+{grammar_version('tree-sitter-java')}"
+    version = f"4+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_implementations = True
 
@@ -303,7 +349,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"6+{grammar_version('tree-sitter-typescript')}"
+    version = f"7+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 
@@ -339,6 +385,7 @@ class TsFunctionCallReader(_Reader):
 
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = self._project(read, files)
+        self._followed = project  # for `_components`, which follows names in the same way
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":
@@ -373,6 +420,39 @@ class TsFunctionCallReader(_Reader):
 
         return answer
 
+    def _components(self, read: _Read, files: dict[str, str]) -> Components:
+        project = self._followed
+        folders: set[str] = set()  # what a specifier without a dot may begin with and still mean this source
+        for name in read.codes:
+            folders.update(name.rsplit(".", 1)[0].split("/"))
+
+        def judge(file: str, site: Site, reason: str) -> str | Outside:
+            """With `reason` NOT_HERE: that, when the text shows the tag to be a library's, else why it is open.
+            With no reason, for a component of an object: whether what holds it is a library's or React's."""
+            root = project.modules[file].root
+            at = root.at(root.node.descendant_for_point_range((site.row, site.column), (site.row, site.column + 1)))
+            name = site.holder.partition(".")[0] if site.holder else site.name
+            bound = project.lookup(name, at)
+            imported = bound is not None and bound.kind == "import"
+            of_library = False
+            if imported and not bound.source.startswith(_OWN_FILES):
+                package = bound.source.partition("/")[0]
+                of_library = package in _REACT or package.lstrip("@") not in folders
+            if not reason:
+                if of_library:
+                    return Outside.BY_RECEIVER
+                if site.name in _OF_CONTEXT and site.holder == name:
+                    value = project.resolve(name, at)
+                    if value is not None and value.kind == "var" and value.ref is not None \
+                            and is_context(value.ref.node, names_around(value.ref.node)):
+                        return Outside.BY_RECEIVER
+                return ""
+            if of_library or bound is None:  # a name that nothing in the file binds is of the program around it
+                return NOT_HERE
+            return NO_ANSWER if imported else NOT_A_FUNCTION
+
+        return judge
+
 
 class PythonCallReader(_Reader):
     name = "python-calls"
@@ -400,7 +480,7 @@ class PythonCallReader(_Reader):
             key = file, site.caller, site.line, site.line_end
             found, names = certain.get(key, set()), beside[key]
             if len(names) > 1:
-                found = {t for t in found if t[1].rpartition(".")[2] == site.name}
+                found = {t for t in found if last(t[1]) == site.name}
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
@@ -489,7 +569,7 @@ class AngularTemplateReader(_Reader):
                 return None
             target = owners[0].file, f"{owners[0].name}.{site.name}"
             found = read.members.get(target)
-            return target if found is not None and found.symbol.kind == "function" else None
+            return target if found and found[0].symbol.kind == "function" else None
 
         return answer
 

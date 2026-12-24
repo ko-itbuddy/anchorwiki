@@ -34,6 +34,7 @@ class CutCase(FirstSearchCase):
     def _write_kb_toml(self, pack: Path) -> None:
         super()._write_kb_toml(pack)
         toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"'), encoding="utf-8")
 
     def index(self) -> None:
         if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-4").read_table(str(self.kb / "dumps"), "source")):
@@ -58,7 +59,7 @@ class CutCase(FirstSearchCase):
                 rows = codec.read(folder)
                 keys = [row_key_for_row(table, r) for table in ("node", "edge") for r in rows.table(table)] + ["node:none"]
                 self.assertEqual(view_uc.dates_of(view, codec, folder, keys[-1:], now), codec.record_dates(folder, keys[-1:], now), what)
-                nodes = [k for k in keys if k.startswith("node:")]
+                nodes = [k for k in keys[:-1] if k.startswith("node:")]  # rows only: for another key the dumps may be asked
                 stored = codec.record_dates(folder, keys, now)
                 with mock.patch.object(codec, "record_dates", side_effect=AssertionError("the dumps were read again")):
                     self.assertEqual(view_uc.dates_of(view, codec, folder, nodes, now), {k: stored[k] for k in nodes}, what)

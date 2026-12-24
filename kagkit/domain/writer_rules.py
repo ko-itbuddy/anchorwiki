@@ -13,6 +13,7 @@ from typing import Any
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, source_of
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import without_types
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.domain.table_access import asks_for, direction
 
@@ -65,7 +66,7 @@ def gap_of_call(rows: Rows, row: dict[str, Any], evidence: list[dict[str, Any]])
     gaps = {
         f"node:{n['id']}": n["id"] for n in rows.table("node")
         if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and asks_for(gap["rel"], row["rel"]) and gap["state"] != VOID
-        and (row["rel"] != "calls" or gap.get("raw") in str(row["dst"]).rpartition("::")[2].split("."))}
+        and (row["rel"] != "calls" or gap.get("raw") in without_types(str(row["dst"]).rpartition("::")[2]).split("."))}
     if not gaps:
         return ""
     cited = [_place(e) for e in evidence]
