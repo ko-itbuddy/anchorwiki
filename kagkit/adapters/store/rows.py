@@ -52,9 +52,9 @@ def make_tables(db: Writing, models: Iterable[type[pw.Model]]) -> None:
         type(model._schema)(model, db).create_all(safe=False)
 
 
-def batch(db: Writing, model: type[pw.Model]) -> int:
-    """An SQLite that was built for few values in one statement takes fewer rows at once."""
-    return max(1, min(BATCH, db._given.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // len(model._meta.sorted_fields)))
+def batch(db: Writing, width: int) -> int:
+    """An SQLite that was built for few values in one statement takes fewer rows of this width at once."""
+    return max(1, min(BATCH, db._given.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // width))
 
 
 def _said(db: Writing, query: pw.Node) -> str:
@@ -65,7 +65,7 @@ def _many(db: Writing, model: type[pw.Model], lines: Iterable[Line], columns: Se
     """The statement is made once for each size of batch, and SQLite gets the values as they are: a field of Peewee makes 2 of 2.5 and
     `True` of a truth value, and a table that is STRICT would never see what it has to refuse."""
     made: dict[int, str] = {}
-    for some in pw.chunked(lines, batch(db, model)):
+    for some in pw.chunked(lines, batch(db, len(columns))):
         if (size := len(some)) not in made:
             made[size] = _said(db, more(model.insert_many([[None] * len(columns)] * size, fields=columns)))
         db.execute_sql(made[size], [value for line in some for value in line])
@@ -93,7 +93,7 @@ def note(db: Writing, said: Mapping[str, str]) -> None:
 def take(db: Writing, model: type[pw.Model], keys: Iterable[Any], column: str = "") -> None:
     """Takes out by the primary key or by another column."""
     by: Any = getattr(model, column) if column else model._meta.primary_key
-    for some in pw.chunked(sorted(keys), batch(db, model)):
+    for some in pw.chunked(sorted(keys), batch(db, 1)):
         model.delete().where(by.in_(some)).execute(db)
 
 

@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.built_tables import BUILD_INFO, WORD_PAIR  # noqa: E402
+from kagkit.adapters.store.built_tables import BUILD_INFO, CHUNK_FTS, WORD_PAIR  # noqa: E402
 from kagkit.adapters.store.models import MODELS  # noqa: E402
-from kagkit.adapters.store.rows import Writing, add, batch, put, take, take_lines  # noqa: E402
+from kagkit.adapters.store.rows import Writing, add, batch, forget, put, take, take_lines  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -56,9 +56,13 @@ class Batches(unittest.TestCase):
 
     def test_an_sqlite_for_few_values_takes_smaller_batches(self) -> None:
         self.conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 7)
-        self.assertEqual(batch(self.db, WORD_PAIR), 3)
+        self.assertEqual((batch(self.db, 2), batch(self.db, 9)), (3, 1))
         add(self.db, WORD_PAIR, [(f"p{n}", n) for n in range(10)])
         self.assertEqual(self.count("word_pair"), 10)
+        texts = [(n, f"title{n}", "body") for n in range(1, 6)]
+        add(self.db, CHUNK_FTS, texts)
+        forget(self.db, CHUNK_FTS, texts[1:])  # it needs one value more for each line
+        self.assertEqual(self.conn.execute("SELECT rowid FROM chunk_fts WHERE chunk_fts MATCH 'body'").fetchall(), [(1,)])
 
     def test_a_row_that_says_the_same_is_not_written(self) -> None:
         put(self.db, MODELS["node"], [self.node(1), self.node(2)])

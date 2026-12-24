@@ -265,7 +265,7 @@ class SqliteStore:
 
         given = [(row, (uid, *(held(row, c) for c in cols))) for row, uid in zip(rows, own)]
         refused: list[Refused] = []
-        for some in pw.chunked(given, batch(db, model)):
+        for some in pw.chunked(given, batch(db, 1 + len(cols))):
             try:
                 add(db, model, [line for _, line in some])
             except _REFUSES:  # SQLite took back the whole statement: once more, one by one, to know every row that is refused
