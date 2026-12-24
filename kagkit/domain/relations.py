@@ -11,7 +11,7 @@ from typing import Any
 
 from kagkit.domain.addresses import address_note
 from kagkit.domain.blocking import lines as blocking_lines
-from kagkit.domain.alignment import strip_korean_particle
+from kagkit.domain.alignment import KOREAN_PARTICLES, strip_korean_particle
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.crud_table import COLUMNS, Row, crud_rows, in_table, may_be
 from kagkit.domain.model import PERSON
@@ -96,6 +96,30 @@ _NOT_CURRENT = {
     "changed": ("원본이 바뀌었습니다", "its original has changed"), "gone": ("원본이 없어졌습니다", "its original is gone"),
     "unchecked": ("원본을 확인하지 못했습니다", "its original could not be checked"),
 }
+
+
+# A question that asks where something leads to or what it is linked with.
+_LINKED = re.compile(r"다음|이전|이동|넘어가|넘어감|이어지|이어진|이어져|연결|링크|상위|하위|어디로|누르면|클릭"
+                     r"|\b(?:next|previous|before|after|leads?|goes?|links?|linked|connected|related|parent|child(?:ren)?|click(?:s|ing)?)\b", re.I)
+
+# "서" alone makes another word of a title: 기획, 기획서.
+_BEHIND_A_TITLE = {*KOREAN_PARTICLES, *(a + b for a in ("에서", "에", "으로", "로", "와", "과") for b in ("는", "도", "만"))} - {"서"}
+
+
+def titles_in(question: str, labels: Mapping[str, str]) -> dict[str, str]:
+    """Id -> its whole title as the question writes it, when the question asks for links. Of titles inside each other the longest."""
+    found: dict[str, tuple[int, int]] = {}
+    for one, label in labels.items():
+        for at in re.finditer(rf"(?<!\w){re.escape(label.strip())}(\w*)", question, re.I) if label.strip() else ():
+            if not (rest := at[1]) or rest in _BEHIND_A_TITLE:
+                found[one] = (at.start(), at.end() - len(rest))
+                break
+    bare = question
+    for start, end in found.values():
+        bare = bare[:start] + "_" * (end - start) + bare[end:]
+    if not _LINKED.search(bare):
+        return {}
+    return {one: question[a:b] for one, (a, b) in found.items() if not any((c, d) != (a, b) and c <= a and b <= d for c, d in found.values())}
 
 
 def beside_its_type(question: str, label: str, types: Iterable[str]) -> bool:
@@ -335,6 +359,17 @@ def _word(group: Mapping[str, Any], item: Mapping[str, Any], code: Callable[[obj
     return f" [{code(item['said'] + (': ' + item['unsure'] if item.get('unsure') else ''))}]"
 
 
+def _arrow(one: Mapping[str, Any], group: Mapping[str, Any], item: Mapping[str, Any], code: Callable[[object], str], korean: bool) -> str:
+    """Of a link that a service says: both ends by their names, in its direction, and what a person clicks on."""
+    if not (link := item.get("link")):
+        return ""
+    ends = [code(one["label"]), code(item["label"])]
+    arrow = "↔" if group["rel"] == "relates_to" else "→"
+    by = ", ".join(code(b) for b in link["by"])
+    clicked = f" ({'누르는 곳' if korean else 'click'}: {by})" if by else ""
+    return f" {f' {arrow} '.join(ends if group['direction'] == OUT else ends[::-1])}{clicked}"
+
+
 def _kind_not_recorded(group: Mapping[str, Any], korean: bool) -> list[str]:
     if not group.get("may") or not (n := sum(not item.get("said") for item in group["items"])):
         return []
@@ -425,7 +460,7 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
                          else f"    {in_text(one['label'])} {group['arrow']} * {_name(group, False)} ({in_text(group['rel'])}): {_number(group, False)}{of_all}")
             for item, date in zip(group["items"], written, strict=True):
                 name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
-                lines.append(f"    - {name} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+                lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
             lines += _kind_not_recorded(group, korean)
             lines += _what_may_be_missing(group, korean)
         if others:
@@ -458,5 +493,7 @@ def edges_in(relations: Iterable[Mapping[str, Any]]) -> set[tuple[str, str, str]
             for one in relations for g in one["groups"] for i in g["items"]}
 
 
-__all__ = ["IN", "LEFT_OUT", "OPENED", "OUT", "TABLE_WORDS", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "ids_on_lines", "items_in", "kind_was_found",
-           "lines_of_relations", "names_of", "number_of"]
+__all__ = [
+    "IN", "LEFT_OUT", "OPENED", "OUT", "TABLE_WORDS", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "ids_on_lines", "items_in",
+    "kind_was_found", "lines_of_relations", "names_of", "number_of", "titles_in",
+]

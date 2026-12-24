@@ -25,7 +25,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url
-from kagkit.domain.ticket_links import TicketLink, link_of, part_of
+from kagkit.domain.unit_links import UnitLink, link_of, part_of
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -51,7 +51,7 @@ def _relation(link: dict[str, Any]) -> str:
     return f"{words}({korean})" if korean else words
 
 
-def _links(fields: dict[str, Any]) -> tuple[TicketLink, ...]:
+def _links(fields: dict[str, Any]) -> tuple[UnitLink, ...]:
     """What the service itself links the ticket with: its links, its parent and its subtasks."""
     found = [
         link_of(lk.get("type") or {}, bool(lk.get("outwardIssue")), str((lk.get("outwardIssue") or lk.get("inwardIssue") or {}).get("key") or ""))

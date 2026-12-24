@@ -17,7 +17,7 @@ from kagkit.application.migrate_uc import listed_held, listed_reviews
 from kagkit.application.misread import drop_misread
 from kagkit.application.shown_parts import Shown, link_parts
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.application.ticket_links_uc import Said, link_tickets
+from kagkit.application.unit_links_uc import Said, link_units
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
@@ -28,7 +28,7 @@ from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import row_key_for_row
-from kagkit.domain.ticket_links import links_by_line
+from kagkit.domain.unit_links import links_by_line
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -160,7 +160,7 @@ def extract_sources(
     emitted_design_ids: set[str] = set()
 
     unread: list[tuple[str, str, str]] = []
-    said_by_tickets: list[Said] = []
+    said_by_units: list[Said] = []
 
     def text_of(vcs: VersionControl, src: Source, rel: str) -> str | None:
         try:
@@ -294,6 +294,7 @@ def extract_sources(
                     "file_key": spec.file_key or None,
                     "node_id": spec.node_id or None,
                     "page_id": spec.page_id or None,
+                    "space_key": spec.space_key or None,
                     "ticket_key": spec.ticket_key or None,
                     "status": spec.ticket_status or None,
                     "state": spec.ticket_state or None,
@@ -373,8 +374,7 @@ def extract_sources(
                             "confidence": ex_nc["confidence"] if ex_nc else "heuristic",
                         },
                     )
-                if ntype == "ticket" and spec.ticket_key:
-                    said_by_tickets.append(Said(nid, spec.ticket_key.upper(), src.name, src.kind, loc, anc, links_by_line(full)))
+                said_by_units.append(Said(nid, spec.ticket_key.upper(), spec.space_key, src.name, src.kind, loc, anc, links_by_line(full)))
                 if spec.parent_unit_id.strip():
                     pending_parent_edges.append(
                         (spec.parent_unit_id.strip(), nid, ntype, src.name, loc, anc)
@@ -409,7 +409,7 @@ def extract_sources(
         if adapter_name == "code":
             all_code_sources.append(src)
 
-    linked, names = link_tickets(working, pack, said_by_tickets) if said_by_tickets else (0, 0)
+    linked, names = link_units(working, pack, said_by_units) if said_by_units else (0, 0)
     edges_added += linked
     nodes_added += names
 

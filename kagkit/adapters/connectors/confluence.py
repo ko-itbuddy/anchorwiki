@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -26,7 +27,10 @@ from kagkit.domain.design_unit import (
 )
 from kagkit.domain.model import Source
 from kagkit.domain.source_date import moment_of
+from kagkit.domain.unit_links import UnitLink, page_at
 from kagkit.ports.protocols import BinaryAssetCachePort
+
+_SPACE_IN_PATH = re.compile(r"/(?:spaces|display)/([^/?#]+)/")
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
 BytesGetter = Callable[[str, dict[str, str]], bytes]
@@ -40,9 +44,23 @@ def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
     return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
+def _parent(page: dict[str, Any]) -> UnitLink | None:
+    """The page right above it. Cloud says its number, and that it is a page and no folder; Data Center all pages above, the nearest last."""
+    if above := [one for one in page.get("ancestors") or [] if isinstance(one, dict)]:
+        return page_at(str(above[-1].get("id") or ""), title=str(above[-1].get("title") or ""), parent=True)
+    return page_at(str(page["parentId"]), parent=True) if page.get("parentId") and page.get("parentType") == "page" else None
+
+
+def _space_of(page: dict[str, Any], origin_url: str) -> str:
+    if key := str((page.get("space") or {}).get("key") or ""):
+        return key
+    addresses = (str((page.get("_links") or {}).get("webui") or ""), urllib.parse.urlsplit(origin_url).path)
+    return next((urllib.parse.unquote(found[1]) for at in addresses if (found := _SPACE_IN_PATH.search(at))), "")
+
+
 class ConfluenceConnector:
     kind = "confluence"
-    reader = "2"  # raise it when the same answer is stored as another text
+    reader = "3"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -225,8 +243,8 @@ class ConfluenceConnector:
             raise ValueError("Confluence page_id is required; run list_units on the space URL first")
         base = self._resolve_base_url()
         headers = self._headers()
-        data = self._page(page_id, base, headers, "body.storage,version,metadata.labels,children.attachment,children.comment")
-        title = str(data.get("title") or f"Page {page_id}").strip()
+        data = self._page(page_id, base, headers, "body.storage,version,space,ancestors,metadata.labels,children.attachment,children.comment")
+        title = " ".join(str(data.get("title") or f"Page {page_id}").split())  # one line: what is below the title is the header
         ver_num = (data.get("version") or {}).get("number")
         version = f"v{ver_num}" if ver_num is not None else "v1"
         uid = unit_id.strip() or sanitize_unit_slug(str(target.get("slug") or f"confluence-{page_id}"))
@@ -241,8 +259,13 @@ class ConfluenceConnector:
 
         xhtml = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
         away: list[str] = []
-        raw_body, attached_names = confluence_storage_to_markdown(xhtml, away)
-        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
+        links: list[UnitLink] = []
+        place = urllib.parse.urlsplit(origin_url)
+        raw_body, attached_names = confluence_storage_to_markdown(xhtml, away, links, f"{place.scheme}://{place.netloc}")
+        if above := _parent(data):
+            links.insert(0, above)
+        named = "\n".join(filter(None, (part for link in links for part in (link.title, link.url))))
+        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}\n{named}")
         if refusal:
             raise RefusedContent(refusal)
         labels = [
@@ -308,6 +331,8 @@ class ConfluenceConnector:
             reader=self.reader,
             origin_url=origin_url,
             page_id=page_id,
+            space_key=_space_of(data, origin_url),
+            links=tuple(links),
             image_sha256=img_sha,
             image_width=width,
             image_height=height,

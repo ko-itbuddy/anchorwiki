@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.source_date import moment_of
-from kagkit.domain.ticket_links import TicketLink, header_line, of_header
+from kagkit.domain.unit_links import UnitLink, header_line, of_header
 
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
@@ -297,7 +297,8 @@ class DesignUnitSpec:
     ticket_key: str = ""
     ticket_status: str = ""
     ticket_state: str = ""  # the category of the status: new, indeterminate or done
-    links: tuple[TicketLink, ...] = ()
+    space_key: str = ""  # of a page
+    links: tuple[UnitLink, ...] = ()
     parent_unit_id: str = ""
     image_sha256: str = ""
     image_width: int = 0
@@ -523,6 +524,8 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         lines.append(f"node_id: {spec.node_id.strip()}")
     if spec.page_id.strip():
         lines.append(f"page_id: {spec.page_id.strip()}")
+    if spec.space_key.strip():
+        lines.append(f"space_key: {spec.space_key.strip()}")
     if spec.ticket_key.strip():
         lines.append(f"ticket_key: {spec.ticket_key.strip()}")
     if spec.ticket_status.strip():
@@ -613,6 +616,7 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         file_key=meta.get("file_key", ""),
         node_id=meta.get("node_id", ""),
         page_id=meta.get("page_id", ""),
+        space_key=meta.get("space_key", ""),
         ticket_key=meta.get("ticket_key", ""),
         ticket_status=meta.get("ticket_status", ""),
         ticket_state=meta.get("ticket_state", ""),

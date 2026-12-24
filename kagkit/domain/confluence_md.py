@@ -13,8 +13,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.domain.design_unit import sanitize_unit_slug
+from kagkit.domain.jira_md import parse_jira_url
 from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
+from kagkit.domain.unit_links import UnitLink, host_of, page_at, ticket_at
 
 _ATTACHMENT_IMG_RE = re.compile(
     r'<ri:attachment[^>]*ri:filename="([^"]+)"', re.IGNORECASE
@@ -106,6 +108,23 @@ def parse_confluence_url(url_or_id: str) -> dict[str, Any]:
     raise ValueError(f"not a valid Confluence URL or page ID: {url_or_id!r}")
 
 
+def link_to(address: str, own_site: str = "") -> UnitLink | None:
+    """The page or the ticket that an address leads to. None for any other address, and for one that holds a login."""
+    if address.startswith("/") and not address.startswith("//"):
+        address = f"{own_site}{address}"
+    if "@" in address.split("?")[0].split("#")[0]:
+        return None
+    try:
+        ticket = parse_jira_url(address)
+        return ticket_at(ticket["ticket_key"], ticket["origin_url"])
+    except ValueError:
+        pass
+    if not (_CONF_WIKI_RE.match(address) or _CONF_VIEWPAGE_RE.match(address)) or not host_of(address):
+        return None
+    number = parse_confluence_url(address)["page_id"]
+    return page_at(number, url=address.split("?")[0].split("#")[0] + ("" if _CONF_WIKI_RE.match(address) else f"?pageId={number}"))
+
+
 @dataclass
 class _Element:
     name: str
@@ -181,16 +200,26 @@ _HOW_IT_LOOKS = frozenset(
 class _Writer:
     """Writes the elements as Markdown. `away` counts what the page shows and its text does not hold."""
 
-    def __init__(self) -> None:
+    def __init__(self, own_site: str = "") -> None:
+        self.own_site = own_site
+        self.links: dict[UnitLink, None] = {}  # what stands in the text now: nothing that is struck through
+        self.struck = 0
         self.away: Counter[str] = Counter()
         self.elsewhere: Counter[str] = Counter()
 
     def all(self, element: _Element, inline: bool = False) -> str:
         return "".join(child if isinstance(child, str) else self.one(child, inline) for child in element.children)
 
+    def leads_to(self, link: UnitLink | None) -> None:
+        if link and not self.struck:
+            self.links[link] = None
+
     def line(self, element: _Element) -> str:
+        struck = bool(_LINE_THROUGH_RE.search(element.attrs.get("style", "")))
+        self.struck += struck
         text = " ".join(self.all(element, inline=True).split())
-        return strike(text) if _LINE_THROUGH_RE.search(element.attrs.get("style", "")) else text
+        self.struck -= struck
+        return strike(text) if struck else text
 
     def one(self, element: _Element, inline: bool) -> str:
         name = element.name
@@ -200,7 +229,9 @@ class _Writer:
             title = self.line(element)
             return f" {title} " if inline else f"\n\n{'#' * int(name[1])} {title}\n\n"
         if name in _STRUCK or _LINE_THROUGH_RE.search(element.attrs.get("style", "")):
+            self.struck += 1
             inner = strike(self.all(element, inline))
+            self.struck -= 1
             return inner if name in _STRUCK or name == "span" else f"\n{inner}\n\n"
         if name == "tr":
             cells = [self.line(cell) for cell in element.elements() if cell.name in ("td", "th")]
@@ -269,6 +300,8 @@ class _Writer:
         bodies = [child for child in element.elements() if child.name in ("ac:rich-text-body", "ac:plain-text-body")]
         if not bodies and kind not in _WITHOUT_TEXT:
             self.elsewhere[kind or "?"] += 1
+        if kind == "jira" and "key" in params:
+            self.leads_to(ticket_at(params["key"].text()))
         if _is_inline_macro(element):
             return " ".join(shown)
         return "\n\n" + "\n\n".join([*shown, *(self.all(body, inline) for body in bodies)]) + "\n\n"
@@ -278,11 +311,16 @@ class _Writer:
         text = self.line(body) if body else ""
         if element.name == "a":
             address = element.attrs.get("href", "").strip()
+            self.leads_to(link_to(address, self.own_site))
             return text if not address or address == text or address.startswith("#") else f"[{text}]({address})" if text else address
         target = next((child for child in element.elements() if child.name.startswith("ri:")), None)
         if target is None:
             return text
         name = self.target(target)
+        if target.name == "ri:page":
+            self.leads_to(page_at(title=target.attrs.get("ri:content-title", ""), space=target.attrs.get("ri:space-key", "")))
+        elif target.name == "ri:url":
+            self.leads_to(link_to(name, self.own_site))
         if not text or text == name:
             return name
         if target.name == "ri:url":
@@ -330,15 +368,20 @@ def _image_names(xhtml: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name for name in names if _IMAGE_EXT_RE.search(name)))
 
 
-def confluence_storage_to_markdown(xhtml: str, left_out: list[str] | None = None) -> tuple[str, tuple[str, ...]]:
+def confluence_storage_to_markdown(
+    xhtml: str, left_out: list[str] | None = None, links: list[UnitLink] | None = None, own_site: str = "",
+) -> tuple[str, tuple[str, ...]]:
     """Convert Confluence storage XHTML to Markdown and the names of its attached images.
 
-    What the page shows and its storage text does not hold is added to `left_out`.
+    What the page shows and its storage text does not hold is added to `left_out`, and
+    each page and ticket that it links to is added to `links`.
     """
     if not xhtml:
         return "", ()
-    writer = _Writer()
+    writer = _Writer(own_site)
     text = _tidy(writer.all(_parse(xhtml.replace("\r\n", "\n"))))
     if left_out is not None:
         left_out.extend(writer.left_out())
+    if links is not None:
+        links.extend(writer.links)
     return text, _image_names(xhtml)
