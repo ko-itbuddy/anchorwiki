@@ -6,12 +6,17 @@
 
 ### 새로워진 점
 
+- **짧은 답:** `answer.py`가 가장 잘 맞는 5행을 발췌와 함께 먼저, 모두 20행까지 보여 줍니다. 나머지는 `--all-rows`로 봅니다. `--max-bytes`는 답을 정한 바이트 안에 담고 전체는 파일로 둡니다([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **위키에 답이 없을 때:** `ask` 스킬이 원본을 한 번 찾아보고, `--place`로 원격에 올라간 커밋의 줄을 미확인으로 인용합니다([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **느린 까닭 찾기:** 명령에 `--debug`를 붙이면 어느 단계에서 시간이 걸렸는지 이 컴퓨터에만 적습니다. `show_times.py`로 느린 순서대로 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **기여하는 사람을 위한 검사:** `security_audit.py --include-git-history`가 커밋 메시지에 든 토큰과 키도 찾습니다. `ready_for_pr.py`는 AI가 시작할 때 읽는 글의 크기를 재고, 다른 컴퓨터에서 실행되는 파일을 바꿨으면 알려 줍니다([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **버전을 내는 관리자를 위한 검사:** `check_release.py ready`가 릴리스 브랜치, 마일스톤, 고정한 이슈가 GitHub에 있는지 확인합니다. 새 명령 `check_release.py push`는 확인을 모두 통과한 커밋만 릴리스 브랜치에 올립니다([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **오래 걸리는 파일:** 파일 하나를 읽는 데 10초가 넘으면 `ingest.py`, `extract.py`, `map.py`, `update.py`가 그 파일의 이름과 걸린 시간을 적습니다([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
 
 ### 고친 점
 
+- **나눠 읽는 도우미의 권한:** 글이 많아 나눠 읽을 때, 글을 읽는 도우미 AI는 이제 파일 하나를 여는 일만 합니다. 글 안에 누가 지시를 넣어 두어도 실행할 명령 도구가 없습니다. Codex에서는 명령 도구가 남아 있습니다([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
+- **단어 사전으로 찾기:** `query.py --quick`이 `news`를 `new`로 바꿔 찾는 것처럼, 복수형으로 보일 뿐인 낱말의 끝을 떼지 않습니다([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **테이블을 읽지 않은 이유:** 등록된 테이블 정의가 없으면 `ddl.py`, `map.py`, `update.py`가 그 사실과 등록하는 방법이 적힌 문서를 한 줄로 알려 줍니다([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
 - **회사 네트워크에서 언어 서버 설치:** `anc install`이 인증서 때문에 실패하면 어느 환경 변수에 회사 인증서 파일을 지정할지 알려 줍니다([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
 - **겹이 깊은 코드 파일:** 이름 안에 이름이 100겹 넘게 든 파일은 읽지 않고 바로 넘어가며, `map.py`와 `update.py`가 그 파일의 이름을 적습니다([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
@@ -27,12 +32,17 @@
 
 #### New
 
+- **Shorter answers:** `answer.py` shows the five best rows with their excerpts first, 20 rows in all, and the rest with `--all-rows`. `--max-bytes` keeps an answer below a number of bytes and puts the whole one into a file ([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **When the wiki has no answer:** the `ask` skill looks once in the originals and cites their lines from the pushed commit with `--place`, marked as unverified ([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **Finding out why it is slow:** with `--debug` a command writes down, on this computer only, in which step its time went. `show_times.py` lists the slowest calls. No question and no text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **Checks for contributors:** `security_audit.py --include-git-history` also finds tokens and keys in commit messages. `ready_for_pr.py` measures what an AI program reads at each start, and names changed files that run on other computers ([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **Checks for maintainers who release:** `check_release.py ready` looks whether the release branch, the milestone and the pinned issue are on GitHub. The new command `check_release.py push` brings only commits that pass every check to the release branch ([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **Files that take long:** when one file takes more than 10 seconds to read, `ingest.py`, `extract.py`, `map.py` and `update.py` print its name and the time ([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
 
 #### Fixed
 
+- **What the reader of a part may do:** when a long text is read in parts, the AI that reads it can now only open files. An order hidden in the text finds no tool to run a command with. In Codex the tool for commands stays ([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
+- **The word tables:** `query.py --quick` no longer cuts the ending of a word that only looks like a plural, as in `news` and `new` ([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **Why no table was read:** when no table definitions are registered, `ddl.py`, `map.py` and `update.py` say so in one line, with the page that tells how to register them ([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
 - **Language servers on a company network:** when `anc install` fails because of a certificate, it says which environment variable has to name your company's certificate file ([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
 - **Deeply nested code files:** a file with more than 100 names within names is passed over at once, and `map.py` and `update.py` name it ([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
