@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -14,15 +14,18 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import new_table
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
+from kagkit.domain.code_map import (
+    CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
+)
 from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
 from kagkit.domain.grouping import is_calculated, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import Refusal
+from kagkit.domain.redaction import Refusal, find_values
 from kagkit.domain.renamed import find_renames, take_along
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.screen_titles import TITLES, titles_of, with_titles
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -93,6 +96,8 @@ class _Drawn:
     """The rows a map wants, by row key."""
 
     rows: dict[str, tuple[str, dict[str, Any], list[dict[str, Any]]]] = field(default_factory=dict)
+    said: dict[str, set[tuple[str, str]]] = field(default_factory=dict)  # row key of a request -> (file, text)
+    refused: list[Refusal] = field(default_factory=list)  # texts that look like a key: only they are left out
     # (start, relation, called name, hash of the statement) -> what the tools joined it to
     calls: dict[tuple[str, str, str, str], set[str]] = field(default_factory=dict)
 
@@ -153,6 +158,26 @@ class _Drawer:
             summary = f"Module {at.path}"
         return self._node(new_id(kind, at.source, at.path, at.qualname), kind, label, summary, attrs, evidence, exact)
 
+    def _harmless(self, texts: Sequence[str], source: str, path: str, item: str) -> list[str]:
+        kept = []
+        for words in texts:
+            if hits := find_values(words):
+                self.drawn.refused.append(Refusal("evidence" if item.startswith("edge:") else "node", item, source, path, hits[0].kind))
+            else:
+                kept.append(words)
+        return kept
+
+    def screen(self, screen: MapScreen) -> None:
+        """The row of a file with its titles. First of all, so that its evidence is the line of a title."""
+        if TITLES not in self.pack.node_types["module"].fields:
+            return
+        node_id = new_id("module", screen.source, screen.path, "")
+        titles = self._harmless(screen.titles, screen.source, screen.path, node_id)
+        if titles:
+            self.place(CodePlace(screen.source, screen.path, "", screen.line, screen.line_end), True)
+            table, row, evidence = self.drawn.rows[f"node:{node_id}"]
+            self.drawn.rows[f"node:{node_id}"] = (table, with_titles(row, titles), evidence)
+
     def route(self, route: MapRoute) -> None:
         name = f"{route.method} {route.template}"
         evidence = self._evidence(route.source, route.path, route.line, route.line_end, "")
@@ -174,9 +199,15 @@ class _Drawer:
             raise _MapError(f"link to {dst!r}, which is not among the routes of this map")
         call = self._evidence(link.caller.source, link.caller.path, link.line, link.line_end, link.caller.qualname)
         src = self.place(link.caller, True)  # the function is there, however sure the link is
-        self._put(
+        key = self._put(
             "edge", {"src": src, "rel": "requests", "dst": dst}, [call, self.drawn.rows[f"node:{dst}"][2][0]], link.exact
         )
+        said = self.drawn.said.setdefault(key, set())
+        said.update((path, words) for path, words in link.said if self._harmless([words], link.caller.source, path, key))
+        if said:
+            proof = self.drawn.rows[key][2][0]
+            told = [{"path": path, "text": words} for path, words in sorted(said)]
+            proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), "said": told})
         if link.exact:
             self.drawn.calls.setdefault((src, "requests", "", _text_hash(call)), set()).add(dst)
 
@@ -374,6 +405,19 @@ class _Merge:
             self._write(key, table, row, evidence)
         return taken
 
+    def title(self) -> None:
+        """Files that extraction wrote keep their row; only the titles in it are those of this reading."""
+        if TITLES not in self.pack.node_types["module"].fields:
+            return
+        for key, (_, row) in self.stored.items():
+            if row.get("type") != "module" or row["origin"] != "extract" or row["confidence"] in ("confirmed", TOOL_CHECKED):
+                continue
+            if key in self.reviewed or not self._in_scope(key):
+                continue
+            drawn = self.drawn.rows.get(key)
+            if (told := with_titles(row, titles_of(drawn[1]) if drawn else ())) != row:
+                self.changes.append(Change("upsert", "node", told))
+
     def _in_scope(self, key: str) -> bool:
         """Every file the row rests on was read this time, or is known to be gone."""
         items = self.evidence.get(key, [])
@@ -520,7 +564,8 @@ def call_gap_changes(
     src: Source, commit: str, adapter: EvidenceAdapter, pack: Pack, node_id: str, call: OpenCall
 ) -> list[Change]:
     """The rows of one uncertain call: its gap, the caller and the candidates left in `call`."""
-    drawer = _Drawer({src.name: src}, {src.name: commit}, adapter, pack)
+    comments = {p.node_id: p.comment for p in (call.at, *call.candidates)}
+    drawer = _Drawer({src.name: src}, {src.name: commit}, adapter, pack, comments)
     drawer.call_gap(call, node_id, drawer.call_statement(call)[1])
     for target in call.candidates:
         drawer.place(target, True)
@@ -621,12 +666,14 @@ def write_map(
 
     cited: dict[str, set[str]] = {}
     places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [c.at for c in found.open_calls] + [g.at for g in found.gaps]
-    for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes]:
+    for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in (*found.routes, *found.screens)]:
         cited.setdefault(source, set()).add(path)
     for source in commits:
         vcs.prefetch(sources[source], commits[source], sorted(cited.get(source, ())))
     drawer = _Drawer(sources, commits, adapter, pack, _comments(found))
     try:
+        for screen in found.screens:
+            drawer.screen(screen)
         for route in found.routes:
             drawer.route(route)
         for link in found.links:
@@ -665,6 +712,7 @@ def write_map(
 
     merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack, found.defined)
     merge.clear(merge.settle_gaps(merge.draw()))
+    merge.title()
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
     if not result.ok:
@@ -684,7 +732,7 @@ def write_map(
         without_comment=tuple(merge.without_comment),
         reworded=tuple(merge.reworded),
         renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
-        refused=refused,
+        refused=(*drawer.drawn.refused, *refused),
         open_calls=open_calls,
         vanishing=vanishing,
     )

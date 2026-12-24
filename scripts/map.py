@@ -311,6 +311,29 @@ def print_status(ctx: KBContext) -> int:
     return 1 if any(s.problem for s in statuses) else 0
 
 
+WAITING_SHOWN = 5
+
+
+def print_waiting(ctx: KBContext, only: list[str]) -> None:
+    """One line for each address that nobody has tied to a server: without it a map without links looks finished."""
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    source = {e["row_key"]: e["source"] for e in rows.table("evidence") if int(e["seq"]) == 1}
+    open_ones = [
+        (int(attrs["waits"]), str(source.get(f"node:{node['id']}", "?")), str(attrs.get("base") or "?"))
+        for node in rows.table("node")
+        if node["type"] == GAP and (attrs := attrs_of(node))["state"] == OPEN and attrs["reason"] == "base-unbound"
+    ]
+    waiting = sorted((x for x in open_ones if not only or x[1] in only), key=lambda x: (-x[0], x[1:]))
+    for count, name, base in waiting[:WAITING_SHOWN]:
+        kind = ("table use", "database") if base.startswith("db:") else ("call", "server")
+        print(f"WAIT map {told(one_line(name))}: {count} {kind[0]}{'s' * (count != 1)} {'wait' if count != 1 else 'waits'} for "
+              f"{told(one_line(base))}: which {kind[1]} is it?")
+    if len(waiting) > WAITING_SHOWN:
+        print(f"WAIT map {len(waiting) - WAITING_SHOWN} more")
+    if waiting:
+        print(f"  to answer{in_powershell(str(ctx.kb_dir))}: uv run scripts/map.py --kb {quoted(str(ctx.kb_dir))} --gaps --reason base-unbound")
+
+
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
     rows = ctx.codec.read(str(ctx.dump_dir))
     if reason and reason not in ctx.pack.gap_reasons:
@@ -460,6 +483,8 @@ def draw_into_kb(
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    if not dry_run:
+        print_waiting(ctx, only)
     if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)
