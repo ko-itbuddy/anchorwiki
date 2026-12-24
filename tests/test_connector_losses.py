@@ -3,7 +3,8 @@
 The answers are invented, in the shape of the official documents:
 https://github.com/figma/rest-api-spec (openapi.yaml: Node, GetFileNodesResponse)
 https://confluence.atlassian.com/doc/confluence-storage-format-790796544.html
-https://developer.atlassian.com/cloud/confluence/rest/v1/intro/ (_links.next)
+https://developer.atlassian.com/cloud/confluence/rest/v1/intro/ (_links.next, Data Center)
+https://developer.atlassian.com/cloud/confluence/rest/v2/intro/ (_links.next with a cursor, Cloud)
 https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/
 https://developer.atlassian.com/cloud/jira/platform/rate-limiting/ and
 https://developers.figma.com/docs/rest-api/rate-limits/ (429, Retry-After)
@@ -33,6 +34,8 @@ from kagkit.adapters.connectors import _http  # noqa: E402
 from kagkit.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
 from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
 from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.connect_uc import check_remote_unit_status  # noqa: E402
 from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
 from kagkit.domain.given_and_stored import adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.jira_md import jira_adf_to_markdown  # noqa: E402
@@ -314,6 +317,84 @@ class TestConfluence(Case):
         self.assertIn("본문의 그림 1개", conn.left_out)
 
 
+CLOUD = "https://bakery.atlassian.net/wiki"
+
+
+class TestConfluenceCloud(Case):
+    """Cloud answers in another shape than Data Center; what is stored is the same."""
+
+    ATTACHED = {name: f"/rest/api/content/7/child/attachment/{name}/download" for name in ("flow.png", "약관.pdf")}
+
+    def connector(self, base: str, routes: dict) -> ConfluenceConnector:
+        def get(url: str, headers: dict) -> dict:
+            self.asked.append(url)
+            path = url.removeprefix(base).split("&limit")[0]
+            for start, answer in routes.items():
+                if path.startswith(start):
+                    return answer
+            raise _http.ServiceRefused(404, "the service answered 404")
+
+        return ConfluenceConnector(base_url=base, token="fake", http_get_json=get, http_get_bytes=lambda url, headers: png())
+
+    def cloud_page(self, kind: str = "pages") -> dict:
+        place = f"/api/v2/{kind}/7"
+        attached = [{"id": f"att{n}", "title": name, "downloadLink": link} for n, (name, link) in enumerate(self.ATTACHED.items())]
+        return {
+            f"{place}/attachments": {"results": attached[:1], "_links": {"base": CLOUD, "next": f"/wiki{place}/more?cursor=x"}},
+            f"{place}/more": {"results": attached[1:], "_links": {"base": CLOUD}},
+            f"{place}/footer-comments": {"results": [{"id": "1"}], "_links": {}},
+            f"{place}/inline-comments": {"results": [{"id": "2"}], "_links": {}},
+            place: {
+                "id": "7", "status": "current", "title": "환불", "spaceId": "9", "version": {"number": 3, "createdAt": "2026-12-01T00:00:00.000Z"},
+                "body": {"storage": {"representation": "storage", "value": PAGE}},
+                "labels": {"results": [{"id": "1", "name": "refund", "prefix": "global"}, {"id": "2", "name": "app"}], "_links": {}},
+                "_links": {"webui": "/spaces/SHOP/pages/7", "base": CLOUD},
+            },
+        }
+
+    def test_both_shapes_are_stored_alike(self) -> None:
+        old = {"/rest/api/content/7": {
+            "id": "7", "title": "환불", "version": {"number": 3, "when": "2026-12-01T00:00:00.000Z"}, "body": {"storage": {"value": PAGE}},
+            "metadata": {"labels": {"results": [{"name": "app"}, {"name": "refund"}]}}, "_links": {"webui": "/spaces/SHOP/pages/7", "base": WIKI},
+            "children": {"attachment": {"results": [{"title": name, "_links": {"download": link}} for name, link in self.ATTACHED.items()]},
+                         "comment": {"results": [{"id": "1"}, {"id": "2"}]}},
+        }}
+        stored = []
+        for base, routes, calls in ((WIKI, old, r"/rest/api/"), (CLOUD, self.cloud_page(), r"/api/v2/")):
+            self.asked.clear()
+            conn = self.connector(base, routes)
+            stored.append(self.sync(conn, f"{base}/spaces/SHOP/pages/7").replace(base, "SITE"))
+            self.assertEqual(conn.current_revision({"page_id": "7"}), "3")
+            self.assertEqual([url for url in self.asked if not re.match(base + calls, url)], [])
+        self.assertEqual(*stored)
+        for part in ("version: v3", "app, refund", "2026-12-01", "댓글 2개는 읽지 않음", "본문에 그림으로 넣지 않은 첨부 1개"):
+            self.assertIn(part, stored[0])
+
+    def test_a_space_is_listed_to_its_end(self) -> None:
+        def part(first: int, count: int, **links) -> dict:
+            pages = [{"id": str(n), "title": f"글 {n}", "version": {"number": 2}, "_links": {"webui": f"/spaces/SHOP/pages/{n}"}} for n in range(first, first + count)]
+            return {"results": pages, "_links": {"base": CLOUD, **links}}
+
+        conn = self.connector(CLOUD, {
+            "/api/v2/spaces?keys=SHOP": {"results": [{"id": "9", "key": "SHOP"}]},
+            "/api/v2/spaces/9/pages?limit": part(0, 100, next="/wiki/api/v2/spaces/9/pages?cursor=x"),
+            "/api/v2/spaces/9/pages?cursor=x": part(100, 20),
+        })
+        units = conn.list_units(conn.parse_target(f"{CLOUD}/spaces/SHOP"))
+        self.assertEqual(len({u["page_id"] for u in units}), 120)
+        self.assertEqual(units[0], {"page_id": "0", "title": "글 0", "origin_url": f"{CLOUD}/spaces/SHOP/pages/0", "unit_kind": "page", "version": "v2"})
+
+    def test_a_space_that_is_not_there(self) -> None:
+        conn = self.connector(CLOUD, {"/api/v2/spaces?": {"results": []}})
+        with self.assertRaisesRegex(ValueError, "no space with this key"):
+            conn.list_units(conn.parse_target(f"{CLOUD}/spaces/SHOP"))
+
+    def test_a_blog_post_and_a_site_address_without_its_folder(self) -> None:
+        conn = self.connector(CLOUD, self.cloud_page("blogposts"))
+        conn._base_url = CLOUD.removesuffix("/wiki")
+        self.assertIn("## 환불 규칙", self.sync(conn, f"{CLOUD}/pages/viewpage.action?pageId=7"))
+
+
 def text(words: str, *marks: dict) -> dict:
     return {"type": "text", "text": words, **({"marks": list(marks)} if marks else {})}
 
@@ -423,16 +504,42 @@ class TestAddresses(Case):
         file = {"version": "1", "document": {}, "nodes": {"12:34": {"document": layer("FRAME")}}}
         for conn, address, allowed in (
             (ConfluenceConnector(base_url=WIKI, token="t", http_get_json=self.answering(page)), f"{WIKI}/spaces/SHOP/pages/7", rf"{WIKI}/(rest/api|api/v2)/"),
+            (ConfluenceConnector(base_url=CLOUD, token="t", http_get_json=self.answering(page)), f"{CLOUD}/spaces/SHOP/pages/7", rf"{CLOUD}/api/v2/pages/"),
             (JiraConnector(base_url=SITE, token="t", http_get_json=self.answering({"fields": {"updated": "u"}})), TestJira.ADDRESS, rf"{SITE}/rest/api/3/issue/"),
             (FigmaConnector(token="t", http_get_json=self.answering(file)), TestFigma.ADDRESS, r"https://api\.figma\.com/v1/(files|images)/"),
         ):
             self.asked.clear()
             target = conn.parse_target(address)
-            conn.sync_unit(target, source_name="docs", source_dir=str(self.folder / conn.kind))
+            conn.sync_unit(target, source_name="docs", source_dir=str(self.folder / "units"))
             conn.current_revision(target)
             conn.list_units(target)
             self.assertGreaterEqual(len(self.asked), 3)
             self.assertEqual([url for url in self.asked if not re.match(allowed, url)], [])
+
+
+class TestStatus(Case):
+    def test_a_unit_read_in_another_way_is_stale(self) -> None:
+        jira = {"fields": {"summary": "s", "updated": "u", "description": DESCRIPTION}}
+        wiki = {"title": "가", "version": {"number": 1}, "body": {"storage": {"value": "<p>가</p>"}}}
+        file = {"version": "1", "nodes": {"12:34": {"document": layer("FRAME")}}}
+        for conn, address in (
+            (JiraConnector(base_url=SITE, token="t", http_get_json=lambda url, headers: jira), TestJira.ADDRESS),
+            (ConfluenceConnector(base_url=WIKI, token="t", http_get_json=lambda url, headers: wiki), f"{WIKI}/spaces/SHOP/pages/7"),
+            (FigmaConnector(token="t", http_get_json=lambda url, headers: file), TestFigma.ADDRESS),
+        ):
+            target, folder = conn.parse_target(address), self.folder / conn.kind
+            conn.sync_unit(target, source_name="docs", source_dir=str(folder), unit_id="one")
+
+            def status() -> dict:
+                return check_remote_unit_status(LocalFS(self.folder), conn, target, source_dir=str(folder), unit_id="one").data
+
+            self.assertEqual(status()["status"], "unchanged")
+            unit = folder / "one.unit.md"
+            text = unit.read_text(encoding="utf-8")
+            for other in ("", "reader: 1\n"):
+                unit.write_text(text.replace(f"reader: {conn.reader}\n", other), encoding="utf-8")
+                self.assertEqual(status()["status"], "stale")
+                self.assertIn("sync it again", status()["detail"])
 
 
 class TestAnswersOfTheService(unittest.TestCase):
