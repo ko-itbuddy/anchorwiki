@@ -346,7 +346,7 @@ class JavaCode(_Java):
     def url(self, file: str, node: Node) -> Value:
         """A URL argument; `{id}` in it is a variable."""
         if node.type == "lambda_expression":
-            parameter, body = child(node, "parameters"), child(node, "body")
+            parameter, body = child(node, "parameters"), required(node, "body")
             if body.type == "block" or parameter is None:
                 return OPAQUE
             built = self._uri(file, body, text(parameter).strip("()"), 0)
@@ -405,7 +405,7 @@ class JavaCode(_Java):
             return self._built(file, node, type_name)
         method = self.method(file, node)
         inner = self.returned(method[1]) if method is not None else None
-        return self.base(method[0], inner, type_name, depth + 1) if inner is not None else OPAQUE
+        return self.base(method[0], inner, type_name, depth + 1) if method is not None and inner is not None else OPAQUE
 
     def _built(self, file: str, node: Node, type_name: str) -> Value | None:
         while node.type == "method_invocation" and child(node, "object") is not None:
@@ -435,7 +435,7 @@ class JavaCode(_Java):
             method.type != "method_declaration" or any(_simple(a) == "Bean" for a in _annotation_nodes(method))))
         found = self.bean(file, declared, type_name) if injected else None
         inner = self.returned(found[1]) if found is not None else None
-        return self.base(found[0], inner, type_name, depth) if inner is not None else OPAQUE
+        return self.base(found[0], inner, type_name, depth) if found is not None and inner is not None else OPAQUE
 
     # ---- places ------------------------------------------------------------
 
