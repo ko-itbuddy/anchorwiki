@@ -1499,7 +1499,9 @@ class TestTranslate(unittest.TestCase):
         done = self.translate(links=[], gaps=[missing])
         self.assertEqual([g.reason for g in done.map.gaps], ["no-route"])
         done = self.translate(links=[], gaps=[missing], unread=[Unread("api", "P.java", "parse_error: syntax error")])
-        self.assertEqual(sorted(g.reason for g in done.map.gaps), ["parse-error", "parse-error", "target-not-indexed"])
+        self.assertEqual(sorted(g.reason for g in done.map.gaps), ["parse-error", "target-not-indexed"], "a file is told once")
+        coverage = {i.source: dict(i.coverage) for i in done.map.indexes}
+        self.assertEqual(coverage["api"], {"requests": "partial", "routes": "partial"}, "and still counts for both kinds")
 
     def test_a_route_declared_twice_is_a_gap(self) -> None:
         done = self.translate(links=[], calls={}, routes=[self.ROUTE, replace(self.ROUTE, line=9, lines=(9, 9))])
