@@ -648,7 +648,7 @@ def query_view(
     if relations:
         code = getattr(evidence_adapters.get("code"), "vcs", None)
         add_open_ends(relations, view.full, pack, lambda: code_not_read(
-            Rows({"source": codec.read_table(dump_dir, "source")}), pack, code, fs, kb_dir) if code else {})
+            Rows({"source": own_sources(codec.read_table(dump_dir, "source"))}), pack, code, fs, kb_dir) if code else {})
         lines = outcome.rendered_text.split("\n")
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
         outcome.rendered_text = "\n".join(lines)
