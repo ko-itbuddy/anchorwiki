@@ -65,6 +65,17 @@ class UnreadableDesignTest(unittest.TestCase):
         self.assertIn("b.unit.md cannot be read: it is not saved as UTF-8", out)
         self.assertLessEqual({"screen.a", "screen.b", "screen.c"}, self.stored())
 
+    def test_extract_before_ingest_says_what_to_run_and_stores_the_others(self) -> None:
+        self.write("c")
+        self.ok(fetch)
+        code, out = run(extract, "--kb", self.kb)
+        self.assertEqual(code, 1, out)
+        self.assertIn("c.unit.md cannot be read: its text is not stored yet, run ingest.py first and then extract.py again", out)
+        self.assertEqual({"screen.a", "screen.b"}, {i for i in self.stored() if i.startswith("screen.")})
+        self.ok(ingest)
+        self.ok(extract)
+        self.assertIn("screen.c", self.stored())
+
     def test_what_was_read_from_the_file_before_is_not_called_gone(self) -> None:
         self.write("b", "cp949")
         self.ok(fetch)
