@@ -23,7 +23,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from scripts import answer, query  # noqa: E402
-from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
+from scripts._wiring import close_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import CODE_V2, DOC_V2, GitKBCase, commit_push  # noqa: E402
 from test_view_reuse import timeless  # noqa: E402
 
@@ -123,6 +123,7 @@ class AQuestionReadsItsRows(GitKBCase):
         self.assertEqual([p.name for p in kept if any(form in p.read_bytes() for form in forms)], [])
 
     def test_the_findings_cannot_be_walked(self) -> None:
+        self.addCleanup(close_snapshots)  # Windows removes no file that is held, and the folder of this test goes before the program ends
         with command_scope(), tempfile.TemporaryDirectory() as work:
             ctx = load_kb_context(str(self.kb))
             stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(work))
