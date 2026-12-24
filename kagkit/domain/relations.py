@@ -19,6 +19,7 @@ from kagkit.domain.told import cell as _cell, cell_code as _code, in_text, inert
 
 IN, OUT = "in", "out"  # towards the thing that was named, or from it
 Place = tuple[str, str, str]  # relation, what is apart, direction
+TABLE_WORDS = ("collection", "컬렉션")  # what a table is called beside the words of the pack: one of MongoDB
 OPENED = 10  # of how many things of one name the lists are written out; the others are on a line with their number
 
 
@@ -364,4 +365,4 @@ def edges_in(relations: Iterable[Mapping[str, Any]]) -> set[tuple[str, str, str]
             for one in relations for g in one["groups"] for i in g["items"]}
 
 
-__all__ = ["IN", "LEFT_OUT", "OPENED", "OUT", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "ids_on_lines", "items_in", "kind_was_found", "lines_of_relations", "number_of"]
+__all__ = ["IN", "LEFT_OUT", "OPENED", "OUT", "TABLE_WORDS", "asked_for", "beside_its_type", "edges_in", "grouped", "ids_in", "ids_on_lines", "items_in", "kind_was_found", "lines_of_relations", "number_of"]

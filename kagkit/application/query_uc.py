@@ -70,7 +70,7 @@ from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, j
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import beside_its_type
+from kagkit.domain.relations import TABLE_WORDS, beside_its_type
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
@@ -935,12 +935,17 @@ def execute_query(
             words_alone = rest_of(text, [name for name in in_one_piece if name.goes_beyond_words])
             everyday = {w.lower() for w in content_words(words_alone)} if use_alignment else set()
             just_so = under(everyday)
+
+            def kind_words(kind: str) -> tuple[str, ...]:
+                label = pack.node_types[kind].label_ko if kind in pack.node_types else ""
+                return (kind, label, *(TABLE_WORDS if kind == "table" else ()))
+
             called_so |= {nid for nid, node in just_so.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
-                words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
+                words_alone, str(node["label"]), kind_words(str(node["type"])))}
             # A table with such a name, which its label does not say alone: only beside the word of its kind, or asked by the word alone.
             tables = {nid: word for word in everyday for nid, node in just_so.items() if node["type"] == "table" and may(nid)
                       and is_called(nid, str(node["label"]), word)
-                      and (word == alone_asked or beside_its_type(words_alone, word, ("table", pack.node_types["table"].label_ko)))}
+                      and (word == alone_asked or beside_its_type(words_alone, word, kind_words("table")))}
             called_so |= set(tables)
             if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
                 called_so = whole_id  # who asks for one of several by its full id wants that one

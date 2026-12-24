@@ -13,7 +13,7 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, asked_for, grouped, without_the_wider
+from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.ports.protocols import KnowledgeStore
 
@@ -143,7 +143,7 @@ def _collected(
 
     entries = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
-    types = [word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)]
+    types = [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
     kinds = [*labels, *([RESTORES] if UPDATE in labels else [])]
     asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), kinds, types), pack, str(nodes.get(nid, {}).get("type", "")))
              for nid, written in called.items()}
