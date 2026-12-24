@@ -12,17 +12,17 @@ import builtins
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from kagkit.adapters.analyzer.python_signature import is_overload, python_signature
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
-from kagkit.ports.protocols import VersionControl
 
 _BUILTIN_NAMES = frozenset(dir(builtins))
 _PARAM = ("param",)
 _OTHER = ("other",)
-Binding = tuple[object, ...]
+Binding = tuple[str | int, ...]
 Target = tuple[str, str]
 
 
@@ -237,10 +237,18 @@ def _directory(path: str) -> str:
     return path.rpartition("/")[0]
 
 
+class Files(Protocol):
+    """What the analyzer asks of the files of a source; a `VersionControl` has it."""
+
+    def list_files(self, src: Source, sha: str) -> list[str]: ...
+
+    def show(self, src: Source, sha: str, rel_path: str) -> str: ...
+
+
 class _Source:
     """One `analyze` call: the source's file list, import roots and parsed modules."""
 
-    def __init__(self, vcs: VersionControl, src: Source, sha: str) -> None:
+    def __init__(self, vcs: Files, src: Source, sha: str) -> None:
         self.vcs, self.src, self.sha = vcs, src, sha
         self.files = frozenset(vcs.list_files(src, sha))
         configured = src.settings.get("import_roots") or []
@@ -399,7 +407,7 @@ class PythonAstAnalyzer:
     name = "python_ast"
     version = "1"
 
-    def __init__(self, vcs: VersionControl) -> None:
+    def __init__(self, vcs: Files) -> None:
         self.vcs = vcs
 
     def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
