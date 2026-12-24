@@ -56,8 +56,14 @@ Whoever does the task moves its card in the same moment. The columns:
 | 할 일 | nobody has it |
 | 하는 중 | somebody is assigned and has begun |
 | 확인 중 | the pull request is no draft any more and names a reviewer, `gh pr edit N --add-reviewer LOGIN`; the writer does not review |
-| 합침 | the pull request is merged into `release/X.Y.Z`; the version is not out |
-| 끝 | the version is out, or it was closed because it will not be done. GitHub closes the task when its card comes here, so never earlier; close its sub-issues too |
+| 합침 | every sub-issue is merged into `release/X.Y.Z` and closed, and the result stands on the task; the version is not out |
+| 끝 | the version is out, or it was closed because it will not be done. GitHub closes the task when its card comes here, so never earlier |
+
+Whoever merges does this at once, because GitHub closes issues by itself only for `main`:
+
+1. Close each sub-issue that the pull request settled: `gh issue close N --reason completed --comment "release/X.Y.Z에 들어갔습니다(PR #N)."`
+2. Comment the result on the task: how it was before, how it is now, the pull request, what is left.
+3. All sub-issues closed? Card to 합침. Else it stays in 하는 중.
 
 Cannot go on? Comment how far it is and where the branch lies, take the user off as assignee, card back to 할 일. In 하는 중 for more than three days without a word? Ask there, friendly; the maintainer who leads the version decides. What else can happen (urgent fault, no review, not worth it, version comes first) stands in the table in `CONTRIBUTING.md`.
 

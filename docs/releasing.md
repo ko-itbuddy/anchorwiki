@@ -185,7 +185,7 @@ gh release edit vX.Y.Z --draft=false --latest
    git push origin --delete release/X.Y.Z
    ```
 
-4. 이 버전에 들어간 작업의 카드를 [현황판](https://github.com/users/ko-itbuddy/projects/7)에서 「끝」으로 옮기고, 하위 이슈도 닫습니다. 「합침」에 이 버전의 카드가 남지 않아야 합니다.
+4. 이 버전에 들어간 작업의 카드를 [현황판](https://github.com/users/ko-itbuddy/projects/7)에서 「끝」으로 옮깁니다. 하위 이슈는 합칠 때 이미 닫혀 있어야 합니다. 열린 것이 있으면 정말 들어갔는지 확인합니다. 「합침」에 이 버전의 카드가 남지 않아야 합니다.
 5. 마일스톤을 닫고, 이슈의 고정을 풀고 닫습니다.
 
 ## 급하게 고칠 때
