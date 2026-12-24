@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-IMPORTS = re.compile(r"""\b(?:from|import\()\s*["']mongoose["']""")
+IMPORTS = re.compile(r"""\bfrom\s*["']mongoose["']""")
 REQUIRES = re.compile(r"""\brequire\(\s*["']mongoose["']\s*\)""")
 _AS_THEY_ARE = frozenset({"system.profile", "system.indexes"})
 _NO_PLURAL = frozenset("""advice energy excretion digestion cooperation health justice labour machinery equipment

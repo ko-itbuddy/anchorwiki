@@ -773,6 +773,8 @@ class _Reader:
             registry = self._registry(at.at(child(node, "object")))
             index = child(node, "index")
             return self._by_name(self._constant(at.at(index)), registry) if registry is not None and index is not None else None
+        if node.type == "binary_expression" and text(child(node, "operator")) == "&&":  # `models && models.Order`
+            return self._model(at.at(child(node, "right")), depth + 1)
         sides: list[Node] = []
         if node.type == "binary_expression" and text(child(node, "operator")) in ("||", "??"):
             sides = [child(node, "left"), child(node, "right")]

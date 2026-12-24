@@ -112,6 +112,7 @@ class TestWhereAModelComesFrom(Reads):
         for models_file, use in (
             (LOAD + f'export const Order = models.Order || model("Order", {made});\n', 'import { Order } from "./m";'),
             (LOAD + f'const s = {made};\nexport default (mongoose.models.Order as any) ?? mongoose.model("Order", s);\n', 'import Order from "./m";'),
+            (LOAD + f'export const Order = (mongoose.models && mongoose.models.Order) || model("Order", {made});\n', 'import { Order } from "./m";'),
             (ORDER, 'import * as M from "./m";\nconst Order = M.Order;'),
             (ORDER, 'import { models } from "mongoose";\nconst Order = models.Order;'),
             (ORDER, 'import mongoose from "mongoose";\nconst Order = mongoose.model("Order");'),
