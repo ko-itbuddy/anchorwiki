@@ -62,8 +62,11 @@ _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOI
 def whole_reads(conn: sqlite3.Connection, sql: str) -> list[str]:
     """The tables, and search tables, that this statement reads from the first row to the last."""
     named: dict[str, list[str]] = {}
+    views = dict(conn.execute("SELECT name, sql FROM sqlite_schema WHERE type = 'view'"))
     for table, alias in _NAMED.findall(sql):
         named.setdefault(alias or table, []).append(table)  # two parts of a statement may use one alias for two tables
+        for inner, short in _NAMED.findall(views.get(table, "")):  # the plan names the tables inside a view: the view is meant
+            named.setdefault(short or inner, []).append(inner if inner in SMALL else table)
     found = []
     for (_, _, _, step) in conn.execute("EXPLAIN QUERY PLAN " + sql):
         if not (scan := re.match(r"SCAN (\w+)(.*)", step)):

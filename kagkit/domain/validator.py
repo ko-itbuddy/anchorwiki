@@ -11,6 +11,7 @@ import json
 import re
 from typing import Any
 
+from kagkit.domain.faults import say
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
     ORIGIN_VALUES,
@@ -23,6 +24,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
 from kagkit.domain.row_hash import KEY_SEP, parse_row_key, row_key_for_row
+from kagkit.domain.stored_tables import CORE_TABLES
 
 
 def _sql_quote(value: str) -> str:
@@ -261,6 +263,19 @@ def validate_single_row(
     return errors
 
 
+def faults_without_sqlite(rows: Rows) -> list[str]:
+    """What has to be known before SQLite is asked: a name with '|' makes no row key, and SQLite knows the small letters of A to Z only."""
+    found = [
+        say("key_form", table, row)
+        for table in ("source", "node", "chunk", "concept", "term", "schema_migration") for row in rows.table(table)
+        if any(c in str(row[TABLE_SPECS[table][1][0]]) for c in (KEY_SEP, "\n", "\r"))
+    ]
+    return found + [
+        say("word_small", "term", t, small=t["term"].lower())
+        for t in rows.table("term") if not t["term"].isascii() and t["term"] != t["term"].lower()
+    ]
+
+
 def validate_touched(rows: Rows, pack: Pack, touched: list[tuple[str, tuple[Any, ...]]]) -> list[str]:
     """Validate only the named rows, each against everything in `rows`."""
     lookup = _Lookup(rows)
@@ -373,11 +388,11 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
     for tkey, tspec in sorted(pack.node_types.items()):
         allowed_keys = ", ".join(_sql_quote(k) for k in sorted(tspec.fields))
         unknown_check = (
-            f"SELECT RAISE(ABORT, 'unknown field in attrs_json for type {tkey}') "
+            f"SELECT RAISE(ABORT, 'attrs') "
             f"WHERE EXISTS (SELECT 1 FROM json_each(NEW.attrs_json) "
             f"WHERE key NOT IN ({allowed_keys}));"
             if allowed_keys
-            else f"SELECT RAISE(ABORT, 'unknown field in attrs_json for type {tkey}') "
+            else f"SELECT RAISE(ABORT, 'attrs') "
             f"WHERE EXISTS (SELECT 1 FROM json_each(NEW.attrs_json));"
         )
         field_checks: list[str] = []
@@ -385,7 +400,7 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
             path = _sql_quote(f"$.{fname}")
             if fspec.required:
                 field_checks.append(
-                    f"SELECT RAISE(ABORT, 'missing required field {fname} on {tkey}') "
+                    f"SELECT RAISE(ABORT, 'attrs') "
                     f"WHERE json_type(NEW.attrs_json, {path}) IS NULL "
                     f"OR json_type(NEW.attrs_json, {path}) = 'null';"
                 )
@@ -407,7 +422,7 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
             else:
                 bad = "1"
             field_checks.append(
-                f"SELECT RAISE(ABORT, 'invalid type for field {fname} on {tkey}') "
+                f"SELECT RAISE(ABORT, 'attrs') "
                 f"WHERE json_type(NEW.attrs_json, {path}) IS NOT NULL AND {bad};"
             )
         safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", tkey)
@@ -422,22 +437,33 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
 
 
 def _edge_endpoint_triggers(timing: str) -> str:
+    """A row, a type or a relation that is not there is no matter of types: the foreign keys tell that."""
+    def ends(column: str, listed: str, rule: str) -> str:
+        return (
+            f"  SELECT RAISE(ABORT, '{rule}') FROM node n JOIN vocab_node_type t ON t.key = n.type, vocab_rel r\n"
+            f"  WHERE n.uid = NEW.{column} AND r.key = NEW.rel\n"
+            f"    AND NOT EXISTS (SELECT 1 FROM json_each(r.{listed}) j WHERE j.value = n.type);\n"
+        )
     return (
-        f"CREATE TRIGGER trg_edge_endpoints_{timing.lower()}\n"
-        f"BEFORE {timing} ON edge\n"
-        f"BEGIN\n"
-        f"  SELECT RAISE(ABORT, 'edge src type not allowed by vocab_rel')\n"
-        f"  WHERE NOT EXISTS (\n"
-        f"    SELECT 1 FROM node n, vocab_rel r, json_each(r.src_types_json) j\n"
-        f"    WHERE n.id = NEW.src AND r.key = NEW.rel AND j.value = n.type\n"
-        f"  );\n"
-        f"  SELECT RAISE(ABORT, 'edge dst type not allowed by vocab_rel')\n"
-        f"  WHERE NOT EXISTS (\n"
-        f"    SELECT 1 FROM node n, vocab_rel r, json_each(r.dst_types_json) j\n"
-        f"    WHERE n.id = NEW.dst AND r.key = NEW.rel AND j.value = n.type\n"
-        f"  );\n"
-        f"END"
+        f"CREATE TRIGGER trg_edge_endpoints_{timing.lower()}\nBEFORE {timing} ON edge_row\nBEGIN\n"
+        + ends("src", "src_types_json", "start_type") + ends("dst", "dst_types_json", "end_type") + "END"
     )
+
+
+def _evidence_ddl(pack: Pack) -> list[str]:
+    """Which types of rows a kind of evidence can support, for the kinds that do not support all."""
+    pairs = [(k, t) for k, spec in sorted(pack.evidence_kinds.items()) if spec.node_types and "*" not in spec.node_types for t in sorted(set(spec.node_types))]
+    if not pairs:
+        return []
+    listed = ", ".join(f"({_sql_quote(k)}, {_sql_quote(t)})" for k, t in pairs)
+    return [
+        "CREATE TABLE vocab_evidence_type (kind TEXT, node_type TEXT, PRIMARY KEY (kind, node_type)) STRICT, WITHOUT ROWID",
+        f"INSERT INTO vocab_evidence_type VALUES {listed}",
+        "CREATE TRIGGER trg_evidence_type BEFORE INSERT ON evidence_row\n"
+        "WHEN EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind)\nBEGIN\n"
+        "  SELECT RAISE(ABORT, 'evidence_kind') FROM node n JOIN vocab_node_type t ON t.key = n.type WHERE n.uid = NEW.item\n"
+        "    AND NOT EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind AND node_type = n.type);\nEND",
+    ]
 
 
 def _pair_ddl(pack: Pack) -> list[str]:
@@ -450,12 +476,13 @@ def _pair_ddl(pack: Pack) -> list[str]:
         "CREATE TABLE vocab_rel_pair (rel TEXT, src TEXT, dst TEXT, PRIMARY KEY (rel, src, dst)) STRICT, WITHOUT ROWID",
         f"INSERT INTO vocab_rel_pair VALUES {listed}",
         *(
-            f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge\n"
-            f"WHEN EXISTS (SELECT 1 FROM vocab_rel_pair WHERE rel = NEW.rel)\nBEGIN\n"
-            f"  SELECT RAISE(ABORT, 'edge joins two types that no pack joins with this relation')\n"
+            f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge_row\n"
+            f"WHEN EXISTS (SELECT 1 FROM vocab_rel_pair WHERE rel = NEW.rel)\n"
+            f"  AND EXISTS (SELECT 1 FROM node WHERE uid = NEW.src) AND EXISTS (SELECT 1 FROM node WHERE uid = NEW.dst)\nBEGIN\n"
+            f"  SELECT RAISE(ABORT, 'pair_type')\n"
             f"  WHERE NOT EXISTS (\n"
             f"    SELECT 1 FROM node a, node b, vocab_rel_pair p\n"
-            f"    WHERE a.id = NEW.src AND b.id = NEW.dst AND p.rel = NEW.rel AND p.src = a.type AND p.dst = b.type\n"
+            f"    WHERE a.uid = NEW.src AND b.uid = NEW.dst AND p.rel = NEW.rel AND p.src = a.type AND p.dst = b.type\n"
             f"  );\nEND"
             for timing in ("INSERT", "UPDATE")
         ),
@@ -493,99 +520,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         """CREATE TABLE vocab_verdict (
             key TEXT PRIMARY KEY
         ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE source (
-            name TEXT PRIMARY KEY,
-            kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-            location TEXT NOT NULL,
-            main_branch TEXT,
-            settings_json TEXT NOT NULL CHECK (json_valid(settings_json))
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE node (
-            id TEXT PRIMARY KEY,
-            type TEXT NOT NULL REFERENCES vocab_node_type(key),
-            label TEXT NOT NULL,
-            summary TEXT NOT NULL,
-            attrs_json TEXT NOT NULL CHECK (json_valid(attrs_json) AND json_type(attrs_json) = 'object'),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE edge (
-            src TEXT NOT NULL REFERENCES node(id),
-            rel TEXT NOT NULL REFERENCES vocab_rel(key),
-            dst TEXT NOT NULL REFERENCES node(id),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (src, rel, dst),
-            CHECK (src <> dst)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE evidence (
-            row_key TEXT NOT NULL,
-            seq INTEGER NOT NULL CHECK (seq >= 1),
-            kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-            source TEXT NOT NULL REFERENCES source(name),
-            locator_json TEXT NOT NULL CHECK (json_valid(locator_json)),
-            anchor_json TEXT NOT NULL CHECK (json_valid(anchor_json)),
-            PRIMARY KEY (row_key, seq)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE chunk (
-            chunk_id TEXT PRIMARY KEY,
-            source TEXT NOT NULL REFERENCES source(name),
-            locator_json TEXT NOT NULL CHECK (json_valid(locator_json)),
-            anchor_json TEXT NOT NULL CHECK (json_valid(anchor_json)),
-            parent_id TEXT REFERENCES chunk(chunk_id),
-            text TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE chunk_node (
-            chunk_id TEXT NOT NULL REFERENCES chunk(chunk_id),
-            node_id TEXT NOT NULL REFERENCES node(id),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (chunk_id, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE concept (
-            key TEXT PRIMARY KEY,
-            phrase TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE concept_rel (
-            src TEXT NOT NULL REFERENCES concept(key),
-            rel TEXT NOT NULL REFERENCES vocab_concept_rel(key),
-            dst TEXT NOT NULL REFERENCES concept(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (src, rel, dst)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE term (
-            term TEXT NOT NULL CHECK (term = lower(term)),
-            concept TEXT NOT NULL REFERENCES concept(key),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (term, concept)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE node_concept (
-            node_id TEXT NOT NULL REFERENCES node(id),
-            concept TEXT NOT NULL REFERENCES concept(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (node_id, concept)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE review (
-            row_key TEXT NOT NULL,
-            round INTEGER NOT NULL CHECK (round >= 1),
-            verdict TEXT NOT NULL REFERENCES vocab_verdict(key),
-            row_sha256 TEXT NOT NULL,
-            reason TEXT NOT NULL,
-            reviewer_checklist_version TEXT NOT NULL,
-            reviewed_at TEXT NOT NULL,
-            PRIMARY KEY (row_key, round)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE schema_migration (
-            version TEXT PRIMARY KEY,
-            pack TEXT NOT NULL,
-            applied_at TEXT NOT NULL,
-            sha256 TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
+        *CORE_TABLES,
         """CREATE TABLE build_info (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -643,12 +578,8 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             matched_literal TEXT NOT NULL,
             PRIMARY KEY (chunk_id, node_id)
         ) WITHOUT ROWID, STRICT""",
-        # The primary key serves lookups by `src`; this one serves lookups by `dst`.
-        "CREATE INDEX edge_by_dst ON edge (dst, rel)",
         "CREATE INDEX node_by_type ON node (type, confidence)",
-        "CREATE INDEX chunk_by_doc ON chunk (source, json_extract(locator_json, '$.doc_id'))",
-        # The primary keys serve lookups by passage; these serve lookups by row.
-        "CREATE INDEX chunk_node_by_node ON chunk_node (node_id, chunk_id)",
+        # The primary key serves lookups by passage; this one serves lookups by row.
         "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
         # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
         """CREATE TABLE node_name (
@@ -662,9 +593,6 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             concept TEXT NOT NULL,
             PRIMARY KEY (name, concept)
         ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX term_by_concept ON term (concept)",
-        "CREATE INDEX concept_rel_by_dst ON concept_rel (dst)",
-        "CREATE INDEX node_concept_by_concept ON node_concept (concept)",
         # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
         """CREATE TABLE known_word (
             no INTEGER PRIMARY KEY,
@@ -720,14 +648,14 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             tokenize = 'unicode61'
         )""",
         """CREATE TRIGGER trg_review_no_update
-        BEFORE UPDATE ON review
+        BEFORE UPDATE ON review_row
         BEGIN
-          SELECT RAISE(ABORT, 'review table is append-only');
+          SELECT RAISE(ABORT, 'review_stays');
         END""",
         """CREATE TRIGGER trg_review_no_delete
-        BEFORE DELETE ON review
+        BEFORE DELETE ON review_row
         BEGIN
-          SELECT RAISE(ABORT, 'review table is append-only');
+          SELECT RAISE(ABORT, 'review_stays');
         END""",
         _edge_endpoint_triggers("INSERT"),
         _edge_endpoint_triggers("UPDATE"),
@@ -735,4 +663,5 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
     stmts.extend(_node_attrs_triggers(pack, "INSERT"))
     stmts.extend(_node_attrs_triggers(pack, "UPDATE"))
     stmts += _pair_ddl(pack)
+    stmts += _evidence_ddl(pack)
     return stmts
