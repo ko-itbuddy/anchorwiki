@@ -1,4 +1,4 @@
-"""Write gateway: single path that validates and writes canonical dump rows."""
+"""Write gateway: the one path that checks rows and changes them through the port for rows; the storage behind it exports the SQL files."""
 
 from __future__ import annotations
 
@@ -136,7 +136,6 @@ def _stored(
     unit: Unit, before: Rows, after: Rows, changes: list[Change], allow_confirmed: bool, result: ApplyResult,
 ) -> ApplyResult:
     """Writes what `record_in` has found good, unless it cites nothing or the files refuse it."""
-    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
     by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
     # Cited just now: the text holds again, also when an earlier change of it was noted.
     cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
