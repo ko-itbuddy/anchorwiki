@@ -80,7 +80,7 @@ class ExpressRouteReader:
 
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
-        result, project = ReadResult(), _CommonProject(server, {})
+        result, project = ReadResult(), _CommonProject(server)
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue

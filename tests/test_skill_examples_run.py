@@ -73,7 +73,8 @@ class SkillExamplesTest(PeersCase):
                 kb, row = self.wiki(pack_name), self.rule(pack_name)
                 self.record(kb, "node", row, "--evidence", "docs:refund.md:Refund")
                 said = self.refused(record, "node", "--json", json.dumps(row | {"id": "rule.x", "type": "no_such"}), "--evidence", "docs:refund.md:Refund", "--kb", str(kb))
-                self.assertIn(row["type"], said.split("this pack has")[1])
+                self.assertIn("'no_such' is no type of this knowledge base", said)
+                self.assertIn(row["type"], said.partition("Allowed:")[2], said)
                 for state in states:
                     state = state | ({"decided_on": "2026-01-05"} if "decided_on" in state else {})
                     made = row | {"id": f"decision.{state['state']}", "type": "decision", "attrs_json": state}
@@ -81,7 +82,7 @@ class SkillExamplesTest(PeersCase):
                     if pack_name in ("code-repo", "jira-tickets"):
                         self.ok(record, *args)
                     else:
-                        self.assertIn("this pack has", self.refused(record, *args))
+                        self.assertIn("'decision' is no type of this knowledge base", self.refused(record, *args))
 
     def test_the_rows_of_words(self) -> None:
         kb = self.wiki("policy-docs")

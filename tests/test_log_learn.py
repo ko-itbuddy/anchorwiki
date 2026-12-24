@@ -104,10 +104,10 @@ class TestLearn(LogCase):
         self.assertIn("1 other line(s)", out)
         self.assertIn(TRY, self.lessons("--project", "shop"))
 
-    def test_without_a_log_nothing_is_written(self) -> None:
-        code, _ = self.call(log, "learn", SHORT, TRY, "--project", "shop", "--when", WHEN)
-        self.assertEqual(code, 4)
-        self.assertEqual(self.nodes(), {})
+    def test_the_first_lesson_makes_the_log(self) -> None:
+        code, said = self.call(log, "learn", SHORT, TRY, "--project", "shop", "--when", WHEN)
+        self.assertEqual(code, 0, said)
+        self.assertIn(TRY, self.call(log, "lessons", "--project", "shop")[1])
 
 
 class TestNearlyTheSame(unittest.TestCase):
