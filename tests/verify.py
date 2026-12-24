@@ -428,7 +428,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         _ask(["git", "remote", "set-url", "origin", f"{REPO_URL}.git"], clone, env)
         if not commit:
             changes = copy_changes(clone)
-        _ask(["uv", "sync", "--quiet", "--extra", "map", "--extra", "ddl"], clone, env)
+        _ask(["uv", "sync", "--quiet", "--extra", "map", "--extra", "ddl", "--group", "dev"], clone, env)
     what = f"commit={sha[:12]}" if commit else f"work-folder={sha[:12]}+{changes}-changed-files"
     print(f"{what} in {work}, process {os.getpid()}", flush=True)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from kagkit.adapters.call_graph.java_declarations import JavaDeclarations
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
 TYPE_NODES = ("class_declaration", "interface_declaration", "enum_declaration", "record_declaration")
@@ -84,7 +84,7 @@ class JavaType:
         return None
 
 
-def annotations(declaration: Node) -> list[Node]:
+def annotations_of(declaration: Node) -> list[Node]:
     modifiers = next((c for c in declaration.named_children if c.type == "modifiers"), None)
     found = modifiers.named_children if modifiers is not None else []
     return [a for a in found if a.type in ("annotation", "marker_annotation")]
@@ -216,6 +216,6 @@ def declared_inside(method: Node) -> tuple[dict[str, list[tuple[Node | None, Nod
             elif holder is not None and holder.type == "inferred_parameters":
                 for part in named(holder):
                     add(part, None)
-        elif node.type == "assignment_expression" and child(node, "left").type == "identifier":
+        elif node.type == "assignment_expression" and required(node, "left").type == "identifier":
             changed.add(text(child(node, "left")))
     return found, changed

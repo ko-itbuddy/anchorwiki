@@ -10,7 +10,7 @@ from kagkit.adapters.call_graph.receivers import (
     has_type_parameter, inside, outside,
 )
 from kagkit.adapters.call_graph.sites import FileCode, Site
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref
 
@@ -84,9 +84,9 @@ class TsReceivers(Receivers):
             return OUT if text(node) not in ("any", "unknown", "object") else None
         if node.type == "array_type":
             return LOOSE
-        name = child(node, "name") if node.type == "generic_type" else node
+        name = required(node, "name") if node.type == "generic_type" else node
         if name.type == "nested_type_identifier":
-            name = child(name, "module")
+            name = required(name, "module")
         if name.type not in ("type_identifier", "identifier"):
             return None
         found = self._type_named(file, node, text(name))
@@ -101,14 +101,14 @@ class TsReceivers(Receivers):
         if call is None or call.type == "jsx_attribute":
             return None
         if call.type == "new_expression":
-            made = child(call, "constructor")
+            made = required(call, "constructor")
             if made.type != "identifier":
                 return self._origin(file, child(made, "object"), 0) if made.type == "member_expression" else None
             found = self._type_named(file, made, text(made))
             if found is None or not found.names:
                 return EXTERNAL if found is not None else None
             return Verdict(among=tuple(sorted((c.file, c.qualname) for n in found.names for c in self.classes.by_name[n])))
-        function = child(call, "function")
+        function = required(call, "function")
         while function.type in _WRAPPERS:
             function = named(function)[0]
         if function.type == "identifier":
@@ -132,7 +132,7 @@ class TsReceivers(Receivers):
             own = self._own_class(node)
             return inside(text(child(own, "name"))) if own is not None and child(own, "name") is not None else None
         if kind == "new_expression":
-            made = child(node, "constructor")
+            made = required(node, "constructor")
             found = self._type_named(file, made, text(made)) if made.type == "identifier" else None
             return OUT if found == OUT else found
         if kind == "identifier":
@@ -173,7 +173,7 @@ class TsReceivers(Receivers):
             typed = child(holder, "type") if holder is not None and holder.type == "variable_declarator" else None
             if typed is not None:
                 return self._typed(file, typed)
-            again = [n for n in walk(symbol.owner.node) if n.type == "assignment_expression" and text(child(n, "left")) == name]
+            again = [n for n in walk(symbol.scope.node) if n.type == "assignment_expression" and text(child(n, "left")) == name]
             return self._origin(file, symbol.ref.node, depth + 1) if not again else None
         return None
 
@@ -204,7 +204,7 @@ class TsReceivers(Receivers):
         return None
 
     def _result(self, file: str, call: Node, depth: int) -> Origin | None:
-        function, given = child(call, "function"), child(call, "arguments")
+        function, given = required(call, "function"), child(call, "arguments")
         args = named(given) if given is not None else []
         if function.type == "identifier":
             symbol = self.project.lookup(text(function), Ref(file, function))

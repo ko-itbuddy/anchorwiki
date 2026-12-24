@@ -22,7 +22,7 @@ from kagkit.adapters.route_map.messages import (
 )
 from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _arguments, _simple
 from kagkit.adapters.route_map.spring_settings import same_key
-from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
@@ -378,7 +378,7 @@ class SpringQueues:
         elif node.type == "method_invocation":
             root = node
             while root.type == "method_invocation" and child(root, "object") is not None \
-                    and child(root, "object").type == "method_invocation":
+                    and required(root, "object").type == "method_invocation":
                 root = child(root, "object")
             maker = text(child(root, "object")) if root.type == "method_invocation" and child(root, "object") else ""
             if label(node) == "build" and maker == "QueueBuilder" and wanted == (_QUEUE,) and args(root):

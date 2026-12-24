@@ -255,15 +255,15 @@ def standing(
             found[one]["default"] = ""
 
     against: dict[str, set[str]] = defaultdict(set)
-    for one, last in ends.items():
-        if len(last) > 1:  # several say that they replaced it, also when one of them has a problem
-            against[one] |= last - {found[one]["replaced_by"]}
-            for end in last:
-                against[end] |= last - {end}
+    for one, saying in ends.items():
+        if len(saying) > 1:  # several say that they replaced it, also when one of them has a problem
+            against[one] |= saying - {found[one]["replaced_by"]}
+            for end in saying:
+                against[end] |= saying - {end}
     for circle in circles:
-        last = frozenset().union(*(ends[one] for one in circle))
-        for end in last:
-            against[end] |= last - {end}
+        saying = frozenset().union(*(ends[one] for one in circle))
+        for end in saying:
+            against[end] |= saying - {end}
     same = _rels(pack, SAME_SUBJECT)
     for edge in rows.table("edge"):
         a, b = str(edge["src"]), str(edge["dst"])

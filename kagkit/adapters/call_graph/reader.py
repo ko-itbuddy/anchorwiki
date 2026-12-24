@@ -25,7 +25,7 @@ from kagkit.adapters.call_graph.templates import for_server as template_server_t
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
@@ -432,7 +432,7 @@ class TsFunctionCallReader(_Reader):
             found, given = project.resolve(site.name, at), 0
             if (own := _own_name(at.node, site.name)) is not None and (
                     found is None or found.ref is not None and not _holds(own, found.ref.node)):
-                place = read.others.get((file, *child(own, "name").start_point), ("", 0, 0))
+                place = read.others.get((file, *required(own, "name").start_point), ("", 0, 0))
                 return (file, read.places[place].symbol.qualname) if place in read.places else None
             while found is not None and found.kind == "var" and found.ref is not None:
                 inside = within(found.ref.node, names_around(found.ref.node))

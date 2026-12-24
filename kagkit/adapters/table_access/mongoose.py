@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function
 from kagkit.adapters.table_access.mongoose_names import IMPORTS, REQUIRES, collection_of
@@ -258,7 +258,7 @@ class _Reader:
                 found = Symbol("var", owner=found.owner, name=exported)
             return found if found.kind != "import" or found.name == "*" or found.source == "mongoose" \
                 else self._follow(target, found.name, found.source, seen) or found
-        passed: list[Symbol] = []
+        passed: list[Symbol | None] = []
         for statement in named(root.node):
             source = child(statement, "source") if statement.type == "export_statement" else None
             if source is None:
@@ -309,8 +309,7 @@ class _Reader:
             return at
         if node.type in ("identifier", "shorthand_property_identifier"):
             symbol = self._resolve(text(node), at)
-            values = self._values(symbol, text(node)) if symbol is not None else []
-            if len(values) != 1:
+            if symbol is None or len(values := self._values(symbol, text(node))) != 1:
                 return None
             name = self._declared_name(symbol, text(node))
             if symbol.owner is not None and any(k.startswith((f"{name}.", f"{name}[")) for k in self._assigned(symbol.owner)):
@@ -535,8 +534,9 @@ class _Reader:
             return
         if word == "loadClass":
             cls = self.project.class_named(text(args[0]), at.at(args[0]))
-            for member in named(child(cls.node, "body")) if cls is not None else []:
-                self._function_of_schema(cls.at(member), False)
+            if cls is not None:
+                for member in named(child(cls.node, "body")):
+                    self._function_of_schema(cls.at(member), False)
         elif word == "set" and len(args) > 1:
             key = self._constant(at.at(args[0]))
             if key == "collection":
@@ -581,7 +581,7 @@ class _Reader:
         left, right = child(at.node, "left"), child(at.node, "right")
         if left is None or left.type != "member_expression":
             return
-        holder, name = child(left, "object"), text(child(left, "property"))
+        holder, name = required(left, "object"), text(child(left, "property"))
         if name in ("statics", "methods", "query"):  # `schema.statics = {..}`
             holder, name = left, ""
         if holder.type != "member_expression":
@@ -741,11 +741,11 @@ class _Reader:
             if symbol is None:
                 return None
             if symbol.kind == "param":
-                return self._outside(symbol.ref)
+                return self._outside(symbol.declared)
             if symbol.kind == "value":
                 taken = self._taken(text(node), at)
                 registry = self._registry(taken[1]) if taken is not None else None
-                return self._by_name(taken[0], registry) if registry is not None else None
+                return self._by_name(taken[0], registry) if taken is not None and registry is not None else None
             values = self._values(symbol, text(node))
             found = self._either([self._model(v, depth + 1) for v in values], "a model of a variable with several values")
             if found is not None or symbol.ref is None:
@@ -838,9 +838,9 @@ class _Reader:
         if word not in _WORDS and word not in _STAGE_CALLS and word not in ("drop", "save"):
             return
         query = self._query(holder)
-        if query is None or query[0] is None:
+        if query is None or (model := query[0]) is None:
             return self._on_document(at, word, holder, args)
-        model, chain = query
+        chain = query[1]
         collection_itself = _plain(holder.node).type == "member_expression" and text(child(_plain(holder.node), "property")) == "collection"
         if "aggregate" in chain:
             if word in _STAGE_CALLS:
@@ -989,7 +989,7 @@ class _Reader:
         if symbol is None or symbol.ref is None and symbol.kind != "var":
             return None
         if symbol.kind == "param":
-            return self._typed(symbol.ref)
+            return self._typed(symbol.declared)
         values = self._values(symbol, text(node))
         if len(values) == 1 and (found := self._document(values[0], depth + 1)) is not None:
             return found
@@ -1050,7 +1050,7 @@ class _Reader:
             return None
         declared = self._type_home(text(node), at)[1]
         value = child(declared.node, "value") if declared is not None and declared.node.type == "type_alias_declaration" else None
-        return self._hydrated(declared.at(value), depth + 1) if value is not None else None
+        return self._hydrated(declared.at(value), depth + 1) if declared is not None and value is not None else None
 
     def _type_home(self, name: str, at: Ref, depth: int = 0) -> tuple[tuple[str, str], Ref | None]:
         """((file, name), declaration) of a type written in the file of `at`."""
@@ -1169,7 +1169,7 @@ class _Reader:
             return
         other: Ref | str | None = None
         nested: Ref | str | None = None
-        path = given
+        path: Ref | str | None = given
         if node.type == "object":
             path, other, nested = (self._option(given, key) for key in ("path", "model", "populate"))
         said = self._constant(path) if isinstance(path, Ref) else None

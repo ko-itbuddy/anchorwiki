@@ -92,5 +92,12 @@ def field(node: Node, name: str) -> Node | None:
     return node.child_by_field_name(name)
 
 
+def required(node: Node, name: str) -> Node:
+    """A field that every node of its type has; in a tree where it is not there the file is not read."""
+    if (found := node.child_by_field_name(name)) is None:
+        raise ParseFailed(f"{node.type} without {name} in line {line(node)}")
+    return found
+
+
 def named(node: Node) -> list[Node]:
     return [child for child in node.named_children if child.type != "comment"]

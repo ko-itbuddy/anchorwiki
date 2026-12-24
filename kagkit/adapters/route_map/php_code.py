@@ -7,7 +7,7 @@ from collections.abc import Collection
 
 from kagkit.adapters.route_map.backend import Spot
 from kagkit.adapters.route_map.laravel_routes import _arguments, _array, _string
-from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
 from kagkit.ports.lsp import LanguageServer
@@ -236,7 +236,7 @@ class PhpCode:
             shown = text(node).lstrip("$").replace("$this->", "").replace("this->", "")
             found_in = self.sources(node)
             if node.type == "member_access_expression" and found_in is None:
-                return (("value", shown),) if child(node, "object").type == "variable_name" else OPAQUE
+                return (("value", shown),) if required(node, "object").type == "variable_name" else OPAQUE
             if not found_in and node.type == "member_access_expression" and (more := self.inherited(file, node)) is not None:
                 file, found_in = more
             if found_in and len(found_in) == 1 and found_in[0].type not in (

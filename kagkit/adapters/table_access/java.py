@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from kagkit.adapters.call_graph.java_declarations import without_a_body
 from kagkit.adapters.route_map.spring_settings import documents
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import YamlUnread
 from kagkit.adapters.table_access.java_deletes import JavaDeletes
@@ -21,7 +21,7 @@ from kagkit.adapters.table_access.java_types import (
     TYPE_NODES,
     JavaType,
     JavaTypes,
-    annotations,
+    annotations_of,
     argument,
     declared_inside,
     split_generic,
@@ -318,7 +318,7 @@ class _Source:
 
     def _marked(self, around: JavaType, declaration: Node, wanted: Iterable[str]) -> Node | None:
         names = frozenset(wanted)
-        return next((a for a in annotations(declaration) if self._annotation(around, a, names)), None)
+        return next((a for a in annotations_of(declaration) if self._annotation(around, a, names)), None)
 
     def _annotation(self, around: JavaType, node: Node, names: frozenset[str]) -> str:
         return self.types.could_be(around.file, child(node, "name"), names)
@@ -328,7 +328,7 @@ class _Source:
         found = []
         self.entity_packages: dict[str, tuple[str, ...] | None] = {}  # connection -> packages of its entities; None = not known
         for kind in self.types.all():
-            for mark in annotations(kind.node):
+            for mark in annotations_of(kind.node):
                 if self._annotation(kind, mark, _CONNECTIONS):
                     values = argument(mark, "basePackages") or argument(mark, "value") or argument(mark, "basePackageClasses")
                     # Without an attribute Spring looks in the package of the class itself.
@@ -340,7 +340,7 @@ class _Source:
 
     def _packages(self, values: Iterable[Node], kind: JavaType) -> tuple[str, ...] | None:
         """Packages named by texts, or by a class in them; None when one of them cannot be read."""
-        found = []
+        found: list[str] = []
         for value in values:
             if value.type in ("element_value_array_initializer", "array_initializer", "array_creation_expression"):
                 inside = child(value, "value") if value.type == "array_creation_expression" else value
@@ -354,8 +354,8 @@ class _Source:
                     return None
                 known = self.types.get(owner)
                 found.append(known.file.package if known is not None else owner.rpartition(".")[0])
-            elif name := self._constant(value, kind):
-                found.append(name)
+            elif written := self._constant(value, kind):
+                found.append(written)
             else:
                 return None
         return tuple(found)
@@ -401,8 +401,8 @@ class _Source:
         if mark is None and (mark := self._marked(kind, kind.node, _ROW_TABLE)) is not None:
             value = argument(mark, "value") or argument(mark, "name")
         name = self._constant(value, kind) if value is not None else None
-        at = lines(mark) if mark is not None and name else (kind.node.start_point.row + 1, child(kind.node, "name").end_point.row + 1)
-        self.named[kind.full_name] = NamedAt(kind.file.path, *at, "" if name else kind.qualname)
+        at = lines(mark) if mark is not None and name else (kind.node.start_point.row + 1, required(kind.node, "name").end_point.row + 1)
+        self.named[kind.full_name] = NamedAt(kind.file.path, at[0], at[1], "" if name else kind.qualname)
         if value is not None and not name:
             return f"{kind.qualname} names its table with a variable"
         is_jpa = self._marked(kind, kind.node, _ENTITY) is not None
@@ -455,8 +455,8 @@ class _Source:
                     said.setdefault(TableName("" if schema == "null" else schema, name), NamedAt(kind.file.path, *lines(node)))
             elif node.type == "method_invocation" and text(child(node, "name")) == "named":
                 holder, given = child(node, "object"), named(child(node, "arguments"))
-                if holder is not None and text(holder).rpartition(".")[2] == "ColumnMetadata" and given and (name := self._literal(given[0])):
-                    columns.append((name, *lines(node)))
+                if holder is not None and text(holder).rpartition(".")[2] == "ColumnMetadata" and given and (column := self._literal(given[0])):
+                    columns.append((column, *lines(node)))
         return [NamedTable(table, at, tuple(columns)) for table, at in said.items() if table.name] if len(said) == 1 else []
 
     def _entity_of(self, kind: JavaType, given: dict[str, str], depth: int) -> str | None:
@@ -594,7 +594,7 @@ class _Source:
         if kind == "identifier":
             return self._named_text(text(node), around, depth)
         if kind == "field_access":
-            holder = child(node, "object")
+            holder = required(node, "object")
             if holder.type == "this":
                 return self._field_text(around.type, text(child(node, "field")), depth)
             owner = self.types.get(self.types.full_name(around.type.file, holder, around.type))
@@ -708,7 +708,7 @@ class _Source:
         """An interface method without a body: a repository query or a mapper statement."""
         name, package = text(child(method, "name")), package or kind.file.package
         spot = self._spot(around, method)
-        for mark in annotations(method):
+        for mark in annotations_of(method):
             if full := self._annotation(kind, mark, frozenset(_MYBATIS)):
                 rel = READ if _MYBATIS[full] == "Select" else WRITE
                 found = self._text(argument(mark, "value"), around)
@@ -727,9 +727,9 @@ class _Source:
             return
         query, does = self._marked(kind, method, _QUERY | _ROW_QUERY), self._does(kind, method)
         if query is not None:
-            value = argument(query, "value")
+            asked = argument(query, "value")
             native = argument(query, "nativeQuery")
-            found = self._text(value, around)
+            found = self._text(asked, around)
             if found is None:
                 self.use.unsure.append(Unsure(spot, does, "query from a variable or by name"))
             elif self._annotation(kind, query, _ROW_QUERY) or native is not None and text(native) == "true":
@@ -802,11 +802,11 @@ class _Source:
             name, wanted = text(child(node, "field")), text(child(node, "object")).removesuffix(".this")
             while within.outer is not None and last(within.qualname) != wanted:
                 within = within.outer
-        elif node is not None and node.type == "field_access" and child(node, "object").type == "this":
+        elif node is not None and node.type == "field_access" and required(node, "object").type == "this":
             name = text(child(node, "field"))
         if not name:
             return "", False
-        if name in around.names and node.type == "identifier":
+        if name in around.names and node is not None and node.type == "identifier":
             kinds = around.names[name]
             if len(kinds) != 1 or kinds[0][0] is None:
                 return "", False
@@ -947,11 +947,11 @@ class _Source:
             entity = self.types.full_name(owner.file, arguments[-1] if arguments else raw, owner)
             if entity not in self.entities:
                 return False
-            mark = next((a for a in annotations(declaration) if self._annotation(owner, a, frozenset(_TO_MANY))), None)
+            mark = next((a for a in annotations_of(declaration) if self._annotation(owner, a, frozenset(_TO_MANY))), None)
             relation = _TO_MANY.get(self._annotation(owner, mark, frozenset(_TO_MANY)), "") if mark is not None else ""
             table = self._marked(owner, declaration, _JOIN_TABLE)
             mapped = mark is not None and argument(mark, "mappedBy") is not None
-            joined_by_column = any(text(child(a, "name")).endswith(("JoinColumn", "JoinColumns")) for a in annotations(declaration))
+            joined_by_column = any(text(child(a, "name")).endswith(("JoinColumn", "JoinColumns")) for a in annotations_of(declaration))
             if table is not None:
                 between.append((self._constant(argument(table, "name"), owner) or "" if argument(table, "name") is not None else "", step))
             elif relation == "ManyToMany" or relation == "OneToMany" and not mapped and not joined_by_column or not relation:

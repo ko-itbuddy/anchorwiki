@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 
 _TURNS = 12  # of reading again after covering; the first ones cover one piece each
@@ -374,7 +374,7 @@ class Expression:
                 if found is not None:
                     yield found
             right = child(node, "right") if filters and node.type == "binary_expression" \
-                and child(node, "operator").type == "|" else None
+                and required(node, "operator").type == "|" else None
             stack.extend((n, hidden, right is None or n != right) for n in reversed(node.named_children))
 
 
