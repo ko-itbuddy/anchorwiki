@@ -46,7 +46,7 @@ def small(self, checks=True):
     conn.execute("PRAGMA cache_size = 1")
     return conn
 living.LivingDatabase._connect = small
-living.LivingDatabase._note = lambda *given: os._exit(9)
+living.LivingDatabase.note_state = lambda *given: os._exit(9)
 if sys.argv[4] == "whole":
     living.WHOLE = 10 ** 9
 database = living.LivingDatabase(living.Path(sys.argv[2]), PACK)

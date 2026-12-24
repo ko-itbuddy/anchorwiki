@@ -8,38 +8,20 @@ content under other times is no change. No command uses this module yet.
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import stat
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
-
-import peewee as pw
 
 _SECOND = 1_000_000_000
 _STEP = 20_000_000  # no file system in use that has fractions of a second counts in larger steps
 _LARGEST = 2**63 - 1
 
 
-class DumpFile(pw.Model):
-    """What was seen of a file when its content was last read."""
-
-    name = pw.TextField(primary_key=True)
-    size = pw.IntegerField()
-    mtime_ns = pw.IntegerField()
-    ctime_ns = pw.IntegerField()
-    inode = pw.TextField()  # Windows has numbers that no INTEGER holds
-    blob = pw.TextField()
-    seen_ns = pw.IntegerField()
-
-    class Meta:
-        table_name = "dump_file"
-        legacy_table_names = False
-        strict_tables = True
-
-
 class Stamp(NamedTuple):
-    """The columns of DumpFile without the name."""
+    """What was seen of a file when its content was last read: the columns of `dump_file` without the name."""
 
     size: int
     mtime_ns: int
@@ -61,7 +43,7 @@ class Stamp(NamedTuple):
 
 @dataclass(frozen=True)
 class Found:
-    """`stamps`: of all files there are, for `keep`, in one transaction with the rows that `contents` brings.
+    """`stamps`: of all files there are, for `keep_stamps`, in one transaction with the rows that `contents` brings.
     `contents`: the bytes of each file that is new or holds something else. `gone`: files that were there the last time."""
 
     stamps: dict[str, Stamp]
@@ -109,50 +91,52 @@ def _look_at(path: Path, seen_ns: int) -> Stamp | None:
     return Stamp(there.st_size, min(there.st_mtime_ns, _LARGEST), min(there.st_ctime_ns, _LARGEST), str(there.st_ino), "", seen_ns)
 
 
-def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int]) -> Found:
-    """The files of the dumps beside what is known of them, by the names of their tables.
+def _files(folder: Path, beside: Iterable[Path]) -> dict[str, Path]:
+    return {path.stem: path for path in sorted(folder.glob("*.sql"))} | {path.name: path for path in sorted(beside)}
+
+
+def migrations(folder: Path) -> list[Path]:
+    """The tables of moved ids, which say what the keys in `deleted_row` mean."""
+    return list(folder.parent.glob("id-migration-*.json"))
+
+
+def still(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> bool:
+    """Whether there are these files and no others, none of them changed since its stamp was taken. None is opened."""
+    there = {name: here for name, path in _files(folder, beside).items() if (here := _look_at(path, 0)) is not None}
+    return there.keys() == known.keys() and all(known[name].same_file(here) for name, here in there.items())
+
+
+def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], beside: Iterable[Path] = ()) -> Found:
+    """The files of the dumps beside what is known of them, by the names of their tables. `beside`: other files that say what the
+    rows are, by their whole names; they are no part of `state_of`.
 
     The clock is read before the files, and the stamp of a file before its content: a change in between shows the next time."""
     seen_ns = now()
     stamps: dict[str, Stamp] = {}
     contents: dict[str, bytes] = {}
-    for path in sorted(folder.glob("*.sql")):
-        here, before = _look_at(path, seen_ns), known.get(path.stem)
+    for name, path in _files(folder, beside).items():
+        here, before = _look_at(path, seen_ns), known.get(name)
         if here is None:
             continue
         if before is not None and before.trusted and before.same_file(here):
-            stamps[path.stem] = before
+            stamps[name] = before
             continue
         data = path.read_bytes()
-        stamps[path.stem] = here = here._replace(blob=blob_of(data))
+        stamps[name] = here = here._replace(blob=blob_of(data))
         if before is None or before.blob != here.blob:
-            contents[path.stem] = data
+            contents[name] = data
     return Found(stamps, contents, frozenset(known.keys() - stamps.keys()))
 
 
 def state_of(stamps: Mapping[str, Stamp]) -> str:
-    """The fingerprint of all files. One that is empty says what one that is not there says."""
+    """The fingerprint of the files of all tables. One that is empty says what one that is not there says."""
     told = hashlib.sha256()
     for name, stamp in sorted(stamps.items()):
-        if stamp.blob != _EMPTY:
+        if stamp.blob != _EMPTY and "." not in name:
             told.update(f"{name}\0{stamp.blob}\0".encode())
     return told.hexdigest()
 
 
-def make_table(db: pw.Database) -> None:
-    pw.SchemaManager(DumpFile, db).create_all(safe=True)
-
-
-def kept(db: pw.Database) -> dict[str, Stamp]:
-    fields = [getattr(DumpFile, name) for name in Stamp._fields]
-    return {name: Stamp(*said) for name, *said in DumpFile.select(DumpFile.name, *fields).tuples().execute(db)}
-
-
-def keep(db: pw.Database, stamps: Mapping[str, Stamp]) -> None:
-    """Writes what differs from what is kept. The caller has the transaction: a stamp without the rows of its file would hide them."""
-    before = kept(db)
-    if gone := before.keys() - stamps.keys():
-        DumpFile.delete().where(DumpFile.name.in_(sorted(gone))).execute(db)
-    if new := [{"name": name, **stamp._asdict()} for name, stamp in stamps.items() if before.get(name) != stamp]:
-        others = [getattr(DumpFile, name) for name in Stamp._fields]
-        DumpFile.insert_many(new).on_conflict(conflict_target=[DumpFile.name], preserve=others).execute(db)
+def kept(conn: sqlite3.Connection) -> dict[str, Stamp]:
+    """The stamps in the table `dump_file`. A question asks for them each time, so it needs no Peewee."""
+    return {name: Stamp(*said) for name, *said in conn.execute(f"SELECT name, {', '.join(Stamp._fields)} FROM dump_file")}

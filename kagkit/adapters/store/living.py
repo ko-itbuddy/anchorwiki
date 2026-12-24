@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
+from kagkit.adapters.store.stamps import kept, migrations, still
 from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND
 from kagkit.domain.links import without_links
@@ -75,9 +76,9 @@ Loaded = tuple[Rows, str, Mapping[Any, int], RowTimes | None]  # rows, fingerpri
 class LivingDatabase:
     def __init__(self, folder: Path, pack: Pack, wait: float = WAIT) -> None:
         self.path = folder / NAME
-        self._pack, self._wait = pack, wait
+        self.pack, self._wait = pack, wait
         # A database that other files or another SQLite made may hold other search tables: it is filled anew.
-        self._made_by = f"{INDEX_VERSION} {_program()} {sqlite3.sqlite_version} {pack.raw_fingerprint} {unicodedata.unidata_version}"
+        self.made_by = f"{INDEX_VERSION} {_program()} {sqlite3.sqlite_version} {pack.raw_fingerprint} {unicodedata.unidata_version}"
 
     def _connect(self, checks: bool = True) -> sqlite3.Connection:
         """`checks`: foreign keys as rows go in; filling anew looks at all of them at the end."""
@@ -125,7 +126,7 @@ class LivingDatabase:
             yield conn
             conn.execute("COMMIT")
 
-    def _says(self, conn: sqlite3.Connection) -> tuple[str, str]:
+    def says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
         if conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'build_info'").fetchone() is None:
             return "", ""
@@ -136,9 +137,9 @@ class LivingDatabase:
         """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
         "same", "changed" or "whole". RowsRefused when the rows are broken; the database then holds the state before.
         `anew`: every row is put in again, whatever the database holds."""
-        return self._even_when_damaged(lambda: self._follow(fingerprint, load, anew))
+        return self.even_when_damaged(lambda: self._follow(fingerprint, load, anew))
 
-    def _even_when_damaged(self, work: Callable[[], Any]) -> Any:
+    def even_when_damaged(self, work: Callable[[], Any]) -> Any:
         """A file that is damaged further in than where it is opened is taken away, and the work is done again."""
         try:
             return work()
@@ -153,53 +154,63 @@ class LivingDatabase:
     def _fits_now(self) -> bool:
         try:
             with self.reading() as conn:
-                return _fits(conn.serialize())
+                return fits(conn.serialize())
         except sqlite3.DatabaseError:
             return False
 
     def _follow(self, fingerprint: str, load: Callable[[], Loaded], anew: bool) -> str:
         with self.reading() as conn:
-            same = not anew and self._says(conn) == (self._made_by, fingerprint)
+            same = not anew and self.says(conn) == (self.made_by, fingerprint)
         if same:
-            with closing(self._open()) as conn:
-                clean_up(conn, self.path.parent)  # what somebody before could not
+            self.clean()
             return "same"
         rows, fingerprint, uids, dates = load()
         transaction, done = self.take(rows, fingerprint, uids, dates, anew)
         with transaction:
             return done
 
+    def agrees_with(self, files: Path) -> bool:
+        """Whether it holds the state of these files, told without opening one."""
+        with self.reading() as conn:
+            known = kept(conn) if self.says(conn)[0] == self.made_by else {}
+            return bool(known) and all(stamp.trusted for stamp in known.values()) and still(files, known, migrations(files))
+
+    def clean(self) -> None:
+        """What somebody before could not."""
+        with closing(self._open()) as conn:
+            clean_up(conn, self.path.parent)
+
     def take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool = False) -> Taken:
         """The rows stand in the open transaction and keep every rule, or RowsRefused and the state before. An error in the block of
         the transaction takes them back."""
-        return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
+        return self.even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
     def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
         uids = numbers_for(rows, uids)
         with suppress(sqlite3.IntegrityError), ExitStack() as unit:  # filling anew says what is wrong, row by row
-            db = self._begin(unit)
+            db = self.begin(unit)
             conn = db.connection()
-            if self._says(conn)[0] == self._made_by and not _fits(conn.serialize()):
+            if self.says(conn)[0] == self.made_by and not fits(conn.serialize()):
                 raise Damaged(str(self.path))
             if not anew and (done := self._change(db, rows, fingerprint, uids, dates)):
-                return self._ready(unit, db), done
+                return self.ready(unit, db), done
         from kagkit.adapters.store.file_tables import FILE_TABLES
         from kagkit.adapters.store.rows import make_tables
 
         with ExitStack() as unit:
-            db = self._begin(unit, checks=False)
+            db = self.begin(unit, checks=False)
             conn = db.connection()
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             _empty(conn)
-            SqliteStore(str(self.path)).fill(db, rows, self._pack, fingerprint, uids=uids, dates=dates)
+            SqliteStore(str(self.path)).fill(db, rows, self.pack, fingerprint, uids=uids, dates=dates)
             make_tables(db, FILE_TABLES)
-            self._note(db, fingerprint, dates)
+            self.note_state(db, fingerprint, dates)
             if had:
                 note_taken_out(db)
-            _put_sum(conn)
-            return self._ready(unit, db), "whole"
+            put_sum(conn)
+            return self.ready(unit, db), "whole"
 
-    def _begin(self, unit: ExitStack[bool | None], checks: bool = True) -> Writing:
+    def begin(self, unit: ExitStack[bool | None], checks: bool = True) -> Writing:
         """A connection and its one transaction, both ended by `unit`."""
         from kagkit.adapters.store.rows import Writing  # with Peewee: a question whose database is up to date needs none
 
@@ -207,7 +218,7 @@ class LivingDatabase:
         unit.enter_context(db.atomic())
         return db
 
-    def _ready(self, unit: ExitStack[bool | None], db: Writing) -> ExitStack[bool | None]:
+    def ready(self, unit: ExitStack[bool | None], db: Writing) -> ExitStack[bool | None]:
         def clean() -> None:
             with suppress(sqlite3.DatabaseError):  # the rows are in; the mark stays, and who comes next cleans
                 clean_up(db.connection(), self.path.parent)
@@ -221,15 +232,15 @@ class LivingDatabase:
         from kagkit.adapters.store.sync import apply, compare
 
         conn = db.connection()
-        made_by, holds = self._says(conn)
-        if (made_by, holds) == (self._made_by, fingerprint):
+        made_by, holds = self.says(conn)
+        if (made_by, holds) == (self.made_by, fingerprint):
             return "same"  # another process was faster
-        if made_by != self._made_by:
+        if made_by != self.made_by:
             return ""
         change = compare(conn, rows, uids, dates)
         if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
             return ""
-        apply(db, self._pack, change)
+        apply(db, self.pack, change)
         # SQLite looks at references when it commits. That is too late here: files are written before.
         if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
             raise sqlite3.IntegrityError("a reference to nothing")
@@ -237,15 +248,15 @@ class LivingDatabase:
         if change.takes_out:
             note_taken_out(db)
         note(db, {"content_hash": content_hash(conn)})
-        self._note(db, fingerprint, dates)
-        _put_sum(conn)
+        self.note_state(db, fingerprint, dates)
+        put_sum(conn)
         return "changed"
 
-    def _note(self, db: Writing, fingerprint: str, dates: RowTimes | None) -> None:
+    def note_state(self, db: Writing, fingerprint: str, dates: RowTimes | None) -> None:
         from kagkit.adapters.store.built_tables import BUILD_INFO
         from kagkit.adapters.store.rows import note, take
 
-        said = {"made_by": self._made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
+        said = {"made_by": self.made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
         take(db, BUILD_INFO, {"times_since", SAME} - said.keys())
         note(db, said)
 
@@ -255,7 +266,7 @@ class LivingDatabase:
             return None
         try:
             with self.reading() as conn:
-                if self._says(conn) != (self._made_by, fingerprint) or not _fits(conn.serialize()):
+                if self.says(conn) != (self.made_by, fingerprint) or not fits(conn.serialize()):
                     return None
                 since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
                 return None if since is None else (*rows_in(conn), RowTimes(json.loads(since[0]), {
@@ -274,12 +285,12 @@ class LivingDatabase:
         new = place.with_name(f"{place.name}-{time.time_ns()}.tmp")
         try:
             with self.reading() as conn, closing(sqlite3.connect(new, isolation_level=None)) as copy:
-                made_by, holds = self._says(conn)
-                if made_by != self._made_by or fingerprint not in (None, holds) or _not_clean(conn):
+                made_by, holds = self.says(conn)
+                if made_by != self.made_by or fingerprint not in (None, holds) or _not_clean(conn):
                     return False
                 conn.backup(copy)
                 copy.execute("PRAGMA journal_mode = MEMORY")  # what is taken out below goes into no side file
-                if _fits(copy.serialize()):
+                if fits(copy.serialize()):
                     self._own_alone(copy)
             new.replace(place)
             return True
@@ -302,12 +313,12 @@ class LivingDatabase:
             take(db, BUILD_INFO, [SAME])
             if _has_links(copy):
                 rows, uids = rows_in(copy)
-                apply(db, self._pack, compare(copy, without_links(rows), uids, None))
+                apply(db, self.pack, compare(copy, without_links(rows), uids, None))
                 drop_old_words(db)
                 note(db, {"content_hash": content_hash(copy)})
         copy.execute("VACUUM")
         with db.atomic():
-            _put_sum(copy)
+            put_sum(copy)
 
 
 def _has_links(conn: sqlite3.Connection) -> bool:
@@ -345,8 +356,8 @@ def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
     db = Writing(conn)
     with state_lock(folder):
         with db.atomic("DEFERRED"):
-            fits = _fits(conn.serialize())
-        if not fits:
+            whole = fits(conn.serialize())
+        if not whole:
             raise Damaged(str(folder))
         conn.execute(f"PRAGMA busy_timeout = {int(CLEANING_WAIT * 1000)}")
         with suppress(sqlite3.OperationalError):
@@ -357,7 +368,7 @@ def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
                 if conn.execute("PRAGMA data_version").fetchone() == state:  # else another program filled it meanwhile: sum and mark are its own
                     if emptied:
                         take(db, BUILD_INFO, [NOT_CLEAN])
-                    _put_sum(conn)
+                    put_sum(conn)
 
 
 def _sum(data: bytes) -> int:
@@ -367,11 +378,11 @@ def _sum(data: bytes) -> int:
     return zlib.crc32(whole)
 
 
-def _fits(data: bytes) -> bool:
+def fits(data: bytes) -> bool:
     return len(data) >= 100 and int.from_bytes(data[60:64], "big") == _sum(data)
 
 
-def _put_sum(conn: sqlite3.Connection) -> None:
+def put_sum(conn: sqlite3.Connection) -> None:
     """The last step of a transaction. `user_version` is a number of 32 bits with a sign that SQLite keeps for programs."""
     conn.execute("SAVEPOINT words")  # the search tables write what they still hold in memory; else they do so at COMMIT
     conn.execute("RELEASE words")
@@ -381,7 +392,7 @@ def _put_sum(conn: sqlite3.Connection) -> None:
 def unharmed(place: Path) -> bool:
     """A copy with every page as it was written."""
     try:
-        return _fits(place.read_bytes())
+        return fits(place.read_bytes())
     except OSError:
         return False
 

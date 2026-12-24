@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -15,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import peewee  # noqa: E402
-
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.store import stamps  # noqa: E402
+from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
+from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 
 SECOND = 1_000_000_000
 THEN = 1_790_000_000 * SECOND + 123_456_789  # the time of the files here
@@ -179,19 +180,40 @@ class StampsTest(unittest.TestCase):
         self.assertNotEqual(stamps.state_of(self.known), state, "the same content under another name is another state")
 
     def test_the_stamps_are_kept(self) -> None:
-        with closing(peewee.SqliteDatabase(":memory:")) as db:
-            stamps.make_table(db)
-            stamps.make_table(db)
+        with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
+            db = Writing(conn)
+            make_tables(db, [DumpFile])
             self._look()
             self.known["node"] = self.known["node"]._replace(inode=str(2**127))
-            stamps.keep(db, self.known)
-            self.assertEqual(stamps.kept(db), self.known)
-            before = db.connection().total_changes
-            stamps.keep(db, self.known)
-            self.assertEqual(db.connection().total_changes, before, "nothing is written while nothing differs")
+            keep_stamps(db, self.known)
+            self.assertEqual(stamps.kept(conn), self.known)
+            before = conn.total_changes
+            keep_stamps(db, self.known)
+            self.assertEqual(conn.total_changes, before, "nothing is written while nothing differs")
             other = {"edge": self.known["edge"]._replace(seen_ns=1), "term": self.known["node"]}
-            stamps.keep(db, other)
-            self.assertEqual(stamps.kept(db), other)
+            keep_stamps(db, other)
+            self.assertEqual(stamps.kept(conn), other)
+
+    def test_other_files_beside_the_tables(self) -> None:
+        beside = self.base.parent / "id-migration-1.json"
+        beside.write_bytes(b"{}")
+        os.utime(beside, ns=(THEN, THEN))
+        alone = stamps.look(self.base, {}, lambda: LATER)
+        found = stamps.look(self.base, {}, lambda: LATER, stamps.migrations(self.base))
+        self.assertEqual(found.contents.keys() - alone.contents.keys(), {"id-migration-1.json"})
+        self.assertEqual(stamps.state_of(found.stamps), stamps.state_of(alone.stamps))
+        self.assertTrue(stamps.still(self.base, found.stamps, [beside]))
+        self.assertFalse(stamps.still(self.base, found.stamps, []))
+
+    def test_whether_all_files_are_still_the_same(self) -> None:
+        self._look()
+        self.assertTrue(stamps.still(self.base, self.known, []))
+        self._write("term", b"")
+        self.assertFalse(stamps.still(self.base, self.known, []))
+        os.unlink(self.base / "term.sql")
+        self.assertTrue(stamps.still(self.base, self.known, []))
+        self._write("node", b"one\n", THEN + 1)
+        self.assertFalse(stamps.still(self.base, self.known, []))
 
     def test_the_clock_is_that_of_the_file_system(self) -> None:
         path = self.base.parent / "clock"

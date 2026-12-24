@@ -20,14 +20,13 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE  # noqa: E402
+from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE, DumpFile  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, rows_in  # noqa: E402
 from kagkit.adapters.store.models import MODELS  # noqa: E402
 from kagkit.adapters.store.rows import Writing, add, note  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.adapters.store.stamps import DumpFile  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.domain.disclosure import Peer, leave_out  # noqa: E402
 from kagkit.domain.links import link_rows, without_links  # noqa: E402
@@ -147,7 +146,7 @@ class FileTablesTest(unittest.TestCase):
                     add(db, MODELS["note"], [(n + 1, "stale", f"zqdeletedrow{n}", "changed", THEN)])
                 add(db, DumpFile, [("zqdeletedrow", 1, 1, 1, "1", "x", 1)])
                 note(db, {living.SAME: "1"})
-                living._put_sum(conn)
+                living.put_sum(conn)
         place = self.home / "copy.db"
         self.assertTrue(self.database.copy_to(place))
         self.assertTrue(living.sound(place))
@@ -172,7 +171,7 @@ class FileTablesTest(unittest.TestCase):
             db = Writing(conn)
             with db.atomic():
                 note(db, {living.SAME: "1"})
-                living._put_sum(conn)
+                living.put_sum(conn)
         self.write(lambda rows: rows.upsert("node", {**rows.table("node")[0], "summary": "other words"}))
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("SELECT * FROM build_info WHERE key = ?", (living.SAME,)).fetchall(), [])

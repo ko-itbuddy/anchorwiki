@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import peewee as pw
 
 from kagkit.adapters.store.models import MODELS, may_be_empty
-from kagkit.adapters.store.rows import Writing
-from kagkit.adapters.store.stamps import DumpFile
+from kagkit.adapters.store.rows import Writing, put, take
+from kagkit.adapters.store.stamps import Stamp, kept
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS
 
 _TEXTS = ("reason", "moves", "content")  # of deleted_row: they hold what was deleted, and stay in the file alone
@@ -30,6 +31,23 @@ def _as_in_the_file(name: str, table: str, *more: str) -> type[pw.Model]:
     return model
 
 
+class DumpFile(pw.Model):
+    """The stamps of the files (`stamps.py`)."""
+
+    name = pw.TextField(primary_key=True)
+    size = pw.IntegerField()
+    mtime_ns = pw.IntegerField()
+    ctime_ns = pw.IntegerField()
+    inode = pw.TextField()  # Windows has numbers that no INTEGER holds
+    blob = pw.TextField()
+    seen_ns = pw.IntegerField()
+
+    class Meta:
+        table_name = "dump_file"
+        legacy_table_names = False
+        strict_tables = True
+
+
 TIME_LINE = _as_in_the_file("time_line", "row_time")
 GONE = _as_in_the_file("gone", "deleted_row", "uid")
 FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile)
@@ -39,3 +57,9 @@ def drop_file_tables(db: Writing) -> None:
     model: Any
     for model in FILE_TABLES:
         type(model._schema)(model, db).drop_table()
+
+
+def keep_stamps(db: Writing, stamps: Mapping[str, Stamp]) -> None:
+    """Writes what differs from what is kept. The caller has the transaction: a stamp without the rows of its file would hide them."""
+    take(db, DumpFile, kept(db.connection()).keys() - stamps.keys())
+    put(db, DumpFile, ((name, *stamp) for name, stamp in stamps.items()))
