@@ -12,6 +12,7 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,8 @@ def _encode_value(val: Any) -> str:
     if isinstance(val, int):
         return str(val)
     text = str(val)
+    if "\n" not in text and "\r" not in text:
+        return "'" + text.replace("'", "''") + "'"
     parts: list[str] = []
     buf: list[str] = []
     for ch in text:
@@ -150,6 +153,12 @@ def _parse_values_expr(expr: str) -> list[Any]:
 
 
 def parse_line(line: str, expected_table: str) -> dict[str, Any]:
+    """The row a line says. One write reads each line several times; the same text always says the same row."""
+    return dict(_parsed_line(line, expected_table))
+
+
+@lru_cache(maxsize=1 << 17)
+def _parsed_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
         raise ValueError("line is not canonical single-line INSERT")
