@@ -43,7 +43,7 @@ from kagkit.domain.redaction import mask_output  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
+from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
 
@@ -263,6 +263,9 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             if view is None:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1
+            if not as_of_today(args, ctx, view):
+                return 0
+            page = page and page_of(args, ctx.pack, where)
             for line in about_others(view):
                 print(line, file=beside)
             try:

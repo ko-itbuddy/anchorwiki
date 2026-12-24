@@ -55,15 +55,24 @@ def find(rows: Rows, given: str) -> Found:
     return Found(before, True, tuple(i for i in today if i not in before))
 
 
+def find_in_key(rows: Rows, row_key: str) -> Found:
+    """`find` for a row key: `ids` are row keys, `also` those that hold a name of today where `ids` hold what was renamed."""
+    table, parts = parse_row_key(row_key)
+    keys, former = [(parts, False)], False
+    for at in _NODES_IN_KEY.get(table, ()):
+        one = find(rows, parts[at])
+        former |= one.former
+        meant_here = [*((i, False) for i in one.ids or (parts[at],)), *((i, True) for i in one.also)]
+        keys = [((*k[:at], i, *k[at + 1:]), other or also) for k, other in keys for i, also in meant_here]
+    made = [(format_row_key(table, k), other) for k, other in keys]
+    if len(made) > 1:
+        known = {format_row_key(table, k) for k in rows.by_key(table)}
+        made = [(k, other) for k, other in made if k in known]
+    ids = tuple(k for k, other in made if not other)
+    also = tuple(k for k, other in made if other)
+    return Found(ids, former, also) if ids else Found(also)
+
+
 def find_key(rows: Rows, row_key: str) -> list[str]:
     """The row keys that a key with old names in it can mean; the same key when nothing in it is an old name."""
-    table, parts = parse_row_key(row_key)
-    keys = [parts]
-    for at in _NODES_IN_KEY.get(table, ()):
-        ids = find(rows, parts[at]).ids or (parts[at],)
-        keys = [(*k[:at], i, *k[at + 1:]) for k in keys for i in ids]
-    made = [format_row_key(table, k) for k in keys]
-    if len(made) == 1:
-        return made
-    known = {t: {format_row_key(t, k) for k in rows.by_key(t)} for t in {table}}[table]
-    return [k for k in made if k in known]
+    return list(find_in_key(rows, row_key).ids)

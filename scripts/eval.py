@@ -25,7 +25,7 @@ from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
 
 NAMED = 20  # questions of one set that are named when it fails
 
@@ -72,6 +72,9 @@ def main(argv: list[str] | None = None) -> int:
         if not paths:
             raise ValueError(f"file not found: {beside / 'eval.json'}")
         sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        for item in (q for s in sets for q in s.questions if "expected" in q):
+            item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)

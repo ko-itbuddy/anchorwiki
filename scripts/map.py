@@ -102,6 +102,7 @@ from scripts._wiring import (  # noqa: E402
     drawn_again_now,
     load_kb_context,
     make_evidence_adapters,
+    named_row,
     make_readings,
     make_vcs_by_kind,
     read_at_origin,
@@ -237,7 +238,8 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         print(one_line(f"FAIL map {error}"), file=sys.stderr)
         return 1
     if args.fillable:
-        return print_fillable(ctx, args.reason, args.source, args.limit or 20, args.after)
+        after = named_row(ctx, args.after) if args.after else args.after
+        return 0 if after is None else print_fillable(ctx, args.reason, args.source, args.limit or 20, after)
     if args.gaps:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:

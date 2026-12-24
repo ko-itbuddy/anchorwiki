@@ -21,7 +21,7 @@ from kagkit.domain.row_time import shown
 from kagkit.domain.shown_groups import GroupList, list_of
 from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
 from kagkit.ports.protocols import KnowledgeStore
-from scripts._wiring import KBContext, make_records
+from scripts._wiring import KBContext, make_records, named_row
 
 
 def add_filter_options(parser: argparse.ArgumentParser) -> None:
@@ -109,6 +109,20 @@ def groups_of(args: argparse.Namespace, ctx: KBContext, view: CheckedView) -> Gr
     return list_of(
         view.groups, ctx.cfg.grouper, args.group_of, nodes, status,
         include_stale=args.include_stale, limit=args.limit or min(20, ctx.pack.max_rows), after=args.after or "")
+
+
+def as_of_today(args: argparse.Namespace, ctx: KBContext, view: Any) -> bool:
+    """Puts the names of today where `--group-of` and `--after` give former ones. False: one can mean more than one row, which
+    are listed."""
+    if wants_deleted(args):
+        return True
+    for name in ("group_of", "after"):
+        given = getattr(args, name)
+        if given and NodesByKey(view.full, []).get(given) is None:
+            if (now := named_row(ctx, given)) is None:
+                return False
+            setattr(args, name, now)
+    return True
 
 
 def wants_groups(args: argparse.Namespace) -> bool:

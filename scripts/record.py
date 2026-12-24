@@ -40,7 +40,7 @@ from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, packs_that_know  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know  # noqa: E402
 
 if TYPE_CHECKING:
     from scripts._wiring import KBContext
@@ -102,6 +102,8 @@ def _replaced(ctx: KBContext, table: str, row: dict[str, Any], numbers: list[int
 def _show(key: str, kb: str) -> int:
     try:
         ctx = load_kb_context(kb, sources="skip")
+        if (key := named_row(ctx, key, key=True)) is None:
+            return 0
         table, pk = parse_row_key(key)
         row = ctx.codec.read(str(ctx.dump_dir)).get(table, pk)
     except Exception as exc:  # noqa: BLE001

@@ -14,12 +14,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from scripts import build, query, record, review  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.former_names import Found, find, find_key, settled  # noqa: E402
 from kagkit.domain.renamed import Renames, take_along  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
+from tests.test_map_kb import run  # noqa: E402
 from tests.test_sync_of_rows import SHOP  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -94,6 +96,64 @@ class FormerNames(unittest.TestCase):
         hidden = f"fn.s/P.java::P.{made_up}"
         kept = settled(rows, {f"node:{NEW}": (f"node:{hidden}",)})
         self.assertEqual(kept.table("former_name"), [{"name": OLD, "node": NEW}])
+
+
+class OldNamesInCommands(unittest.TestCase):
+    """`P.of` is called `P.of(int)` now, and `P.of(String)` is beside it."""
+
+    def setUp(self) -> None:
+        self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
+        self.files = str(self.kb / "dumps")
+        rows = SqlDumpCodec().read(str(SHOP))
+        for one in (OLD, CALLER, OTHER):
+            rows.upsert("node", node(one))
+        rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
+        codec = SqlDumpCodec("sqldump-4")
+        codec.write(self.files, rows)
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
+        self.rename(OLD, NEW)
+
+    def rename(self, old: str, new: str) -> None:
+        codec = SqlDumpCodec("sqldump-4")
+        rows, moved = take_along(codec.load(self.files).rows, Renames({old: new}))
+        codec.write(self.files, rows, moved=moved)
+
+    def ran(self, command, *args: str) -> tuple[int, str, str]:  # noqa: ANN001
+        return run(command.main, *args, "--kb", str(self.kb))
+
+    def test_a_command_that_reads_takes_a_former_name_and_says_so(self) -> None:
+        code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"node:{OLD} is called node:{NEW} now", err)
+        self.assertIn("P.of", out)
+        code, out, err = self.ran(review, "next", "--row-key", f"edge:{CALLER}|calls|{OLD}")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"is called edge:{CALLER}|calls|{NEW} now", err)
+        self.assertNotIn("is not in this knowledge base", out)
+
+    def test_a_filter_takes_a_former_name(self) -> None:
+        self.assertEqual(self.ran(build)[0], 0)
+        code, out, err = self.ran(query, "--type", "function", "--after", OLD)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"{OLD} is called {NEW} now", err)
+
+    def test_a_name_that_two_rows_have_had_lists_them(self) -> None:
+        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        rows.upsert("node", node(OLD))
+        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        self.rename(OLD, NEWEST)
+        code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"node:{OLD} can mean more than one row:", err)
+        self.assertIn(f"  node:{NEW}", err)
+        self.assertIn(f"  node:{NEWEST}", err)
+
+    def test_a_former_name_that_another_row_bears_today_is_said(self) -> None:
+        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        self.assertEqual(find(rows, "fn.s/P.java::P.of"), Found((NEW,), True, (OTHER,)))
+        code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"others are called node:{OLD} today: node:{OTHER}", err)
 
 
 if __name__ == "__main__":
