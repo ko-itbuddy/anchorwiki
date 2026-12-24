@@ -13,6 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
+from kagkit.adapters.table_access.mongoose_names import collection_of  # noqa: E402
 from kagkit.domain.db_schema import TableName  # noqa: E402
 from kagkit.domain.table_access import (  # noqa: E402
     MONGO_BASE,
@@ -27,6 +28,25 @@ from kagkit.domain.table_access import (  # noqa: E402
 
 AT = NamedAt("a.ts", 1, 1)
 SPOT = Spot("a.ts", "f", "function", (1, 1), 1, 1)
+
+
+class TestTheNameByTheRule(unittest.TestCase):
+    def test_names_get_their_plural(self) -> None:
+        wanted = {
+            "Order": "orders", "Person": "people", "Category": "categories", "Day": "days", "Box": "boxes",
+            "UserProfile": "userprofiles", "Woman": "women", "Human": "humans", "Child": "children",
+            "Index": "indexes", "Matrix": "matrixes", "Knife": "knives", "Half": "halves", "Leaf": "leafs",
+            "Alias": "aliases", "Analysis": "analyses", "Datum": "data", "Mouse": "mice", "Goose": "geese",
+            "Orders": "orders", "Bus": "buses", "Quiz": "quizzes", "Potato": "potatoes", "Axis": "axes",
+        }
+        self.assertEqual({name: collection_of(name) for name in wanted}, wanted)
+
+    def test_what_has_no_plural(self) -> None:
+        wanted = {
+            "Equipment": "equipment", "Status": "status", "News": "news", "Series": "series",
+            "Log2": "log2", "Order_": "order_", "주문": "주문", "system.profile": "system.profile",
+        }
+        self.assertEqual({name: collection_of(name) for name in wanted}, wanted)
 
 
 class TestACollectionIsNoTable(unittest.TestCase):
