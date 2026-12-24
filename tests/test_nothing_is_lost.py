@@ -15,13 +15,18 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
+from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
+from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
 from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.read_from_uc import Filled, fill_read_from  # noqa: E402
 from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
 from kagkit.domain.peers import Identity  # noqa: E402
-from tests.rows_contract import A, node  # noqa: E402
+from kagkit.domain.removal import DELETED  # noqa: E402
+from tests.rows_contract import A, CLOCK, D, PACK, node  # noqa: E402
+from tests.test_ended_in_the_middle import Ended, moves_in, nth, stopped_at  # noqa: E402
 from tests.test_living_codec import _Wiki  # noqa: E402
 
 MATE, OTHER = "fn.app/mate.py::run", "fn.app/other.py::run"
@@ -91,6 +96,49 @@ class TestAMergeWhileACommandRuns(_WithABranch):
             with self.assertRaises(ChangedMeanwhile):
                 unit.keep()
         self.assertEqual(self.files(), mate)
+
+
+class TestAFolderOfAStoppedWriteIsDeleted(_WithABranch):
+    """A command is ended between two files, and the person deletes the folder where the rest waits."""
+
+    gone_row = f"node:{D}"
+
+    def delete(self) -> bool:
+        return delete_rows(self.codec(self.cache), self.dir, PACK, CLOCK, [self.gone_row], reason="nothing calls it", apply=True).ok
+
+    def restore(self) -> bool:
+        return restore_rows(self.codec(self.cache), self.dir, PACK, CLOCK, [self.gone_row], lambda rows, pack: [], apply=True).ok
+
+    def stopped(self, work: Callable[[], bool]) -> None:
+        folder, start, at = self.kb / ".state" / "dumps-journal", self.files(), 1
+        while True:
+            for path in Path(self.dir).glob("*.sql"):
+                path.unlink()
+            self.merge(start)
+            try:
+                with stopped_at(journal.os, "replace", nth(at, moves_in)):
+                    self.assertTrue(work())
+                break
+            except Ended:
+                asked = journal_question(self.kb)
+            moved = {name for name, data in self.files().items() if data != start.get(name)}
+            assert asked is not None
+            self.assertEqual("the dumps stay as they are" in asked.why, not moved, asked.why)
+            for name in moved:
+                self.assertIn(name, asked.why)
+            shutil.rmtree(folder)
+            with self.subTest(moved=sorted(moved)), self.codec(None).look(self.dir) as unit:
+                there, status = unit.get("node", (D,)), unit.deletions().status(self.gone_row)
+                self.assertTrue(there or status == DELETED, "neither there nor deleted")
+            at += 1
+        self.assertGreater(at, 3)
+
+    def test_a_deletion(self) -> None:
+        self.stopped(self.delete)
+
+    def test_a_restore(self) -> None:
+        self.assertTrue(self.delete())
+        self.stopped(self.restore)
 
 
 if __name__ == "__main__":

@@ -151,7 +151,7 @@ class LivingChange(Ending, LivingUnit):
             except (sqlite3.Error, NotLiving):  # no room, or held for too long
                 return self._anew(self._others, why)
         if files:
-            self._write(files)
+            self._write(files, bool(why.restored))
         return tuple(refused)
 
     def _begin_again(self) -> None:
@@ -259,7 +259,7 @@ class LivingChange(Ending, LivingUnit):
         other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
         return {f"{table}.sql": data} if other else {}
 
-    def _write(self, files: dict[str, bytes]) -> None:
+    def _write(self, files: dict[str, bytes], restores: bool) -> None:
         """From the mark in the journal on the write holds. What fails after it is no error of the write: the next command reads the files."""
         db, way, folder, known = self._db, self._way, self._files, self._known
         stamps: dict[str, Stamp] = {}
@@ -276,7 +276,7 @@ class LivingChange(Ending, LivingUnit):
         try:
             with unit:
                 folder.mkdir(parents=True, exist_ok=True)
-                _replace(folder, self._codec.tables, files, look_again, {f"{name}.sql": stamp.blob for name, stamp in known.items()})
+                _replace(folder, self._codec.tables, files, look_again, {f"{name}.sql": stamp.blob for name, stamp in known.items()}, restores=restores)
                 written = True
                 now, others = placed(folder, stamps)
                 way.say(db, {**known, **now}, WRITTEN)
