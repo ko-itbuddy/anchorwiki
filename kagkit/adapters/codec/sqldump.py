@@ -33,6 +33,7 @@ from kagkit.domain.model import (
     TABLE_SPECS,
     DumpState,
     Rows,
+    local_columns,
     row_pk_tuple,
 )
 from kagkit.domain.record_date import RecordDate, record_dates
@@ -273,9 +274,20 @@ def _each_once_numbered(table: str, rows: list[dict[str, Any]], numbers: dict[in
     return once
 
 
+def _look_at_text(row: dict[str, Any], local: tuple[str, ...]) -> None:
+    """`local`: the columns that the format keeps out of the files. They are None in the row then."""
+    from kagkit.adapters.store.dump_lines import HOLDS_TEXT, NO_TEXT
+
+    if not local and row.get("text", "") is None:
+        raise ValueError(NO_TEXT)
+    if any(column in row for column in local):
+        raise ValueError(HOLDS_TEXT)
+    row.update(dict.fromkeys(local))
+
+
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
-    uids: dict[str, list[int]] | None = None, forget: bool = False,
+    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4",
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row.
 
@@ -300,6 +312,7 @@ def _parse_files(
         if text and not text.endswith("\n"):
             errors.append(f"{table}.sql: missing trailing newline")
         rows = tables[table] = []
+        local = local_columns(dump_format, table)
         numbers: dict[int, int] = {}  # id() of a row -> its number: a row keeps it when the lines are put in order
         previous: tuple[Any, ...] | None = None
         unsorted = False
@@ -312,6 +325,8 @@ def _parse_files(
                 if table != "row_time" and (apart or forget or uids is not None):
                     said = row.pop(UID, None)
                     number = None if apart or forget else _number(said)
+                if table == "chunk" and not (apart or forget):
+                    _look_at_text(row, local)
                 own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
                 if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
                     raise ValueError(problem)
@@ -433,10 +448,10 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[d
     return tables
 
 
-def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...]) -> DumpState:
+def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
     numbers: dict[str, list[int]] = {}
-    tables, errors = _parse_files(files, known, strict=True, uids=numbers)
+    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format)
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
     times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
     rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
@@ -453,7 +468,7 @@ class SqlDumpCodec:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets. `first` refuses rows that break a rule before the files are written. `attach` adds the rows that follow from others, such as keywords."""
         self._first, self._attach = first, attach
-        self.tables = DUMP_FORMATS[dump_format]
+        self.tables, self.dump_format = DUMP_FORMATS[dump_format], dump_format
         self._clock = clock or SystemClock()
         self._guard = guard
 
@@ -523,7 +538,7 @@ class SqlDumpCodec:
         with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
-        return state_in(base, files, self.tables)
+        return state_in(base, files, self.tables, self.dump_format)
 
     def state(self, dump_dir: str) -> DumpState:
         return self.load(dump_dir)
@@ -544,7 +559,7 @@ class SqlDumpCodec:
         # A table this program does not know must not go unnoticed; its content is not needed.
         read = (*tables, deleted.TABLE)
         wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in self.tables}
-        found = _parse_files(wanted, self.tables, strict=True, uids={})[0]
+        found = _parse_files(wanted, self.tables, strict=True, uids={}, dump_format=self.dump_format)[0]
         lines = found.pop(deleted.TABLE, ())
         rows, hidden = deleted.without_deleted(base, Rows(found), lines)
         return DumpState(rows, _fingerprint(files, self.tables), [], **hidden)
@@ -651,7 +666,7 @@ class SqlDumpCodec:
         base.mkdir(parents=True, exist_ok=True)
         contents: dict[str, bytes] = {}
         for table in (t for t in self.tables if t not in SIDE_SPECS):
-            cols, _ = TABLE_SPECS[table]
+            cols = tuple(c for c in TABLE_SPECS[table][0] if c not in local_columns(self.dump_format, table))
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
             cols, items = (*cols, UID), [{**r, UID: tsid.to_text(beside.uids[key_of(table, r)])} for r in items]
             lines = _encoded(table, cols, items)
@@ -687,7 +702,7 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False, uids={})[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format)[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)

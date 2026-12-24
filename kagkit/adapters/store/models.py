@@ -21,6 +21,7 @@ _NULLABLE = {
     "source": ("main_branch",), "chunk": ("parent_id",), "row_time": ("created_at", "updated_at"),
     "deleted_row": ("deleted_at", "restored_at", "moved_at", "reason", "purged_at", "created_at", "updated_at", "content"),
 }
+_LOCAL = {"chunk": ("text",)}  # NULL where this computer does not have the value; a row that comes in from a command brings it
 _COUNTED = ("seq", "round")
 _VOCABULARY = {"type": "node_type", "kind": "evidence_kind", "rel": "rel", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
 _KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migration", "former_name")  # it stands in row keys: no `|`, no line end
@@ -112,7 +113,7 @@ def _row_model(table: str, made: Mapping[str, type[pw.Model]]) -> type[pw.Model]
     refers = REFERENCES.get(table, {})
     fields: dict[str, pw.Field] = {"uid": _number()}
     for column in columns:
-        name, null = refers[column][1] if column in refers else column, column in _NULLABLE.get(table, ())
+        name, null = refers[column][1] if column in refers else column, column in (*_NULLABLE.get(table, ()), *_LOCAL.get(table, ()))
         target: Any = None  # a model, or "self"
         if column in refers:
             kind = refers[column][0]
@@ -137,6 +138,7 @@ def _row_models() -> dict[str, type[pw.Model]]:
     chunk: Any = made["chunk"]
     chunk.add_index(chunk.index(chunk.source, pw.fn.json_extract(chunk.locator_json, pw.SQL("'$.doc_id'")), name="chunk_by_doc"))
     chunk.add_index(chunk.index(chunk.parent, name="chunk_by_parent"))
+    chunk.add_index(chunk.index(chunk.source, name="chunk_without_text").where(chunk.text.is_null()))
     return made
 
 
