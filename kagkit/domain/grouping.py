@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from kagkit.domain.model import TOOL_CHECKED, Rows, canonical_json
+from kagkit.domain.documents import is_mention
 from kagkit.domain.node_id import NODE_REFERENCES, new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without, without_refuted
@@ -100,10 +101,22 @@ def without_calculated(rows: Rows, pack: Pack) -> Rows:
     return without(rows, found)
 
 
+def holds_nothing(pack: Pack, table: str, row: Mapping[str, Any]) -> bool:
+    """A row that keeps no other one: its place in a group, or that a document names it. It goes when that one goes."""
+    return is_calculated(pack, table, row) or is_mention(table, row)
+
+
 def drop_memberships(rows: Rows, pack: Pack, gone: Collection[str]) -> None:
-    """Takes nodes that left out of their groups, in place. The result then counts as old, and the next run settles it."""
-    if gone and any(r["dst"] in gone and is_calculated(pack, "edge", r) for r in rows.table("edge")):
-        rows.set_table("edge", [r for r in rows.table("edge") if not (r["dst"] in gone and is_calculated(pack, "edge", r))])
+    """Takes nodes that left out of their groups, in place, and out of what documents name. The groups then count as old,
+    and the next run settles them. A relation that somebody reviewed stays."""
+    if not gone or not any(r["dst"] in gone and holds_nothing(pack, "edge", r) for r in rows.table("edge")):
+        return
+    reviewed = {str(r["row_key"]) for r in rows.table("review")}
+    keys = {
+        key for r in rows.table("edge") if r["dst"] in gone and holds_nothing(pack, "edge", r) and (
+            (key := row_key_for_row("edge", r)) not in reviewed or is_calculated(pack, "edge", r))}
+    rows.set_table("edge", [r for r in rows.table("edge") if row_key_for_row("edge", r) not in keys])
+    rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] not in keys])
 
 
 def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> str:

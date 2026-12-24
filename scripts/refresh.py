@@ -14,6 +14,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("refresh")  # before an import that such a Python cannot do
 
+from kagkit.adapters.vcs.trust import quoted  # noqa: E402
+from kagkit.application.documents_uc import follow_documents  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence, unread_originals  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -39,6 +41,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL refresh {exc}", file=sys.stderr)
         return 1
 
+    vcs = make_vcs_by_kind()
+    followed = follow_documents(
+        ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs["doc"], vcs["code"], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+    for old, new in sorted(followed.renamed.items()):
+        print(one_line(f"  renamed {old} -> {new}"))
+    for key in followed.deleted:
+        print(one_line(f"  deleted, its document is gone: {key}"))
+    for error in followed.errors:
+        print(one_line(f"WARN {error}"))
+    for name, (gone, had) in followed.stopped.items():
+        print(one_line(f"WARN source {name!r}: {gone} of its {had} documents are gone at once; nothing was deleted. If that is right: "
+                       f"uv run scripts/update.py --kb {quoted(str(ctx.kb_dir))} --let-documents-go {quoted(name)}"))
     res = refresh_evidence(
         ctx.fs,
         ctx.codec,
@@ -47,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
         make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
-        code_vcs=make_vcs_by_kind()["code"],
+        code_vcs=vcs["code"],
+        only=[str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] not in followed.stopped] if followed.stopped else None,
     )
     if not res.ok:
         for err in res.errors:

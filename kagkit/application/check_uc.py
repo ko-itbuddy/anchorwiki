@@ -19,6 +19,7 @@ from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_witho
 from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
+from kagkit.domain.documents import DOCUMENT, is_mention
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.decision import stored_problems
@@ -369,7 +370,7 @@ def run_checks(
                 loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
                 anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
                 # Look up target row confidence.
-                conf = "heuristic"
+                conf, trow = "heuristic", None
                 try:
                     tname, pk_parts = parse_row_key(ev["row_key"])
                     if tname not in by_key:
@@ -395,7 +396,10 @@ def run_checks(
                         )
                     else:
                         c7_warns += 1
-                if not servable:
+                # The program's own row of a document that is not there waits for the commit or the file that settles it.
+                waits = drift.status == DriftStatus.GONE and trow is not None and trow["origin"] == "extract" and conf != "confirmed" and (
+                    trow.get("type") == DOCUMENT or is_mention(tname, trow))
+                if not servable and not waits:
                     c8_fails.append(f"{ev['row_key']}#{ev['seq']}: not servable")
 
             if code_vcs is not None and pack is not None:

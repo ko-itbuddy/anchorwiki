@@ -19,7 +19,7 @@ from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
 )
 from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
-from kagkit.domain.grouping import is_calculated, stored_rows
+from kagkit.domain.grouping import holds_nothing, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
@@ -531,9 +531,9 @@ class _Merge:
     def _used_by_others(self) -> set[str]:
         """Definitions that relations and gaps of other tools rest on; those tools look after them."""
         used = {
-            str(row[c]) for t, row in self.stored.values() for c in ("src", "dst")
+            str(row[c]) for key, (t, row) in self.stored.items() for c in ("src", "dst")
             if t == "edge" and row["origin"] == "extract" and row["rel"] not in _MAP_RELS | _CALL_RELS
-            and not is_calculated(self.pack, t, row)
+            and (key in self.reviewed or not holds_nothing(self.pack, t, row))
         }
         return used | {
             str(attrs.get("from")) for _, row in self.stored.values()
@@ -558,7 +558,8 @@ class _Merge:
         used: set[str] = {str(attrs_of(r).get("from")) for k, (_, r) in self.stored.items() if r.get("type") == GAP and k not in gone}
         for table, columns in NODE_REFERENCES.items():
             for row in self.rows.table(table):
-                if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row):
+                key = row_key_for_row(table, row)
+                if key not in old - kept and (key in self.reviewed or not holds_nothing(self.pack, table, row)):
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
         others = self._used_by_others()

@@ -13,10 +13,11 @@ from dataclasses import replace
 from typing import Any
 
 from kagkit.domain.disclosure import RESERVED
+from kagkit.domain.documents import NAMES, with_documents
 from kagkit.domain.index_type import with_index
 from kagkit.domain.links import with_links
 from kagkit.domain.model import Rows
-from kagkit.domain.pack_schema import ANY, DECISION, ROLES, ChunkerRule, EvidenceKindSpec, NodeTypeSpec, Pack, RelSpec
+from kagkit.domain.pack_schema import ANY, DECISION, KEEP, ROLES, ChunkerRule, EvidenceKindSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.relation_catalogue import Catalogue
 
 _EVERY = "*"
@@ -53,7 +54,8 @@ def _types(packs: Sequence[Pack], clash: _Clashes) -> dict[str, NodeTypeSpec]:
             writer=said[0][1].writer if len({s.writer for _, s in said}) == 1 else clash.one_of(
                 f"type {name!r}, writer", [(p, s.writer or "anyone") for p, s in said], None),
             role=clash.one_of(f"type {name!r}, role", [(p, s.role) for p, s in said], ""),
-            part=clash.one_of(f"type {name!r}, role", [(p, s.part) for p, s in said], ""))
+            part=clash.one_of(f"type {name!r}, role", [(p, s.part) for p, s in said], ""),
+            original=clash.one_of(f"type {name!r}, original", [(p, s.original) for p, s in said], KEEP))
     return made
 
 
@@ -139,9 +141,11 @@ def pack_of(pack: Pack, rows: Rows, table: str, row: dict[str, Any]) -> Pack:
 
 
 def merge_packs(packs: Sequence[Pack], catalogue: Catalogue) -> Pack:
-    """One pack is given back as it is. ValueError with everything that two packs say differently."""
+    """What the KB reads its rows with; the type of a document is added here, at the end, so that no two packs differ about it.
+
+    ValueError with everything that two packs say differently."""
     if len(packs) == 1:
-        return packs[0]
+        return with_documents(packs[0], catalogue.of(NAMES))
     names = [p.name for p in packs]
     if not packs or len(set(names)) < len(names):
         raise ValueError(f"packs {', '.join(names) or '(none)'}: each pack is named once")
@@ -169,4 +173,4 @@ def merge_packs(packs: Sequence[Pack], catalogue: Catalogue) -> Pack:
     )
     if clash:
         raise ValueError("these packs do not go together: " + "; ".join(dict.fromkeys(clash)))
-    return with_links(with_index(made))
+    return with_links(with_documents(with_index(made), catalogue.of(NAMES)))

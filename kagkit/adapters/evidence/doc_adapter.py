@@ -282,7 +282,7 @@ class DocEvidenceAdapter:
         try:
             raw, blocks = self._load_chunks(src, doc_id, revision=cur_rev)
         except FileNotFoundError:
-            return Drift(status=DriftStatus.GONE, detail=f"{doc_id} missing")
+            return Drift(status=DriftStatus.GONE, detail=f"the document is gone: {doc_id}")
         except (OSError, ValueError) as exc:
             return Drift(status=DriftStatus.UNCHECKED, detail=str(exc))
 

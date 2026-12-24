@@ -522,20 +522,23 @@ class TestBeginnings(unittest.TestCase):
         kb, code, out = self.begin("rules", "doc", {"a.md": "# Rules\n\n## Return\n\nTwo weeks.\n"})
         self.assertEqual(code, 0, out)
         self.assertNotIn("FAIL", out)
-        for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable", C9, C10):
+        for name in (C9, C10):
             self.assertIn(f"NOT YET: {name}", out)
         self.assertEqual(run(check.main, "--kb", str(kb))[0], 0)
         git(kb.parent, "init", "-b", "main")
         (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
         codec, dumps = SqlDumpCodec("sqldump-4"), str(kb / "dumps")
         new = codec.read(dumps)
+        self.assertEqual([n["id"] for n in new.table("node")], ["document.rules/a.md"])
+        for table in ("node", "evidence"):
+            new.set_table(table, [])
         rows = new.copy()
         rows.set_table("evidence", [{"row_key": "concept:x", "seq": 1, "kind": "doc", "source": "rules", "locator_json": "{}", "anchor_json": "{}"}])
         rows.set_table("concept", [*rows.table("concept"), {"key": "x", "phrase": "x", "confidence": "heuristic"}])
         for state in (rows, new):  # there was evidence once
             codec.write(dumps, state)
             commit(kb.parent, {})
-        code, out = self.again(kb)
+        code, out, _ = run(check.main, "--kb", str(kb))
         self.assertEqual(code, 1, out)
         for name in ("C3_inputs_present", "C7_evidence_current", "C8_evidence_servable"):
             self.assertIn(f"FAIL {name} empty input", out)

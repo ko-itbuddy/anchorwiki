@@ -232,7 +232,8 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         """CREATE TABLE vocab_node_type (
             key TEXT PRIMARY KEY,
             label_ko TEXT NOT NULL,
-            fields_json TEXT NOT NULL CHECK (json_valid(fields_json))
+            fields_json TEXT NOT NULL CHECK (json_valid(fields_json)),
+            original TEXT NOT NULL CHECK (original IN ('keep', 'follow'))
         ) WITHOUT ROWID, STRICT""",
         """CREATE TABLE vocab_rel (
             key TEXT PRIMARY KEY,
