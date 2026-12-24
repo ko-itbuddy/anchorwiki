@@ -1,10 +1,14 @@
 """CLI: uv run python tests/check_release.py apple-git COMMIT --records DIR
         uv run python tests/check_release.py ready X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
         uv run python tests/check_release.py tag   X.Y.Z COMMIT --notes FILE --records DIR --private-words FILE
+        uv run python tests/check_release.py push  X.Y.Z COMMIT --private-words FILE [--author ADDRESS]
 
 `ready` names all that is still missing before exactly this commit may become version X.Y.Z. `tag` does the
 same and makes the tag on this computer only when nothing is missing; it pushes nothing. What cannot be
-looked up counts as missing. For the maintainers of AnchorWiki; the whole order is in docs/releasing.md. It lies beside
+looked up counts as missing. `push` brings merged work to release/X.Y.Z on GitHub, only forward, and only after it has looked at
+who wrote the new commits, at private words in them and at the security look: a pushed commit cannot be taken back. An author or
+committer needs an address that GitHub gives out (`...@users.noreply.github.com`); --author names another one that may be seen by all.
+For the maintainers of AnchorWiki; the whole order is in docs/releasing.md. It lies beside
 verify.py and not in scripts/, because it is no part of the program and starts git as it is on this computer.
 
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
@@ -180,6 +184,42 @@ def _git(version: str, commit: str) -> Iterator[str]:
         yield f"a number that is still free: the tag v{version} is on this computer"
 
 
+_PLACES = """query($owner: String!, $name: String!, $version: String!) { repository(owner: $owner, name: $name) {
+  milestones(first: 100, query: $version) { nodes { title } } pinnedIssues(first: 10) { nodes { issue { title } } } } }"""
+
+
+def _branch(version: str) -> tuple[str, str]:
+    """The commit of release/X.Y.Z on GitHub, or nothing and why."""
+    ref = f"refs/heads/release/{version}"
+    code, out = _run(["git", "ls-remote", "origin", ref])
+    if code:
+        return "", f"GitHub could not be asked: {' '.join(out.split())[:200]}"
+    there = [line.split("\t")[0] for line in out.splitlines() if line.endswith(f"\t{ref}")]
+    return (there[0], "") if there else ("", "it is not there")
+
+
+def _in_public(version: str, commit: str) -> Iterator[str]:
+    """What everybody has to be able to see while a version is made."""
+    there, why = _branch(version)
+    if there != commit:
+        yield f"release/{version} on GitHub at this commit: {why or f'it is at {there}'}"
+    owner, name = _REPO.split("/")
+    code, out = _run(["gh", "api", "graphql", "-f", f"query={_PLACES}", "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"version=v{version}"])
+    try:
+        told = json.loads(out)["data"]["repository"] if code == 0 else None
+        milestones = [one["title"] for one in told["milestones"]["nodes"]] if told else []
+        pinned = [one["issue"]["title"] for one in told["pinnedIssues"]["nodes"]] if told else []
+    except (ValueError, KeyError, TypeError):
+        told, out = None, "the answer of gh could not be read"
+    if told is None:
+        yield f"the milestone and the pinned issue: GitHub could not be asked: {' '.join(out.split())[:200]}"
+        return
+    if f"v{version}" not in milestones:
+        yield f"the milestone v{version} on GitHub"
+    if not any(re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", title) for title in pinned):
+        yield f"a pinned issue with {version} in its title"
+
+
 def missing(version: str, commit: str, notes: Path, records: Path, words: list[re.Pattern[str]]) -> list[str]:
     """`commit` is the full id. Everything is looked at, so that one call names all there is to do."""
     found = []
@@ -202,7 +242,69 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
         (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
     ) if (every_system or check != "linux") and not _has_record(records, commit, check)]
-    return [*found, *_security(records, commit, text), *(_windows(commit) if every_system else ()), *_git(version, commit)]
+    return [*found, *_security(records, commit, text), *(_windows(commit) if every_system else ()), *_git(version, commit), *_in_public(version, commit)]
+
+
+# --- Bringing merged work to GitHub ------------------------------------------------------------
+
+
+def _unfit(version: str, commit: str, there: str, words: list[re.Pattern[str]], authors: list[str]) -> Iterator[str]:
+    """Why the commits that GitHub does not have yet must not go there. An address or a word is never printed."""
+    if _run(["git", "merge-base", "--is-ancestor", there, commit])[0]:
+        yield f"a commit that release/{version} can move to: it is at {there} on GitHub; merge that in first"
+        return
+    new = f"{there}..{commit}"
+    code, out = _run(["git", "log", "--format=%h%x09%ae%x09%ce", new])
+    people = [line.split("\t") for line in out.splitlines()]
+    if code or not people or any(len(one) != 3 for one in people):
+        yield "the authors of the new commits: git could not be asked"
+    else:
+        known = {"noreply@github.com", *(one.lower() for one in authors)}
+        for short, *addresses in people:
+            if any(one.lower() not in known and not one.lower().endswith("@users.noreply.github.com") for one in addresses):
+                yield f"an address that all may see, as author and committer of {short} (one that may be seen: --author ADDRESS)"
+    from verify import places_with  # it imports this file
+
+    plain = ["git", "-c", "core.quotePath=false"]
+    asked = [_run(command) for command in (
+        [*plain, "log", "-p", "-c", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x1e%h", new],
+        ["git", "log", "--format=%x1e%h%n%an%n%cn%n%B", new],
+    )]
+    if any(code for code, _ in asked):
+        yield "a comparison with the private words: git could not be asked"
+    else:
+        for place in places_with(words, "", asked[0][1], asked[1][1])[0]:
+            yield f"new commits without private words: look at {place}"
+    if _run(["git", "branch", "--all", "--contains", commit])[1].strip() == "":
+        yield "a branch here that holds this commit: the security look reads branches"
+    code, out = _run([sys.executable, "scripts/security_audit.py", "--include-git-history"], limit=600)
+    if code:
+        yield f"a security look that passes (exit {code}): uv run scripts/security_audit.py --include-git-history"
+
+
+def push(version: str, commit: str, words: list[re.Pattern[str]], authors: list[str]) -> int:
+    for which in ([], ["--push"]):
+        code, out = _run(["git", "remote", "get-url", *which, "origin"])
+        if code or not re.search(rf"[/:]{re.escape(_REPO)}(?:\.git)?/?$", out.strip()):
+            raise CannotStart(f"origin has to be {REPO_URL}")
+    code, out = _run(["git", "fetch", "--quiet", "origin"])
+    there, why = _branch(version) if code == 0 else ("", f"GitHub could not be asked: {' '.join(out.split())[:200]}")
+    if there == commit:
+        print(f"ok release/{version} is at {commit} already")
+        return 0
+    found = list(_unfit(version, commit, there, words, authors)) if there else [f"release/{version} on GitHub: {why}"]
+    for one in found:
+        print(f"MISSING {one}")
+    if found:
+        print(f"nothing was pushed: {len(found)} missing for {commit}")
+        return 1
+    # No tag goes along, whatever the settings of git say: `tag` and the owner decide about those.
+    code, out = _run(["git", "push", "--no-follow-tags", "origin", f"{commit}:refs/heads/release/{version}"], limit=600)
+    if code or _branch(version)[0] != commit:
+        print(f"FAIL git push: {out.strip()[-1000:]}", file=sys.stderr)
+        return 1
+    print(f"ok release/{version} is at {commit}")
+    return 0
 
 
 # --- Apple's git -----------------------------------------------------------------------------
@@ -245,14 +347,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Say what is missing before a commit of AnchorWiki may get its version tag.")
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb, about in (("apple-git", "do the steps with the git that comes with macOS, and record it"),
-                        ("ready", "name all that is missing; changes nothing"), ("tag", "make the tag here when nothing is missing; pushes nothing")):
+                        ("ready", "name all that is missing; changes nothing"), ("tag", "make the tag here when nothing is missing; pushes nothing"),
+                        ("push", "bring merged work to release/X.Y.Z on GitHub when nothing speaks against it")):
         one = verbs.add_parser(verb, help=about)
         if verb != "apple-git":
             one.add_argument("version", help="X.Y.Z, without v")
         one.add_argument("commit")
-        if verb != "apple-git":
+        if verb in ("ready", "tag"):
             one.add_argument("--notes", required=True, type=Path, metavar="FILE", help="the text of the release")
+        if verb != "apple-git":
             one.add_argument("--private-words", required=True, type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
+        if verb == "push":
+            one.add_argument("--author", action="append", default=[], metavar="ADDRESS", help="an address of an author that may be seen by all; may be given again")
+            continue
         one.add_argument("--records", required=True, type=Path, metavar="DIR", help="a folder outside the repository")
     args = parser.parse_args(argv)
     if os.environ.get(RUNS):
@@ -260,11 +367,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         commit = full_id(args.commit)
-        record_file(args.records, commit, APPLE_GIT)
+        if args.verb != "push":
+            record_file(args.records, commit, APPLE_GIT)
         if args.verb == "apple-git":
             return apple_git(commit, args.records)
         if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
             raise CannotStart(f"{args.version} is no X.Y.Z")
+        if args.verb == "push":
+            return push(args.version, commit, private_words(args.private_words, ROOT), args.author)
         found = missing(args.version, commit, args.notes, args.records, private_words(args.private_words, ROOT))
     except CannotStart as why:
         print(f"FAILED could not start: {why}", file=sys.stderr)

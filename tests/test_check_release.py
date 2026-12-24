@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,8 @@ class TestCheckRelease(unittest.TestCase):
             "git rev-parse": (0, COMMIT + "\n"), "git show": (0, '__version__ = "1.2.0"\n'), "git remote": (0, script.REPO_URL + ".git\n"), "git fetch": (0, ""),
             "git branch": (0, "  origin/next\n"), "git merge-base": (0, ""), "git ls-remote": (0, ""), "git show-ref": (1, ""), "git tag": (0, ""),
         }
+        self.branch = (0, f"{COMMIT}\trefs/heads/release/1.2.0\n")
+        self.public = (0, self.seen(["v1.2.0"], ["What goes into 1.2.0"]))
         self.ran: list[list[str]] = []
         self.enterContext(mock.patch.object(script, "_run", self.answer))
         self.enterContext(mock.patch.dict(os.environ))
@@ -45,11 +48,19 @@ class TestCheckRelease(unittest.TestCase):
     def look(self, text: str) -> None:
         (self.records / COMMIT / "security-look.txt").write_text(text, encoding="utf-8")
 
+    def seen(self, milestones: list[str], pinned: list[str]) -> str:
+        return json.dumps({"data": {"repository": {"milestones": {"nodes": [{"title": one} for one in milestones]},
+                                                   "pinnedIssues": {"nodes": [{"issue": {"title": one}} for one in pinned]}}}})
+
     def answer(self, command: list[str], *_: object, **__: object) -> tuple[int, str]:
         self.ran.append(command)
         key = " ".join(command[:2])
         if key == "gh run":
             return self.said.get(key) or (0, json.dumps(self.runs if command[2] == "list" else {"jobs": self.jobs}))
+        if key == "gh api":
+            return self.public
+        if key == "git ls-remote" and command[3].startswith("refs/heads/"):
+            return self.branch
         return self.said[key]
 
     def call(self, verb: str = "ready", version: str = "1.2.0") -> tuple[int, str]:
@@ -124,6 +135,8 @@ class TestCheckRelease(unittest.TestCase):
         self.runs = []
         self.refused("MISSING Linux", "MISSING Windows")
         self.said["git show"] = (0, '__version__ = "0.9.0"\n')
+        self.branch = (0, f"{COMMIT}\trefs/heads/release/0.9.0\n")
+        self.public = (0, self.seen(["v0.9.0"], ["What goes into 0.9.0"]))
         self.assertEqual(self.call(version="0.9.0")[0], 0)
         script.record_file(self.records, COMMIT, "macos").unlink()
         code, out = self.call(version="0.9.0")
@@ -165,6 +178,32 @@ class TestCheckRelease(unittest.TestCase):
                 self.words.unlink(missing_ok=True) if text is None else self.words.write_text(text, encoding="utf-8")
                 self.assertEqual(self.call()[0], 2)
 
+    def test_the_branch_on_github_is_at_this_commit(self) -> None:
+        for answer, said in (((0, ""), "it is not there"), ((0, f"{OTHER}\trefs/heads/release/1.2.0\n"), f"it is at {OTHER}"),
+                             ((0, f"{COMMIT}\trefs/heads/old/refs/heads/release/1.2.0\n"), "it is not there"), ((128, "no network"), "could not be asked: no network")):
+            with self.subTest(said):
+                self.branch = answer
+                self.refused(said)
+
+    def test_the_milestone_and_the_pinned_issue_are_there(self) -> None:
+        for milestones, pinned, said in (
+            ([], ["What goes into 1.2.0"], "the milestone v1.2.0"), (["v1.2.01", "v1.2"], ["1.2.0"], "the milestone v1.2.0"),
+            (["v1.2.0"], [], "a pinned issue with 1.2.0"), (["v1.2.0"], ["11.2.0", "1.2.01", "1.2.0.1", "1.2"], "a pinned issue with 1.2.0"),
+        ):
+            with self.subTest(milestones=milestones, pinned=pinned):
+                self.public = (0, self.seen(milestones, pinned))
+                self.refused(said)
+        for title in ("1.2.0", "v1.2.0", "In 1.2.0.", "1.2.0에서 만드는 것"):
+            with self.subTest(title):
+                self.public = (0, self.seen(["v1.2.0"], [title]))
+                self.assertEqual(self.call()[0], 0)
+
+    def test_github_that_cannot_be_asked_is_missing(self) -> None:
+        for answer in ((1, "not logged in"), (0, ""), (0, "[]"), (0, '{"data": {"repository": null}}')):
+            with self.subTest(answer=answer):
+                self.public = answer
+                self.refused("the milestone and the pinned issue: GitHub could not be asked")
+
     def test_what_cannot_start(self) -> None:
         self.assertEqual(self.call(version="1.2.0.dev0")[0], 2)
         self.records = script.ROOT / "records"
@@ -193,6 +232,107 @@ class TestCheckRelease(unittest.TestCase):
             self.assertFalse(file.exists())
         self.assertEqual(self.apple()[0], 0)
         self.assertIn("Apple Git", json.loads(file.read_text(encoding="utf-8"))["said"])
+
+
+class TestPush(unittest.TestCase):
+    """With git itself, between two made-up folders. Only the address of origin and the security look are answered here."""
+
+    def setUp(self) -> None:
+        top = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve()
+        self.server, self.work, self.words = top / "server", top / "work", top / "words.txt"
+        self.words.write_text("quillfeather\n", encoding="utf-8")
+        self.audit = (0, "")
+        self.address = script.REPO_URL + ".git\n"
+        self.enterContext(mock.patch.object(script, "_run", self.answer))
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(script.RUNS, None)
+        self.server.mkdir()
+        self.work.mkdir()
+        self.git("init", "-q", "--bare", at=self.server)
+        self.git("init", "-q", "-b", "release/1.2.0")
+        self.git("remote", "add", "origin", self.server.as_uri())
+        self.git("config", "user.name", "Example Person")
+        self.git("config", "user.email", "1+person@users.noreply.github.com")
+        self.first = self.commit("feat: the beginning")
+        self.git("push", "-q", "origin", "release/1.2.0")
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=at or self.work, check=True, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def commit(self, message: str, text: str = "", *more: str) -> str:
+        (self.work / "notes.txt").write_text(f"{message}\n{text}\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message, *more)
+        return self.git("rev-parse", "HEAD")
+
+    def answer(self, command: list[str], *_: object, **__: object) -> tuple[int, str]:
+        if command[:3] == ["git", "remote", "get-url"]:
+            return 0, self.address
+        if "scripts/security_audit.py" in command:
+            return self.audit
+        done = subprocess.run(command, cwd=self.work, capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout if done.returncode == 0 else done.stdout + done.stderr
+
+    def push(self, code: int, *more: str) -> str:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            got = script.main(["push", "1.2.0", "HEAD", "--private-words", str(self.words), *more])
+        self.assertEqual(got, code, out.getvalue())
+        return out.getvalue()
+
+    def there(self) -> str:
+        return self.git("for-each-ref", "--format=%(objectname) %(refname)", at=self.server)
+
+    def refused(self, *words: str) -> str:
+        before = self.there()
+        out = self.push(1)
+        for word in words:
+            self.assertIn(word, out)
+        self.assertEqual(out.count("MISSING "), len(words), out)
+        self.assertEqual(self.there(), before)
+        return out
+
+    def test_good_work_goes_to_the_branch_and_nothing_else_does(self) -> None:
+        new = self.commit("feat: more")
+        self.git("tag", "-a", "v1.2.0", "-m", "made too early")
+        self.git("config", "push.followTags", "true")
+        self.push(0)
+        self.assertEqual(self.there(), f"{new} refs/heads/release/1.2.0")
+        self.assertIn("already", self.push(0))
+
+    def test_an_address_of_a_person_is_named_by_its_commit_only(self) -> None:
+        new = self.commit("feat: more", "", "--author", "Example Guest <guest@example.org>")
+        out = self.refused(f"author and committer of {new[:7]}")
+        self.assertNotIn("guest@", out)
+        self.push(0, "--author", "guest@example.org")
+
+    def test_a_private_word_in_any_new_commit(self) -> None:
+        self.commit("feat: more", "by Quillfeather")
+        self.commit("feat: taken out again")
+        self.commit("feat: thanks to Quillfeather")
+        self.commit("feat: the last", "", "--author", "Quillfeather <2+other@users.noreply.github.com>")
+        out = self.refused("notes.txt:2 in commit", "notes.txt:1 in commit", "message of", "message of")
+        self.assertNotIn("uillfeather", out)
+
+    def test_a_security_look_that_fails(self) -> None:
+        self.commit("feat: more")
+        for code in (1, 2, 4):
+            with self.subTest(code):
+                self.audit = (code, "")
+                self.refused(f"a security look that passes (exit {code})")
+
+    def test_the_branch_moves_only_forward_and_is_not_made_here(self) -> None:
+        self.commit("feat: from another computer")
+        self.git("push", "-q", "origin", "release/1.2.0")
+        self.git("reset", "-q", "--hard", self.first)
+        self.commit("feat: more")
+        self.refused("a commit that release/1.2.0 can move to")
+        self.git("update-ref", "-d", "refs/heads/release/1.2.0", at=self.server)
+        self.refused("release/1.2.0 on GitHub: it is not there")
+
+    def test_another_origin_cannot_start(self) -> None:
+        self.commit("feat: more")
+        self.address = "https://example.org/other.git\n"
+        self.push(2)
 
 
 if __name__ == "__main__":
