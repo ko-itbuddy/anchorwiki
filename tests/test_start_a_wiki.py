@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -18,9 +19,10 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from scripts import check, init, query, words  # noqa: E402
-from tests.test_peers import PeersCase  # noqa: E402
+from tests.test_peers import PeersCase, run  # noqa: E402
 
 NO_WIKI = "there is no knowledge base in"
 TO_MAKE = "uv run scripts/init.py "
@@ -98,6 +100,46 @@ class TestNoWikiYet(ElsewhereCase):
         said = self.refused(words, "--missing", "--kb", "@Kb 2")
         self.assertIn("is not on your list", said)
         self.assertNotIn(TO_MAKE, said)
+
+
+class TestHowManyLackWords(ElsewhereCase):
+    def counted(self, kb: str) -> dict:
+        said = self.ok(words, "--kb", kb, "--missing", "--count")
+        self.assertEqual(len(said.splitlines()), 1, said)
+        return json.loads(said)
+
+    def listed(self, kb: str) -> dict[str, int]:
+        rows = json.loads(self.ok(words, "--kb", kb, "--missing"))
+        return {kind: sum(row["type"] == kind for row in rows) for kind in sorted({row["type"] for row in rows})}
+
+    def test_as_many_as_the_list_has_by_type(self) -> None:
+        from hosted import accept_places
+        from test_query_alignment import _shop_kb_copy
+
+        shop, _, _ = _shop_kb_copy(self)
+        accept_places(self, shop, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
+        codec = SqlDumpCodec()
+        rows = codec.read(str(shop / "dumps"))  # the example has words for its rows: start without them
+        for table, column in (("term", "concept"), ("node_concept", "concept"), ("concept", "key")):
+            rows.set_table(table, [r for r in rows.table(table) if not r[column].startswith("say.")])
+        rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
+        codec.write(str(shop / "dumps"), rows)
+        before = self.counted(str(shop))
+        self.assertEqual(before["without_words"], self.listed(str(shop)))
+        one = json.loads(self.ok(words, "--kb", str(shop), "--missing"))[0]
+        self.ok(words, "--kb", str(shop), "--row", one["id"], "--add", "zzz qqq")
+        after = self.counted(str(shop))
+        self.assertEqual(after["of"], before["of"])
+        self.assertEqual(after["without_words"].get(one["type"], 0), before["without_words"][one["type"]] - 1)
+        self.assertEqual(after["without_words"], self.listed(str(shop)))
+
+    def test_an_empty_wiki(self) -> None:
+        self.ok(init, "--pack", "code-repo", "--kb", "kb")
+        self.assertEqual(self.counted("kb"), {"without_words": {}, "of": {}})
+
+    def test_the_count_belongs_to_the_missing_ones(self) -> None:
+        self.ok(init, "--pack", "code-repo", "--kb", "kb")
+        self.assertIn("--count", self.refused(words, "--kb", "kb", "--review", "--count"))
 
 
 if __name__ == "__main__":
