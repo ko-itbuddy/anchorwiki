@@ -31,6 +31,28 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 `packs/code-repo`는 코드와 문서를 함께 다루는 기본 양식입니다.
 
+### 저장소마다 하나, 또는 여러 저장소를 하나로
+
+- **저장소마다 하나:** 한 저장소의 코드와 문서만 묻는다면 지식 베이스를 그 저장소 안에 둡니다.
+- **여러 저장소를 하나로:** 화면과 서버처럼 저장소를 건너는 질문이 있으면, 저장소들 옆에 위키 저장소를 따로 둡니다.
+
+저장소 안에 둘 때:
+
+```bash
+uv run scripts/init.py --pack code-repo --name <이름> --visibility private --kb <저장소 폴더>/kb
+uv run scripts/add_source.py <이름> .. --kind code --branch main --kb <저장소 폴더>/kb
+```
+
+옆에 따로 둘 때. `<폴더>`는 위키 폴더와 나란히 있는 저장소 폴더의 이름이고, `add_source.py`는 저장소마다 한 번씩 실행합니다.
+
+```bash
+git init -b main ../<이름>-wiki
+uv run scripts/init.py --pack code-repo --name <이름> --visibility private --kb ../<이름>-wiki/kb
+uv run scripts/add_source.py <폴더> ../../<폴더> --kind code --branch main --kb ../<이름>-wiki/kb
+```
+
+`add_source.py`에 적는 폴더 위치는 지식 베이스 폴더(`kb`)에서 본 위치입니다. 두 방식 모두 `kb/`의 파일을 커밋합니다. 저장소 안에 두면 코드와 같은 저장소에 올라가서, 그 저장소를 읽는 사람이 위키도 읽습니다. 옆에 두면 위키 저장소에만 올라가고 코드 저장소에는 아무것도 생기지 않습니다. 어느 방식이든 공개 저장소로 push하면 AnchorWiki가 멈춥니다. `uv run scripts/peers.py add <kb 폴더>`로 목록에 올려 두면 `--kb` 뒤에 폴더 대신 이름을 쓸 수 있습니다.
+
 ## 2. 저장소에 무엇이 올라가는지 알아 두기
 
 원본은 `kb/dumps/`의 SQL 파일입니다. `kb.db`는 그 파일로 언제든 다시 만들 수 있으니 올리지 않습니다. `init.py`가 만든 `kb/.gitignore`가 `kb.db`와 이 컴퓨터에서만 쓰는 `.state/` 폴더를 빼 줍니다.
