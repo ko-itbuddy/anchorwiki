@@ -85,6 +85,10 @@ class BothAnswers(unittest.TestCase):
     def test_texts_of_two_places_are_not_joined(self) -> None:
         self.assertEqual(both(adf_texts(text("환불규칙")), Counter(), "<p>환불</p><p>규칙</p>").lost, Counter({"text": 1}))
 
+    def test_an_element_is_one_sign(self) -> None:
+        page = '<p style="text-decoration: underline line-through"><s style="text-decoration:line-through">가</s></p><h2/>'
+        self.assertEqual(storage_signs(page), Counter({STRUCK: 2, HEADING: 1}))
+
     def test_an_empty_answer_loses_everything(self) -> None:
         found = self.ticket("")
         self.assertEqual(found.lost.total(), found.texts)

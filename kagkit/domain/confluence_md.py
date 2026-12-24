@@ -1,16 +1,19 @@
 """Pure Confluence storage-XHTML to Markdown converter and URL parser.
 
 Only imports from `PURE_STDLIB` so it stays valid inside `kagkit/domain/`.
+`html.parser` reads the tags, as an XML parser stops at the first fault and the rest of a broken page would be lost;
+it knows no entity that a page declares and opens nothing outside.
 """
 
 from __future__ import annotations
 
-import html
 import html.entities
-import re
 from collections import Counter, deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from kagkit.domain.design_unit import sanitize_unit_slug
 from kagkit.domain.jira_md import parse_jira_url
@@ -18,93 +21,65 @@ from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 from kagkit.domain.unit_links import UnitLink, host_of, page_at, ticket_at
 
-_ATTACHMENT_IMG_RE = re.compile(
-    r'<ri:attachment[^>]*ri:filename="([^"]+)"', re.IGNORECASE
-)
-_HTML_IMG_SRC_RE = re.compile(
-    r'<img[^>]*\bsrc=["\']([^"\']+)["\']', re.IGNORECASE
-)
-# An attribute value holds no `<` in XML: a quote that is never closed ends at the next tag.
-_TOKEN_RE = re.compile(
-    r"<!--.*?-->|<!\[CDATA\[(?P<cdata>.*?)\]\]>"
-    r"|<(?P<close>/?)(?P<name>[A-Za-z][\w:.-]*)(?P<attrs>(?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*)>",
-    re.DOTALL,
-)
-_ATTR_RE = re.compile(r"([\w:.-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
-_LINE_THROUGH_RE = re.compile(r"text-decoration[^;]*:[^;]*line-through", re.IGNORECASE)
-_CONF_WIKI_RE = re.compile(
-    r"^https?://([^/]+)(?:/wiki)?/spaces/([^/]+)/pages/(\d+)(?:/([^?#]*))?",
-    re.IGNORECASE,
-)
-_CONF_SPACE_RE = re.compile(
-    r"^https?://([^/]+)(?:/wiki)?/spaces/([^/?#]+)(?:/overview)?/?(?:[?#].*)?$",
-    re.IGNORECASE,
-)
-_CONF_VIEWPAGE_RE = re.compile(
-    r"^https?://([^/]+).*?[?&]pageId=(\d+)",
-    re.IGNORECASE,
-)
-_BARE_PAGE_ID_RE = re.compile(r"^\d+$")
-
-_IMAGE_EXT_RE = re.compile(r"\.(?:png|jpe?g|webp|svg)$", re.IGNORECASE)
+_IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 
 
-_ENTITY_RE = re.compile(r"&(?:#(\d{1,7})|#[xX]([0-9A-Fa-f]{1,6})|([A-Za-z]\w{1,30}));")
+def _is_number(text: str) -> bool:
+    return text.isascii() and text.isdigit()
+
+
+def _sign(name: str) -> str | None:
+    """What stands between `&` and `;`. A page is XML: a number means the character of that number, not what HTML makes of it."""
+    if not name.startswith("#"):
+        return html.entities.html5.get(f"{name};")
+    digits, base = (name[2:], 16) if name[1:2] in ("x", "X") else (name[1:], 10)
+    if not (digits.isascii() and digits.isalnum() and len(digits) <= 7):
+        return None
+    try:
+        code = int(digits, base)
+    except ValueError:
+        return None
+    return chr(code) if 0 < code < 0x110000 and not 0xD800 <= code < 0xE000 else None
 
 
 def _unescape_entities(text: str) -> str:
-    """Each entity once. One that is not known stays as it stands.
-
-    A page is XML: a number means the character of that number. `html.unescape` reads it by the rules of HTML,
-    and reads a short name at the start of an unknown one, so it gets whole known names only.
-    """
-
-    def one(match: re.Match[str]) -> str:
-        if name := match.group(3):
-            return html.unescape(match.group()) if f"{name};" in html.entities.html5 else match.group()
-        code = int(match.group(1)) if match.group(1) else int(match.group(2), 16)
-        return chr(code) if 0 < code < 0x110000 and not 0xD800 <= code < 0xE000 else match.group()
-
-    return _ENTITY_RE.sub(one, text).replace("\u00a0", " ")
+    """Each entity once. One that is not known, or has no semicolon, stays as it stands."""
+    first, *others = text.split("&")
+    out = [first]
+    for piece in others:
+        name, end, after = piece.partition(";")
+        sign = _sign(name) if end else None
+        out.append(f"&{piece}" if sign is None else sign + after)
+    return "".join(out).replace("\u00a0", " ")
 
 
 def parse_confluence_url(url_or_id: str) -> dict[str, Any]:
     """Parse a Confluence page URL or numeric page ID into canonical metadata."""
     raw = url_or_id.strip()
-    if _BARE_PAGE_ID_RE.match(raw):
-        return {
-            "page_id": raw,
-            "space_key": "",
-            "host": "",
-            "slug": f"page-{raw}",
-        }
-    m = _CONF_WIKI_RE.match(raw)
-    if m:
-        host, space_key, page_id, slug = m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip()
-        return {
-            "page_id": page_id,
-            "space_key": space_key,
-            "host": host,
-            "slug": sanitize_unit_slug(f"confluence-{page_id}-{slug}" if slug else f"confluence-{page_id}"),
-        }
-    ms = _CONF_SPACE_RE.match(raw)
-    if ms:
-        host, space_key = ms.group(1), ms.group(2)
-        return {
-            "page_id": "",
-            "space_key": space_key,
-            "host": host,
-            "slug": sanitize_unit_slug(f"confluence-space-{space_key}"),
-        }
-    mv = _CONF_VIEWPAGE_RE.match(raw)
-    if mv:
-        host, page_id = mv.group(1), mv.group(2)
-        return {
-            "page_id": page_id,
-            "space_key": "",
-            "host": host,
-            "slug": sanitize_unit_slug(f"confluence-{page_id}"),
-        }
+
+    def found(page_id: str, space_key: str, host: str, slug: str) -> dict[str, Any]:
+        return {"page_id": page_id, "space_key": space_key, "host": host, "slug": slug}
+
+    if _is_number(raw):
+        return found(raw, "", "", f"page-{raw}")
+    try:
+        address = urlsplit(raw)
+    except ValueError:
+        address = urlsplit("")
+    if address.scheme in ("http", "https") and address.netloc:
+        host, parts = address.netloc, address.path.split("/")[1:]
+        if parts and parts[0].lower() == "wiki":
+            del parts[0]
+        if len(parts) > 1 and parts[0].lower() == "spaces" and parts[1]:
+            space, below = parts[1], parts[2:]
+            if len(below) > 1 and below[0].lower() == "pages" and _is_number(below[1]):
+                title = "/".join(below[2:]).strip()
+                return found(below[1], space, host, sanitize_unit_slug(f"confluence-{below[1]}" + (f"-{title}" if title else "")))
+            if "/".join(below).lower() in ("", "overview", "overview/"):
+                return found("", space, host, sanitize_unit_slug(f"confluence-space-{space}"))
+        for name, value in parse_qsl(address.query):
+            if name.lower() == "pageid" and _is_number(value):
+                return found(value, "", host, sanitize_unit_slug(f"confluence-{value}"))
     raise ValueError(f"not a valid Confluence URL or page ID: {url_or_id!r}")
 
 
@@ -119,10 +94,14 @@ def link_to(address: str, own_site: str = "") -> UnitLink | None:
         return ticket_at(ticket["ticket_key"], ticket["origin_url"])
     except ValueError:
         pass
-    if not (_CONF_WIKI_RE.match(address) or _CONF_VIEWPAGE_RE.match(address)) or not host_of(address):
+    try:
+        page = parse_confluence_url(address)
+    except ValueError:
         return None
-    number = parse_confluence_url(address)["page_id"]
-    return page_at(number, url=address.split("?")[0].split("#")[0] + ("" if _CONF_WIKI_RE.match(address) else f"?pageId={number}"))
+    if not page["page_id"] or not host_of(address):
+        return None
+    number = page["page_id"]
+    return page_at(number, url=address.split("?")[0].split("#")[0] + ("" if page["space_key"] else f"?pageId={number}"))
 
 
 @dataclass
@@ -152,31 +131,113 @@ _EMPTY = frozenset({"br", "hr", "img", "col"})
 _DEEPEST = 200  # elements inside each other; what stands deeper keeps its text and loses its form
 
 
-def _parse(xhtml: str) -> _Element:
-    root = _Element("")
-    open_ones, at = [root], 0
-    for token in _TOKEN_RE.finditer(xhtml):
-        if token.start() > at:
-            open_ones[-1].children.append(_unescape_entities(xhtml[at:token.start()]))
-        at = token.end()
-        if token["cdata"] is not None:
-            open_ones[-1].children.append(token["cdata"])
-        if not token["name"]:
-            continue
-        name = token["name"].lower()
-        if token["close"]:
-            for depth in range(len(open_ones) - 1, 0, -1):
-                if open_ones[depth].name == name:
-                    del open_ones[depth:]
-                    break
-            continue
-        attrs = {key.lower(): _unescape_entities(one or other) for key, one, other in _ATTR_RE.findall(token["attrs"])}
-        element = _Element(name, attrs)
-        open_ones[-1].children.append(element)
-        if name not in _EMPTY and not token["attrs"].rstrip().endswith("/") and len(open_ones) < _DEEPEST:
-            open_ones.append(element)
-    open_ones[-1].children.append(_unescape_entities(xhtml[at:]))
-    return root
+class _Page(HTMLParser):
+    """The elements of a page. `faults` counts the places that are not well formed: their text is kept."""
+
+    CDATA_CONTENT_ELEMENTS = RCDATA_CONTENT_ELEMENTS = ()  # XML knows no element whose content is read in another way
+
+    def __init__(self, xhtml: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _Element("")
+        self.open_ones = [self.root]
+        self.faults = 0
+        self.is_tag = False
+        self._read(xhtml.replace("\r\n", "\n"))
+        self.faults += len(self.open_ones) > 1
+
+    def _read(self, xhtml: str) -> None:
+        """In XML a `<` always begins markup, so each piece from one to the next is read alone: a quote that is never
+        closed spoils one tag, not the page. `HTMLParser` ends a CDATA section at `] ]>` too, so it gets none."""
+        at, end_of = 0, {"<!--": "-->", "<![CDATA[": "]]>", "<?": "?>"}
+        while at < len(xhtml):
+            if xhtml[at] != "<":
+                at, begin = self._next(xhtml, at), at
+                self._say(_unescape_entities(xhtml[begin:at]))
+                continue
+            opening = next((sign for sign in end_of if xhtml.startswith(sign, at)), "")
+            if opening:
+                begin = at + len(opening)
+                end = xhtml.find(end_of[opening], begin)
+                if end >= 0:
+                    if opening == "<![CDATA[":
+                        self._say(xhtml[begin:end])
+                    at = end + len(end_of[opening])
+                    continue
+                del end_of[opening]  # none is closed from here on: do not look through the page again
+            at, begin = self._next(xhtml, at + 1), at
+            self._tag(xhtml[begin:at])
+
+    @staticmethod
+    def _next(xhtml: str, at: int) -> int:
+        found = xhtml.find("<", at)
+        return len(xhtml) if found < 0 else found
+
+    def _say(self, text: str) -> None:
+        self.open_ones[-1].children.append(text)
+
+    def _tag(self, piece: str) -> None:
+        """One tag and the text after it. What is no tag is text."""
+        self.is_tag = False
+        if piece[1:3].lstrip("/")[:1].isalpha():
+            self.reset()
+            self.feed(piece.replace("&", "&amp;"))  # entities are read here by the rules of XML, not there by those of HTML
+            self.close()
+        if not self.is_tag:
+            self.faults += 1
+            self._say(_unescape_entities(piece))
+
+    def _add(self, name: str, attrs: list[tuple[str, str | None]]) -> _Element | None:
+        if not all(sign.isalnum() or sign in ":._-" for sign in name):
+            return None  # `<someone@example.org>`
+        self.is_tag = True
+        self.faults += any(value is None for _, value in attrs)  # XML has no attribute without a value
+        element = _Element(name, {key: _unescape_entities(value or "") for key, value in attrs})
+        self.open_ones[-1].children.append(element)
+        return element
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = self._add(tag, attrs)
+        if element and tag not in _EMPTY and len(self.open_ones) < _DEEPEST:
+            self.open_ones.append(element)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._add(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        self.is_tag = True
+        if tag in _EMPTY:
+            return
+        depth = next((at for at in range(len(self.open_ones) - 1, 0, -1) if self.open_ones[at].name == tag), 0)
+        self.faults += depth != len(self.open_ones) - 1 or not depth
+        if depth:
+            del self.open_ones[depth:]
+
+    def handle_data(self, data: str) -> None:
+        if self.is_tag:
+            self._say(_unescape_entities(data))
+
+
+def _elements(root: _Element) -> Iterator[_Element]:
+    waiting = root.elements()[::-1]
+    while waiting:
+        element = waiting.pop()
+        yield element
+        waiting += element.elements()[::-1]
+
+
+def storage_elements(xhtml: str) -> Iterator[_Element]:
+    """Every element of a page, in the order of the page."""
+    return _elements(_Page(xhtml).root)
+
+
+def is_struck(element: _Element) -> bool:
+    """By its name or by its style."""
+    return element.name in _STRUCK or _struck_by_style(element)
+
+
+def _struck_by_style(element: _Element) -> bool:
+    rules = (rule.partition(":") for rule in element.attrs.get("style", "").lower().split(";"))
+    return any(name.strip().startswith("text-decoration") and "line-through" in value for name, _, value in rules)
 
 
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
@@ -186,6 +247,7 @@ _MACROS = frozenset({"ac:structured-macro", "ac:macro"})
 _OWN_LINES = _LISTS | _MACROS | {"table", "pre"}
 _PARAGRAPHS = frozenset({"p", "div", "blockquote", "table", "ac:rich-text-body", "ac:layout-cell", "ac:adf-content", "ac:caption"})
 _NOT_SHOWN = frozenset({"ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute", "ac:adf-fallback", "ac:parameter"})
+_PARTS = frozenset({"ac:parameter", "ac:rich-text-body", "ac:plain-text-body", "ac:link-body", "ac:plain-text-link-body"})
 _CODE_MACROS = frozenset({"code", "noformat"})
 _WITHOUT_TEXT = frozenset({"toc", "toc-zone", "anchor", "status", "jira"})
 _HOW_IT_LOOKS = frozenset(
@@ -200,8 +262,9 @@ _HOW_IT_LOOKS = frozenset(
 class _Writer:
     """Writes the elements as Markdown. `away` counts what the page shows and its text does not hold."""
 
-    def __init__(self, own_site: str = "") -> None:
+    def __init__(self, own_site: str = "", broken: bool = False) -> None:
         self.own_site = own_site
+        self.broken = broken  # the page is not well formed
         self.links: dict[UnitLink, None] = {}  # what stands in the text now: nothing that is struck through
         self.struck = 0
         self.away: Counter[str] = Counter()
@@ -215,7 +278,7 @@ class _Writer:
             self.links[link] = None
 
     def line(self, element: _Element) -> str:
-        struck = bool(_LINE_THROUGH_RE.search(element.attrs.get("style", "")))
+        struck = _struck_by_style(element)
         self.struck += struck
         text = " ".join(self.all(element, inline=True).split())
         self.struck -= struck
@@ -228,7 +291,7 @@ class _Writer:
         if name in _HEADINGS:
             title = self.line(element)
             return f" {title} " if inline else f"\n\n{'#' * int(name[1])} {title}\n\n"
-        if name in _STRUCK or _LINE_THROUGH_RE.search(element.attrs.get("style", "")):
+        if is_struck(element):
             self.struck += 1
             inner = strike(self.all(element, inline))
             self.struck -= 1
@@ -239,9 +302,9 @@ class _Writer:
         if name in _LISTS:
             return " " + " ".join(self.line(item) for item in element.elements()) + " " if inline else self.items(element) + "\n\n"
         if name in _MACROS:
-            return self.macro(element, inline)
+            return self.macro(element, inline) + self.astray(element, inline)
         if name in ("a", "ac:link"):
-            return self.link(element)
+            return self.link(element) + (self.astray(element, inline) if name == "ac:link" else "")
         if name == "ac:adf-extension":
             return self.all(element if element.first("ac:adf-content") else element.first("ac:adf-fallback") or element, inline)
         if name.startswith("ri:"):
@@ -262,6 +325,15 @@ class _Writer:
         if name == "hr":
             return "\n\n"
         return f"\n{self.all(element, inline)}\n\n" if name in _PARAGRAPHS else self.all(element, inline)
+
+    def astray(self, element: _Element, inline: bool) -> str:
+        """What stands in a macro or a link and is no part of it: the text after one that is never closed."""
+        if not self.broken:
+            return ""
+        return self.all(_Element("", children=[
+            child for child in element.children
+            if isinstance(child, str) or not (child.name in _PARTS or child.name.startswith("ri:"))
+        ]), inline)
 
     def items(self, element: _Element) -> str:
         out = []
@@ -362,10 +434,14 @@ def _tidy(text: str) -> str:
     return "\n".join(lines).strip()
 
 
-def _image_names(xhtml: str) -> tuple[str, ...]:
-    names = [_unescape_entities(name).strip() for name in _ATTACHMENT_IMG_RE.findall(xhtml)]
-    names += [src.split("?", 1)[0].rsplit("/", 1)[-1].strip() for src in _HTML_IMG_SRC_RE.findall(xhtml)]
-    return tuple(dict.fromkeys(name for name in names if _IMAGE_EXT_RE.search(name)))
+def _image_names(root: _Element) -> tuple[str, ...]:
+    attached, shown = [], []
+    for element in _elements(root):
+        if element.name == "ri:attachment":
+            attached.append(element.attrs.get("ri:filename", "").strip())
+        elif element.name == "img":
+            shown.append(element.attrs.get("src", "").split("?", 1)[0].rsplit("/", 1)[-1].strip())
+    return tuple(dict.fromkeys(name for name in attached + shown if name.lower().endswith(_IMAGES)))
 
 
 def confluence_storage_to_markdown(
@@ -373,15 +449,19 @@ def confluence_storage_to_markdown(
 ) -> tuple[str, tuple[str, ...]]:
     """Convert Confluence storage XHTML to Markdown and the names of its attached images.
 
-    What the page shows and its storage text does not hold is added to `left_out`, and
+    What the page shows and its storage text does not hold is added to `left_out`, also how many places are not
+    well formed, and
     each page and ticket that it links to is added to `links`.
     """
     if not xhtml:
         return "", ()
-    writer = _Writer(own_site)
-    text = _tidy(writer.all(_parse(xhtml.replace("\r\n", "\n"))))
+    page = _Page(xhtml)
+    writer = _Writer(own_site, broken=page.faults > 0)
+    text = _tidy(writer.all(page.root))
     if left_out is not None:
         left_out.extend(writer.left_out())
+        if page.faults:
+            left_out.append(f"형식이 깨져 글자만 남긴 곳 {page.faults}개")
     if links is not None:
         links.extend(writer.links)
-    return text, _image_names(xhtml)
+    return text, _image_names(page.root)
