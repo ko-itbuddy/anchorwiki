@@ -342,10 +342,10 @@ class InAKnowledgeBase(unittest.TestCase):
         used = self.cli(answer.main, "CartList 어디서 써?")
         self.assertIn("이 부품을 사용하는 곳 (`uses_component`): 1개", used)
         self.assertIn("fn.web/src/CartPage.tsx::CartPage", used)
-        self.assertNotIn("쓰는 곳 (`writes`): 0개", used)
+        self.assertNotIn("(`writes`): 0개", used)
         calls = self.cli(answer.main, "누가 CartList를 불러?")
         self.assertIn("fn.web/src/CartPage.tsx::CartPage", calls)
-        self.assertNotIn("부르는 곳 (`calls`): 0개", calls)
+        self.assertNotIn("(`calls`): 0개", calls)
         page = self.cli(answer.main, "CartPage는 어떤 API를 불러?")
         self.assertIn("fn.web/src/CartList.tsx::CartList", page)
 

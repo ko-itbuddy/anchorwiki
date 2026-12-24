@@ -55,8 +55,8 @@ class TestUntiedDatabase(KbCase):
     def test_zero_places_come_with_the_open_gap(self) -> None:
         self.built("CREATE TABLE orders (id INT PRIMARY KEY, state VARCHAR(20));\n", ORDER_CODE)
         for command, zero, said, many in (
-            (answer.main, "행을 고치는 곳 (`updates`): 0개", TABLE_KO, "연결이 1개"),
-            (query.main, "updates, in: 0", TABLE_EN, "1 open gap(s)"),
+            (answer.main, "이 테이블의 행을 고치는 코드 (`updates`): 0개", TABLE_KO, "연결이 1개"),
+            (query.main, "updated by (updates): 0", TABLE_EN, "1 open gap(s)"),
         ):
             with self.subTest(said):
                 out = self.asked(command, "orders 테이블 누가 고쳐?")
@@ -69,7 +69,7 @@ class TestUntiedDatabase(KbCase):
         code = {"src/orders.ts": ORDER_CODE["src/orders.ts"].replace("\n}\n", "\n" + dynamic)}
         self.built("CREATE TABLE orders (id INT PRIMARY KEY, state VARCHAR(20));\n", code)
         out = self.asked(answer.main, "cancelOrder 함수는 뭘 고쳐?")
-        for part in ("행을 고치는 대상 (`updates`): 0개", "정하지 못한 곳이 1곳",
+        for part in ("이 코드가 행을 고치는 테이블 (`updates`): 0개", "정하지 못한 곳이 1곳",
                      "이 코드가 있는 소스에 스키마에 묶지 않은 데이터베이스 연결이 1개 있습니다", TIE):
             self.assertIn(part, out)
 
@@ -83,7 +83,7 @@ class TestUntiedDatabase(KbCase):
     def test_a_connection_of_another_schema_says_nothing(self) -> None:
         self.built(ELSEWHERE, USERS_CODE)
         out = self.asked(answer.main, "orders 테이블 누가 고쳐?")
-        self.assertIn("행을 고치는 곳 (`updates`): 0개", out)
+        self.assertIn("이 테이블의 행을 고치는 코드 (`updates`): 0개", out)
         self.assertNotIn(TABLE_KO, out)
         self.assertIn(TABLE_KO, self.asked(answer.main, "users 테이블 누가 고쳐?"))
 
