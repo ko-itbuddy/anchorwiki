@@ -58,6 +58,43 @@ class NodeTypeSpec:
     fields: dict[str, FieldSpec] = field(default_factory=dict)
     writer: str = ""
     role: str = ""  # DECISION: rows with a state, see domain/decision.py
+    part: str = ""  # `role`, or what the catalogue of relations says of a type with this name
+
+
+@dataclass(frozen=True)
+class Names:
+    """What a list is called that is seen from one end of a relation."""
+
+    ko: str
+    en: str
+
+
+TWO_WAY = "two"
+
+
+@dataclass(frozen=True)
+class RelationMeaning:
+    """See domain/relation_catalogue.py. `src` is the end that acts, names or claims."""
+
+    name: str
+    purpose: str = ""
+    means: str = ""
+    way: str = "one"
+    at_src: Names | None = None
+    at_dst: Names | None = None
+    between: tuple[tuple[str, str], ...] = ()  # pairs of roles; "*" is any
+    writer: str = ""
+    proof: str = ""  # "both": a quote for each end
+    waits: str = ""  # the end that waits while the other one is not done
+    follows: str = ""  # the end to look at when the other one changes
+    under: str = ""  # the wider relation it belongs to
+    weak: bool = False  # says only that there is something
+    now: str = ""  # retired: the name that is used instead
+    fields: dict[str, FieldSpec] = field(default_factory=dict)
+
+    def joins(self, src: str, dst: str) -> bool:
+        pairs = {*self.between, *((b, a) for a, b in self.between if self.way == TWO_WAY)}
+        return any(a in ("*", src) and b in ("*", dst) for a, b in pairs)
 
 
 @dataclass(frozen=True)
@@ -68,6 +105,8 @@ class RelSpec:
     dst: tuple[str, ...]
     writer: str = ""
     role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
+    said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
+    meaning: RelationMeaning | None = None  # None: one-way, with the label of the pack alone
 
 
 @dataclass(frozen=True)

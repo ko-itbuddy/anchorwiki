@@ -26,6 +26,10 @@ from kagkit.domain.pack_schema import (
     TermSeed,
     reserved_names,
 )
+from kagkit.domain.relation_catalogue import MAY_SAY, Catalogue, read_catalogue, with_meanings
+
+
+SHIPPED_RELATIONS = Path(__file__).resolve().parents[2] / "packs" / "relations.toml"
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -36,8 +40,10 @@ def _parse_toml(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
-def _compute_pack_fingerprint(pack_dir: Path) -> str:
+def _compute_pack_fingerprint(pack_dir: Path, relations: Path) -> str:
     h = hashlib.sha256()
+    if relations.is_file():  # its meanings are shown with the rows of the pack
+        h.update(relations.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8") + b"\0")
     for p in sorted(pack_dir.rglob("*")):
         if not p.is_file() or "__pycache__" in p.parts:
             continue
@@ -56,6 +62,18 @@ def _compute_pack_fingerprint(pack_dir: Path) -> str:
 
 
 class TomlPackLoader:
+    def __init__(self, relations: Path = SHIPPED_RELATIONS) -> None:
+        self._relations = relations
+
+    def catalogue(self) -> Catalogue:
+        """The relations all packs share; it comes with the program, also for a pack that lies elsewhere."""
+        if not self._relations.is_file():
+            return Catalogue()
+        try:
+            return read_catalogue(_parse_toml(self._relations))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{self._relations.name}: {exc}") from exc
+
     def load(self, path: str) -> Pack:
         pack_dir = Path(path)
         if not pack_dir.is_dir():
@@ -92,6 +110,7 @@ class TomlPackLoader:
                 dst=tuple(str(x) for x in raw.get("dst", [])),
                 writer=str(raw.get("writer", "")),
                 role=str(raw.get("role", "")),
+                said={k: v for k, v in raw.items() if k in MAY_SAY},
             )
 
         concept_rels = tuple(str(x) for x in types_toml.get("concept_rels", []))
@@ -208,14 +227,14 @@ class TomlPackLoader:
             migrations=tuple(migrations),
             has_examples=has_examples,
             has_eval=has_eval,
-            raw_fingerprint=_compute_pack_fingerprint(pack_dir),
+            raw_fingerprint=_compute_pack_fingerprint(pack_dir, self._relations),
             gap_reasons={str(k): str(v) for k, v in types_toml.get("gap_reasons", {}).items()},
         )
         if taken := reserved_names(pack):  # here, so that no command goes on with rows that would be taken for links
             raise ValueError("; ".join(taken))
         if says_person(pack.checklist_version):
             raise ValueError(CHECKLIST_OF_A_PERSON)
-        return with_links(pack)
+        return with_links(with_meanings(pack, self.catalogue()))
 
     def scaffold(self, name: str, dest: str) -> None:
         base = Path(dest)
