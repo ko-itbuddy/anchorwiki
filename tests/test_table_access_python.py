@@ -98,6 +98,10 @@ SA_MODELS = '''
 
 @needs_parsers
 class TestSqlAlchemy(Base):
+    def test_text_from_a_variable_may_read_or_write(self) -> None:
+        self.links({"a.py": "import sqlite3\n\ndef f(db: sqlite3.Connection, sql):\n    db.execute(sql)\n"}, "f")
+        self.assertEqual([u.rel for u in self.found.unsure], ["reads or writes"])
+
     def both(self, code: str) -> set[str]:
         return self.links({"app/models.py": SA_MODELS, "app/repo.py": code}, "f")
 

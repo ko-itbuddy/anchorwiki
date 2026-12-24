@@ -15,6 +15,7 @@ from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
 from kagkit.application.index_uc import INDEX, STALE, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
@@ -213,7 +214,7 @@ def draw_tables(
         if uses and (settings or name in naming):
             found_links, found_gaps, seen = [], [], []
             unread_code: set[str] = set()
-            sites = 0
+            sites, other_code = 0, False
             for reader in readers:
                 loaded = tree.load(name, "", (reader,))
                 use = reader.read(loaded.files)
@@ -226,6 +227,7 @@ def draw_tables(
                 found_links += made
                 found_gaps += missed
                 analyzers[reader.name] = reader.version if use.files else ""
+                other_code |= any(language_without_reader(u.file) for u in loaded.unread)
                 lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)
                 unread |= lost_files
                 unread_code |= lost_files
@@ -237,7 +239,7 @@ def draw_tables(
             links[name], gaps[name] = found_links, _one_binding_gap(found_gaps)
             if sites:
                 low[name] = sites
-            coverage[USE_KIND] = "none" if not seen else "partial" if any(seen) or sites else "full"
+            coverage[USE_KIND] = "none" if not seen else "partial" if any(seen) or sites or other_code else "full"
             given[USE_KIND] = inputs[name][USE_KIND]
         elif uses:
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]

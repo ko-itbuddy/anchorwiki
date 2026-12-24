@@ -1,11 +1,6 @@
 # AnchorWiki 통합 설정 (모든 값에 기본값이 있으며 자유롭게 수정 가능)
 # 선택적으로 `<kb_dir>/kag.yaml`을 두면 해당 KB에만 부분 덮어쓰기(deep merge)됩니다.
 
-project:
-  name: "anchorwiki"
-  cross_git_repo: true
-  default_kb: "kb"
-
 # 읽기/쓰기 전 정적 도구(AI 호출 0회) 동기화 옵션
 # KB 와 다른 저장소의 origin 원격 있는 Git 소스는 여기 설정과 상관없이 명령마다 fetch 해서 원격 최신 상태를 읽습니다(건너뛸 수 없음).
 # mode 와 ttl_seconds 는 그 밖의 소스(KB 와 같은 저장소, origin 없음)에만 적용됩니다.
@@ -23,35 +18,24 @@ answer:
   require_locator: true           # 파일:라인 / 조항 / Figma node-id / Confluence page_id 필수
   unverified_badge: "미확인"
 
-# 에이전트·로컬 읽기 모델 기본값
+# 큰 파일을 대신 읽는 로컬 모델 (scripts/reader.py). 이 파일에서만 읽고 `<kb_dir>/kag.yaml`에서는 읽지 않습니다.
+# 에이전트마다 쓰는 모델은 agent-src/models.toml에서 고칩니다.
 models:
   reader_backend: "haiku"         # haiku | ollama | codex | agy | gemini | rule
   ollama_host: "http://127.0.0.1:11434"
   ollama_model: "qwen2.5:3b"
-  claude_reader: "haiku"
-  claude_default: "sonnet"
-  codex_reader: "gpt-5.1-codex-mini"
-  codex_default: "gpt-5.4"
-  agy_reader: "flash_lite"
-  agy_default: "flash"
-  gemini_reader: "gemini-2.5-flash-lite"
-  gemini_default: "gemini-2.5-pro"
 
 # 작성·제작 규격 (Figma 그룹 단위 / Confluence 양식 / Jira 티켓 양식 — 원본 링크 필수)
 conventions:
   figma:
     require_origin_url: true
-    allowed_group_units: [SECTION, FRAME, COMPONENT, COMPONENT_SET]
-    forbid_full_canvas: true
     max_dimension_px: 4096
-    max_bytes: 10485760
     naming_regex: "^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$"
     required_sections: ["요약", "구성 및 문구", "상태 및 동작"]
   confluence:
     require_origin_url: true
     template_sections: ["개요", "결정 및 규칙", "연관 코드·화면"]
     require_labels: true
-    revision_check_first: true
     max_image_px: 4096
   jira:
     require_origin_url: true
@@ -60,14 +44,6 @@ conventions:
     require_labels_or_status: true
     max_image_px: 4096
 
-# 멀티 스페이스 오케스트레이터 협업
-collab:
-  preferred_runtime: "auto"       # auto | herdr-core | herdr-cli | orca
-  runtimes: [herdr-core, herdr-cli, orca]
-  focus_new_space: false
-
-# 초기 컨텍스트 예산 & 동반 MCP
+# 초기 컨텍스트 예산 (scripts/skill_share.py)
 context:
-  skill_profile: "all"            # minimal | core | connectors | all
   max_always_bytes: 3200
-  companion_mcp: "context-mode"

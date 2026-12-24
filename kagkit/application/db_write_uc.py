@@ -17,13 +17,14 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
+from kagkit.domain.earlier_answers import Place, still_answered
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
-from kagkit.domain.table_access import READ, UNKNOWN, WRITE, AccessGap, CodeTable, Spot, TableLink, is_code_row
+from kagkit.domain.table_access import READ, UNKNOWN, WRITE, AccessGap, CodeTable, Spot, TableLink, asks_for, is_code_row
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -291,7 +292,27 @@ class _Merge:
             self.changes.append(Change("upsert", table, {**row, "confidence": "heuristic"}))
             self.lowered.append(key)
 
+    def keep_answers(self) -> None:
+        """A statement that was answered keeps its open place, also when the reader now describes it in other words."""
+        def place(key: str, row: dict[str, Any], proof: dict[str, Any]) -> Place:
+            attrs = attrs_of(row)
+            table, filler = self.stored.get(str(attrs.get("filled_by", "")), ("", {}))
+            return Place(key, (str(attrs.get("from")), _hash(proof)), str(attrs["rel"]), str(filler["rel"]) if table == "edge" else "")
+
+        def is_table(row: dict[str, Any]) -> bool:
+            return row.get("type") == GAP and attrs_of(row)["kind"] == TABLE
+
+        before = [
+            place(key, row, self.evidence[key][0]) for key, (_, row) in self.stored.items()
+            if key not in self.drawn and is_table(row) and attrs_of(row)["state"] in (OPEN, FILLED) and self.evidence.get(key)
+        ]
+        now = [place(key, row, proof[0]) for key, (_, row, proof) in self.drawn.items() if key not in self.stored and is_table(row)]
+        for new, old in still_answered(before, now).items():
+            table, row, evidence = self.drawn.pop(new)
+            self.drawn[old] = (table, {**row, "id": self.stored[old][1]["id"]}, evidence)
+
     def draw(self) -> None:
+        self.keep_answers()
         for key, (table, row, evidence) in self.drawn.items():
             old = self.stored.get(key)
             if row.get("type") == GAP:
@@ -341,9 +362,9 @@ class _Merge:
             table, filler = self.stored[by]
             if table != "edge":
                 continue  # a binding stays in force; its gap is the proof of why it was written
-            statement = (str(attrs.get("from")), str(attrs["rel"]), _hash(self.evidence[key][0]))
-            joined = self.drawer.joined.get(statement, set())
-            state = FILLED if filler["dst"] in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
+            place, sha = str(attrs.get("from")), _hash(self.evidence[key][0])
+            joined = {(rel, dst) for rel in (READ, WRITE) if asks_for(attrs["rel"], rel) for dst in self.drawer.joined.get((place, rel, sha), ())}
+            state = FILLED if (filler["rel"], filler["dst"]) in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
             if joined and state == CONTRADICTED:
                 self._lower(by)
                 self.contradicted.append(by)

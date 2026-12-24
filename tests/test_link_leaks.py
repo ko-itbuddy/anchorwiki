@@ -241,7 +241,7 @@ class TestStrangers(ScanCase):
         self.assertEqual(shlex.split(line.split("scripts/restore.py ", 1)[1]), [f"edge:ticket.a|ext.same_as|ext.kb.dev/{bad}", "--apply"], line)
 
     def test_an_id_that_came_by_a_merge_moves_no_terminal(self) -> None:
-        """No command links such an item any more; the rows of an older version or of a branch may hold one."""
+        """No command links such an item; the rows of an older KB or of a branch may hold one."""
         self.ticket(self.plan, "a", "PAY-12")
         self.ticket(self.dev, "x", "PAY-12")
         self.apply()
