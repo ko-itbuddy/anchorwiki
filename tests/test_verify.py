@@ -200,7 +200,10 @@ class TestVerify(unittest.TestCase):
 
             left = folder("left", gone.pid)
             closed = left / "tests" / "closed"
-            (closed / "file" if os.name == "nt" else closed).chmod(0)  # what keeps rmtree from removing it
+            if os.name == "nt":  # what keeps rmtree from removing it
+                (closed / "file").chmod(0)
+            else:
+                closed.chmod(0)
             stay = [folder("runs", os.getpid()), folder("unmarked", None), folder("copied", gone.pid, "left"), folder("odd", "?")]
             if os.name != "nt":  # there a link needs a right that few users have
                 (place / "link").symlink_to(stay[2])
