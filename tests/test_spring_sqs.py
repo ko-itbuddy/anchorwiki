@@ -47,10 +47,42 @@ def queues(found, rel: str) -> set[tuple[str, str]]:
 
 @unittest.skipUnless(HAS_PARSERS, "parsers missing")
 class TestSpringSqs(unittest.TestCase):
+    def test_sender_and_listener_of_two_repositories_meet(self) -> None:
+        sender = read("shop", """class A {
+  SqsTemplate sqs;
+  void a(Object body) { sqs.send("orders", body); }
+}
+""", SHARED)
+        listener = read("stock", """class A {
+  @SqsListener("orders") void a(String m) {}
+}
+""", SHARED)
+        self.assertEqual(queues(sender, "publishes"), {("cloud", "sqs/orders")})
+        self.assertEqual(queues(listener, "consumes"), queues(sender, "publishes"))
+        self.assertEqual((sender.gaps, listener.gaps), ([], []))
+        self.assertEqual([u.attrs for u in listener.uses], [{"broker": "sqs", "kind": "queue"}])
+
     def test_without_a_binding_a_queue_belongs_to_its_repository(self) -> None:
         found = read("shop", 'class A { @SqsListener("orders") void a(String m) {} }\n')
         self.assertEqual(queues(found, "consumes"), {("shop", "sqs/orders")})
         self.assertEqual({(g.reason, g.base) for g in found.gaps}, {("unbound_base", "mq:sqs")})
+
+    def test_another_name_is_another_queue(self) -> None:
+        sender = read("shop", 'class A { SqsTemplate sqs; void a() { sqs.send("orders", 1); } }\n', SHARED)
+        listener = read("stock", 'class A { @SqsListener("orders-dead") void a(String m) {} }\n', SHARED)
+        self.assertEqual(queues(sender, "publishes") & queues(listener, "consumes"), set())
+
+    def test_a_queue_and_a_topic_of_one_name_stay_apart(self) -> None:
+        sender = read("shop", """class A {
+  SqsTemplate sqs;
+  KafkaTemplate<String, String> kafka;
+  void queue() { sqs.send("orders", "v"); }
+  void topic() { kafka.send("orders", "v"); }
+}
+""", SHARED)
+        listener = read("stock", 'class A { @KafkaListener(topics = "orders") void a(String m) {} }\n', SHARED)
+        self.assertEqual(uses(sender), ["publishes sqs/orders A.queue", "publishes kafka/orders A.topic"])
+        self.assertEqual(queues(sender, "publishes") & queues(listener, "consumes"), {("cloud", "kafka/orders")})
 
     def test_listeners_name_one_queue_or_many(self) -> None:
         found = read("shop", """class A {
@@ -76,6 +108,57 @@ class A {
 }
 """)
         self.assertEqual(uses(found), ["consumes sqs/orders A.text", "consumes sqs/orders A.number"])
+
+    def test_every_way_of_sending(self) -> None:
+        found = read("shop", """class A {
+  static final String ORDERS = "orders";
+  SqsTemplate template;
+  SqsOperations operations;
+  void a(Object body) { template.send(ORDERS, body); }
+  void b(Object body) { template.sendAsync("mail", body); }
+  void c(java.util.List<Object> all) { operations.sendMany("audit", all); }
+  void d(java.util.List<Object> all) { operations.sendManyAsync("late", all); }
+  void e(Object body) { template.send(to -> to.queue("paid").payload(body)); }
+  void f(Object body) { template.sendAsync((to) -> to.payload(body).queue(ORDERS).delaySeconds(1)); }
+  void g(Object body) {
+    template.send(to -> {
+      to.queue("sent");
+      to.payload(body);
+    });
+  }
+}
+""")
+        self.assertEqual(reasons(found), [])
+        self.assertEqual(uses(found), [
+            "publishes sqs/orders A.a", "publishes sqs/mail A.b", "publishes sqs/audit A.c", "publishes sqs/late A.d",
+            "publishes sqs/paid A.e", "publishes sqs/orders A.f", "publishes sqs/sent A.g"])
+
+    def test_a_send_whose_queue_is_not_certain_is_a_gap(self) -> None:
+        found = read("shop", """class A {
+  SqsTemplate sqs;
+  Mailer mailer;
+  void payload(Object body) { sqs.send(body); }
+  void twice(Object body) { sqs.send(to -> to.queue("a").queue("b").payload(body)); }
+  void none(Object body) { sqs.send(to -> to.payload(body)); }
+  void foreign(Object body, Other other) { sqs.send(to -> to.payload(other.queue("a"))); }
+  void branch(Object body, boolean late) {
+    sqs.send(to -> {
+      to.queue("a");
+      if (late) to.delaySeconds(5);
+    });
+  }
+  void variable(String name, Object body) { sqs.send(name, body); }
+  void chosen(String name, Object body) { sqs.send(to -> to.queue(name)); }
+  void other() { mailer.send("a", "b"); mailer.sendAsync("a", "b"); }
+}
+""")
+        self.assertEqual(found.uses, [])
+        self.assertEqual(reasons(found), [
+            ("publishes", "A.payload", "default_destination"), ("publishes", "A.twice", "name_not_literal"),
+            ("publishes", "A.none", "name_not_literal"), ("publishes", "A.foreign", "name_not_literal"),
+            ("publishes", "A.branch", "name_not_literal"), ("publishes", "A.variable", "name_not_literal"),
+            ("publishes", "A.chosen", "name_not_literal")])
+        self.assertEqual({g.base for g in found.gaps}, {"mq:sqs"})
 
     def test_an_annotation_of_the_same_simple_name_is_not_one(self) -> None:
         files = {"src/main/java/shop/A.java": 'package shop;\nclass A { @SqsListener("a") void a() {} }\n',

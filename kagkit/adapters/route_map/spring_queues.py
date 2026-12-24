@@ -44,6 +44,13 @@ _NAMED_BY = {RABBITMQ: ("queues",), KAFKA: ("topics",), SQS: ("value", "queueNam
 _QUEUE = _AMQP + "core.Queue"
 _EXCHANGES = {_AMQP + f"core.{k.capitalize()}Exchange": k for k in ("direct", "topic", "fanout", "headers")}
 _SENDS = ("convertAndSend", "send", "convertSendAndReceive", "convertSendAndReceiveAsType", "sendAndReceive")
+_SQS = ("io.awspring.cloud.sqs.operations.SqsTemplate", "io.awspring.cloud.sqs.operations.SqsOperations")
+_SENDERS = {**dict.fromkeys(_RABBIT, RABBITMQ), **dict.fromkeys(_KAFKA, KAFKA), **dict.fromkeys(_SQS, SQS)}
+_SENDING = {RABBITMQ: (*_SENDS, "sendDefault"), KAFKA: (*_SENDS, "sendDefault"),  # methods of a sender
+            SQS: ("send", "sendAsync", "sendMany", "sendManyAsync")}
+_SEND_NAMES = frozenset(name for names in _SENDING.values() for name in names)
+_BRANCHES = ("if_statement", "switch_expression", "switch_statement", "for_statement", "enhanced_for_statement",
+             "while_statement", "do_statement", "try_statement", "try_with_resources_statement")
 
 
 class _Unsure(Exception):
@@ -156,21 +163,19 @@ class SpringQueues:
 
     def _publish(self, file: str, call: Node) -> None:
         name, holder, given = label(call), child(call, "object"), args(call)
-        if holder is None or name not in (*_SENDS, "sendDefault"):
+        if holder is None or name not in _SEND_NAMES:
             return
-        rabbit = self.java.kind(file, holder, _RABBIT)
-        if not rabbit and not self.java.kind(file, holder, _KAFKA):
+        broker = _SENDERS.get(self.java.kind(file, holder, _SENDERS))
+        if broker is None or name not in _SENDING[broker]:
             return
         spot = self.java.spot(self.repo, file, call, child(call, "name"))
+        send = {RABBITMQ: self._to_exchange, KAFKA: self._to_topic, SQS: self._to_queue}[broker]
         try:
-            if rabbit:
-                self._to_exchange(file, spot, given)
-            else:
-                self._to_topic(file, spot, name, given)
+            send(file, spot, name, given)
         except _Unsure as reason:
-            self.result.gaps.append(message_gap(PUBLISHES, RABBITMQ if rabbit else KAFKA, spot, str(reason)))
+            self.result.gaps.append(message_gap(PUBLISHES, broker, spot, str(reason)))
 
-    def _to_exchange(self, file: str, spot: Spot, given: list[Node]) -> None:
+    def _to_exchange(self, file: str, spot: Spot, _name: str, given: list[Node]) -> None:
         if len(given) < 2:
             raise _Unsure("default_destination")
         exchange, key = "", given[0]
@@ -201,6 +206,37 @@ class SpringQueues:
                 raise _Unsure("name_not_literal")
             topic = args(topic)[0]
         self._add(PUBLISHES, KAFKA, spot, self._text(file, topic))
+
+    def _to_queue(self, file: str, spot: Spot, _name: str, given: list[Node]) -> None:
+        """`send(queue, payload)`, or `send(to -> to.queue(queue).payload(..))`."""
+        if len(given) == 1 and given[0].type == "lambda_expression":
+            queue = self._chosen(given[0])
+        elif len(given) >= 2:
+            queue = given[0]
+        else:
+            raise _Unsure("default_destination")
+        self._add(PUBLISHES, SQS, spot, self._text(file, queue))
+
+    def _chosen(self, options: Node) -> Node:
+        """What the one `.queue(..)` on the lambda's own parameter is given; a block must run straight through."""
+        given, body = child(options, "parameters"), child(options, "body")
+        if given.type != "identifier":
+            given = named(given)[0]
+            given = child(given, "name") or given
+        own, found = text(given), []
+        for node in walk(body):
+            if body.type == "block" and node.type in _BRANCHES:
+                raise _Unsure("name_not_literal")
+            if node.type != "method_invocation" or label(node) != "queue":
+                continue
+            root = child(node, "object")
+            while root is not None and root.type == "method_invocation":
+                root = child(root, "object")
+            if root is not None and text(root) == own:
+                found.append(args(node))
+        if len(found) != 1 or len(found[0]) != 1:
+            raise _Unsure("name_not_literal")
+        return found[0][0]
 
     def _add(self, role: str, broker: str, spot: Spot, name: str = "", exchange: str = "", routing_key: str = "") -> None:
         self.result.add(Message(role, broker, spot, name, exchange, routing_key))
