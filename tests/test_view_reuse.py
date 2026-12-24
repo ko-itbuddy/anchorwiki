@@ -282,7 +282,8 @@ class StateTest(unittest.TestCase):
         with command_scope():
             self.assertEqual(adapter.state(src), first)
             git(repo, "update-ref", "refs/heads/main", later)  # another command moves the branch meanwhile
-            self.assertEqual(adapter.is_current(src, loc, anchor).status, DriftStatus.CHANGED)
+            drift = adapter.is_current(src, loc, anchor)  # its commit came after that state; the same lines stand in it
+            self.assertEqual((drift.status, drift.new_anchor.data["commit"]), (DriftStatus.MOVED, first))
 
     @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owner and mode")
     def test_a_folder_others_can_write_is_neither_read_nor_written(self) -> None:
