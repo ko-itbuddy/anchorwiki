@@ -1,0 +1,143 @@
+"""The port `rows` served from the SQL files: the whole knowledge base is read when a unit opens."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Collection, Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, Rows, normalize_row, row_pk_tuple
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.removal import Deletions
+from kagkit.domain.stored_tables import with_parents
+from kagkit.ports.rows import FINDABLE, Key, Row, Why
+
+# The knowledge bases that this thread has a `look` or a `change` open on. Other threads hold units of their own.
+_OPEN = threading.local()
+
+
+def _open(kind: str) -> list[Path]:
+    return _OPEN.__dict__.setdefault(kind, [])
+
+
+def _checked(table: str, row: Row) -> Row:
+    """The row in canonical form. ValueError names a column that is missing, unknown or of a wrong type."""
+    new = normalize_row(table, row)
+    for column, value in new.items():
+        if column not in INT_COLUMNS and column not in JSON_COLUMNS and value is not None and not isinstance(value, str):
+            raise ValueError(f"table {table}.{column} must be a text, got {type(value).__name__}")
+    return new
+
+
+class FileUnit:
+    def __init__(self, codec: Any, dump_dir: str, only: tuple[str, ...]) -> None:
+        if unknown := sorted(set(only) - set(TABLE_SPECS)):
+            raise ValueError(f"unknown table: {', '.join(unknown)}")
+        self._codec, self._dir, self._only, self._over = codec, dump_dir, only, False
+        self._state = codec.part(dump_dir, only) if only else codec.load(dump_dir)
+        self._rows: Rows = self._state.rows
+
+    def _table(self, table: str) -> list[Row]:
+        if table not in TABLE_SPECS or (self._only and table not in self._only):
+            raise ValueError(f"table {table!r} is not among those that were asked for")
+        return self._rows.table(table)
+
+    def get(self, table: str, key: Key) -> Row | None:
+        self._table(table)
+        if len(key) != len(TABLE_SPECS[table][1]):
+            raise ValueError(f"a key of {table} has {len(TABLE_SPECS[table][1])} parts")
+        found = self._rows.get(table, key)
+        return dict(found) if found else None
+
+    def find(self, table: str, **where: Any) -> list[Row]:
+        rows = self._table(table)
+        if wrong := sorted(set(where) - set(FINDABLE[table])):
+            raise ValueError(f"{table} has no index on {', '.join(wrong)}")
+        wanted = {c: {v} if isinstance(v, (str, int)) or v is None else set(v) for c, v in where.items()}
+        found = [dict(r) for r in rows if all(r[c] in values for c, values in wanted.items())]
+        return sorted(found, key=lambda r: row_pk_tuple(table, r))
+
+    def about(self, keys: Collection[tuple[str, Key]]) -> Rows:
+        return with_parents(self.everything(), keys).copy()
+
+    def everything(self) -> Rows:
+        if self._only:
+            raise ValueError("only some tables were asked for")
+        return self._rows
+
+    def deletions(self) -> Deletions:
+        return self._codec.settled(self._state)
+
+    def mark(self) -> str:
+        return str(self._state.fingerprint)
+
+
+class FileChange(FileUnit):
+    def __init__(self, codec: Any, dump_dir: str) -> None:
+        super().__init__(codec, dump_dir, ())
+        self._rows = self._rows.copy()
+
+    def end(self) -> None:
+        self._over = True
+
+    def _going_on(self) -> None:
+        if self._over:
+            raise RuntimeError("this unit of work has ended: what it is given now would be lost")
+
+    def put(self, table: str, rows: Iterable[Row]) -> None:
+        self._going_on()
+        held = {row_pk_tuple(table, r): r for r in self._table(table)}
+        for row in rows:
+            new = _checked(table, row)
+            held[row_pk_tuple(table, new)] = new
+        self._replace(table, [held[key] for key in sorted(held)])
+
+    def take(self, table: str, keys: Iterable[Key]) -> None:
+        self._going_on()
+        gone = set(keys)
+        self._replace(table, [r for r in self._table(table) if row_pk_tuple(table, r) not in gone])
+
+    def _replace(self, table: str, items: list[Row]) -> None:
+        """New `Rows`, so that what `everything` has handed out stays as it was. `items` are canonical and in order."""
+        self._rows = Rows.in_order({t: items if t == table else self._rows.table(t) for t in TABLE_ORDER})
+
+    def become(self, rows: Rows) -> None:
+        self._going_on()
+        self._rows = rows.copy()
+
+    def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
+        self._going_on()
+        self.end()
+        return tuple(self._codec.write(
+            self._dir, self._rows, by_hand=why.by_hand, moved=why.moved, restored=why.restored, deletions=why.deletions,
+            seen=why.seen, whole=why.whole))
+
+
+@contextmanager
+def look(codec: Any, dump_dir: str, tables: tuple[str, ...]) -> Iterator[FileUnit]:
+    looks, base = _open("looks"), Path(dump_dir).resolve()
+    unit = FileUnit(codec, dump_dir, tables)
+    looks.append(base)
+    try:
+        yield unit
+    finally:
+        looks.remove(base)
+
+
+@contextmanager
+def change(codec: Any, dump_dir: str) -> Iterator[FileChange]:
+    changes, base = _open("changes"), Path(dump_dir).resolve()
+    if base in changes:
+        raise RuntimeError("a unit of work is open already: hand it on")
+    if base in _open("looks"):
+        raise RuntimeError("a look at this knowledge base is open: end it before a change")
+    with codec.locked(dump_dir):
+        unit = FileChange(codec, dump_dir)
+        changes.append(base)
+        try:
+            yield unit
+        finally:
+            changes.remove(base)
+            unit.end()

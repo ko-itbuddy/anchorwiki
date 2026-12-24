@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
+from kagkit.adapters.codec import units
 from kagkit.adapters.codec.deletions import not_deleted
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.disclosure import RowKey
 from kagkit.domain.model import Rows
 from kagkit.domain.redaction import Refusal
+from kagkit.domain.removal import Deletions
 from kagkit.domain.stale_note import Seen
+from kagkit.ports.rows import Change, Look
 
 
 class Staged:
@@ -38,6 +41,15 @@ class Staged:
     def load(self, dump_dir: str):
         return replace(self._state, rows=self._rows.copy())
 
+    def part(self, dump_dir: str, tables: Collection[str]):
+        return self.load(dump_dir)
+
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        return units.look(self, dump_dir, tables)
+
+    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
+        return units.change(self, dump_dir)
+
     def settled(self, state):
         return self._deletions
 
@@ -49,8 +61,13 @@ class Staged:
         return [dict(row) for row in self._rows.table(table)]
 
     def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), seen: Seen = Seen(), whole: bool = False,
+        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
+        seen: Seen = Seen(), whole: bool = False,
     ) -> tuple[Refusal, ...]:
+        """The arguments of `SqlDumpCodec.write`. Keys that moved, came back or were deleted belong to no batch: they are refused."""
+        if moved or restored or deletions is not None:
+            raise RuntimeError("a batch cannot carry moved, restored or deleted keys: make this change outside the batch")
         kept, refused = self._codec.screen(not_deleted(rows, self._deletions, by_hand), self._rows, by_hand)
         if not (refused and whole):
             self._rows = kept

@@ -28,6 +28,7 @@ from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.source_date import SourceDate
 from kagkit.domain.stale_note import Seen
 from kagkit.domain.disclosure import RowKey
+from kagkit.ports.rows import Change, Look
 
 
 class Clock(Protocol):
@@ -45,6 +46,14 @@ class DumpCodec(Protocol):
     """The tables of the format of this KB. Rows of another one cannot be written to it."""
 
     def locked(self, dump_dir: str) -> AbstractContextManager[None]: ...
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        """One state of the rows, or of these tables alone, for the whole block (`ports.rows`)."""
+        ...
+
+    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
+        """One unit of work, alone with the knowledge base; nothing is written without `keep`."""
+        ...
+
     def read(self, dump_dir: str) -> Rows: ...
     def load(self, dump_dir: str, known: Callable[[str], Any] | None = None) -> DumpState:
         """Rows, fingerprint and format errors from a single read of the files. `known` may give the rows of a fingerprint."""
