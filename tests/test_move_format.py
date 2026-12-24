@@ -24,7 +24,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec import old_dumps, sqldump  # noqa: E402
+from kagkit.adapters.codec import journal, old_dumps  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, parse_line  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
@@ -295,12 +295,12 @@ class StopsTest(_Wiki):
 
     def faulty(self, table: str, change: Any) -> Any:
         """Puts a fault between the writing of the staged files and the check of them."""
-        real = sqldump._fsync_write
+        real = journal._fsync_write
 
         def write(path: Path, data: bytes) -> None:
             real(path, change(data) if path.name == f"{table}.sql" else data)
 
-        return mock.patch.object(sqldump, "_fsync_write", write)
+        return mock.patch.object(journal, "_fsync_write", write)
 
     def test_a_changed_value(self) -> None:
         with self.faulty("node", lambda data: data.replace(b"14 days", b"15 days")):
@@ -422,7 +422,7 @@ class BrokenOffTest(_Wiki):
                 raise OSError("broken off")
             real(source, target)
 
-        return mock.patch.object(sqldump.os, "replace", replace)
+        return mock.patch.object(journal.os, "replace", replace)
 
     @staticmethod
     def moves_in(source: Path, target: Path) -> bool:

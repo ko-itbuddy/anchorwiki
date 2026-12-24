@@ -181,7 +181,7 @@ class TestTheLock(Case):
 
     def test_a_reader_finishes_what_a_cut_off_command_left(self) -> None:
         self.stage()
-        with mock.patch("kagkit.adapters.codec.sqldump.refuse_unknown_journal"):
+        with mock.patch("kagkit.adapters.codec.journal.refuse_unknown_journal"):
             self.assertEqual(set(self.codec.read(str(self.dumps)).by_key("node")), {("n.old",), ("n.new",)})
         self.assertFalse(self.journal.exists())
 
