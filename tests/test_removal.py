@@ -416,7 +416,7 @@ class RemovalTest(unittest.TestCase):
         kb = KB(rows_of("a m x", "a>x")).delete("node:a").delete("node:x")
         old = kb.deleted.lines()  # an older branch brings the text back
         kb.deleted = Deletions([*kb.deleted.purge(["node:x"], "2026-04").lines(), *old])
-        self.assertEqual((ids(kb.restore("node:a").rows), kb.behind), ("a m", {key_of("a>x"): "x is gone"}))
+        self.assertEqual((ids(kb.restore("node:a").rows), ends(kb.rows), kb.behind), ("a m", "", {}))
 
     def test_what_came_in_after_a_lost_key_was_settled_comes_back_too(self) -> None:
         a = KB(rows_of()).delete("node:x").restore("node:x")

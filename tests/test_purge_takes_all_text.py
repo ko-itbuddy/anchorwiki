@@ -1,0 +1,96 @@
+"""After a purge no file of the dumps holds a word of the row, whichever deletion had kept it."""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from kagkit.application.removal_uc import delete_rows, purge_rows
+from tests import test_deletion as d
+
+A, X, AX = "node:a", d.X, d.key_of("a>x")
+QUOTE, REVIEW, WHY = "quincequote", "quincereview", "quincereason"  # of the relation
+NODE_QUOTE, LABEL = "quincenode", "quincelabel"
+
+
+def quoted(key: str, word: str) -> dict:
+    return {**d.proof(key), "locator_json": json.dumps({"doc_id": "a.md", "section": word, "paragraph": 1})}
+
+
+class Purge(d._KB):
+    def setUp(self) -> None:
+        super().setUp()
+        self.start(edges="a>x a>m", evidence=[quoted(X, NODE_QUOTE), quoted(AX, QUOTE), quoted(d.key_of("a>m"), "kept")])
+        rows = self.codec.read(self.dumps)
+        rows.upsert("node", {**rows.get("node", ("x",)), "label": LABEL})
+        rows.upsert("review", {**d.verdict(AX, 1), "reason": REVIEW})
+        self.codec.write(self.dumps, rows)
+
+    def go(self, *steps: tuple[str, str]) -> None:
+        for what, key in steps:
+            if what == "delete":
+                self.done(delete_rows(self.codec, self.dumps, d.PACK, self.clock, [key], reason=WHY, apply=True))
+            else:
+                getattr(self, what)(key)
+
+    def left(self, *words: str) -> dict[str, list[str]]:
+        found = {w: [name for name, text in self.files().items() if w.encode() in text] for w in words}
+        return {w: names for w, names in found.items() if names}
+
+    def test_a_purged_node_takes_what_older_deletions_hold_of_its_relations(self) -> None:
+        for name, steps in {
+            "the relation was restored": [("delete", AX), ("restore", AX)],
+            "the relation is deleted": [("delete", AX)],
+            "the other end was restored": [("delete", A), ("restore", A)],
+            "the node itself was restored": [("delete", X), ("restore", X)],
+        }.items():
+            with self.subTest(name):
+                self.setUp()
+                self.go(*steps, ("delete", X), ("purge", X))
+                words = (QUOTE, REVIEW, NODE_QUOTE, LABEL) if "other end" in name else (QUOTE, REVIEW, NODE_QUOTE, LABEL, WHY)
+                self.assertEqual(self.left(*words), {})
+                self.assertEqual(self.codec.load(self.dumps).deletions.unclean(), [])
+                self.assertIn("kept", self.files()["evidence.sql"].decode())
+
+    def test_a_purged_relation_is_taken_out_of_the_deletions_of_its_ends(self) -> None:
+        self.go(("delete", X), ("restore", X), ("delete", AX), ("purge", AX))
+        self.assertEqual(self.left(QUOTE, REVIEW), {})
+        rows = self.codec.read(self.dumps)
+        self.assertIsNotNone(rows.get("node", ("x",)))
+        self.assertIsNone(rows.get("edge", ("a", "imports", "x")))
+        self.go(("delete", X), ("restore", X))  # and the node comes back as before, without the relation
+        self.assertIsNotNone(self.codec.read(self.dumps).get("node", ("x",)))
+        self.assertIsNone(self.codec.read(self.dumps).get("edge", ("a", "imports", "x")))
+
+    def test_older_text_of_a_live_relation_goes_and_the_row_stays(self) -> None:
+        self.go(("delete", X), ("restore", X), ("delete", AX), ("restore", AX), ("purge", AX))
+        self.assertEqual(self.left(QUOTE, REVIEW), {QUOTE: ["evidence.sql"]})
+
+    def test_what_a_deletion_in_force_holds_can_still_be_restored(self) -> None:
+        self.go(("delete", AX), ("restore", AX), ("delete", X), ("purge", AX), ("restore", X))
+        self.assertIn("evidence.sql", self.left(QUOTE)[QUOTE])
+        self.assertIsNotNone(self.codec.read(self.dumps).get("edge", ("a", "imports", "x")))
+
+    def test_text_that_was_left_or_that_a_branch_brings_back_goes_with_the_next_write(self) -> None:
+        self.go(("delete", AX), ("restore", AX), ("delete", A), ("restore", A), ("delete", X))
+        name = "deleted_row.sql"
+        before = self.files()[name].decode().splitlines()
+        self.go(("purge", X))
+        now = self.files()[name].decode().splitlines()
+        other = [line for line in before if '"node:x"' not in line and "'node:x'" not in line]
+        (self.kb / "dumps" / name).write_text("\n".join(sorted({*now, *other})) + "\n", encoding="utf-8")
+        self.assertIn(QUOTE, self.left(QUOTE))
+        found = self.codec.load(self.dumps).deletions
+        self.assertEqual(found.unclean(), [AX, A])
+        self.assertNotIn(QUOTE, str(list(found.held())))
+        self.codec.write(self.dumps, self.codec.read(self.dumps))
+        self.assertEqual(self.left(QUOTE, REVIEW, LABEL), {})
+        self.assertEqual(self.codec.load(self.dumps).deletions.unclean(), [])
+
+    def test_the_trial_names_the_relations_that_go_with_it(self) -> None:
+        self.go(("delete", AX), ("restore", AX), ("delete", X))
+        self.assertIn(AX, purge_rows(self.codec, self.dumps, self.clock, [X]).with_them)
+
+
+if __name__ == "__main__":
+    unittest.main()
