@@ -70,6 +70,8 @@ class RemoteFindingsTest(GitKBCase):
         self.ok("fetch")
         codec, pack = SqlDumpCodec(), TomlPackLoader().load(str(PACK))
         dumps = str(self.kb / "dumps")
+        said = next({k: c[k] for k in ("source", "locator_json", "anchor_json")} | {"kind": "doc"}
+                    for c in codec.read(dumps).table("chunk") if c["source"] == "guide")
         with codec.locked(dumps):
             refresh = subprocess.Popen(
                 [sys.executable, str(ROOT / "scripts" / "refresh.py"), "--kb", str(self.kb)],
@@ -77,7 +79,7 @@ class RemoteFindingsTest(GitKBCase):
             )
             time.sleep(2)
             self.assertIsNone(refresh.poll())
-            self.assertTrue(record_row(codec, dumps, pack, faults_of, "node", node("fn.concurrent")).ok)
+            self.assertTrue(record_row(codec, dumps, pack, faults_of, "node", node("fn.concurrent"), [said]).ok)
         _, err = refresh.communicate(timeout=60)
         self.assertEqual(refresh.returncode, 0, err)
         self.assertIn("fn.concurrent", self.dumps())
@@ -86,9 +88,9 @@ class RemoteFindingsTest(GitKBCase):
         self.register()
         codec = SqlDumpCodec()
         chunk = next(c for c in codec.read(str(self.kb / "dumps")).table("chunk") if c["source"] == "guide")
-        self.ok("record", "node", "--json", json.dumps(node("fn.rule")))
         link = {"chunk_id": chunk["chunk_id"], "node_id": "fn.rule", "origin": "agent", "confidence": "heuristic"}
         evidence = {k: chunk[k] for k in ("source", "locator_json", "anchor_json")} | {"kind": "doc"}
+        self.ok("record", "node", "--json", json.dumps(node("fn.rule")), "--evidence", json.dumps(evidence))
         self.ok("record", "chunk_node", "--json", json.dumps(link), "--evidence", json.dumps(evidence))
         row_key = f"chunk_node:{chunk['chunk_id']}|fn.rule"
         self.ok("review", "add", "--row-key", row_key, "--verdict", "pass", "--reason", "read it")
@@ -275,10 +277,15 @@ class DumpSafetyTest(unittest.TestCase):
         conn.close()
 
     def test_d1_a_failed_dump_write_leaves_the_database_alone(self) -> None:
+        rows = self.codec.read(self.folder)
+        rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
+        self.codec.write(self.folder, rows)
         self.assertTrue(self.build().ok)
         with mock.patch.object(SqlDumpCodec, "write", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
-                record_row(self.codec, self.folder, self.pack, faults_of, "node", node("fn.b", "b"))
+                record_row(self.codec, self.folder, self.pack, faults_of, "node", node("fn.b", "b"), [{
+                    "kind": "code", "source": "app", "locator_json": {"path": "app.py", "line": 1, "line_end": 1},
+                    "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}])
         self.assertEqual(self.ids(), {"fn.a"})
 
     def test_d2_a_crash_between_files_leaves_one_whole_set(self) -> None:

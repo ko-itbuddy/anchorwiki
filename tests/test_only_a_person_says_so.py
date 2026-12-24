@@ -25,6 +25,7 @@ from scripts._wiring import load_kb_context
 from tests.test_confirmed_by import Typed
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import ROOT, a_node, run
+from kagkit.domain.model import normalize_row  # noqa: E402
 
 BARE = "node:rule.bare"
 SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", "per\u200bson")
@@ -45,9 +46,11 @@ class OnlyAPersonTest(LinkCase):
         super().setUp()
         self.at = ("--kb", str(self.plan))
         row = a_node(BARE.removeprefix("node:"), label="bare", summary="cites nothing", attrs_json=json.dumps({"doc_id": "x.md"}))
-        self.ok(record, "node", "--json", json.dumps(row), *self.at)
         self.ctx = load_kb_context(str(self.plan), sources="skip")
         self.dumps = str(self.ctx.dump_dir)
+        rows = self.rows()  # a row that cites nothing can only be one stored earlier
+        rows.upsert("node", normalize_row("node", row))
+        self.assertFalse(self.ctx.codec.write(self.dumps, rows))
 
     def rows(self):  # noqa: ANN201
         return self.ctx.codec.read(self.dumps)

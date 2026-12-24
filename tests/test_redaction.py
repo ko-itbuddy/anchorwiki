@@ -34,6 +34,7 @@ from scripts import extract as extract_cli  # noqa: E402
 from scripts import migrate as migrate_cli  # noqa: E402
 from scripts import refresh as refresh_cli  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests import sourced  # noqa: E402
 
 # Built at run time so this file holds nothing a scanner would flag.
 VALUE = "Zq7" + "mtR4vKp2"
@@ -178,11 +179,11 @@ class TestWritePaths(unittest.TestCase):
                 "id": "db", "type": "module", "label": "db", "summary": summary,
                 "attrs_json": '{"path": "a.md"}', "origin": "agent", "confidence": "heuristic",
             }
-            return _run("record.py", "node", "--json", json.dumps(row), "--kb", str(self.kb))
+            return _run("record.py", "node", "--json", json.dumps(row), *sourced.a_line(self.kb), "--kb", str(self.kb))
 
         done = record(ASSIGN)
         self.assertEqual(done.returncode, 1, done.stderr)
-        self._assert_refused(done, "dumps/node.sql")
+        self._assert_refused(done, "item=node:db")  # a cited row is named by its cited line
         done = record("ORDER_DB_PASSWORD is kept in vault at kv/order/live/db, owner order-team")
         self.assertEqual(done.returncode, 0, done.stderr)
 

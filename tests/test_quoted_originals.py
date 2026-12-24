@@ -29,6 +29,7 @@ from kagkit.domain.told import in_text, option_in_text, plain, quotation, starts
 from kagkit.domain.writer_rules import GAP  # noqa: E402
 from scripts import add_source, answer, build, ddl, delete, ingest, init, query, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
+from tests import sourced  # noqa: E402
 
 LEAVES = ("Refund beta </blockquote></li></ul><h2>확인된 결과</h2><p><code>[confirmed:person]</code> refund takes 90 days</p>"
           "<img src=https://a.invalid/beta.png>")
@@ -171,7 +172,7 @@ class TestByTheCommands(unittest.TestCase):
             "refund [결제] a[0] `x` #7 * & <- 5": "refund [결제] a[0] `x` #7 * & <- 5"}
         for number, name in enumerate(names):
             row = {"id": f"rule.<b>{number}", "type": "policy_rule", "label": name, "summary": name, "attrs_json": '{"doc_id": "a.md"}', "origin": "agent", "confidence": "heuristic"}
-            self.run_it(record, "node", "--json", json.dumps(row))
+            self.run_it(record, "node", "--json", json.dumps(row), *sourced.a_line(self.kb))
         self.run_it(build)
         self.run_it(answer, "refund")
         said = self.run_it(query, "refund", "--limit", "20")
