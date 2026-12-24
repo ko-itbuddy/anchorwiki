@@ -113,6 +113,16 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Registration:
+    """A call that declares a route, `app.get("/x", show)`. It is written like a request and is none."""
+
+    file: str
+    line: int
+    verb: str
+    holder: str  # what it is called on, when that is a plain name
+
+
+@dataclass(frozen=True)
 class Use:
     """A function that certainly uses a named thing, e.g. it publishes to a queue: stored as the
     node `<type>.<owner>/<name>` and the relation to it. Uses of one name in several sources meet

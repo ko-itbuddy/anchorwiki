@@ -159,6 +159,18 @@ class TestExpressInTheKb(KbCase):
         self.assertEqual(asked, {("list", "route.api/GET /v1/orders"), ("one", "route.api/GET /v1/orders/{}")})
         self.assertEqual([g["at"] for g in self.gaps("path-not-literal") if "orders.js" in g["at"]], ["api:src/orders.js:6"])
 
+    def test_a_route_is_not_told_as_a_request_as_well(self) -> None:
+        commit(self.root / "api", {
+            "src/app.js": "const express = require('express');\nconst app = express();\nfunction list(req, res) {}\n"
+                          "app.get('/x', list);\napp.get('/y', (req, res) => shop.get('/far'));\napp.post('/z', missing);\n",
+            "src/lost.js": "const router = require('express').Router();\nrouter.get('/lost', (req, res) => {});\n",
+        })
+        for _ in range(2):  # the second time the readings are taken from what was kept
+            self.map()
+            self.assertEqual([(g["at"], g.get("raw") or g.get("base")) for g in self.gaps("url-dynamic") if g["at"].startswith("api:")],
+                             [("api:src/app.js:5", "shop")])
+            self.assertEqual({g["at"] for g in self.gaps("path-not-literal") if g["at"].startswith("api:")}, {"api:src/lost.js:2"})
+
 
 if __name__ == "__main__":
     unittest.main()

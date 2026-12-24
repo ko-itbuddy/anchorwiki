@@ -14,10 +14,11 @@ from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
-    _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _string, _unwrap, enclosing_function,
+    _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
+    enclosing_function,
 )
 from kagkit.adapters.route_map.ts_values import literal_text
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Path, Registration, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -371,13 +372,16 @@ class _Reading:
         chain = self._chain(holder)
         if chain is not None:
             holder, given = call.at(child(_function(chain.node), "object")), [call.at(_arguments(chain.node)[0]), *given]
+        made = self._made(holder)
+        if made is not None:
+            self._register(call, verb)
         if len(given) < 2:
             return  # `app.get('name')` reads a setting
-        made = self._made(holder)
         paths = self._texts(given[0])
         if made is None:
             name = text(_unwrap(holder.node)).rpartition(".")[2]
             if _NAMED_SO.search(name) and paths and all(p.startswith("/") for p in paths):
+                self._register(call, verb)
                 self._gap("unknown_router", call, verb, paths[0], name)
             return
         if paths is None:
@@ -398,6 +402,11 @@ class _Reading:
                 route = Route(self.repo, call.file, at[0], verb, path, name, ordered=True, lines=at, handler_file=file, handler_lines=where)
                 if route not in self.result.routes:
                     self.result.routes.append(route)
+
+    def _register(self, call: Ref, verb: str) -> None:
+        holder = text(child(_function(call.node), "object"))
+        self.result.registered.append(
+            Registration(call.file, _site_line(call), verb, holder if re.fullmatch(r"[\w$.]+", holder) else ""))
 
     @staticmethod
     def _chain(holder: Ref) -> Ref | None:
