@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import AbstractContextManager, ExitStack, suppress
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,7 @@ from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
-from kagkit.adapters.store.living import FORM_ERRORS, SAME, Damaged, LivingDatabase, drop_old_words, fits, note_taken_out, put_sum
+from kagkit.adapters.store.living import FORM_ERRORS, SAME, Damaged, LivingDatabase, NotLiving, drop_old_words, fits, note_taken_out, put_sum
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.rows import Writing, add, note, take
 from kagkit.adapters.store.sqlite_store import content_hash
@@ -65,6 +65,15 @@ class FileImport:
         with self._reading(), unquoted(self._database.path):
             return str(self._database.even_when_damaged(self._up))
 
+    @contextmanager
+    def up_to_date(self) -> Iterator[sqlite3.Connection]:
+        """One state of the rows for the whole block: that of the files when it began, or a later one."""
+        self.bring_up()
+        with self._database.reading() as conn:
+            if self._database.says(conn)[0] != self._database.made_by:
+                raise NotLiving("another version of this program has just filled the database")
+            yield conn
+
     def _up(self) -> str:
         if self._database.agrees_with(self._files):
             self._database.clean()
@@ -83,7 +92,7 @@ class FileImport:
             found = look(self._files, known, self._clock, migrations(self._files))
             if not usable:
                 raise Aside("no database of this program")
-            nothing_new = not found.changed and (bool(known) or _says_same(conn))
+            nothing_new = not found.changed and (bool(known) or says_same(conn))
             if not nothing_new or found.stamps != known:
                 if not fits(conn.serialize()):
                     raise Damaged(str(self._database.path))
@@ -151,7 +160,7 @@ class ShortWay:
 
     def _go(self, found: Found) -> None:
         conn = self._conn
-        if not _says_same(conn):
+        if not says_same(conn):
             raise Aside("the lines of the files were not those of SQLite before")
         if found.gone:
             raise Aside("a file is gone")
@@ -235,7 +244,7 @@ class ShortWay:
         add(self._db, MODELS["row_time"], ((numbers[key], line[0], line[1], int(line[2])) for key, line in dates.items() if line))
 
 
-def _says_same(conn: sqlite3.Connection) -> bool:
+def says_same(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (SAME,)).fetchone() is not None
 
 

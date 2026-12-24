@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from contextlib import suppress
 from typing import Any
 
 from kagkit.domain import tsid
@@ -25,30 +26,54 @@ REFERENCES: dict[str, dict[str, tuple[str, str]]] = {
 }
 NAMED = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key"}  # what others refer to by this column
 
-def with_parents(rows: Rows, keys: Iterable[tuple[str, tuple[Any, ...]]]) -> Rows:
+Pk = tuple[Any, ...]
+Row = dict[str, Any]
+
+
+def with_parents(rows: Rows, keys: Iterable[tuple[str, Pk]]) -> Rows:
     """The rows with these keys (table, primary key), their evidence and reviews, and every row that one of them refers to, up to
     those that refer to nothing. A row that is not there is simply missing."""
-    todo = list(keys)
-    named = {f"{table}:{KEY_SEP.join(map(str, pk))}" for table, pk in todo}
-    todo += [(table, row_pk_tuple(table, row)) for table in ("evidence", "review") for row in rows.table(table) if row["row_key"] in named]
-    there: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
-    found: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
-    while todo:
-        table, pk = todo.pop()
+    there: dict[str, dict[Pk, Row]] = {}
+
+    def by_key(table: str, wanted: Collection[Pk]) -> list[Row]:
         if table not in there:
-            there[table], found[table] = rows.by_key(table), {}
-        row = there[table].get(pk)
-        if row is None or pk in found[table]:
-            continue
-        found[table][pk] = row
-        for column, (kind, _) in REFERENCES.get(table, {}).items():
-            if kind != "item":
-                todo.append((kind, (row[column],)))
-            elif row[column].partition(":")[0] in TIMED_TABLES:
-                try:
-                    todo.append(parse_row_key(row[column]))
-                except ValueError:  # no key of any row
-                    pass
+            there[table] = rows.by_key(table)
+        return [there[table][pk] for pk in wanted if pk in there[table]]
+
+    return walk(keys, by_key, lambda table, named: [row for row in rows.table(table) if row["row_key"] in named])
+
+
+def walk(keys: Iterable[tuple[str, Pk]], by_key: Callable[[str, Collection[Pk]], Iterable[Row]], of_rows: Callable[[str, Collection[str]], Iterable[Row]]) -> Rows:
+    """`with_parents`, for rows that are asked for. `by_key` gives those with these primary keys, `of_rows` the evidence or the reviews
+    of the rows with these row keys. No key is asked for twice."""
+    todo: dict[str, set[Pk]] = {}
+    for table, pk in keys:
+        todo.setdefault(table, set()).add(tuple(pk))
+    named = {f"{table}:{KEY_SEP.join(map(str, pk))}" for table, pks in todo.items() for pk in pks}
+    found: dict[str, dict[Pk, Row]] = {}
+    asked: dict[str, set[Pk]] = {}
+
+    def came(table: str, rows: Iterable[Row]) -> None:
+        held = found.setdefault(table, {})
+        for row in rows:
+            if (pk := row_pk_tuple(table, row)) in held:
+                continue
+            held[pk] = row
+            for column, (kind, _) in REFERENCES.get(table, {}).items():
+                if kind != "item":
+                    todo.setdefault(kind, set()).add((row[column],))
+                elif row[column].partition(":")[0] in TIMED_TABLES:
+                    with suppress(ValueError):  # no key of any row
+                        of, pk = parse_row_key(row[column])
+                        todo.setdefault(of, set()).add(pk)
+
+    for table in ("evidence", "review"):
+        came(table, of_rows(table, named))
+    while todo:
+        table, wanted = todo.popitem()
+        new = wanted - asked.setdefault(table, set()) - {(None,)}
+        asked[table] |= new
+        came(table, by_key(table, new))
     made = Rows()
     for table, items in found.items():
         made.set_table(table, list(items.values()))

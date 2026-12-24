@@ -31,40 +31,58 @@ def _checked(table: str, row: Row) -> Row:
     return new
 
 
-class FileUnit:
-    def __init__(self, codec: Any, dump_dir: str, only: tuple[str, ...]) -> None:
+class Asked:
+    """What a unit refuses to be asked, wherever its rows come from."""
+
+    def __init__(self, only: tuple[str, ...]) -> None:
         if unknown := sorted(set(only) - set(TABLE_SPECS)):
             raise ValueError(f"unknown table: {', '.join(unknown)}")
-        self._codec, self._dir, self._only, self._over = codec, dump_dir, only, False
-        self._state = codec.part(dump_dir, only) if only else codec.load(dump_dir)
-        self._rows: Rows = self._state.rows
+        self._only = only
 
-    def _table(self, table: str) -> list[Row]:
+    def _named(self, table: str) -> None:
         if table not in TABLE_SPECS or (self._only and table not in self._only):
             raise ValueError(f"table {table!r} is not among those that were asked for")
-        return self._rows.table(table)
 
-    def get(self, table: str, key: Key) -> Row | None:
-        self._table(table)
+    def _is_key(self, table: str, key: Key) -> None:
+        self._named(table)
         if len(key) != len(TABLE_SPECS[table][1]):
             raise ValueError(f"a key of {table} has {len(TABLE_SPECS[table][1])} parts")
-        found = self._rows.get(table, key)
-        return dict(found) if found else None
 
-    def find(self, table: str, **where: Any) -> list[Row]:
-        rows = self._table(table)
+    def _wanted(self, table: str, where: dict[str, Any]) -> dict[str, set[Any]]:
+        """Column -> the values that a row may have there."""
+        self._named(table)
         if wrong := sorted(set(where) - set(FINDABLE[table])):
             raise ValueError(f"{table} has no index on {', '.join(wrong)}")
-        wanted = {c: {v} if isinstance(v, (str, int)) or v is None else set(v) for c, v in where.items()}
-        found = [dict(r) for r in rows if all(r[c] in values for c, values in wanted.items())]
-        return sorted(found, key=lambda r: row_pk_tuple(table, r))
-
-    def about(self, keys: Collection[tuple[str, Key]]) -> Rows:
-        return with_parents(self.everything(), keys).copy()
+        return {c: {v} if isinstance(v, (str, int)) or v is None else set(v) for c, v in where.items()}
 
     def _whole(self) -> None:
         if self._only:
             raise ValueError("only some tables were asked for")
+
+
+class FileUnit(Asked):
+    def __init__(self, codec: Any, dump_dir: str, only: tuple[str, ...]) -> None:
+        super().__init__(only)
+        self._codec, self._dir, self._over = codec, dump_dir, False
+        self._state = codec.part(dump_dir, only) if only else codec.load(dump_dir)
+        self._rows: Rows = self._state.rows
+
+    def _table(self, table: str) -> list[Row]:
+        self._named(table)
+        return self._rows.table(table)
+
+    def get(self, table: str, key: Key) -> Row | None:
+        self._is_key(table, key)
+        found = self._rows.get(table, key)
+        return dict(found) if found else None
+
+    def find(self, table: str, **where: Any) -> list[Row]:
+        wanted = self._wanted(table, where)
+        found = [dict(r) for r in self._rows.table(table) if all(r[c] in values for c, values in wanted.items())]
+        return sorted(found, key=lambda r: row_pk_tuple(table, r))
+
+    def about(self, keys: Collection[tuple[str, Key]]) -> Rows:
+        return with_parents(self.everything(), keys).copy()
 
     def everything(self) -> Rows:
         self._whole()
@@ -134,14 +152,21 @@ class FileChange(FileUnit):
 
 
 @contextmanager
-def look(codec: Any, dump_dir: str, tables: tuple[str, ...]) -> Iterator[FileUnit]:
+def looking(dump_dir: str) -> Iterator[None]:
+    """No `change` of this knowledge base can begin in the block."""
     looks, base = _open("looks"), Path(dump_dir).resolve()
-    unit = FileUnit(codec, dump_dir, tables)
     looks.append(base)
     try:
-        yield unit
+        yield
     finally:
         looks.remove(base)
+
+
+@contextmanager
+def look(codec: Any, dump_dir: str, tables: tuple[str, ...]) -> Iterator[FileUnit]:
+    unit = FileUnit(codec, dump_dir, tables)
+    with looking(dump_dir):
+        yield unit
 
 
 @contextmanager
