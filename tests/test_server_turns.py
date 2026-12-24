@@ -296,6 +296,8 @@ class ServerTurnsTest(unittest.TestCase):
 
 
 class QuestionDuringAPauseTest(GitKBCase):
+    own_process = True  # commands wait for each other
+
     def test_a_question_ends_with_4_and_names_the_server_and_the_time(self) -> None:
         self.register()
         with mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.tmp / "cache")):

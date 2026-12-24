@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -17,7 +16,9 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401 - settings of its own
-from hosted import HOST, use_host  # noqa: E402
+import in_program  # noqa: E402
+from built_once import copy_of  # noqa: E402
+from hosted import HOST, hosted_at, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
@@ -45,8 +46,22 @@ def commit_push(repo: Path, files: dict[str, str], msg: str) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def _first_commit(tmp: Path) -> None:
+    """The bare remote, the author's clone that pushed the first commit, and the user's clone of it."""
+    with hosted_at(tmp):
+        git(tmp, "init", "-q", "--bare", "-b", "main", str(tmp / "remote.git"))
+        author = tmp / "author"
+        git(tmp, "clone", "-q", f"{HOST}remote.git", str(author))
+        git(author, "checkout", "-qB", "main")
+        commit_push(author, {"code/app.py": CODE_V1, "docs/guide.md": DOC_V1}, "v1")
+        git(tmp, "clone", "-q", f"{HOST}remote.git", str(tmp / "user"))
+
+
 class GitKBCase(unittest.TestCase):
     """A bare remote, an author clone, a user clone and a KB outside both."""
+
+    start = staticmethod(_first_commit)  # what the folder of a test begins with
+    own_process = False  # True where a test is about processes: every command is then one of its own
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -55,14 +70,8 @@ class GitKBCase(unittest.TestCase):
         self.global_config = use_host(self, self.tmp)
         self.scratch = self.tmp / "scratch"
         self.scratch.mkdir()
-        self.remote = self.tmp / "remote.git"
-        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.remote))
-        self.author = self.tmp / "author"
-        git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(self.author))
-        git(self.author, "checkout", "-qB", "main")
-        commit_push(self.author, {"code/app.py": CODE_V1, "docs/guide.md": DOC_V1}, "v1")
-        self.user = self.tmp / "user"
-        git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(self.user))
+        self.remote, self.author, self.user = (self.tmp / name for name in ("remote.git", "author", "user"))
+        copy_of(self.start, self.tmp)
         self.kb = self.tmp / "kb"
         self.kb.mkdir()
         self._write_kb_toml(ROOT / "packs" / "code-repo")
@@ -76,11 +85,8 @@ class GitKBCase(unittest.TestCase):
         (self.kb / "dumps" / ".gitattributes").write_text(with_merge_attributes(""), encoding="utf-8")
 
     def cli(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, TMPDIR=str(self.scratch), TEMP=str(self.scratch), TMP=str(self.scratch))
-        return subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
-            env=env, capture_output=True, text=True, encoding="utf-8",
-        )
+        env = dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.scratch))
+        return in_program.start(script, [*args, "--kb", str(self.kb)], env, own_process=self.own_process)
 
     def ok(self, script: str, *args: str) -> str:
         cp = self.cli(script, *args)

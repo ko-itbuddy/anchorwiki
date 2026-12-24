@@ -21,6 +21,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from built_once import copy_of  # noqa: E402
 from kagkit.adapters.call_graph import reader  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
@@ -127,24 +128,29 @@ def run(main, *args: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
+def _programs_and_kb(template: Path) -> None:
+    """The repositories of three programs and a KB that names them."""
+    settings = {"api": {"map": {"prefix": "/v1"}}, "shop": {"map": {"file_prefixes": {"routes/api.php": "/api"}}}}
+    kb = str(template / "kb")
+    assert run(init.main, "--kb", kb, "--pack", str(ROOT / "packs" / "code-repo"))[0] == 0
+    for name, files in (
+        ("web", {"src/orders.ts": WEB}), ("api", {"src/main/java/Orders.java": API}), ("shop", {"routes/api.php": SHOP})
+    ):
+        (template / name).mkdir()
+        git(template / name, "init", "-b", "main")
+        commit(template / name, files)
+        done = run(
+            add_source.main, name, f"../{name}", "--kb", kb, "--kind", "code", "--branch", "main",
+            "--settings", json.dumps(settings.get(name, {})),
+        )
+        assert done[0] == 0, done
+
+
 class KbCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        settings = {"api": {"map": {"prefix": "/v1"}}, "shop": {"map": {"file_prefixes": {"routes/api.php": "/api"}}}}
-        kb = str(cls.template / "kb")
-        assert run(init.main, "--kb", kb, "--pack", str(ROOT / "packs" / "code-repo"))[0] == 0
-        for name, files in (
-            ("web", {"src/orders.ts": WEB}), ("api", {"src/main/java/Orders.java": API}), ("shop", {"routes/api.php": SHOP})
-        ):
-            (cls.template / name).mkdir()
-            git(cls.template / name, "init", "-b", "main")
-            commit(cls.template / name, files)
-            done = run(
-                add_source.main, name, f"../{name}", "--kb", kb, "--kind", "code", "--branch", "main",
-                "--settings", json.dumps(settings.get(name, {})),
-            )
-            assert done[0] == 0, done
+        copy_of(_programs_and_kb, cls.template)
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

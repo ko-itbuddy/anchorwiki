@@ -15,6 +15,7 @@ from test_fresh_read import GitKBCase, commit_push
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.domain.model import Source
 from scripts import answer, ingest
 
@@ -57,6 +58,37 @@ class GitCallCountTest(GitKBCase):
         self.assertGreater(min(few_rows), 0, "no call was counted")
         self.assertEqual(few_rows, many_rows)
         self.assertEqual(few_rows, many_files)
+
+
+class AskedOnceTest(GitKBCase):
+    """What git has answered in a command is not asked again when nothing in between can change the answer."""
+
+    def _asked(self, step) -> list[list[str]]:
+        calls: list[list[str]] = []
+        real_run = subprocess.run
+
+        def noting_run(argv, *rest, **kwargs):
+            if Path(argv[0]).stem == "git":
+                calls.append(list(argv))
+            return real_run(argv, *rest, **kwargs)
+
+        with git_facts.command_scope(), mock.patch("subprocess.run", noting_run):
+            step()
+        return calls
+
+    def test_a_folder_in_no_checkout_is_asked_about_once(self) -> None:
+        reader = GitWorktreeSnapshotter(self.fail)
+        calls = self._asked(lambda: self.assertIsNone(reader.check_kb_repo(str(self.kb))))
+        self.assertEqual(len([c for c in calls if "--show-toplevel" in c]), 1, calls)
+
+    def test_a_tip_that_is_already_here_is_looked_up_once(self) -> None:
+        reader = GitWorktreeSnapshotter(self.fail)
+        self.addCleanup(reader.close)
+        calls = self._asked(
+            lambda: reader.snapshot("app", str(self.user / "code"), "main", kb_dir=str(self.kb), require_path=True)
+        )
+        self.assertEqual([c for c in calls if "fetch" in c], [])
+        self.assertEqual(len([c for c in calls if "refs/remotes/origin/main^{commit}" in c]), 1, calls)
 
 
 class ListedNamesTest(GitKBCase):

@@ -15,10 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from built_once import copy_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -84,26 +86,31 @@ def commit(repo: Path, files: dict[str, str]) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def _sources_and_kb(template: Path) -> None:
+    """The repositories of the two programs, a folder of notes, and a KB that names the three."""
+    for name, files in (("web", {"src/orders.ts": WEB}), ("api", {"Orders.java": API})):
+        (template / name).mkdir()
+        git(template / name, "init", "-b", "main")
+        commit(template / name, files)
+    (template / "notes").mkdir()
+    (template / "notes" / "said.md").write_text("# Said\n\nloadAny opens the cart.\n", encoding="utf-8")
+    kb = template / "kb"
+    codec = SqlDumpCodec()
+    init_kb(
+        LocalFS(ROOT), TomlPackLoader(), codec, CLOCK, kb_dir=str(kb),
+        pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4",
+    )
+    for name, kind, branch in (("web", "code", "main"), ("api", "code", "main"), ("notes", "doc", None)):
+        row = {"name": name, "kind": kind, "location": f"../{name}", "main_branch": branch, "settings_json": "{}"}
+        done = record_row(codec, str(kb / "dumps"), PACK, "source", row)
+        assert done.ok, done.error
+
+
 class MapCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        for name, files in (("web", {"src/orders.ts": WEB}), ("api", {"Orders.java": API})):
-            (cls.template / name).mkdir()
-            git(cls.template / name, "init", "-b", "main")
-            commit(cls.template / name, files)
-        (cls.template / "notes").mkdir()
-        (cls.template / "notes" / "said.md").write_text("# Said\n\nloadAny opens the cart.\n", encoding="utf-8")
-        kb = cls.template / "kb"
-        codec = SqlDumpCodec()
-        init_kb(
-            LocalFS(ROOT), TomlPackLoader(), codec, CLOCK, kb_dir=str(kb),
-            pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4",
-        )
-        for name, kind, branch in (("web", "code", "main"), ("api", "code", "main"), ("notes", "doc", None)):
-            row = {"name": name, "kind": kind, "location": f"../{name}", "main_branch": branch, "settings_json": "{}"}
-            done = record_row(codec, str(kb / "dumps"), PACK, "source", row)
-            assert done.ok, done.error
+        copy_of(_sources_and_kb, cls.template)
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
