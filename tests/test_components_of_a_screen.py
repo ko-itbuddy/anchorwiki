@@ -9,7 +9,7 @@ from kagkit.adapters.connectors.figma import FigmaConnector
 from kagkit.adapters.figma_connect import FigmaConnectReader
 from kagkit.domain.design_unit import parse_unit_markdown
 from kagkit.domain.model import TOOL_CHECKED
-from scripts import build, check, extract, ingest, promote, query, record, review
+from scripts import add_source, build, check, extract, fetch, ingest, promote, query, record, review
 from tests.test_map_kb import run
 from tests.test_screens_drawn_by_code import FILE, IMPORT, SET, InAWiki, connect, url
 
@@ -144,15 +144,40 @@ class InTheWiki(OfAScreen):
         self.again()
         self.assertEqual(self.shown(), {self.PAIR: ("extract", TOOL_CHECKED)})
 
+    def by_hand(self) -> None:
+        row = {"src": self.PAIR[0], "rel": "uses_component", "dst": self.PAIR[1], "origin": "owner", "confidence": "heuristic"}
+        code, out, err = run(record.main, "edge", "--json", json.dumps(row), "--evidence", "web:Button.tsx:1", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out + err)
+
     def test_what_a_hand_wrote_is_left_alone(self) -> None:
         self.stored()
         self.screen()
         self.again()
-        row = {"src": self.PAIR[0], "rel": "uses_component", "dst": self.PAIR[1], "origin": "owner", "confidence": "heuristic"}
-        code, out, err = run(record.main, "edge", "--json", json.dumps(row), "--evidence", "web:Button.tsx:1", "--kb", str(self.kb))
-        self.assertEqual(code, 0, out + err)
+        self.by_hand()
         self.again()
         self.assertEqual(self.shown(), {self.PAIR: ("owner", "heuristic")})
+
+
+    def test_what_a_hand_wrote_about_a_shown_part_is_left_alone(self) -> None:
+        self.stored()
+        self.screen()
+        self.again()
+        self.by_hand()
+        self.screen(instance("1:2"), components={"1:2": named("버튼")})
+        self.again()
+        self.assertEqual(self.shown(), {self.PAIR: ("owner", "heuristic")})
+
+    def test_a_screen_that_is_not_read_now_keeps_its_relation(self) -> None:
+        self.stored()
+        self.screen()
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / "button.unit.md").write_text((self.designs / "button.unit.md").read_text(encoding="utf-8").replace("1:2", "9:9"), encoding="utf-8")
+        self.ok(add_source, "other", str(other), "--kind", "design", "--kb", str(self.kb))
+        self.ok(fetch, "--kb", str(self.kb))
+        self.ok(ingest, "--kb", str(self.kb))
+        self.ok(extract, "--source", "other", "--kb", str(self.kb))
+        self.assertEqual(self.shown(), {self.PAIR: ("extract", TOOL_CHECKED)})
 
 
 class ByAnAlias(unittest.TestCase):
@@ -193,6 +218,16 @@ class Measure(OfAScreen):
         "10:1": ("Amount", "Reason", "Button"), "10:2": ("Notice", "Button"), "10:3": ("Amount",), "10:4": ("Amount", "Total"),
         "10:5": ("Reason", "Amount"), "10:6": ("Notice",), "10:7": ("Total", "Button"), "10:9": (), "10:10": ("Button",),
     }
+
+    def test_an_alias_is_followed_in_a_stored_repository(self) -> None:
+        self.button()
+        (self.web / "lib").mkdir()
+        (self.web / "tsconfig.json").write_text('{"compilerOptions": {"paths": {"@ui/*": ["./lib/*"]}}}', encoding="utf-8")
+        (self.web / "lib" / "Button.tsx").write_text("export function Button() { return null; }\n", encoding="utf-8")
+        self.code(Button_figma=IMPORT + 'import { Button } from "@ui/Button";\n' + connect("Button", "1:2"))
+        self.register()
+        self.draw()
+        self.assertEqual(self.drawn(), {("fn.web/lib/Button.tsx::Button", "component.button"): ("extract", TOOL_CHECKED)})
 
     def test_from_a_screen_to_the_code_of_its_components_in_one_answer(self) -> None:
         """14 components inside 9 screens: the code of 10 is in the answer, 4 have no stated pair that can be followed.

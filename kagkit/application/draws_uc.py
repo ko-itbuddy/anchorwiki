@@ -57,6 +57,7 @@ class _Writer:
     def __init__(self, rows: Rows, sources: Mapping[str, tuple[Source, str]], adapter: EvidenceAdapter) -> None:
         self.rows, self.sources, self.adapter = rows, sources, adapter
         self.evidence = evidence_by_key(rows)
+        self.nodes, self.edges = rows.by_key("node"), rows.by_key("edge")
         self.changes: list[Change] = []
 
     def _code(self, source: str, path: str, line: int, line_end: int, symbol: str = "") -> dict[str, Any]:
@@ -75,7 +76,7 @@ class _Writer:
 
     def component(self, at: CodePlace) -> None:
         """The map stores definitions; one is added only when it is missing."""
-        if self.rows.get("node", (at.node_id,)) is None:
+        if (at.node_id,) not in self.nodes:
             row = {
                 "id": at.node_id, "type": at.kind, "label": at.qualname, "summary": f"{at.kind} {at.qualname} in {at.path}",
                 "attrs_json": canonical_json({"path": at.path, "symbol": at.qualname}),
@@ -101,7 +102,7 @@ class _Writer:
         of_view = {k: v for k, v in self.evidence[f"node:{view}"][0].items() if k in ("kind", "source", "locator_json", "anchor_json")}
         proof = [*(self._code(*place) for place in places), of_view]
         row = {"src": component, "rel": DRAWS, "dst": view}
-        stored = self.rows.get("edge", (component, DRAWS, view))
+        stored = self.edges.get((component, DRAWS, view))
         if stored is None or stored["confidence"] != "confirmed" or not self._still_holds(row_key_for_row("edge", row), proof):
             self._put("edge", row, proof)
 
