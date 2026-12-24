@@ -19,6 +19,7 @@ from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
 )
@@ -191,6 +192,7 @@ class _Translator:
         for health in found.health:
             if health.status == "empty":
                 self.failed[health.repo] = f"text search finds {health.sites} {health.side} sites, none was read"
+        self.other_code = {item.repo for item in found.unread if language_without_reader(item.file)}  # sources with code that no reader understands
         self.uses: dict[str, list[ServerUse]] = {name: [] for name in plan.sources}
         for use in found.servers:
             self.uses[use.source].append(use)
@@ -225,7 +227,8 @@ class _Translator:
             # Server code without one recognised route may use a framework that is not read.
             "route": "route" in gaps or any(r.repo == name for r in self.found.routes),
         }
-        lost = {r.side for r in self.readers for u in self.uses[name] if u.state != "used" and u.language in r.servers}
+        other = {r.side for r in self.readers} if name in self.other_code else set()
+        lost = other | {r.side for r in self.readers for u in self.uses[name] if u.state != "used" and u.language in r.servers}
         incomplete = {
             "call": low | unread | lost | ({"call"} if "import" in gaps else set()), "route": low | unread | lost | gaps,
         }
@@ -255,7 +258,7 @@ class _Translator:
         }
         seen = any(f.refs or f.symbols for files in facts.values() for f in files)
         broken = any(f.error.startswith("parse_error") for files in facts.values() for f in files)
-        partial = broken or "parse" in ways or bool(self.inside[name].uncertain)
+        partial = name in self.other_code or broken or "parse" in ways or bool(self.inside[name].uncertain)
         self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
         self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
 

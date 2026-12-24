@@ -544,7 +544,7 @@ class TestGradeAndSearch(MapCase):
         self.assertIsNone(item)
         c9 = self.check("C9")
         self.assertFalse(c9.ok)
-        self.assertIn("empty input", c9.detail)
+        self.assertIn("no fact is confirmed now", c9.detail)
 
     def test_search_finds_routes_but_no_bookkeeping(self) -> None:
         self.draw(gaps=(DYNAMIC, UNBOUND))

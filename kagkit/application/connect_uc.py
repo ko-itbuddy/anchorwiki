@@ -62,12 +62,15 @@ def check_remote_unit_status(
             },
         )
     local_rev = spec.version.lstrip("v") if connector.kind == "confluence" else spec.version
-    unchanged = bool(rev) and str(rev) == str(local_rev)
+    same_version = bool(rev) and str(rev) == str(local_rev)
+    same_reader = spec.reader == connector.reader
+    detail = {"detail": "the source is the same, but this unit was read in another way and may lack texts: sync it again"}
     return ConnectOutcome(
         True,
         0,
         data={
-            "status": "unchanged" if unchanged else "stale",
+            "status": "unchanged" if same_version and same_reader else "stale",
+            **(detail if same_version and not same_reader else {}),
             "local_version": spec.version,
             "remote_revision": rev,
             "origin_url": spec.origin_url or target.get("origin_url", ""),

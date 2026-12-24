@@ -6,14 +6,10 @@ import os
 import re
 from pathlib import Path
 
+from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.route_map import Unread
 from kagkit.ports.route_map import SourceFiles, Wants
 
-_SKIPPED_DIRS = frozenset(
-    ".git .idea .gradle .next .nuxt node_modules vendor target build dist out coverage "
-    "__pycache__ .venv".split()
-)
-_TEST = re.compile(r"(^|/)(__tests__|__mocks__|src/test|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$")
 _SENSITIVE = re.compile("sec" + "ret|creden" + "tial", re.IGNORECASE)
 _MAX_BYTES = 1_000_000
 
@@ -22,11 +18,11 @@ def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
     *folders, name = rel.split("/")
     language = next((found for r in readers if (found := r.language(rel))), None)
-    if _SKIPPED_DIRS.intersection(folders):
+    if SKIPPED_FOLDERS.intersection(folders):
         return "", "excluded_directory"
     if language is None:
         return "", "no_reader"
-    if _TEST.search(rel):
+    if is_test(rel):
         return "", "test_file"
     if _SENSITIVE.search(name):
         return "", "sensitive_name"
@@ -59,7 +55,7 @@ class LocalSourceTree:
             kept = []
             for directory in sorted(directories):
                 rel = (here / directory).relative_to(base).as_posix() + "/"
-                if directory in _SKIPPED_DIRS:
+                if directory in SKIPPED_FOLDERS:
                     skip(rel, "excluded_directory")
                 elif (here / directory).is_symlink():
                     skip(rel, "symlink")

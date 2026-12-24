@@ -17,7 +17,7 @@ from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 _SITES = re.compile(
@@ -250,7 +250,7 @@ class _Reader:
         if not looks_like_sql(content):
             if name in ("query", "execute", "$queryRawUnsafe", "$executeRawUnsafe") and self.drivers[at.file] \
                     and re.fullmatch(r"\s*(?:anc_hole_\d+\s*)+", content) and self._runs_sql(at, function):
-                self._unsure(at, READ, "SQL from a variable")
+                self._unsure(at, {"$queryRawUnsafe": READ, "$executeRawUnsafe": WRITE}.get(name, EITHER), "SQL from a variable")
                 return True
             return False
         self.used |= seen
@@ -270,7 +270,7 @@ class _Reader:
             else:
                 self._access(at, rel, table, base=base)
         if found.unsure:
-            self._unsure(at, rel_of(content), found.unsure)
+            self._unsure(at, found.open_rel(content), found.unsure)
         return True
 
     def _runs_orm(self, at: Ref, function: Node) -> bool:
@@ -749,7 +749,7 @@ class _Reader:
                 parent = parent.parent
             if parent is not None and parent.type in ("variable_declarator", "expression_statement"):
                 return  # its end is another statement
-            return self._unsure(at, WRITE if writes else READ, f"a query of {main.name if main else 'an entity from a variable'} that runs elsewhere")
+            return self._unsure(at, WRITE if writes else EITHER, f"a query of {main.name if main else 'an entity from a variable'} that runs elsewhere")
         if main is None:
             return self._unsure(at, WRITE if writes else READ, "a query of an entity from a variable")
         self._emit(at, WRITE if writes else READ, main)

@@ -8,9 +8,12 @@ question only where git can say that it did not come from there.
 from __future__ import annotations
 
 import hashlib
+import os
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 
+from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
@@ -33,25 +36,51 @@ def refuse_foreign_state(kb_dir: Path) -> None:
     place = kb_dir / STATE
     if tops := sorted({name.split("/")[0] for name in _tracked(kb_dir) or () if _is_state(name.split("/")[0])}):
         kb = str(kb_dir)
+        tops += _store_files(kb_dir)
         raise ValueError(  # the command stands last and without marks: a folder can be named so that it ends them
             "git tracks files in the .state folder of this knowledge base, which belongs to one machine only. A write that waits there "
-            "would replace the dumps unseen, so nothing in it was read. Add .state/ to .gitignore, run the command at the end of this line, "
+            "would replace the dumps unseen, so nothing in it was read. Add the lines .state/, kb.db and kb.db-* to the file .gitignore in the folder of the knowledge base, run the command at the end of this line, "
             "which leaves the files on the disk, commit, and run fetch.py, because the fetch times in it may be those of someone else"
-            f"{in_powershell(kb, tops[0])}: git -C {quoted(kb)} rm -r --cached -- {quoted(tops[0])}"
+            + in_powershell(kb, *tops) + ": " + " ".join(["git -C", quoted(kb), "rm -r --cached --", *map(quoted, tops)])
         )
     if place.is_dir():
         real = place.resolve()  # the folder itself may lie elsewhere when the user accepted that
-        for path in place.rglob("*"):
+        for path in _below(place):
             if not (is_inside(real, path) or is_inside(kb_dir, path)):
                 raise ValueError(f"{spelled(path)} is a link that leads out of the knowledge base; delete the link, nothing in the folder was read")
+
+
+def tracked_store(kb_dir: Path) -> str:
+    """The command that takes the search database out of git and leaves it on the disk. Empty when git does not track it."""
+    kb, names = str(kb_dir), _store_files(kb_dir)
+    return " ".join(["git -C", quoted(kb), "rm --cached --", *map(quoted, names)]) + in_powershell(kb, *names) if names else ""
+
+
+def _store_files(kb_dir: Path) -> list[str]:
+    return sorted(name for name in _tracked(kb_dir) or () if name == "kb.db" or name.startswith("kb.db-"))
+
+
+def _below(folder: Path) -> Iterator[Path]:
+    """All that lies in the folder. A write of another session may take some of it away meanwhile."""
+    def failed(problem: OSError) -> None:
+        if not isinstance(problem, FileNotFoundError):
+            raise problem
+
+    for top, folders, files in os.walk(folder, onerror=failed):
+        yield from (Path(top) / name for name in (*folders, *files))
 
 
 def journal_question(kb_dir: Path) -> Question | None:
     """What to ask before a waiting write is finished. None: there is none, git shows that it was made here, or it is no
     journal of this program, which whoever would move it refuses."""
-    journal = journal_of(kb_dir)
-    if not waits(kb_dir) or journal.is_symlink():
+    if not waits(kb_dir) or journal_of(kb_dir).is_symlink():
         return None
+    with state_lock(kb_dir.resolve(), shared=True):  # a write that goes on now is over then, and leaves nothing
+        return _question(kb_dir) if waits(kb_dir) else None
+
+
+def _question(kb_dir: Path) -> Question | None:
+    journal = journal_of(kb_dir)
     files = sorted(journal.iterdir())
     if any(path.is_symlink() or not path.is_file() for path in files) or _made_here(kb_dir):
         return None

@@ -66,6 +66,12 @@ class Content:
     def keys(self) -> list[str]:
         return [row_key_for_row(t, r) for t in TABLE_ORDER if t in REVIEWABLE_TABLES for r in self.rows.get(t, ())]
 
+    def names(self) -> set[str]:
+        """Every key that a row here is or hangs on, and the ends of the relations among them."""
+        found = {*self.keys(), *(str(row["row_key"]) for t in ("evidence", "review") for row in self.rows.get(t, ()))}
+        edges = [parse_row_key(key)[1] for key in found if key.startswith("edge:")]
+        return found | {format_row_key("node", (pk[i],)) for pk in edges for i in (0, 2)}
+
     def to_json(self) -> str:
         said = {
             "rows": {t: self.rows[t] for t in TABLE_ORDER if self.rows.get(t)}, "filled": self.filled,
@@ -255,6 +261,7 @@ class Entry:
     n: int
     line: Line
     content: Content
+    left: bool = False  # the line holds text that the purge of another key takes; `content` is without it
 
     @property
     def order(self) -> tuple[int, bool, str, str]:
@@ -297,6 +304,41 @@ class Deletions:
             self.entries.setdefault(entry.key, []).append(entry)
         for entries in self.entries.values():
             entries.sort(key=lambda e: e.order)
+        self.gone = {
+            key: min(str(e.line["purged_at"]) for e in entries if e.line["purged_at"])
+            for key, entries in self.entries.items() if self.status(key) == PURGED}
+        if self.gone:
+            self.entries = {key: [self._without(e, self.gone) for e in entries] for key, entries in self.entries.items()}
+
+    def _end_gone(self, key: str) -> str | None:
+        """Since when an end of this relation is purged: nothing can bring the relation back, so its text goes too."""
+        table, pk = parse_row_key(key)
+        ends = [format_row_key("node", (pk[i],)) for i in (0, 2)] if table == "edge" else []
+        return min((self.gone[end] for end in ends if end in self.gone), default=None)
+
+    def relations_of(self, nodes: Iterable[str]) -> list[str]:
+        """The relations of these nodes that any line holds text of. It goes when the nodes are purged."""
+        ends = {parse_row_key(key)[1][0] for key in nodes if parse_row_key(key)[0] == "node"}
+        held = {k for key, entries in self.entries.items() for e in entries if e.text for k in (key, *e.content.keys())}
+        return sorted(key for key in held for table, pk in [parse_row_key(key)] if table == "edge" and {pk[0], pk[2]} & ends)
+
+    def _without(self, entry: Entry, keys: Collection[str]) -> Entry:
+        """The entry without the rows of `keys` and what hung on them: the deletion of a node also holds its relations."""
+        if entry.key in self.gone:
+            return entry
+        if self._end_gone(entry.key):
+            return replace(entry, content=Content(), left=entry.text)
+        held = entry.content
+        if not (keys := held.names().intersection(keys)):
+            return entry
+        rows, found = take_out(Rows({t: list(items) for t, items in held.rows.items()}), keys)
+        if not found:
+            return entry
+        clean = Content({t: items for t in held.rows if (items := rows.table(t))}, applied=held.applied)
+        there = set(clean.keys())
+        clean.times = {k: v for k, v in held.times.items() if k in there}
+        clean.filled = {gap: by for gap, by in held.filled.items() if by in there}
+        return replace(entry, content=clean, left=True)
 
     def lines(self) -> list[Line]:
         return [e.line for key in sorted(self.entries) for e in self.entries[key]]
@@ -313,7 +355,7 @@ class Deletions:
     def _kept(self, key: str) -> list[Entry]:
         """The lines whose text is still somebody's: not those up to a purge mark."""
         entries = self.entries.get(key, [])
-        if self.status(key) == PURGED:
+        if self.status(key) == PURGED or self._end_gone(key):
             return []
         cleared = max((e.n for e in entries if e.line["purged_at"]), default=0)
         return [e for e in entries if e.n > cleared]
@@ -366,7 +408,8 @@ class Deletions:
         """Keys with text that a purge had taken, which an older branch brought back."""
         return sorted(
             key for key, entries in self.entries.items()
-            if any(e.line["purged_at"] for e in entries) and any(e.text and e not in self._kept(key) for e in entries))
+            if any(e.left for e in entries)
+            or any(e.line["purged_at"] for e in entries) and any(e.text and e not in self._kept(key) for e in entries))
 
     def revived(self, rows: Rows) -> list[str]:
         """Keys whose older text was purged while another branch, that did not know it, deleted or restored the row.
@@ -472,15 +515,22 @@ class Deletions:
             for key, content in sorted(beside.items()) if self.status(key) == DELETED]
         return self._emptied(self.unclean())._with(lines)
 
+    def _line_of(self, entry: Entry) -> Line:
+        if not entry.left:
+            return entry.line
+        heard = entry.heard | {m.name for m in self.moves}  # the content has the ids of now
+        text = entry.content.to_json() if entry.content else None
+        return {**entry.line, "row_key": entry.key, "content": text, "moves": canonical_json(sorted(heard))}
+
     def _emptied(self, keys: Collection[str], now: str | None = None) -> Deletions:
         """Each of `keys` without the text that a purge took. `now`: this is the purge, and takes all there is."""
         def left(key: str) -> list[Line]:
             marks, top = [str(e.line["purged_at"]) for e in self.entries[key] if e.line["purged_at"] and e.n % 2], self.top(key)
-            if self.status(key) == PURGED or now:
+            if self.status(key) == PURGED or (at := now or self._end_gone(key)):
                 n = top + 1 if marks and not top % 2 else top
-                return [self._line(key, n, purged_at=min(marks, default=now))]
+                return [self._line(key, n, purged_at=min(marks) if marks else at)]
             kept = self._kept(key)
-            return [e.line for e in self.entries[key] if e in kept or not e.text]
+            return [self._line_of(e) for e in self.entries[key] if e in kept or not e.text]
 
         return Deletions([line for key, entries in self.entries.items() for line in (left(key) if key in keys else [e.line for e in entries])], self.moves)
 
@@ -491,7 +541,13 @@ class Deletions:
                 raise ValueError(f"{key} is purged already")
             if not any(e.text for e in self._kept(key)) and key not in revived:
                 raise ValueError(f"{key}: no deletion holds text of it; a live row is deleted first")
-        return self._emptied(keys, now)
+        # A live relation keeps its row; what older deletions of its ends hold of it is older text as well.
+        older, lines = [key for key in keys if parse_row_key(key)[0] == "edge" and self.status(key) == LIVE], []
+        for name, entries in self.entries.items():
+            in_force = self.holding(name) if self.status(name) == DELETED else ()
+            lines += [self._line_of(e if not older or name in older or e in in_force else self._without(e, older)) for e in entries]
+        purged = Deletions(lines, self.moves)._emptied(keys, now)
+        return purged._emptied(purged.unclean())
 
     def gone_with(self, stored: Rows, rows: Rows, now: str) -> Deletions:
         """A restored row that this write takes away without a deletion of its own gets a line that says so.

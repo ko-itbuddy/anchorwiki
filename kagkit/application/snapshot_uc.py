@@ -70,13 +70,19 @@ def folders_away(
         and (not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"]))) or is_emptied(fs, s, kb_dir, table))]
 
 
-def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None) -> str:
-    """One line: when each source that cannot be read now was last read, "" without such a source. `closed`: why, for those that are not gone."""
+def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None,
+                  places: Mapping[str, str] | None = None) -> str:
+    """One line: when each source that cannot be read now was last read, "" without such a source. `closed`: why, for those that are not gone.
+
+    `places`: where one that is not here belongs, for who never had it."""
     parts = []
     for name in sorted(unread):
         at = (stamp or {}).get(name)
         ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
         said = f"{name} ({closed[name]})" if closed and name in closed else name
+        if not ago and places and name in places:
+            parts.append(f"{name}, not on this computer: put it at {places[name]}")
+            continue
         parts.append(f"{said}, last read {ago}" if ago else f"{said}, not known when it was last read")
     return one_line(mask_values("; ".join(parts)))
 

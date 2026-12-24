@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +19,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("eval")  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)
-        with tempfile.TemporaryDirectory(prefix="kag-eval-") as folder:
+        with passing_folder("kag-eval-") as folder:
             scores = run_eval(
                 fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(Path(folder) / f"{name}.db"),
                 evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,

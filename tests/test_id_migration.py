@@ -237,7 +237,7 @@ class MigrationTest(_Case):
         self.assertEqual(
             pending_old_ids(kb.rows(), CODE, listed_held(kb.fs, str(kb.dir))), ([], ["fn.tools.purge"])
         )
-        old_extract(kb.dumps, {"alpha": self.tmp / "alpha", "beta": self.tmp / "beta"})  # a 0.1.0 clone
+        old_extract(kb.dumps, {"alpha": self.tmp / "alpha", "beta": self.tmp / "beta"})  # a clone with the old ids
         self.assertIn("mod.alpha.tools", pending_old_ids(kb.rows(), CODE)[0])
         checks = {c.name: c for c in run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=CODE, kb_dir=str(kb.dir), dump_dir=kb.dumps)}
         self.assertFalse(checks["C2_migrations"].ok)
@@ -480,7 +480,7 @@ class MigrationTest(_Case):
         self.assertEqual(pending_old_ids(kb.rows(), CODE), ([], []))
 
     def name_only_call(self) -> tuple[_KB, Path]:
-        """0.1.0 linked `x.purge()` to the only function of that name; the analyzer does not."""
+        """The old rule links `x.purge()` to the only function of that name; the analyzer does not."""
         kb, repo = _KB(self.tmp), self.tmp / "repo"
         commit(repo, {"a.py": "def go(x):\n    x.purge()\n", "b.py": "def purge():\n    return 1\n"})
         kb.source("one", repo)
@@ -588,7 +588,7 @@ def _copy_of(kb: _KB, directory: Path) -> _KB:
 
 
 class ShopExampleTest(_Case):
-    """The 0.1.0 example KB, its anchors pointed at a commit of the same example code."""
+    """The example KB in its old form, its anchors pointed at a commit of the same example code."""
 
     def test_migration_keeps_reviews_and_every_correct_call(self) -> None:
         kb = _KB(self.tmp)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -360,6 +361,45 @@ class TestGuard(unittest.TestCase):
             with self.subTest(agent=agent):
                 self._assert_blocked(agent, "")
                 self._assert_blocked(agent, "{not valid json")
+
+
+class InnerShellTest(unittest.TestCase):
+    """A command inside of a command is judged as if it stood alone; talking about one is not."""
+
+    KEYS = "." + "env"
+
+    def refused(self, line: str) -> bool:
+        return bool(guard._evaluate("Bash", {"command": line}))
+
+    def test_what_an_inner_shell_reads(self) -> None:
+        for inner in (f"cat {self.KEYS}", f"cat ./app/{self.KEYS}", f"cat {self.KEYS}; ls", f"ls; head -3 {self.KEYS}", f"cat<{self.KEYS}", "cat id_" + "rsa"):
+            for line in (
+                f"bash -c '{inner}'", f'sh -c "{inner}"', f"bash -lc '{inner}'", f"zsh -ic '{inner}'", f"bash -cx '{inner}'", f"bash -c -e '{inner}'",
+                f"bash -c '{inner}' name", f"/bin/sh -c '{inner}'", f"sudo -u x bash -o pipefail -c '{inner}'", f"env A=1 sh -c '{inner}'",
+                f"find . -exec sh -c '{inner}' \\;", f"ls && bash -c '{inner}'", f"eval '{inner}'", f"eval \"{inner}\"", f"command eval '{inner}'",
+                f"bash <<< '{inner}'", f"bash <<'E'\n{inner}\nE", f"echo \"$({inner})\"", f"echo \"`{inner}`\"", f"bash -c \"bash -c '{inner}'\"",
+                f"pwsh -Command '{inner}'",
+            ):
+                with self.subTest(line):
+                    self.assertTrue(self.refused(line))
+
+    def test_what_only_talks_about_it(self) -> None:
+        for line in (
+            f"git commit -m 'fix: do not cat {self.KEYS}'", f'git commit -m "docs: bash -c reads {self.KEYS} never"', f"echo 'cat {self.KEYS} is refused'",
+            "bash -c 'ls -l; git status'", "bash -c 'cat README.md' name", "eval 'cat notes.md'", f"bash -c 'cat {self.KEYS}.example'", "bash <<< 'cat a.md'",
+            "sh run.sh --all", "echo \"$(cat a.md)\"", "man bash", f"bash -c \"git commit -m 'fix: do not cat {self.KEYS}'\"",
+            "for f in *.md; do bash -c 'wc -l \"$1\"' _ \"$f\"; done", "python3 -c 'print(1)'",
+        ):
+            with self.subTest(line):
+                self.assertFalse(self.refused(line))
+
+    def test_too_deep_is_refused(self) -> None:
+        line = "ls"
+        for depth in range(9):
+            line = f"bash -c {shlex.quote(line)}"
+            if depth < 4:
+                self.assertFalse(self.refused(line), depth)
+        self.assertTrue(self.refused(line))
 
 
 if __name__ == "__main__":

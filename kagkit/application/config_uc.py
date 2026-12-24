@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from kagkit.domain.yaml_config import (
+    DEFAULT_KAG_CONFIG,
     deep_merge_dicts,
     merge_kag_config,
     parse_simple_yaml,
+    settings_without_effect,
     validate_kag_config,
 )
 from kagkit.ports.protocols import WorkspaceFS
@@ -37,6 +39,23 @@ def load_effective_kag_config(
     return merged, validate_kag_config(merged)
 
 
+def idle_settings(fs: WorkspaceFS, root_yaml_path: str, kb_yaml_path: str) -> dict[str, list[str]]:
+    """File -> the settings in it that change nothing: unknown ones, and those that a KB does not decide."""
+    found: dict[str, list[str]] = {}
+    for path in dict.fromkeys((root_yaml_path, kb_yaml_path)):
+        if not fs.exists(path):
+            continue
+        override = parse_simple_yaml(fs.read_text(path))
+        idle = settings_without_effect(override)
+        if path != root_yaml_path:
+            for section, names in (("answer", _NOT_FROM_A_KB), ("models", tuple(DEFAULT_KAG_CONFIG["models"])), ("context", tuple(DEFAULT_KAG_CONFIG["context"]))):
+                here = override.get(section)
+                idle += [f"{section}.{name}" for name in names if isinstance(here, dict) and name in here]
+        if idle:
+            found[path] = idle
+    return found
+
+
 def _flatten_sources(
     prefix: str,
     data: dict[str, Any],
@@ -58,8 +77,6 @@ def explain_kag_config(
     env: dict[str, str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Return dotted config key -> `{value, source}` provenance map plus validation errors."""
-    from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG
-
     sources: dict[str, dict[str, Any]] = {}
     _flatten_sources("", DEFAULT_KAG_CONFIG, "default", sources)
     override: dict[str, Any] = {}
