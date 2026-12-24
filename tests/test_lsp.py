@@ -7,7 +7,6 @@ where it is not installed.
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import hashlib
 import importlib.util
 import io
@@ -21,7 +20,6 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
-from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,9 +30,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.lsp import catalog as catalog_module  # noqa: E402
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.client import LspClient  # noqa: E402
-from kagkit.adapters.lsp.patience import (  # noqa: E402
-    Patience, Watch, _Entry, _proc_seconds, _ps_seconds, _windows_seconds, cpu_seconds,
-)
+from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds  # noqa: E402
 from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
@@ -272,65 +268,9 @@ class TestPatience(unittest.TestCase):
             with self.assertRaisesRegex(ServerFailed, "nothing moved for 60 s"):
                 watch.look()
 
-    def test_processor_time_is_read(self) -> None:
-        code = "import time\nend = time.process_time() + 0.6\nwhile time.process_time() < end: pass\nprint(1, flush=True)\ninput()"
-        more = {} if os.name == "nt" else {"start_new_session": True}
-        with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **more) as process:
-            process.stdout.readline()
-            self.assertGreaterEqual(cpu_seconds(process) or 0, 0.5)
-            process.communicate(b"\n")
-        self.assertAlmostEqual(_ps_seconds("  7 0:01.50\n 7 1-01:00:02\n 8 9:00.00\n", 7), 90003.5)
-        self.assertIsNone(_ps_seconds("", 7))
-        for pid, group in ((1, 7), (2, 7), (3, 8)):
-            (self.folder / str(pid)).mkdir()
-            (self.folder / str(pid) / "stat").write_text(f"{pid} (a) b) S 1 {group} " + "0 " * 8 + "150 50 0\n")
-        self.assertEqual(_proc_seconds(self.folder, 7, 100), 4.0)
-
-    def test_on_windows_the_work_of_the_whole_tree_counts(self) -> None:
-        self.assertEqual(ctypes.sizeof(_Entry), 568 if ctypes.sizeof(ctypes.c_void_p) == 8 else 556)
-        big = 0x7FF0_0000_0000  # handles that do not fit into 32 bits
-        # id -> (parent, created, seconds): a launcher, its worker, the worker's helper, one older
-        # process whose parent's id was given to the launcher, one that may not be asked, a stranger
-        table = {10: (1, 100, 0.0), 11: (10, 101, 2.0), 12: (11, 102, 0.5), 13: (10, 50, 40.0), 14: (13, 60, 80.0),
-                 15: (10, 103, None), 1: (0, 1, 160.0), 0: (0, 0, None)}
-        opened: list[int] = []
-
-        class Kernel:
-            def CreateToolhelp32Snapshot(self, what: int, pid: int) -> int:
-                self.left = list(table)
-                opened.append(big)
-                return big
-
-            def Process32NextW(self, handle: int, entry: Any) -> int:
-                if not self.left:
-                    return 0
-                entry._obj.pid = self.left.pop(0)
-                entry._obj.parent = table[entry._obj.pid][0]
-                return 1
-
-            Process32FirstW = Process32NextW
-
-            def OpenProcess(self, right: int, inherit: int, pid: int) -> int | None:
-                if table[pid][2] is None:
-                    return None
-                opened.append(big + pid)
-                return big + pid
-
-            def GetProcessTimes(self, handle: int, *times: Any) -> int:
-                _, created, seconds = table[handle - big]
-                times[0]._obj.value = created
-                times[2]._obj.value = times[3]._obj.value = int(seconds * 5_000_000)
-                return 1
-
-            def CloseHandle(self, handle: int) -> int:
-                opened.remove(handle)
-                return 1
-
-        self.assertEqual(_windows_seconds(Kernel(), 10), 2.5)
-        self.assertEqual(opened, [])
-        self.assertIsNone(_windows_seconds(Kernel(), 15))
-        with mock.patch.object(Kernel, "CreateToolhelp32Snapshot", return_value=ctypes.c_void_p(-1).value):
-            self.assertIsNone(_windows_seconds(Kernel(), 10))
+    def test_without_psutil_the_time_is_not_known(self) -> None:
+        with mock.patch.dict(sys.modules, {"psutil": None}), subprocess.Popen([sys.executable, "-c", ""]) as process:
+            self.assertIsNone(cpu_seconds(process))
 
     def test_the_work_of_a_started_process_counts(self) -> None:
         work = "import time\nend = time.process_time() + 0.6\nwhile time.process_time() < end: pass\nprint(1, flush=True)\ninput()"
