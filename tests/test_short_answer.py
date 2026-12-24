@@ -154,7 +154,8 @@ class TestFile(unittest.TestCase):
         _, text = run(answer, "--kb", str(self.kb), "등불")
         code, short = run(answer, "--kb", str(self.kb), "등불", "--max-bytes", "3000")
         self.assertEqual(code, 0, short)
-        path = Path(re.search(r"`(/.*part-1\.txt)`", short)[1])
+        path = Path(re.search(r"`([^`\n]*part-1\.txt)`", short)[1])
+        self.assertTrue(path.is_absolute(), path)
         self.assertLessEqual(size(short[short.index("# AnchorWiki"):]), 3000)
         self.assertEqual(path.read_text(encoding="utf-8").split("\n## 2. ")[1].strip(), text.split("\n## 2. ")[1].strip())
         if os.name != "nt":
@@ -164,7 +165,7 @@ class TestFile(unittest.TestCase):
         text = whole(20).replace("글 0-1", "password = 'Violet7731Canary'")
         with mock.patch.object(answer, "render_answer_markdown", return_value=text):
             _, said = run(answer, "--kb", str(self.kb), "등불", "--max-bytes", "3000")
-        kept = Path(re.search(r"`(/.*part-1\.txt)`", said)[1]).read_text(encoding="utf-8")
+        kept = Path(re.search(r"`([^`\n]*part-1\.txt)`", said)[1]).read_text(encoding="utf-8")
         self.assertIn(MASK, kept)
         self.assertNotIn("Violet7731", kept + said)
 
