@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection.gemini_proj import GeminiProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
@@ -70,26 +70,14 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         self.assertIn("extra: skills/stray/SKILL.md", done.diffs)
 
     def test_security_audit_passes_clean(self) -> None:
-        cp = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "security_audit.py")],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
+        cp = in_program.start("security_audit", [], cwd=ROOT)
         self.assertEqual(cp.returncode, 0, f"{cp.stdout}\n{cp.stderr}")
         report = json.loads(cp.stdout)
         self.assertTrue(report["ok"])
         self.assertEqual(report["findings"], [])
 
     def test_install_print_modes_json(self) -> None:
-        cp = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "install.py"), "--print-modes"],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
+        cp = in_program.start("install", ["--print-modes"], cwd=ROOT)
         self.assertEqual(cp.returncode, 0, f"{cp.stdout}\n{cp.stderr}")
         data = json.loads(cp.stdout)
         self.assertIn("modes", data)

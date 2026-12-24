@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +12,7 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.own_source import folders_of
 from scripts import add_source, answer, check, fetch, ingest, init, query, sync, update
+from tests import in_program
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,8 +104,7 @@ class OutOfReachTest(unittest.TestCase):
                 ("refresh",), ("ddl",), ("group",), ("build",), ("peers", "list"), ("cache", "prune"), ("update",),
             ):
                 with self.subTest(script=script, args=args, mode=oct(mode)):
-                    done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
-                                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=90)
+                    done = in_program.start(script, [*args, "--kb", str(self.kb)], timeout=90)
                     self.no_stop_by_accident(done.stdout + done.stderr)
 
     def test_where_a_fact_comes_from_is_asked_without_the_closed_source(self) -> None:

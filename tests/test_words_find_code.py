@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from tests import in_program  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 
 CODE = "def settle_chargeback(amount):\n    return amount\n\n\ndef print_label(parcel):\n    return parcel\n"
@@ -37,7 +38,9 @@ class WordsFindCodeTest(unittest.TestCase):
                 return done.stdout
 
             def script(name: str, *args: str) -> str:
-                return run(ROOT, sys.executable, str(ROOT / "scripts" / name), *args, "--kb", str(kb))
+                done = in_program.start(name, [*args, "--kb", str(kb)], env, cwd=ROOT)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                return done.stdout
 
             run(src, "git", "init", "-q", ".")
             run(src, "git", "add", "-A")

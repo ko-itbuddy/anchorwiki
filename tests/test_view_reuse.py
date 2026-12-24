@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -155,13 +155,12 @@ class SupersededTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             library = Path(tmp) / "town-library"
             shutil.copytree(ROOT / "examples" / "town-library", library)
-            env = dict(os.environ, KAG_CACHE_DIR=str(Path(tmp) / "machine"))
+            env = {"KAG_CACHE_DIR": str(Path(tmp) / "machine")}
             toml = library / "kb" / "kb.toml"
             text = toml.read_text(encoding="utf-8")
 
             def run(script: str, *args: str) -> str:
-                cmd = [sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(library / "kb")]
-                cp = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8")
+                cp = in_program.start(script, [*args, "--kb", str(library / "kb")], env)
                 self.assertEqual(cp.returncode, 0, cp.stderr)
                 return cp.stdout
 

@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
 
@@ -55,7 +56,7 @@ class MovedAwayTest(unittest.TestCase):
 
     @classmethod
     def run_script(cls, script: str, *args: str) -> str:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(cls.kb)], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ), timeout=60)
+        done = in_program.start(script, [*args, "--kb", str(cls.kb)], timeout=60)
         if done.returncode:
             raise AssertionError(f"{script}: {done.stdout}{done.stderr}")
         return done.stdout
@@ -90,7 +91,7 @@ class MovedAwayTest(unittest.TestCase):
         away = self.top / "code-away"
         (self.top / "code").rename(away)
         self.addCleanup(away.rename, self.top / "code")
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "check.py"), "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8")
+        done = in_program.start("check", ["--kb", str(self.kb)])
         said = done.stdout + done.stderr
         self.assertEqual(done.returncode, 1, said)
         self.assertNotIn("Traceback", said)
@@ -117,7 +118,7 @@ class MovedAwayTest(unittest.TestCase):
             ("query", 0, "refund"), ("answer", 0, "refund"), ("fetch", 1), ("sync", 4, "plan"), ("check", 1), ("update", 4), ("answer", 0, "refund"),
         ):
             with self.subTest(script=script):
-                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8")
+                done = in_program.start(script, [*args, "--kb", str(self.kb)])
                 said = done.stdout + done.stderr
                 self.assertNotIn("Errno", said)
                 self.assertNotIn("Traceback", said)
@@ -132,7 +133,7 @@ class MovedAwayTest(unittest.TestCase):
             (top / "memo" / "a.md").write_text("# Harbour\n\nThe harbour opens at six.\n", encoding="utf-8")
 
             def run(script: str, *args: str) -> tuple[int, str]:
-                done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(top / "kb")], capture_output=True, text=True, encoding="utf-8")
+                done = in_program.start(script, [*args, "--kb", str(top / "kb")])
                 return done.returncode, done.stdout + done.stderr
 
             for script, *args in (("init", "--pack", "packs/policy-docs", "--name", "memo", "--visibility", "private"), ("add_source", "memo", "../memo", "--kind", "doc"), ("update",)):
