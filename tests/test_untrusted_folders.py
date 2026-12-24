@@ -879,7 +879,9 @@ class TestValues(Case):
             "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
-            "kagkit/adapters/lsp/patience.py", "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
+            "kagkit/adapters/lsp/patience.py",
+            "kagkit/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
+            "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
             "scripts/self.py",  # `sh`, found in a full folder of PATH, with our own install.sh; nothing of a knowledge base reaches it
             "scripts/doctor.py",  # `uv --version`, and our own guard with this Python

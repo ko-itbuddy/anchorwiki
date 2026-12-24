@@ -55,9 +55,9 @@ def unmet(server: Pinned) -> str:
         ("Java", "java", "-version", (server.java,) if server.java else ()),
         ("Node", "node", "--version", _node_for(server) if server.kind == "npm" else ()),
     ):
-        if not needed or program not in server.needs:
+        at = on_path(program) if needed and program in server.needs else None
+        if at is None:
             continue
-        at = on_path(program) or program
         found = _said(at, flag)
         if found is None or found and found < needed:
             has = f"is {'.'.join(map(str, found))}" if found else "does not start"

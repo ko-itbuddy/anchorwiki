@@ -114,7 +114,7 @@ class QuickTest(GroupCase):
         self.assertIn("mod.app/orders.py", said)
 
     def test_it_needs_no_groups_and_the_wide_search_is_not_asked(self) -> None:
-        with mock.patch.object(query_cli, "search_wide", side_effect=AssertionError("asked")):
+        with mock.patch.object(words_first_uc, "search_wide", side_effect=AssertionError("asked")):
             said = self.quick("orders")
         self.assertRegex(said, r"app/orders\.py \(words\)")
         self.assertIn("they are no evidence: ask for one by its id", said)
@@ -147,14 +147,14 @@ class QuickTest(GroupCase):
             return seen[-1]
 
         asked = ("orders", "--global", "--global-words", "read", "--global-sql", self.file(f"SELECT '{D}' UNION ALL SELECT '{A}'"))
-        with mock.patch.object(query_cli, "search_wide", side_effect=keep):
+        with mock.patch.object(words_first_uc, "search_wide", side_effect=keep):
             alone, beside = self.cli(query_cli, *asked), self.cli(query_cli, *asked, "--quick")
         self.assertEqual((alone[0], beside[0]), (0, 0), beside[1])
         self.assertEqual(seen[0], seen[1])
         self.assertTrue(alone[1].startswith(wide_uc.wide_text(seen[0])), alone[1])
 
     def test_a_pack_without_groups_leaves_the_words(self) -> None:
-        with mock.patch.object(query_cli, "GROUPS", "no such relation"):
+        with mock.patch.object(words_first_uc, "GROUPS", "no such relation"):
             said = self.quick("orders", "--global", "--global-sql", self.file(f"SELECT '{D}'"))
         self.assertIn("[note] --global was not asked: the pack of this KB has no calculated groups", said)
         self.assertRegex(said, r"app/orders\.py \(words\)")
