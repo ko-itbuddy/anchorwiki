@@ -23,7 +23,7 @@ import time
 import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, suppress
+from contextlib import ExitStack, closing, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -72,7 +72,7 @@ def _program() -> str:
     return files_id(["uv.lock", *(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))])
 
 
-Taken = tuple[AbstractContextManager[Any], str]  # the open transaction, which the end of its block commits; "same", "changed" or "whole"
+Taken = tuple[ExitStack[bool | None], str]  # the open transaction, which the end of its block commits; "same", "changed" or "whole"
 Loaded = tuple[Rows, str, Mapping[Any, int], RowTimes | None]  # rows, fingerprint, numbers, times: one state of the files
 
 
@@ -444,7 +444,8 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
 
 def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
     """All rows of the state that this transaction sees, and their numbers."""
-    tables, uids = {}, {}
+    tables: dict[str, list[dict[str, Any]]] = {}
+    uids: dict[Any, int] = {}
     for table in TABLE_ORDER:
         cols, key = TABLE_SPECS[table]
         found = conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} ORDER BY {', '.join(key)}").fetchall()

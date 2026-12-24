@@ -126,7 +126,7 @@ class FileImport:
         with transaction:
             return "whole"
 
-    def become(self, state: DumpState, last: Callable[[Writing], None]) -> AbstractContextManager[Any]:
+    def become(self, state: DumpState, last: Callable[[Writing], None]) -> ExitStack[bool | None]:
         """The open transaction in which the database holds all of this state. `last`: what is done in it before its sum is made."""
         def beside(db: Writing) -> None:
             if _keep_beside(db, state):
@@ -235,8 +235,9 @@ class ShortWay:
             raise Aside("a number twice")
         for table, uids in come.items():
             own = {t.uid for t in gone[table]}
-            other = [uid for uid in uids if uid not in own]
-            if numbers_there(self._conn, other) or numbers_there(self._conn, uids, table):
+            there = [uid for uid in uids if uid is not None]
+            other = [uid for uid in there if uid not in own]
+            if numbers_there(self._conn, other) or numbers_there(self._conn, there, table):
                 raise Aside("a number that another row has")
 
     def _put_notes(self, new: Iterable[dump_lines.Taken], gone: Iterable[dump_lines.Taken]) -> None:

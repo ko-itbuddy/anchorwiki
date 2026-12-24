@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -59,7 +59,10 @@ Refused = tuple[str, dict[str, Any], Exception]  # table, row, what SQLite said
 def _allowed(pack: Pack, table: str, column: str) -> list[str]:
     if column == "rel":
         return sorted(pack.all_concept_rels() if table == "concept_rel" else pack.rels)
-    return sorted({"type": pack.node_types, "kind": pack.evidence_kinds, "origin": ORIGIN_VALUES, "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}[column])
+    values: dict[str, Iterable[str]] = {
+        "type": pack.node_types, "kind": pack.evidence_kinds, "origin": ORIGIN_VALUES, "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES,
+    }
+    return sorted(values[column])
 
 
 def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> str:
@@ -331,8 +334,8 @@ class SqliteStore(ByWords, ByName, Stored):
         nodes, chunks = rows.table("node"), [c for c in rows.table("chunk") if says_something(c["text"])]  # an older version stored rules (`---`) as pieces
         if dates is not None:
             add(db, MODELS["row_time"], (
-                (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
-                if (uid := numbers["item"].get(key)) is not None))
+                (uid, line[0], line[1], int(line[2])) for key, line in dates.rows.items()
+                if line is not None and (uid := numbers["item"].get(key)) is not None))
             note(db, {"times_since": json.dumps(dates.since)})
 
         # Derived tables

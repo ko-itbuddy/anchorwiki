@@ -146,6 +146,8 @@ bootstrap();
             "export class AppModule {}\n"
         self.assertEqual(self.shown(self.read(app_module=app)), ({
             "GET /api/shop/a/orders/{} OrdersController.findOne", "POST /api/shop/a/orders OrdersController.create"}, []))
+        alone = self.shown(self.read(app_module=app.replace("{ path: 'a', module: OrdersModule }", "OrdersModule")))  # takes the path above it
+        self.assertEqual(alone, ({"GET /api/shop/orders/{} OrdersController.findOne", "POST /api/shop/orders OrdersController.create"}, []))
         found = self.shown(self.read(app_module=app.replace("'shop'", "front()")))
         self.assertEqual(found, (set(), ["unmapped_route_prefix"] * 2))
 

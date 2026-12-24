@@ -30,6 +30,8 @@ def found() -> dict[str, list[str]]:
     if done.returncode not in (0, 1):  # 2: mypy could not read the program, so there is nothing to count
         raise RuntimeError(f"mypy stopped with {done.returncode}: {done.stderr}{done.stdout}"[:3000])
     errors: dict[str, list[str]] = {}
+    if done.returncode == 0:  # without an error mypy says so in a sentence, which is no JSON
+        return errors
     for row in map(json.loads, done.stdout.splitlines()):
         if row["severity"] == "error":
             errors.setdefault(row["file"].replace("\\", "/"), []).append(f"{row['line']}: {row['message']}")

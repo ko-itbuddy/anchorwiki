@@ -356,7 +356,7 @@ class _Reading:
                 raise _Unsure("unmapped_route_prefix")
             for one in items:
                 if self.project.object_literal(one) is None:
-                    module, front, below = one, above, None
+                    inner, front, below = one, above, None
                 else:
                     entry = self._options(one)
                     front = f"{above}/{self._text(entry['path'])}" if "path" in entry else above

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -184,7 +184,7 @@ class LivingChange(Ending, LivingUnit):
     """`begun`: the one transaction of this change, from its first reading to `keep`. The caller has the lock of the files."""
 
     def __init__(self, way: FileImport, codec: Any, files: Path, clock: Clock, begun: tuple[ExitStack[bool | None], Writing]) -> None:
-        self._unit: AbstractContextManager[Any] = begun[0]
+        self._unit = begun[0]
         self._db = begun[1]
         super().__init__(self._db.connection(), files, clock)
         self._way, self._codec = way, codec
@@ -344,7 +344,7 @@ class LivingChange(Ending, LivingUnit):
             self._take_back()
             self._unit = self._way.become(after, self._begun)
         tables = {t for t in TABLE_ORDER if state.rows.table(t) != rows.table(t)} | {key[0] for key, _ in state.uids.items() ^ beside.uids.items()}
-        files = {}
+        files: dict[str, bytes] = {}
         for table in (t for t in TABLE_ORDER if not same or t in tables or t not in self._known):
             files |= self._if_other(table)
         files |= side_files(beside, state)

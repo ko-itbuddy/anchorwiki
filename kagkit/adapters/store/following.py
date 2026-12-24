@@ -72,7 +72,7 @@ class SeededStore(SqliteStore):
     def rows_of(self, pack: Pack, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
         """The rows of the KB as they are stored, their numbers and times, where they are known in the state with this fingerprint."""
         living = self._living(pack)
-        return living and living.holds(fingerprint)
+        return None if living is None else living.holds(fingerprint)
 
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,

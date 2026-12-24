@@ -17,7 +17,7 @@ from typing import Any
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.with_git import refuse_gone
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, _refuse_newer, parse_line
+from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, refuse_newer, parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, normalize_row
@@ -62,7 +62,7 @@ def _read_line(table: str, text: str) -> tuple[dict[str, Any], str | None]:
         if set(row) - set(columns):
             raise ValueError(f"it has a column that the table {table} does not have")
         normalize_row(table, row)
-    _refuse_newer(table, row)
+    refuse_newer(table, row)
     return row, number
 
 
