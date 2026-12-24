@@ -23,14 +23,16 @@ from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.grouping import without_calculated
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.refuted import without_refuted
+from kagkit.domain.refuted import without, without_refuted
+from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 COUNTS = ("first", "first5", "first20", "leads", "nothing", "cited")  # `leads`: not in the answer, but named behind it
 DEPTH = 20  # rows of one search that are looked at
 PLACES = {"first": 1, "first5": 5, "first20": DEPTH}  # the last place that each of these counts takes
 WORN_OUT = 4  # a blind set scored against this many versions of the search is no longer blind
-OWN = (("term", "concept"), ("node_concept", "concept"), ("concept", "key"))  # where everyday words of a row are kept
+# where everyday words of a row are kept
+OWN = (("term", "concept"), ("node_concept", "concept"), ("concept_rel", "src"), ("concept_rel", "dst"), ("concept", "key"))
 
 
 @dataclass(frozen=True)
@@ -179,9 +181,8 @@ def run_eval(
     Expected rows that the KB does not have raise ValueError: the set is out of date.
     """
     rows = without_calculated(without_refuted(codec.read(dump_dir)), pack)
-    bare = rows.copy()
-    for table, column in OWN:
-        bare.set_table(table, [r for r in rows.table(table) if not str(r[column]).startswith(OWN_WORDS)])
+    # their reviews and evidence go with the rows: a store takes none that belongs to no row
+    bare = without(rows, {row_key_for_row(table, r) for table, column in OWN for r in rows.table(table) if str(r[column]).startswith(OWN_WORDS)})
     passed = rows.copy()
     passed.set_table("term", [dict(t, confidence="confirmed") if str(t["concept"]).startswith(OWN_WORDS) else t for t in rows.table("term")])
     indexes = {"aligned": stores("eval"), "passed": stores("eval-passed"), "bare": stores("eval-bare")}
