@@ -1,4 +1,7 @@
-"""Thin CLI driving adapter: uv run scripts/connect.py figma|confluence|jira ..."""
+"""Thin CLI driving adapter: uv run scripts/connect.py figma|confluence|jira ...
+
+`login atlassian` signs in to Jira and Confluence in the browser, `logout atlassian` ends that,
+`tools atlassian` lists what the server of Atlassian offers to this program."""
 
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ from kagkit.domain.redaction import RefusedContent  # noqa: E402
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
 from kagkit.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.kinds import known_only  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_connector, report_refused  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_atlassian, make_connector, make_sign_in, report_refused  # noqa: E402
 
 
 def _tell_left_out(connector: str, conn: Any) -> None:
@@ -86,10 +89,56 @@ def _check(connector: str, conn: Any, addresses: list[str], max_px: int) -> int:
     return 0 if good == len(addresses) else 1
 
 
+ACCOUNT_COMMANDS = ("login", "logout", "tools")
+
+
+def _account(argv: list[str]) -> int:
+    """The commands about the sign-in itself. They print no content, no address of a site and nothing of the sign-in."""
+    from kagkit.adapters.connectors.atlassian_mcp import TOOLS, shape_of
+    from kagkit.adapters.connectors.atlassian_sign_in import LOGIN, LOGOUT, SCOPES
+
+    parser = argparse.ArgumentParser(description="The sign-in in the browser. Jira and Confluence share one.")
+    parser.add_argument("cmd", choices=ACCOUNT_COMMANDS)
+    parser.add_argument("service", choices=["atlassian"])
+    args = parser.parse_args(argv)
+    sign_in = make_sign_in()
+    try:
+        if args.cmd == "login":
+            print("Service: Atlassian (Jira and Confluence), in your browser")
+            print(f"Rights:  reading only ({', '.join(scope for scope in SCOPES if scope.startswith('read:'))}), and staying signed in")
+            print(f"Undo:    {LOGOUT}\n", flush=True)
+            sign_in.login()
+            print("ok connect atlassian login signed in, for reading only")
+        elif args.cmd == "logout":
+            was, told = sign_in.logout()
+            if not was:
+                print("ok connect atlassian logout nobody was signed in")
+            elif told:
+                print("ok connect atlassian logout signed out, here and at Atlassian")
+            else:
+                print("ok connect atlassian logout signed out here")
+                print("WARN connect atlassian Atlassian did not confirm it: remove AnchorWiki at https://id.atlassian.com/manage-profile/apps too", file=sys.stderr)
+        else:
+            offered = {str(tool.get("name")): tool for tool in make_atlassian(sign_in).tools()}
+            for name in sorted(TOOLS):
+                print(f"{name}({', '.join(shape_of(offered[name]))})" if name in offered else f"{name}: not offered")
+            print(f"ok connect atlassian tools used={len(TOOLS & set(offered))} not_used={len(set(offered) - TOOLS)}")
+        return 0
+    except KeyboardInterrupt:
+        print(f"FAIL connect atlassian {args.cmd} stopped. Again: {LOGIN}", file=sys.stderr)
+    except (NotSetUp, OSError) as exc:
+        print(f"FAIL connect atlassian {args.cmd} {exc}", file=sys.stderr)
+    return 1
+
+
 @closes_snapshots("connect")
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ACCOUNT_COMMANDS:
+        return _account(argv)
     parser = argparse.ArgumentParser(
-        description="Sync unit-level image+document bundles with mandatory origin_url from Figma, Confluence, or Jira."
+        description="Sync unit-level image+document bundles with mandatory origin_url from Figma, Confluence, or Jira.",
+        epilog="Sign in to Jira and Confluence in the browser: login atlassian. End it: logout atlassian.",
     )
     parser.add_argument("connector", choices=["figma", "confluence", "jira"])
     sub = parser.add_subparsers(dest="cmd", required=True)

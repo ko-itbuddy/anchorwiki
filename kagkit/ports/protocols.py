@@ -476,6 +476,16 @@ class ConnectorPort(Protocol):
     ) -> DesignUnitSpec: ...
 
 
+class KeyStorePort(Protocol):
+    """Port for the place where the system keeps passwords. Never a file of AnchorWiki."""
+
+    name: str
+
+    def read(self, account: str) -> str | None: ...
+    def write(self, account: str, text: str) -> None: ...
+    def delete(self, account: str) -> None: ...
+
+
 class ReaderPort(Protocol):
     """Port for swappable lightweight document/image readers (Haiku, Ollama, Codex, agy, rule)."""
 
