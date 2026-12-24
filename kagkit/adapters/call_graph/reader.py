@@ -123,7 +123,8 @@ def _declared(read: _Read, file: str, row: int, column: int, server: LanguageSer
 def _own_name(node: Node | None, name: str) -> Node | None:
     """The function around `node` that calls itself `name`: `function Row() { Row() }` as a value."""
     while node is not None:
-        if node.type == "function_expression" and text(child(node, "name")) == name:
+        label = child(node, "name") if node.type == "function_expression" else None
+        if label is not None and text(label) == name:
             return node
         node = node.parent
     return None
