@@ -27,6 +27,8 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.opened import among  # noqa: E402
+from kagkit.adapters.store.read_models import VIEW, cols  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.filters import Condition, Page, Where  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError, canonical_json  # noqa: E402
@@ -138,9 +140,11 @@ def _filters(rows: Rows) -> list[Where]:
         Where(), Where(types=tuple(types[:2])), Where(sources=(rows.table("source")[0]["name"],)), Where(confidences=("confirmed",)), Where(reviewed=("no",)), Where(reviewed=("pass",)),
         Where(reviewed=("no", "refuted")), Where(ids=(frozenset(ids[:5]),)), Where(ids=(frozenset(ids[:8]), frozenset([*ids[4:], *NOBODY])), confidences=("confirmed", "heuristic")),
     ]
-    for field, _ in sorted(held, key=lambda f: (-held[f], f))[:3]:
+    with_it = {field: {n["type"] for n in nodes if field in json.loads(n["attrs_json"])} for field, _ in held}
+    lacks = {field: any(n["type"] in kinds and field not in json.loads(n["attrs_json"]) for n in nodes) for field, kinds in with_it.items()}
+    for field, _ in sorted(held, key=lambda f: (not lacks[f[0]], -held[f], f))[:3]:  # first those that a row of the same type has no value for
         values = [v for n in nodes if (v := json.loads(n["attrs_json"]).get(field)) is not None]
-        declare = tuple(sorted({n["type"] for n in nodes if field in json.loads(n["attrs_json"])}))
+        declare = tuple(sorted(with_it[field]))
         first, last = min(values), max(values)
         for op, given in (("=", [first]), ("!=", [first]), ("<", [last]), ("<=", [first]), (">", [first]), (">=", [last]), ("in", [first, last]), ("within", [first, last]), ("~", [str(first)[:4].upper()])):
             out.append(Where(conditions=(Condition(field, op, tuple(given), declare),), include_unknown=op in ("=", "~", "within")))
@@ -162,13 +166,14 @@ def calls(rows: Rows) -> list[Call]:
     pairs = sorted({w[i:i + 2] for w in ("환불하다", *words) for i in range(len(w) - 1)})
     out: list[Call] = []
     for w in where:
-        out += [("search_nodes", (words, None, 5, w)), ("search_said", (words, None, 5, w)), ("search_chunks", (words, 5, w)), ("matching", (w,)), ("unknown", (w,))]
+        out += [("search_nodes", (words, None, 50, w)), ("search_said", (words, None, 50, w)), ("search_chunks", (words, 50, w)), ("matching", (w,)), ("unknown", (w,))]
     for w in (where[0], where[1], where[4], where[-1]):
         for desc in (False, True):
             page = Page(by=field, desc=desc, limit=3)
-            out += [("list_nodes", (w, page)), ("list_nodes", (w, page, held[1])), ("list_nodes", (w, page, (None, ids[0]))), ("search_nodes", (words, kinds, 5, w, page)),
+            out += [("list_nodes", (w, page)), ("list_nodes", (w, page, held[1])), ("list_nodes", (w, page, (None, ids[0]))), ("search_nodes", (words, kinds[-1:], 5, w, page)),
                     ("search_nodes", (words, None, 5, w, page, held[0])), ("search_nodes", (words, None, 5, w, page, (None, ids[0])))]
     out += [
+        ("search_nodes", (words, kinds[:1])), ("search_said", (words, kinds[-1:])), ("search_nodes", (words, kinds, 3)),
         ("list_nodes", (Where(), Page(limit=4))), ("list_nodes", (Where(), Page(by="@created", limit=20))), ("search_nodes", ([],)), ("search_nodes", (['"', "*"],)), ("search_chunks", ([],)),
         ("search_chunks", (words, 5, Where(passages=True))), ("search_chunks", (words, 5, Where(passages=True, sources=tuple(sources[1:]), confidences=("confirmed",)))),
         ("values", (field,)), ("values", (field, ids[:3] + NOBODY)), ("values", (field, [])), ("values", ("@created",)),
@@ -295,6 +300,25 @@ class TestSameReads(unittest.TestCase):
         for (method, given), recorded in zip(NOTHING_THERE, self.recorded["nothing there"], strict=True):
             self.same((method, given), written(method, getattr(store, method)(*given)), recorded)
         self.assertFalse(store.db_path.exists())
+
+    def test_what_a_method_asks_with(self) -> None:
+        rows, more = _invented()
+        store = SqliteStore(str(self.place / "kb.db"))
+        store.rebuild(rows, PACK, "a state", **more)
+        sources = VIEW["source"]
+        query = sources.select(sources.name, sources.main_branch).order_by(sources.name)
+        with self.assertNoLogs(level="DEBUG"):
+            self.assertEqual(store.pairs(query), [("app", "main"), ("unread", None), ("wiki", None)])
+        self.assertEqual(store.dicts(query.limit(1)), [{"name": "app", "main_branch": "main"}])
+        self.assertEqual([list(row) for row in store.dicts(sources.select(*cols("source")).limit(1))], [["name", "kind", "location", "main_branch", "settings_json"]])
+        self.assertEqual((store.one(query), store.one(query.where(sources.name == "nobody"))), ("app", None))
+        self.assertEqual((store.info("fingerprint"), store.info("nothing")), ("a state", None))
+        for names in (["wiki", "app"], ["it's \"one\"", "🧾", "wiki", "app", *NOBODY], [], ["\ud800"]):
+            with self.subTest(names=names[:3]):
+                self.assertEqual([n for n, _ in store.pairs(query.where(sources.name.in_(among(names))))], sorted({"app", "wiki"} & set(names)))
+        with store.reading(), store._read() as conn:
+            self.assertIsInstance(conn.execute("SELECT 1 AS n").fetchone(), sqlite3.Row)  # what the grouping reads with
+            self.assertIs(conn, store._shared)
 
     def test_a_file_that_is_no_database(self) -> None:
         store = SqliteStore(str(self.place / "kb.db"))

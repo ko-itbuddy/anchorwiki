@@ -1,11 +1,29 @@
-"""The connection of the SQLite store: every read of it comes through here."""
+"""The connection of the SQLite store: every read of it comes through here.
+
+A method makes its query of the models in `read_models.py` and hands it to `dicts`, `pairs` or `one`. One that asks more than once does so
+inside `with self.reading():`, so that all its queries see one state of the file. Whether there is a file is asked first: connecting makes one.
+"""
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Any
+
+import peewee as pw
+
+from kagkit.adapters.store.read_models import BUILD_INFO
+
+_SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
+
+
+def among(values: Collection[Any]) -> Any:
+    """For `column.in_(…)`: the values as one bound value, however many they are; a statement holds only so many. SQLite may look them up
+    in the order in which they are given, so a set is sorted before."""
+    return pw.Select([pw.fn.json_each(json.dumps(list(values)))], [pw.SQL("value")])
 
 
 class Opened:
@@ -40,3 +58,32 @@ class Opened:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.create_function("holds_text", 2, lambda held, part: str(part).lower() in str(held).lower(), deterministic=True)
         return conn
+
+    @staticmethod
+    def _ask(conn: sqlite3.Connection, query: Any) -> sqlite3.Cursor:
+        """No statement passes the logger of Peewee, which would show values of rows, and what SQLite gives stays as it is."""
+        cursor = conn.cursor()
+        cursor.row_factory = None
+        return cursor.execute(*_SPELLING.get_sql_context().sql(query).query())
+
+    def pairs(self, query: Any) -> list[tuple[Any, ...]]:
+        """What a query finds, each line as its values."""
+        with self._read() as conn:
+            return self._ask(conn, query).fetchall()
+
+    def dicts(self, query: Any) -> list[dict[str, Any]]:
+        """What a query finds, each line as column -> value in the order of the query."""
+        with self._read() as conn:
+            found = self._ask(conn, query)
+            names = [column[0] for column in found.description]
+            return [dict(zip(names, line)) for line in found]
+
+    def one(self, query: Any) -> Any:
+        """The first value of the first line, None without a line."""
+        found = self.pairs(query)
+        return found[0][0] if found else None
+
+    def info(self, name: str) -> str | None:
+        """What the build wrote down about itself."""
+        held = self.one(BUILD_INFO.select(BUILD_INFO.value).where(BUILD_INFO.key == name))
+        return None if held is None else str(held)
