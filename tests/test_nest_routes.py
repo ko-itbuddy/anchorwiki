@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 for place in (str(ROOT), str(ROOT / "tests")):
@@ -14,7 +15,10 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 
 from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
+from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from kagkit.application.map_uc import build_route_map  # noqa: E402
 from kagkit.domain.route_map import MapConfig, SourceConfig, show_path  # noqa: E402
+from scripts.map import make_readers  # noqa: E402
 from test_map_kb import KbCase, commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
@@ -71,6 +75,35 @@ class TestNestRoutes(unittest.TestCase):
         one = next(r for r in read.routes if r.verb == "GET")
         self.assertEqual((one.file, one.line, one.handler_file, one.handler_lines),
                          ("src/orders.controller.ts", 5, "src/orders.controller.ts", (6, 6)))
+
+    def test_no_route_comes_twice_beside_plain_express(self) -> None:
+        main = """import express from 'express';
+import { NestFactory } from '@nestjs/core';
+import { ExpressAdapter } from '@nestjs/platform-express';
+import { AppModule } from './app.module';
+import { extra } from './extra';
+const server = express();
+function health(req, res) { res.end(); }
+server.get('/health', health);
+server.use('/plain', extra);
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, new ExpressAdapter(server));
+  app.setGlobalPrefix('api');
+  await app.listen(3000);
+}
+bootstrap();
+"""
+        extra = "import { Router } from 'express';\nexport const extra = Router();\nfunction list(req, res) {}\nextra.get('/list', list);\n"
+        files = {"src/main.ts": main, "src/extra.ts": extra, "src/app.module.ts": APP, "src/orders.module.ts": MODULE,
+                 "src/orders.controller.ts": ORDERS}
+        with TemporaryDirectory() as folder:
+            for name, source in files.items():
+                (Path(folder) / name).parent.mkdir(exist_ok=True)
+                (Path(folder) / name).write_text(source, encoding="utf-8")
+            found = build_route_map([("api", folder)], LocalSourceTree(), make_readers(), MapConfig())
+        self.assertEqual(sorted(f"{r.verb} {show_path(r.path)}" for r in found.routes),
+                         ["GET /api/orders/{}", "GET /health", "GET /plain/list", "POST /api/orders"])
+        self.assertEqual([(g.side, g.reason, g.file) for g in found.gaps if g.side != "import"], [])
 
     def test_ways_to_write_a_path(self) -> None:
         for mark, body, wanted in (
