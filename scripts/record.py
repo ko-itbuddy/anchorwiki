@@ -26,6 +26,7 @@ import json
 import sys
 from pathlib import Path
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -680,7 +681,19 @@ def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
                   for name in named_by_mail(attrs_of(normalize_row("node", row_data)))]
     if ready.unproven:
         notes.append(f"promote.py will refuse this binding: {ready.unproven}")
-    return notes
+    return notes + _copied(ctx, rows, table, row_data)
+
+
+def _copied(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any]) -> list[str]:
+    """What of the row repeats an original that it cites. It is warned of, not refused."""
+    from kagkit.adapters.vcs.inside import in_same_repository
+    from kagkit.application.check_uc import copied_originals
+
+    if table not in ("node", "edge"):
+        return []
+    key = row_key_for_row(table, normalize_row(table, row_data))
+    looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir), only=(key,))
+    return [mask_values(line) for line in [*(copy.said() for copy in looked.copies), *looked.not_compared()]]
 
 
 def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[str], **options: Any) -> int:

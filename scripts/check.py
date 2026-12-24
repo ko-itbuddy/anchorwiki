@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Collection, Mapping
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,11 +24,13 @@ stop_if_too_old("check", packages=True)  # before an import that such a Python c
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
-from kagkit.application.check_uc import CheckResult, run_checks, stored_personal  # noqa: E402
+from kagkit.application.check_uc import CheckResult, copied_originals, run_checks, stored_personal  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
@@ -43,6 +46,8 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
 )
 from scripts.push_check import missing_push_check  # noqa: E402
+
+COPIES_SHOWN = 20
 
 
 def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
@@ -106,10 +111,21 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
               "stand in agent-src/models.toml")
     for source, document, kind, count in stored_personal(state.rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
+    _print_copies(ctx, state.rows)
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")
     return any(not r.ok and r.name not in waits for r in results), len(waits)
+
+
+def _print_copies(ctx: KBContext, rows: Rows) -> None:
+    """Warnings only: the two limits come from small wikis, so this never fails a check."""
+    looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir))
+    said = [copy.said() for copy in looked.copies]
+    if len(said) > COPIES_SHOWN:
+        said[COPIES_SHOWN:] = [f"copied text: 그 밖에 {len(said) - COPIES_SHOWN}곳 ({len(said) - COPIES_SHOWN} more)"]
+    for line in said + looked.not_compared():
+        print(f"WARN {one_line(mask_values(line))}")
 
 
 def check_kb(ctx: KBContext, gate: str | None = None) -> int:

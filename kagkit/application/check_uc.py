@@ -6,9 +6,10 @@ The checks that need nothing but rows and texts are in `domain/checks.py`; here 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache
 import json
 from typing import Any
 
@@ -22,7 +23,7 @@ from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_witho
 from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
-from kagkit.domain import checks
+from kagkit.domain import checks, copied_text
 from kagkit.domain.checks import C3 as C3, C6 as C6, C7, C8, C9 as C9, C10 as C10, CheckResult
 from kagkit.domain.checks import missing_inputs as missing_inputs
 from kagkit.domain.documents import DOCUMENT, is_mention
@@ -71,6 +72,24 @@ def stored_personal(pieces: Collection[Mapping[str, object]], settings: Settings
             found[(source, document)] |= values_by_kind(text, settings.patterns)
     counts = Counter((source, document, kind) for (source, document), values in found.items() for kind, _ in values)
     return sorted((*key, number) for key, number in counts.items())
+
+
+def copied_originals(
+    fs: WorkspaceFS, rows: Rows, pack: Pack, kb_dir: str, own_folder: Callable[[str], bool], only: Collection[str] | None = None,
+) -> copied_text.Looked:
+    """Rows and wiki pages that repeat what they cite; `own_folder` says of a place whether it lies in the KB's repository."""
+    sources = {str(s["name"]): s for s in own_sources(rows.table("source"))}
+
+    @cache
+    def exempt(name: str) -> bool:
+        return name in sources and own_folder(resolve_source(sources[name], kb_dir, fs).location)
+
+    def is_page(name: str) -> bool:
+        kind = str(sources[name]["kind"]) if name in sources else "code"
+        spec = pack.evidence_kinds.get(kind)
+        return (spec.adapter if spec else kind) != "code" and exempt(name)
+
+    return copied_text.look(rows.table, exempt, is_page, only)
 
 
 def _migrations(fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack) -> CheckResult:

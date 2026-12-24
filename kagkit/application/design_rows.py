@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from kagkit.application.drawing import Cited, Drawing, first_line
+from kagkit.application.drawing import SUMMARY, Cited, Drawing, first_line
 from kagkit.application.shown_parts import Shown
 from kagkit.application.unit_links_uc import Said
 from kagkit.domain.chunking import chunk_design_units
@@ -56,7 +56,7 @@ def draw_units(drawing: Drawing, pack: Pack, src: Source, vcs: VersionControl, a
         locator = Locator(kind="design", data=dict(cut[0].locator))
         cited = Cited(src, locator, adapter.anchor(src, locator))
         drawing.node(
-            {"id": row_id, "type": kind, "label": spec.title, "summary": first_line(spec.body.splitlines(), spec.title),
+            {"id": row_id, "type": kind, "label": spec.title, "summary": first_line(spec.body.splitlines(), spec.title)[:SUMMARY],
              "attrs_json": canonical_json(fields_of_unit(spec, pack.node_types[kind].fields))}, cited)
         drawing.link(cut[0].chunk_id, row_id)
         row_ids[spec.unit_id] = row_id

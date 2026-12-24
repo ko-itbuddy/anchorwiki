@@ -13,6 +13,9 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import VersionControl
 
 
+SUMMARY = 200  # characters of a summary that is cut from an original
+
+
 def first_line(lines: Iterable[str], otherwise: str) -> str:
     """The first line that says something."""
     return next((line.strip() for line in lines if line.strip()), otherwise)

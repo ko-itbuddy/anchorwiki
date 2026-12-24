@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from kagkit.application.drawing import Cited, Drawing, first_line
+from kagkit.application.drawing import SUMMARY, Cited, Drawing, first_line
 from kagkit.domain.chunking import RawChunk, chunk_law_articles
 from kagkit.domain.law_text import amended_act, file_slug
 from kagkit.domain.model import Locator, Source, canonical_json
@@ -65,10 +65,10 @@ def _draw_regulation(drawing: Drawing, regulation: str, act: str, first: RawChun
 def _draw_article(drawing: Drawing, slug: str, article: RawChunk, cited: Cited, regulation: str | None) -> None:
     number, title = str(article.locator["article"]), str(article.locator.get("title", ""))
     since = str(article.locator.get("effective_from", ""))
-    row_id = f"art.{slug}.{number}"
+    row_id, dated = f"art.{slug}.{number}", f" (effective_from {since})"
     drawing.node(
         {"id": row_id, "type": "article", "label": f"{number} {title}".strip(),
-         "summary": f"{first_line(article.text.splitlines()[1:], title)} (effective_from {since})",
+         "summary": first_line(article.text.splitlines()[1:], title)[:SUMMARY - len(dated)] + dated,
          "attrs_json": canonical_json({"number": number})}, cited)
     drawing.link(article.chunk_id, row_id)
     if regulation is not None:
