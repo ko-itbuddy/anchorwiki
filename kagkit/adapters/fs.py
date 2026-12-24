@@ -172,6 +172,7 @@ class LocalFS:
             identity=identity_of(data.get("kb")),
             identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
+            refresh=str(data.get("refresh", "")).strip(),
             personal=personal,
             timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
         )

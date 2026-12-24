@@ -75,7 +75,7 @@ class WikiCase(GitKBCase):
         return self.record(row, *(places or ("guide:rules.md:Refund rule",)))
 
     def function(self) -> str:
-        row = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "agent",
+        row = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "owner",
                "confidence": "heuristic", "attrs_json": json.dumps({"path": "rates.py", "symbol": "rate"})}
         return self.record(row, "app:rates.py:1-3")
 

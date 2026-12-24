@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from importlib.util import find_spec  # noqa: E402
 
 from kagkit import __version__  # noqa: E402
+from kagkit.application.index_uc import INDEX, code_index_ids  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
@@ -43,6 +46,7 @@ from kagkit.adapters.program import kind_of, program_line, shim_is_safe, shim_ta
 from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
+from kagkit.domain.disclosure import own_sources  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -162,6 +166,7 @@ class Doctor:
                 f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
         yield fits
         if fits.state != WRONG:
+            yield from _content(folder, label, name, self.anc)
             yield from _push_check(folder, label)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
@@ -215,6 +220,29 @@ class Doctor:
         with ThreadPoolExecutor(max_workers=3) as pool:
             for ok, line in pool.map(lambda name: lsp._examine(catalog[name], installer), [name for name in catalog if name in there]):
                 yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else install)
+
+
+def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
+    """A code repository that no tool has read, and sources without a word on where they are refreshed."""
+    try:
+        cfg = LocalFS(ROOT).read_kb_config(str(folder))
+        pack = open_packs(TomlPackLoader(), resolve_packs(cfg))
+        with tempfile.TemporaryDirectory() as aside:  # a look leaves its lock beside what it reads; here nothing is left
+            copy = shutil.copytree(folder / "dumps", Path(aside) / "dumps")
+            with make_codec(cfg.codec).look(str(copy), "source", "node") as seen:
+                sources = own_sources(seen.find("source"))
+                ids = code_index_ids(pack, sources)
+                read = {node["id"] for node in seen.find("node", type=INDEX)}
+    except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
+        yield Finding(f"read {label}", NOTE, f"whether its code was read is not known: {shown(exc, 200)}", f"{anc} check --kb {name} says more")
+        return
+    if unread := sorted(source for index, source in ids.items() if index not in read):
+        said = f"no tool has read the code of {', '.join(shown(u, 60) for u in unread)} yet"
+        yield Finding(f"read {label}", WRONG, f"{said}; when extract.py says that it takes none of it, {anc} map --source <name> --kb {name} reads it",
+                      f"{anc} extract --source {quoted(unread[0])} --kb {name}")
+    if sources and not cfg.refresh:
+        yield Finding(f"refresh {label}", NOTE, "kb.toml does not say where the automatic refresh runs",
+                      f'{anc} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
 
 
 def _push_check(folder: Path, label: str) -> Iterator[Finding]:

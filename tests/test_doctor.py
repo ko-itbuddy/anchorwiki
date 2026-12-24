@@ -23,7 +23,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from scripts import anc, default, doctor, lsp  # noqa: E402
+from scripts import add_source, anc, default, doctor, extract, fetch, lsp  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
 
@@ -177,6 +177,33 @@ class DoctorTest(_Settings):
         self.assertIn("peers add", found["kb moved"]["do"])
         code, _, err = run(anc, "doctor")
         self.assertEqual((code, err), (1, "FAIL doctor 3 of these do not fit\n"))
+
+    def test_a_code_repository_that_no_tool_has_read_fails_and_the_command_is_named(self) -> None:
+        kb, code = self.kb("a/kb", "shop"), self.top / "code"
+        code.mkdir()
+        (code / "app.py").write_text("def give_back():\n    return 1\n", encoding="utf-8")
+        for words in (("init", "-q", "-b", "main"), ("add", "-A"),
+                      ("-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "s")):
+            subprocess.run(("git", *words), cwd=code, check=True)
+        self.ok(add_source, "app", str(code), "--kind", "code", "--kb", str(kb))
+        status, found = self.asked()
+        self.assertEqual((status, found["read shop"]["state"]), (1, WRONG), found)
+        self.assertIn("app", found["read shop"]["said"])
+        self.assertIn("extract --source app --kb shop", found["read shop"]["do"])
+        for command in (fetch, extract):
+            self.ok(command, "--kb", str(kb))
+        self.assertNotIn(WRONG, [f.state for f in doctor._content(kb, "shop", "shop", "anc")])
+
+    def test_a_kb_with_sources_and_no_word_on_where_it_is_refreshed_is_told(self) -> None:
+        kb, documents = self.kb("a/kb", "shop"), self.top / "documents"
+        documents.mkdir()
+        self.ok(add_source, "notes", str(documents), "--kind", "doc", "--kb", str(kb))
+        said = self.asked()[1]["refresh shop"]
+        self.assertEqual(said["state"], NOTE, said)
+        self.assertIn("sync schedule --kb shop", said["do"])
+        toml = kb / "kb.toml"
+        toml.write_text('refresh = "this computer, cron"\n' + toml.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertNotIn("refresh shop", self.asked()[1])
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")

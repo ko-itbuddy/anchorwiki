@@ -205,12 +205,17 @@ class SourceStatus:
         return ""
 
 
+def code_index_ids(pack: Pack, sources: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """id of the index row that a read of it leaves -> name, of the code sources."""
+    return {new_id(INDEX, str(s["name"]), ""): str(s["name"]) for s in sources
+            if (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code"}
+
+
 def never_read(store: Any, pack: Pack, sources: Iterable[Mapping[str, Any]]) -> list[str]:
     """The code sources that no run of extract.py or map.py has left an index of; each is looked up by its key."""
     if INDEX not in pack.node_types:
         return []
-    ids = {new_id(INDEX, str(s["name"]), ""): str(s["name"]) for s in sources
-           if (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code"}
+    ids = code_index_ids(pack, sources)
     found = {n["id"] for n in store.neighbours(list(ids), depth=0)[0]} if ids else set()
     return sorted(name for node_id, name in ids.items() if node_id not in found)
 

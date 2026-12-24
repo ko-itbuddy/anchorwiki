@@ -247,6 +247,7 @@ class KBConfig:
     identity_problems: tuple[str, ...] = ()
     timezone: str = ""  # which day a time belongs to when a search names a day; "" = the zone of the computer
     missed: bool = False  # keep the questions without an answer in a list on this machine
+    refresh: str = ""  # where the automatic refresh runs, in the words of a person; nothing looks for the schedule
     personal: PersonalData = PersonalData()  # own patterns, and the documents that may hold personal data
 
     def __post_init__(self) -> None:

@@ -44,6 +44,14 @@ def without_reader(paths: Iterable[str]) -> dict[str, str]:
     return {path: language for path in sorted(paths) if (language := language_without_reader(path))}
 
 
+def map_reads(path: str) -> bool:
+    """Whether a reader of the map takes this file."""
+    *folders, name = path.split("/")
+    if SKIPPED_FOLDERS.intersection(folders) or is_test(path) or is_sensitive(name):
+        return False
+    return name.rpartition(".")[2].lower() in _READ
+
+
 def first_code(paths: Iterable[str]) -> str:
     """The first file that is program code, in whatever folder and whether or not a reader understands it; "" when none is."""
     return next((path for path in sorted(paths) if path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in _READ | _NO_READER.keys()), "")
