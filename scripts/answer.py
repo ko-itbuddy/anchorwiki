@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     parser.add_argument("--all-rows", action="store_true", help="Every row and relation that was found, also those that fit less (Markdown; JSON always holds them)")
+    parser.add_argument("--all-warnings", action="store_true", help="show the warnings about rows that the answer does not show, too")
     parser.add_argument("--max-bytes", type=int, metavar="N", help="Print at most N bytes: the best rows. The whole answer goes to a file of which the lines are named; it is deleted after six hours")
     parser.add_argument("--place", action="append", metavar="SOURCE:PATH:LINE-LINE", help="Print these lines of an original as answers read it; once for each place that somebody found by looking there")
     add_part_options(parser)
@@ -288,6 +289,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             page=page,
             grouper=ctx.cfg.grouper,
             include_refuted=include_refuted,
+            all_warnings=args.all_warnings,
             peers=ctx.peers,
             folders=ctx.folders,
             originals=originals_of(ctx.folders),
