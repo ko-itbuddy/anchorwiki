@@ -14,11 +14,12 @@ from typing import Any
 
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import canonical_json
-from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Route, Unread, Use
+from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Registration, Route, Unread, Use
 from kagkit.ports.lsp import ServerUse
 from kagkit.ports.route_map import Readings, ReadResult
 
-_PARTS = {"calls": Call, "routes": Route, "gaps": Gap, "unread": Unread, "uses": Use, "prefixes": Prefix}
+_PARTS = {"calls": Call, "routes": Route, "gaps": Gap, "unread": Unread, "uses": Use, "prefixes": Prefix,
+          "registered": Registration}
 
 
 @dataclass(frozen=True)
