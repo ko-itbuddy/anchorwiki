@@ -304,7 +304,7 @@ def _parse_files(
                         f"{errors[-1]}: it belongs to the format sqldump-3 and kb.toml names an older one. Take kb.toml from git, "
                         "or, when the move to that format was undone, take this file away"
                     )
-                raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki, or take the file away)")
+                raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki; the file stays as it is)")
             continue
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text and not text.endswith("\n"):
